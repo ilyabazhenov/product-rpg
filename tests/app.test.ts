@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Draft, Effort, HeroView } from '../src/contract/state.ts';
+import type { Draft, Effort, Hero, HeroView } from '../src/contract/state.ts';
 import { createEngine, type Engine } from '../src/app/engine.ts';
 import { checkById, checksOf } from '../src/core/checks.ts';
 import { createPrograms } from '../src/platform/programs.ts';
@@ -249,15 +249,99 @@ describe('оценка', () => {
     await again.idle();
     expect((await again.view(id)).left).toBeNull();
   });
+  it('условия проверки сменились: ответ программы устарел, слово пользователя осталось', async () => {
+    const e = await engine(fake(no));
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.assess(id, ['ui'], BY, true);
+    await e.idle();
+    await e.api.dispute(id, 'И8', 'yes', 'Отмена есть в меню');
+    await e.close();
+    const file = join(e.dir, 'heroes', `${id}.json`);
+    const h = JSON.parse(readFileSync(file, 'utf8')) as { answers: Record<string, { checkVersion: number }> };
+    for (const k of ['И8', 'И2']) h.answers[k]!.checkVersion = 0;
+    put(e.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+    const v = await (await engine(fake(no), e.dir)).view(id);
+    expect(v.answers['И2']).toMatchObject({ verdict: 'unknown', judge: { by: 'program' } });
+    expect(v.answers['И8']).toMatchObject({ verdict: 'yes', why: 'Отмена есть в меню', judge: { by: 'user' }, before: { verdict: 'unknown' } });
+  });
+  it('условия проверки о библиотеках сменились: пересчёт без исполнителя; слово пользователя, задание и выключенная сеть в силе', async () => {
+    const d = repo({ ...APP, 'requirements.txt': 'flask\n' });
+    const one = await engine(fake(no));
+    const id = await one.api.addHero(draft(d));
+    await one.close();
+    const file = join(one.dir, `heroes/${id}.json`);
+    const h = JSON.parse(readFileSync(file, 'utf8')) as Hero;
+    const old = (k: string, verdict: 'yes' | 'no'): Hero['answers'][string] => ({ id: k, verdict, why: `Прежнее ${k}`, evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: 1 });
+    h.answers = { Б2: old('Б2', 'yes'), Т4: { ...old('Т4', 'yes'), judge: { by: 'user' }, before: old('Т4', 'yes') } };
+    put(one.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+    const start = async (net: boolean, f: Fake): Promise<Engine> => {
+      put(one.dir, { 'settings.json': JSON.stringify({ ...JSON.parse(readFileSync(join(one.dir, 'settings.json'), 'utf8')) as object, net, welcomed: true }) });
+      const e = await createEngine({ dataDir: one.dir, programs, onState: () => undefined, runners: { claude: f }, github: noGithub });
+      open.push(e);
+      return e;
+    };
+    const seen = async (e: Engine): Promise<HeroView> => (await e.api.state()).heroes.find((x) => x.id === id)!;
+    const quiet = await start(false, fake(no));
+    await quiet.api.refreshHeroes();
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await seen(quiet)).answers['Б2']!.why).toContain('нужна новая оценка');
+    await quiet.close();
+    const f = fake(no);
+    const e = await start(true, f);
+    await until(async () => (await seen(e)).answers['Б2']!.why.includes('requirements.txt'));
+    const v = await seen(e);
+    expect(v.answers['Б2']).toMatchObject({ verdict: 'unknown', gaps: ['requirements.txt: версии не закреплены: flask'], checkVersion: 2 });
+    expect(v.answers['Т4']).toMatchObject({ verdict: 'yes', judge: { by: 'user' }, before: { verdict: 'no', why: expect.stringContaining('requirements.txt') as string } });
+    expect(Object.keys(v.answers).sort()).toEqual(['Б2', 'Т4']);
+    expect(f.asks).toEqual([]);
+    await until(async () => readdirSync(join(one.dir, 'snapshots')).length === 0);
+    expect(readdirSync(join(one.dir, 'snapshots'))).toEqual([]);
+  });
+  it('пересчёт без исполнителя ждёт конца оценки, а взятое задание не раздваивает', async () => {
+    const d = repo({ ...APP, 'requirements.txt': 'flask\n' });
+    const one = await engine(fake(no));
+    const id = await one.api.addHero(draft(d));
+    await one.close();
+    const file = join(one.dir, `heroes/${id}.json`);
+    const h = JSON.parse(readFileSync(file, 'utf8')) as Hero;
+    h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Прежнее', evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById('Б2')!.version };
+    put(one.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+    const two = await engine(fake(no), one.dir);
+    await two.api.takeQuest(id, 'Б2');
+    await two.api.startQuest(id);
+    await two.close();
+    const taken = JSON.parse(readFileSync(file, 'utf8')) as Hero;
+    taken.answers['Б2']!.checkVersion = 1;
+    put(one.dir, { [`heroes/${id}.json`]: JSON.stringify(taken), 'settings.json': JSON.stringify({ ...JSON.parse(readFileSync(join(one.dir, 'settings.json'), 'utf8')) as object, net: true, welcomed: true }) });
+    let go = (): void => undefined;
+    const wait = new Promise<void>((r) => { go = r; });
+    const f = fake(no);
+    const ask = f.ask.bind(f);
+    f.ask = async (a) => { await wait; return ask(a); };
+    const e = await createEngine({ dataDir: one.dir, programs, onState: () => undefined, runners: { claude: f }, github: noGithub });
+    open.push(e);
+    const seen = async (): Promise<HeroView> => (await e.api.state()).heroes.find((x) => x.id === id)!;
+    await e.api.assess(id, ['ui'], BY, true);
+    await e.api.refreshHeroes();
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await seen()).answers['Б2']!.why).toContain('нужна новая оценка');
+    go();
+    await e.idle();
+    await e.api.refreshHeroes();
+    await until(async () => (await seen()).answers['Б2']!.why.includes('requirements.txt'));
+    const v = await seen();
+    expect(v.quest!.plan.checks).toEqual(taken.quest!.plan.checks);
+    expect(v.quests.filter((q) => q.checks.includes('Б2')).length).toBeLessThanOrEqual(1);
+  });
   it('у двух источников молчание расчёта об одном не теряется; удалённый герой не оставляет копий', async () => {
-    const node = repo({ ...APP, 'package.json': '{"name":"x"}' });
-    const py = repo({ 'requirements.txt': 'django==1.0\n', 'app.py': 'print(1)\n' });
+    const node = repo({ ...APP, 'package.json': '{"name":"x","devDependencies":{"electron":"^43.0.0"}}' });
+    const py = repo({ 'requirements.txt': 'flask==1.0\n', 'app.py': 'print(1)\n' });
     const f = fake(no);
     const e = await engine(f);
     const id = await e.api.addHero(draft(node, { sources: [{ id: 'x', kind: 'folder', path: node, remote: null }, { id: 'y', kind: 'folder', path: py, remote: null }] }));
     await e.api.assess(id, ['stk'], BY, true);
     await e.idle();
-    expect(f.asks.flatMap((x) => x.ids)).toContain('Т4');
+    expect(f.asks.flatMap((x) => x.ids)).toContain('Т1');
     const copy = join(e.dir, 'repos', `${id}-${(await e.view(id)).sources[0]!.id}`);
     mkdirSync(copy, { recursive: true });
     await e.api.removeHero(id);
@@ -418,6 +502,31 @@ describe('задание и перепроверка', () => {
     await e.idle();
     expect((await e.view(id)).quest!.state).toBe('done');
     expect((await e.view(id)).answers['И8']).toMatchObject({ verdict: 'yes', judge: { by: 'model' } });
+  });
+  it('опасное починили, а проверить всё нечем: задание закрыто с оговоркой, новый пробел — не закрыто', async () => {
+    for (const [gaps, state] of [[['requirements.txt: версии не закреплены: flask'], 'done'], [['requirements.txt: не видно, перечислены ли вложенные библиотеки'], 'failed']] as const) {
+      const d = repo({ ...APP, 'requirements.txt': 'flask\n' });
+      const first = await engine(fake(no));
+      const id = await first.api.addHero(draft(d));
+      await first.close();
+      const h = JSON.parse(readFileSync(join(first.dir, `heroes/${id}.json`), 'utf8')) as Hero;
+      h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Критические или высокие уязвимости в left 1.0.0', evidence: [], gaps: [...gaps], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById('Б2')!.version };
+      put(first.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+      const f = fake(no);
+      const e = await engine(f, first.dir);
+      await e.api.takeQuest(id, 'Б2');
+      await e.api.startQuest(id);
+      commit(d, { 'a.txt': '1' });
+      await e.api.refreshHeroes();
+      await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+      await e.idle();
+      // Второй раз ответ в карточке уже «неизвестно», а помнить надо то, с чем задание брали.
+      if (state === 'failed') { commit(d, { 'a.txt': '2' }); await e.api.refreshHeroes(); await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false); await e.idle(); expect((await e.view(id)).quest!.gaps).toEqual({ Б2: gaps }); }
+      const v = await e.view(id);
+      expect(v.quest).toMatchObject({ state, reason: expect.stringContaining('requirements.txt') as string });
+      expect(v.answers['Б2']!.verdict).toBe('unknown');
+      expect(f.asks).toEqual([]);
+    }
   });
   it('не доделали: уровень на месте, причина названа', async () => {
     const { e, id, d } = await ready(no);

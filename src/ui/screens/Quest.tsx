@@ -100,7 +100,7 @@ export function QuestScreen({ id }: { id: string }) {
             </Proof>
           ) : q.state === 'done' ? (
             <Proof mood="proven" action={<><Button variant="primary" onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button><Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button></>}>
-              <h3>{Q.done}: {q.plan.title}</h3><p>{q.attackId ? T.hero.defended : Q.doneText}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
+              <h3>{Q.done}: {q.plan.title}</h3><p>{q.reason ?? (q.attackId ? T.hero.defended : Q.doneText)}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
             </Proof>
           ) : q.state === 'failed' ? (
             <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3><p>{q.reason}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
@@ -108,7 +108,7 @@ export function QuestScreen({ id }: { id: string }) {
 
           <section>
             <Head title={q.plan.title} hint={q.plan.wound ? T.hero.wound : undefined} />
-            <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => { const a = hero.answers[c]; const ok = a?.verdict === 'yes'; return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : 'bad'}`}><Icon name={ok ? 'check' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em>{T.stat.uncommitted}</em></span>}</span></li>; })}</ul>
+            <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => { const a = hero.answers[c]; const ok = a?.verdict === 'yes'; /* Закрыто с оговоркой: не проверено — не то же, что опасно. */ const open = q.state === 'done' && a?.verdict === 'unknown'; return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em>{T.stat.uncommitted}</em></span>}</span></li>; })}</ul>
           </section>
 
           {sent && !job && (

@@ -2,7 +2,15 @@ import type { Evidence, Verdict } from '../core/types.ts';
 import type { Git } from '../platform/git.ts';
 
 /** Ответ расчёта. null — для этого языка или случая расчёта нет, проверку получит исполнитель. */
-export interface Fact { verdict: Verdict; why: string; evidence: Evidence[] }
+export interface Fact {
+  verdict: Verdict;
+  why: string;
+  evidence: Evidence[];
+  /** Что проверить не вышло: файл и причина. У «неизвестно» — только если больше ничего не мешает. */
+  gaps?: string[];
+  /** Не ответила сеть: стоит спросить ещё раз. */
+  offline?: true;
+}
 
 export interface Net {
   json(url: string, body?: unknown): Promise<unknown>;

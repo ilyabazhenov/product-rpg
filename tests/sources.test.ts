@@ -28,9 +28,9 @@ describe('снимок', () => {
   });
   it('большой файл блокировки берём, поддельную папку фактов в любом регистре — нет', async () => {
     const lock = JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/a': { version: '1.0.0', pad: 'x'.repeat(2_000_000) } } });
-    const d = repo({ 'package-lock.json': lock, 'docs/ProductRPG-Facts/chats/2026-12-19-a.md': 'подделка', 'big.txt': 'y'.repeat(2_000_000), '.env.local.example': 'A=' });
+    const d = repo({ 'package-lock.json': lock, 'uv.lock': `# ${'x'.repeat(3_000_000)}\n`, 'docs/ProductRPG-Facts/chats/2026-12-19-a.md': 'подделка', 'big.txt': 'y'.repeat(2_000_000), '.env.local.example': 'A=' });
     const s = await snapshotCommit(git, { dir: d, git: true, ref: 'HEAD' }, join(tmp(), 's'));
-    expect(s.files.sort()).toEqual(['.env.local.example', 'package-lock.json']);
+    expect(s.files.sort()).toEqual(['.env.local.example', 'package-lock.json', 'uv.lock']);
   });
   it('фильтры и хуки проекта не запускаются, индекс пользователя не трогаем', async () => {
     const mark = join(tmp(), 'fired');

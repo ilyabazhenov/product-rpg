@@ -126,6 +126,8 @@ async function handOver(c: Ctx, h: Hero, q: Quest): Promise<void> {
   q.text = marked(h, q.text);
   q.base = await remember(c, h);
   q.openedAt = new Date().toISOString();
+  // Запоминаем один раз: после неудачной проверки ответ уже другой.
+  q.gaps ??= Object.fromEntries(q.plan.checks.flatMap((id) => { const a = ofProgram(h.answers[id]); return a?.verdict === 'no' ? [[id, a.gaps ?? []]] : []; }));
   q.state = 'sent';
   delete q.reason;
   c.works.delete(h.id);
@@ -232,8 +234,12 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
     apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true });
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
-    const open = q.plan.checks.map((id) => ofProgram(h.answers[id])).filter((a) => a && a.verdict !== 'yes' && a.verdict !== 'na');
+    const rest = q.plan.checks.map((id) => ({ a: ofProgram(h.answers[id]), was: q.gaps?.[id] ?? (ofProgram(before[id])?.verdict === 'no' ? ofProgram(before[id])!.gaps : undefined) })).filter(({ a }) => a && a.verdict !== 'yes' && a.verdict !== 'na');
+    // Плохого больше нет, а непроверенным осталось то же, что и до задания: работа сделана, но уровня за это не даём.
+    const partly = rest.filter(({ a, was }) => a!.verdict === 'unknown' && was !== undefined && (a!.gaps?.length ?? 0) > 0 && a!.gaps!.every((f) => was.includes(f)));
+    const open = rest.filter((x) => !partly.includes(x)).map(({ a }) => a);
     q.state = open.length === 0 ? 'done' : 'failed';
+    if (open.length === 0 && partly.length > 0) q.reason = `Опасного больше нет, но уровень пока не вырос. ${partly.map(({ a }) => a!.why).join(' ')}`;
     if (open.length > 0) q.reason = open.map((a) => a!.why).join(' ');
     h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: [...stats], ...spent });
   } catch (e) {

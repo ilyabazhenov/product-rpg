@@ -39,6 +39,8 @@ export interface Quest {
   base: Record<string, { head: string | null; print: string | null }>;
   attackId?: string;
   lesson?: { teacher: string; check: string };
+  /** Чего не смогли проверить, когда задание взяли: проверка → файлы и причины. */
+  gaps?: Record<string, string[]>;
   /** Что не так после перепроверки. */
   reason?: string;
   /** Чем перепроверяли, если судья сменился. */

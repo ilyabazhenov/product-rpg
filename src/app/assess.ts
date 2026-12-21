@@ -90,7 +90,7 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
 }
 
 export function factAnswer(id: string, f: Fact): Answer {
-  return { id, verdict: f.verdict, why: f.why, evidence: f.evidence, judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById(id)!.version };
+  return { id, verdict: f.verdict, why: f.why, evidence: f.evidence, ...(f.gaps ? { gaps: f.gaps } : {}), judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById(id)!.version };
 }
 
 /**

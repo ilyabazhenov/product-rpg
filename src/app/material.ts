@@ -7,7 +7,7 @@ import { isOwnCode } from '../core/files.ts';
 import { QUEST_MARK } from '../core/quest.ts';
 import type { Evidence, Verdict } from '../core/types.ts';
 import { compute, type Fact, type Net } from '../facts/index.ts';
-import { prepare } from '../facts/prepared.ts';
+import { prepare, type Prepared } from '../facts/prepared.ts';
 import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 import { getJson, urlAnswers } from '../platform/net.ts';
@@ -72,6 +72,14 @@ const RANK: Record<Verdict, number> = { no: 0, unknown: 1, almost: 2, yes: 3, na
 const under = (sub: string, f: string): string => (sub ? `${sub}/${f}` : f);
 const moved = (sub: string, e: Evidence): Evidence => (e.file && sub ? { ...e, file: under(sub, e.file) } : e);
 
+/** Ответ по нескольким источникам: говорим обо всех, у кого он такой же, как у худшего. */
+function together(got: readonly { f: Fact; sub: string }[]): Fact {
+  const same = got.filter((g) => g.f.verdict === got[0]!.f.verdict);
+  const open = got.filter((g) => g.f.verdict === 'no' || g.f.verdict === 'unknown');
+  const gaps = open.length > 0 && open.every((g) => g.f.gaps) ? { gaps: open.flatMap((g) => g.f.gaps!.map((f) => under(g.sub, f))) } : {};
+  return { verdict: same[0]!.f.verdict, why: same.map((g) => `${g.sub}: ${g.f.why}`).join(' '), evidence: same.flatMap((g) => g.f.evidence.map((e) => moved(g.sub, e))), ...gaps, ...(same.some((g) => g.f.offline) ? { offline: true } : {}) };
+}
+
 /** Работа, которую проверяем вместо последнего коммита: рабочая папка, рабочая копия или ветка. */
 export interface WorkPlace { sourceId: string; path: string; ref?: string }
 
@@ -79,7 +87,7 @@ export interface WorkPlace { sourceId: string; path: string; ref?: string }
 export const workPlace = (dataDir: string, heroId: string, w: Work): WorkPlace =>
   (w.kind === 'branch' ? { sourceId: w.sourceId, path: repoDir(dataDir, heroId, w.sourceId), ref: `refs/heads/${w.path.split('#')[1]!}` } : { sourceId: w.sourceId, path: w.path });
 
-export interface MaterialOptions { net: boolean; work?: WorkPlace; notes?: Record<string, string>; signal?: AbortSignal; now?: number }
+export interface MaterialOptions { net: boolean; /** Только расчёт: чаты, выпуски и сборки исполнителю не готовим. */ bare?: boolean; work?: WorkPlace; notes?: Record<string, string>; signal?: AbortSignal; now?: number }
 
 const bareUrl = (u: string): string => u.trim().replace(/[).,;:!?\]}>'"`*_]+$/, '').replace(/\/$/, '');
 async function urlsIn(dir: string, files: readonly string[]): Promise<Set<string>> {
@@ -125,7 +133,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
     });
     const names: string[] = [];
     const fresh: Freshness = {};
-    const ready = await Promise.all(parts.map((p, i) => prepare(input(p), {
+    const ready: Prepared[] = o.bare ? [] : await Promise.all(parts.map((p, i) => prepare(input(p), {
       folder: p.source.kind === 'folder' ? p.source.path : null,
       github: i === 0 ? github : [],
       chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK } : null,
@@ -182,7 +190,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
           if (worst?.f.verdict !== 'no' && all.some((m, i) => main.includes(parts[i]!) && m.get(id) === null)) { out.set(id, null); continue; }
           // «Не подходит» от расчёта принимаем, только если оно есть в самой проверке.
           if (worst?.f.verdict === 'na' && !checkById(id)?.na) { out.set(id, { ...worst.f, verdict: 'unknown' }); continue; }
-          out.set(id, worst ? { ...worst.f, evidence: worst.f.evidence.map((e) => moved(worst.sub, e)) } : null);
+          out.set(id, !worst ? null : id === 'Б2' && got.length > 1 ? together(got) : { ...worst.f, evidence: worst.f.evidence.map((e) => moved(worst.sub, e)) });
         }
         return out;
       },

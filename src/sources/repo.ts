@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FACTS_DIR } from '../core/evidence.ts';
+import { isLockFile, LOCK_LIMIT } from '../core/locks.ts';
 import { cloneDir, exists, removeDir, walk } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 
@@ -13,9 +14,6 @@ const SECRET = /(^|\/)(\.env(?![^/]*\.(example|sample|template|dist)$)(\.[^/]*)?
 const HEAVY = /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|mp[34]|m4a|wav|flac|ogg|mov|avi|mkv|webm|zip|gz|tgz|bz2|xz|7z|rar|dmg|pkg|exe|msi|deb|rpm|jar|war|so|dylib|dll|a|o|node|onnx|gguf|bin|safetensors|mlmodelc?|woff2?|ttf|otf|eot|pdf|pptx?|docx?|xlsx?|key|sqlite3?|db|parquet)$/i;
 const SKIP_DIR = /^(node_modules|\.git|\.build|build|dist|out|release|DerivedData|Pods|\.venv|venv|target|\.next|coverage|__pycache__)$/;
 const BIG = 1_500_000;
-/** Без файла блокировки не узнать точных версий: его берём и большим. */
-const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|Package\.resolved)$/;
-const BIG_LOCK = 30_000_000;
 
 export const isSecretFile = (f: string): boolean => SECRET.test(f);
 export const isHeavyFile = (f: string): boolean => HEAVY.test(f);
@@ -56,7 +54,7 @@ async function tree(git: Git, r: Repo): Promise<Entry[]> {
 
 /** Папка с именем наших фактов в проекте — подделка: в снимок не берём на любой глубине. Диск Mac не различает регистр. */
 const safePath = (p: string): boolean => !p.startsWith('/') && !p.split('/').some((x) => x === '..' || x.toLowerCase() === FACTS_DIR);
-const wanted = (e: Entry): boolean => e.mode.startsWith('100') && safePath(e.path) && !isSecretFile(e.path) && !isHeavyFile(e.path) && e.size <= (LOCK.test(e.path) ? BIG_LOCK : BIG);
+const wanted = (e: Entry): boolean => e.mode.startsWith('100') && safePath(e.path) && !isSecretFile(e.path) && !isHeavyFile(e.path) && e.size <= (isLockFile(e.path) ? LOCK_LIMIT : BIG);
 
 /** Снимок коммита: файлы из истории, а не из рабочей папки. Ничего из проекта не запускается. */
 export async function snapshotCommit(git: Git, r: Repo, dest: string): Promise<Snapshot> {

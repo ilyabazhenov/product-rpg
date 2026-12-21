@@ -6,7 +6,7 @@ import { isStale } from '../core/change.ts';
 import { checkById } from '../core/checks.ts';
 import { heroLevel } from '../core/levels.ts';
 import { quests } from '../core/quest.ts';
-import { isApi, STATS, type RunnerId, type Verdict } from '../core/types.ts';
+import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { removeDir } from '../platform/files.ts';
 import { createGit } from '../platform/git.ts';
@@ -25,6 +25,7 @@ import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, lessonsOf, noLessons, openAttack, start, take, takeAttack, takeLesson } from './tasks.ts';
+import { createRefresher, OUTDATED } from './refresh.ts';
 import { look } from './watch.ts';
 import { preview } from './where.ts';
 
@@ -52,8 +53,16 @@ function renew(h: Hero): void {
     // В прежних файлах под оспоренным ответом лежал неполный ответ программы.
     if (a.before && !Array.isArray(a.before.evidence)) a.before = { ...a.before, id, why: a.before.why ?? '', evidence: [], judge: a.before.judge ?? { by: 'program' }, at: a.before.at ?? a.at, checkVersion: a.checkVersion };
     if (!now) delete h.answers[id];
-    else if (a.checkVersion !== now.version) h.answers[id] = { id, verdict: 'unknown', why: 'Условия этой проверки изменились: нужна новая оценка', evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: now.version };
+    else h.answers[id] = current(a, now.version);
   }
+}
+
+/** Ответ по прежним условиям проверки устарел. */
+function current(a: Answer, version: number): Answer {
+  if (a.checkVersion === version) return a;
+  const stale: Answer = { id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version };
+  // Слово пользователя остаётся за ним: устарел только ответ программы под ним.
+  return a.judge.by === 'user' ? { ...a, checkVersion: version, before: stale } : stale;
 }
 
 const VERDICTS: readonly Verdict[] = ['yes', 'almost', 'no', 'unknown', 'na'];
@@ -126,10 +135,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     c.changed();
   }
 
+  const refresher = createRefresher(c);
   let looking: Promise<void> | null = null;
   const refreshHeroes = (): Promise<void> => (looking ??= (async () => {
     for (const h of [...c.heroes.values()]) if (!busy(c, h.id)) await look(c, h);
     c.changed();
+    void refresher.run();
   })().finally(() => { looking = null; }));
 
   async function findLeftovers(): Promise<void> {
@@ -289,8 +300,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       for (const j of c.jobs.values()) j.stop.abort();
       apis.cancel();
       closed = true;
+      const quiet = refresher.stop();
       killAll();
-      await Promise.race([idle(), new Promise((r) => setTimeout(r, 3_000))]);
+      await Promise.race([Promise.all([idle(), quiet]), new Promise((r) => setTimeout(r, 3_000))]);
       await store.flush();
     },
   };

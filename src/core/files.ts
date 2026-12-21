@@ -1,5 +1,5 @@
 /** Что в проекте своё: код, тесты, чужое и сгенерированное. Только по имени файла. */
-const CODE = /\.(tsx?|jsx?|mjs|cjs|mts|cts|swift|mm?|h|hpp|cc|cpp|c|kt|java|go|rs|py|rb|php|cs|vue|svelte|dart)$/i;
+const CODE = /\.(tsx?|jsx?|mjs|cjs|mts|cts|swift|mm?|h|hpp|cc|cpp|c|kt|java|go|rs|py|rb|php|cs|vue|svelte|dart|exs?|scala)$/i;
 const TEST = /(^|\/)(tests?|__tests__|specs?|e2e|[\w.-]*tests|fixtures?|__mocks__|testing)\/|[._-](test|spec|e2e|bench)\.[a-z]+$|Tests?\.swift$|_test\.go$|(^|\/)test_[^/]+\.py$/i;
 const MADE = /(^|\/)(vendor|third_party|node_modules|generated|dist|build|docs?|examples?|bench|scripts?|Pods|\.build|mockups?|prototypes?)\/|\.(min|d|generated|gen|pb)\.[a-z]+$/i;
 
