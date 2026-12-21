@@ -175,7 +175,7 @@
 .ask-step { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; width: 100%; font-weight: 600; }
 .ask-said.is-proof { color: #1f6f38; }
 .ask-said.is-wound { color: var(--red); }
-.pips { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; width: 100%; }
+.pips { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; width: 100%; }
 .pips i { height: 10px; border-radius: 4px; background: #dddbd5; }
 .pips .is-now { box-shadow: inset 0 0 0 2px var(--ink); }
 .pips .p-proof { background: var(--ink); }

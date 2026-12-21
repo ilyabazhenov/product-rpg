@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Bridge } from '../contract/api.ts';
-import type { AppState } from '../contract/state.ts';
+import type { AppState, UpdateView } from '../contract/state.ts';
 
 const bridge: Bridge = {
   async call(method, ...args) {
@@ -19,5 +19,19 @@ const bridge: Bridge = {
   reveal: (path) => ipcRenderer.invoke('prpg:reveal', path) as Promise<void>,
   copy: (text) => ipcRenderer.invoke('prpg:copy', text) as Promise<void>,
   restart: () => ipcRenderer.invoke('prpg:restart') as Promise<void>,
+  update: () => ipcRenderer.invoke('prpg:update') as Promise<UpdateView>,
+  checkUpdate: () => ipcRenderer.invoke('prpg:checkUpdate') as Promise<void>,
+  downloadUpdate: () => ipcRenderer.invoke('prpg:downloadUpdate') as Promise<void>,
+  installUpdate: () => ipcRenderer.invoke('prpg:installUpdate') as Promise<void>,
+  onUpdate(listener) {
+    const f = (_e: IpcRendererEvent, v: UpdateView): void => listener(v);
+    ipcRenderer.on('prpg:update', f);
+    return () => { ipcRenderer.removeListener('prpg:update', f); };
+  },
+  onShowUpdate(listener) {
+    const f = (): void => listener();
+    ipcRenderer.on('prpg:showUpdate', f);
+    return () => { ipcRenderer.removeListener('prpg:showUpdate', f); };
+  },
 };
 contextBridge.exposeInMainWorld('prpg', bridge);

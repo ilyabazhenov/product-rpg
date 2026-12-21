@@ -1,11 +1,14 @@
-import { useState } from 'react';
-import type { RunnerView } from '../../contract/state.ts';
+import { useState, type ReactNode } from 'react';
+import type { AppState, RunnerView, UpdateView } from '../../contract/state.ts';
 import { isApi } from '../../core/types.ts';
-import { useApp } from '../app.ts';
+import { useApp, type Place } from '../app.ts';
+import { aboutNote, dataNote, runnersNote, type PartNote } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
+import { Icon, type IconName } from '../kit/Icon.tsx';
 import { ApiForm, KeyForm } from '../parts/ApiForm.tsx';
-import { Check, Head, TopBar } from '../parts/common.tsx';
+import { Head, SwitchRow, TopBar } from '../parts/common.tsx';
 import { stateText } from '../parts/RunnerPicker.tsx';
+import { UpdateRow } from '../parts/Update.tsx';
 import { T } from '../texts.ts';
 import { Lockup } from './Welcome.tsx';
 
@@ -26,7 +29,7 @@ function RunnerRow({ r }: { r: RunnerView }) {
     else { setBusy(false); setMode(null); }
   };
   return (
-    <div className="pr-source">
+    <div className={`pr-source ${isApi(id) ? '' : 'is-middle'}`}>
       <div className="pr-source-main"><b>{r.name}</b>
         <small>{[r.version ? S.version(r.version) : null, api ? `${api.model}, ${URL.canParse(api.url) ? new URL(api.url).host : api.url}` : null, r.note].filter(Boolean).join('. ')}</small>
         {isApi(id) && (mode === 'key' ? <KeyForm id={id} name={r.name} onClose={() => setMode(null)} />
@@ -38,25 +41,90 @@ function RunnerRow({ r }: { r: RunnerView }) {
   );
 }
 
-export function SettingsScreen() {
-  const { state, go, ask, toast } = useApp();
-  const [busy, setBusy] = useState(false);
+type Part = NonNullable<Extract<Place, { at: 'settings' }>['part']> | 'runners';
+const PARTS: readonly { id: Part; icon: IconName; note: (s: AppState, u: UpdateView | null) => PartNote | null }[] = [
+  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
+];
+
+function Runners({ again }: { again: ReactNode }) {
+  const { state, toast } = useApp();
   const [adding, setAdding] = useState(false);
-  const refresh = (): void => { setBusy(true); void ask('refreshRunners').finally(() => setBusy(false)); };
+  const none = state.runners.length === 0;
+  const looking = none && state.runnersAt === null;
+  return (
+    <section>
+      <Head title={S.runners} hint={again} />
+      {looking ? <p className="pr-muted" role="status"><span className="hx-spin" /> {T.run.looking}</p>
+        : none ? <p className="pr-muted">{S.note.empty}</p>
+        : <div className="pr-box">{state.runners.map((r) => <RunnerRow key={r.id} r={r} />)}</div>}
+      {adding ? <ApiForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); toast({ text: P.connected, tone: 'success' }); }} />
+        : !looking && <Button className="pr-api-add" size="sm" icon="plus" onClick={() => setAdding(true)}>{P.add}</Button>}
+      {state.ignoredKeys.length > 0 && <p className="pr-set-keys"><small>{S.keys(state.ignoredKeys.join(', '))}</small></p>}
+    </section>
+  );
+}
+
+function Data({ again }: { again: ReactNode }) {
+  const { state, ask } = useApp();
   const gh = state.github;
+  const tone = gh.state === 'ready' ? 'is-ok' : gh.state === 'unknown' ? '' : 'is-bad';
   return (
     <>
-      <TopBar title={S.title} onBack={() => go({ at: 'armory' })} />
-      <main className="pr-page">
-        <section><Head title={S.runners} hint={<Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={refresh}>{S.refresh}</Button>} />
-          {state.runners.length === 0 && <p className="pr-muted" role="status"><span className="hx-spin" /> {T.run.looking}</p>}
-          <div className="pr-box">{state.runners.map((r) => <RunnerRow key={r.id} r={r} />)}</div>
-          {adding ? <ApiForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); toast({ text: P.connected, tone: 'success' }); }} />
-            : state.runners.length > 0 && <Button className="pr-api-add" size="sm" icon="plus" onClick={() => setAdding(true)}>{P.add}</Button>}
-          {state.ignoredKeys.length > 0 && <p className="pr-muted">{S.keys(state.ignoredKeys.join(', '))}</p>}</section>
-        <section><Head title={S.github} /><p>{gh.state === 'ready' && gh.login ? S.githubReady(gh.login) : gh.note ?? T.run.looking}</p><p className="pr-muted">{S.githubText}</p></section>
-        <section><Head title={S.net} /><Check checked={state.settings.net} onChange={(net) => void ask('saveSettings', { net })} hint={T.welcome.netHint}>{T.welcome.net}</Check></section>
-        <section className="pr-about"><Head title={S.about} /><Lockup /><p>{T.motto}</p><p className="pr-muted">{S.data}</p></section>
+      <section>
+        <Head title={S.facts} hint={again} />
+        <div className="pr-box">
+          <div className="pr-source is-middle">
+            <div className="pr-source-main"><b>{S.github}</b><small>{gh.state === 'ready' && gh.login ? `${S.githubReady(gh.login)}. ` : gh.note ? `${gh.note}. ` : ''}{S.githubText}</small></div>
+            <span className={`pr-runner-state ${tone}`}>{S.githubStates[gh.state]}</span>
+          </div>
+          <SwitchRow checked={state.settings.net} onChange={(net) => void ask('saveSettings', { net })} title={T.welcome.net} hint={T.welcome.netHint} />
+        </div>
+      </section>
+      <section><Head title={S.stored} /><p className="pr-muted">{S.storedText}</p></section>
+    </>
+  );
+}
+
+function About() {
+  const { state, update, ask } = useApp();
+  return (
+    <>
+      <div><Lockup /><p>{T.motto}</p></div>
+      {update && (
+        <section>
+          <Head title={T.updates.title} />
+          <UpdateRow view={update} jobs={state.jobs}>
+            {update.phase !== 'source' && <SwitchRow checked={state.settings.updates} onChange={(updates) => void ask('saveSettings', { updates })} title={T.updates.auto} hint={T.updates.autoHint} />}
+          </UpdateRow>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function SettingsScreen({ place }: { place: Extract<Place, { at: 'settings' }> }) {
+  const { state, update, go, ask } = useApp();
+  const [busy, setBusy] = useState(false);
+  const part: Part = place.part ?? 'runners';
+  // Одна проверка и для исполнителей, и для GitHub: кнопка нужна в обоих разделах.
+  const again = <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={() => { setBusy(true); void ask('refreshRunners').finally(() => setBusy(false)); }}>{S.refresh}</Button>;
+  return (
+    <>
+      <TopBar title={S.title} under="armory" />
+      <main className="pr-set">
+        <nav className="pr-set-nav" aria-label={S.parts}>
+          {PARTS.map(({ id, icon, note }) => {
+            const n = note(state, update);
+            return (
+              <button key={id} type="button" className={`pr-item ${id === part ? 'is-on' : ''}`} aria-current={id === part ? 'page' : undefined} onClick={() => { if (id !== part) go(id === 'runners' ? { at: 'settings' } : { at: 'settings', part: id }); }}>
+                <Icon name={icon} size={16} />
+                <span className="pr-item-main"><b>{S[id]}</b>{n && <small className={n.tone ? `is-${n.tone}` : undefined}>{n.text}</small>}</span>
+              </button>
+            );
+          })}
+        </nav>
+        {/* Другой раздел начинается сверху и без чужих открытых форм. */}
+        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'data' ? <Data again={again} /> : <About />}</div>
       </main>
     </>
   );

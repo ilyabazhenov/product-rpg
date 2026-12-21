@@ -102,25 +102,3 @@ export async function fixesWithTests(x: FactInput): Promise<Fact | null> {
     evidence: fixes.slice(0, 6).map((c) => committed(c.hash.slice(0, 10), `${c.files.some(isTest) ? 'с тестом' : 'без теста'}: ${c.subject.slice(0, 100)}`)),
   };
 }
-
-/** Пары частей, которые импортируют друг друга: подсказка для А3. Только TypeScript и JavaScript. */
-export function cycles(code: Code): string[] {
-  const has = new Set(code.files.keys());
-  const links = new Map<string, number>();
-  for (const [f, l] of code.files) {
-    if (!/\.[cm]?[jt]sx?$/.test(f)) continue;
-    for (const m of l.join('\n').matchAll(/(?:import|export)\s+(type\s+)?(?:[^;'"]*?from\s*)?['"](\.[^'"]+)['"]/g)) {
-      if (m[1]) continue;
-      const to = join(f, '..', m[2]!).replace(/\.[cm]?[jt]sx?$/, '');
-      const hit = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js'].map((e) => to + e).find((p) => has.has(p));
-      if (!hit || partOf(hit) === partOf(f)) continue;
-      const k = `${partOf(f)} → ${partOf(hit)}`;
-      links.set(k, (links.get(k) ?? 0) + 1);
-    }
-  }
-  return [...links].flatMap(([k, n]) => {
-    const [a, b] = k.split(' → ') as [string, string];
-    const back = links.get(`${b} → ${a}`);
-    return back && a < b ? [`${a} ⇄ ${b}: ${n} и ${back} импортов`] : [];
-  });
-}

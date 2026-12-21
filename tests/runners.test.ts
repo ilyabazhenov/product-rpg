@@ -33,8 +33,18 @@ describe('Claude Code', () => {
     await expect(old.ask(ask)).rejects.toMatchObject({ kind: 'old' });
   });
   it('разбирает ответ, точную модель и расход', async () => {
-    const r = await claude(`cat >/dev/null; echo '{"type":"system","model":"claude-opus-5-5"}'; echo '{"type":"result","is_error":false,"structured_output":{"a":1},"total_cost_usd":0.5,"usage":{"input_tokens":3,"cache_read_input_tokens":4,"output_tokens":5},"modelUsage":{"claude-haiku-5-5":{"outputTokens":1},"claude-opus-5-5":{"outputTokens":9}}}'`).ask(ask);
-    expect(r).toMatchObject({ json: { a: 1 }, model: 'claude-opus-5-5', usage: { input: 7, output: 5, usd: 0.5 } });
+    const r = await claude(`cat >/dev/null; echo '{"type":"system","model":"claude-opus-5-5"}'; echo '{"type":"result","is_error":false,"num_turns":6,"structured_output":{"a":1},"total_cost_usd":0.5,"usage":{"input_tokens":3,"cache_read_input_tokens":4,"output_tokens":5},"modelUsage":{"claude-haiku-5-5":{"outputTokens":1},"claude-opus-5-5":{"outputTokens":9}}}'`).ask(ask);
+    expect(r).toMatchObject({ json: { a: 1 }, model: 'claude-opus-5-5', usage: { input: 7, output: 5, usd: 0.5, turns: 6, cached: 4 } });
+  });
+  it('расход прерванного запуска — по сообщениям, а с итогом — по итогу', async () => {
+    const said = (id: string, input: number): string => `echo '${JSON.stringify({ type: 'assistant', message: { id, content: [], usage: { input_tokens: input, cache_read_input_tokens: 100, output_tokens: 2 } } })}'`;
+    // Одно сообщение приходит двумя событиями: считаем его один раз.
+    const lines = `cat >/dev/null; ${said('m1', 5)}; ${said('m1', 5)}; ${said('m2', 7)}`;
+    await expect(claude(`${lines}; sleep 60`).ask({ ...ask, timeoutMs: 1500 })).rejects.toMatchObject({ kind: 'timeout', usage: { input: 212, output: 4, usd: null, turns: 2, cached: 200 } });
+    await expect(claude(`${lines}; echo '{"type":"result","is_error":true,"result":"boom","num_turns":3,"total_cost_usd":0.2,"usage":{"input_tokens":20,"output_tokens":9}}'`).ask(ask)).rejects.toMatchObject({ usage: { input: 20, output: 9, usd: 0.2, turns: 2, cached: null } });
+    await expect(claude('sleep 60').ask({ ...ask, timeoutMs: 1500 })).rejects.toMatchObject({ kind: 'timeout', usage: null });
+    // Нет входа: сообщение есть, но без единого токена.
+    await expect(claude(`cat >/dev/null; ${said('m1', 5).replace(/:(5|100|2)\b/g, ':0')}; echo '{"type":"result","is_error":true,"result":"Not logged in","num_turns":1,"usage":{"input_tokens":-3,"output_tokens":1e999}}'`).ask(ask)).rejects.toMatchObject({ kind: 'login', usage: null });
   });
   it('лимит узнаётся вместе со временем', async () => {
     const c = claude(`echo '{"type":"result","is_error":true,"result":"You have hit your limit · resets 3pm (Europe/Moscow)"}'; exit 1`);
@@ -66,15 +76,15 @@ describe('Codex', () => {
   it('ход работы — словами: ни выражений, ни команд, ни служебных путей', async () => {
     const steps: string[] = [];
     const onStep = (x: string): void => void steps.push(x);
-    const use = (input: object): string => `echo '${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'X', input }] } })}'`;
-    await claude(`cat >/dev/null; ${use({ file_path: join(ask.dir, 'src/a.ts') })}; ${use({ pattern: 'a|b[0-9]+' })}; echo '{"type":"result","is_error":false,"structured_output":{"a":1}}'`).ask({ ...ask, onStep });
-    await codex(`cat >/dev/null; echo '{"type":"item.started","item":{"type":"command_execution","command":"rg -n foo"}}'; echo '{"type":"item.completed","item":{"type":"agent_message","text":"{}"}}'; echo '{"type":"turn.completed","usage":{}}'`).ask({ ...ask, model: 'm1', onStep });
+    const use = (input: object, name = 'Grep'): string => `echo '${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } })}'`;
+    await claude(`cat >/dev/null; ${use({ file_path: join(ask.dir, 'src/a.ts') })}; ${use({ pattern: 'a|b[0-9]+' })}; ${use({ pattern: '**/*.ts' }, 'Glob')}; echo '{"type":"result","is_error":false,"structured_output":{"a":1}}'`).ask({ ...ask, onStep });
+    await codex(`cat >/dev/null; echo '{"type":"item.started","item":{"type":"command_execution","command":"rg -n foo"}}'; echo '{"type":"item.completed","item":{"type":"command_execution","command":"rg -n foo"}}'; echo '{"type":"item.completed","item":{"type":"agent_message","text":"{}"}}'; echo '{"type":"turn.completed","usage":{}}'`).ask({ ...ask, model: 'm1', onStep });
     expect(steps).toEqual(['src/a.ts', 'ищет по коду', 'ищет по коду']);
   });
   it('нет входа', async () => expect((await codex('true', 'Not logged in').status()).state).toBe('login'));
   it('разбирает ответ', async () => {
-    const r = await codex(`cat >/dev/null; echo '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"a\\":1}"}}'; echo '{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":4}}'`).ask({ ...ask, model: 'm1' });
-    expect(r).toMatchObject({ json: { a: 1 }, model: 'm1', usage: { input: 3, output: 4 } });
+    const r = await codex(`cat >/dev/null; echo '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"a\\":1}"}}'; echo '{"type":"turn.completed","usage":{"input_tokens":3,"cached_input_tokens":2,"output_tokens":4}}'`).ask({ ...ask, model: 'm1' });
+    expect(r).toMatchObject({ json: { a: 1 }, model: 'm1', usage: { input: 3, output: 4, turns: null, cached: 2 } });
   });
   it('настоящая ошибка лимита даёт время и состояние', async () => {
     const c = codex(`echo '{"type":"turn.failed","error":{"message":"You have hit your usage limit. Visit the page or try again at Dec 29th, 2026 8:08 PM."}}'`);

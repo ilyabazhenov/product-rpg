@@ -6,6 +6,7 @@ import light from '../brand/lockup-light.svg';
 import { Button } from '../kit/Button.tsx';
 import { Check } from '../parts/common.tsx';
 import { firstEffort, RunnerPicker } from '../parts/RunnerPicker.tsx';
+import { UpdateRow } from '../parts/Update.tsx';
 import { T } from '../texts.ts';
 
 const W = T.welcome;
@@ -14,8 +15,9 @@ export const Lockup = () => (
   <span className="pr-lockup"><img className="is-light" src={light} alt={T.app} height={40} /><img className="is-dark" src={dark} alt={T.app} height={40} /></span>
 );
 
-export function Welcome() {
-  const { state, ask } = useApp();
+/** `showUpdate` — обновление попросили из меню: настроек до первого входа ещё нет. */
+export function Welcome({ showUpdate }: { showUpdate: boolean }) {
+  const { state, update, ask } = useApp();
   const [by, setBy] = useState<ReturnType<typeof firstEffort> | null>(null);
   const [net, setNet] = useState(state.settings.net);
   const now = by ?? firstEffort(state);
@@ -24,6 +26,7 @@ export function Welcome() {
     <main className="pr-welcome">
       <aside><Lockup /><img src={face} alt={T.proof.name} width={220} height={220} /><h1>{W.title}</h1><p>{W.text}</p><small>{T.motto}</small></aside>
       <section className="pr-form">
+        {showUpdate && update && <UpdateRow view={update} />}
         <p className="pr-muted">{W.reads}</p>
         <RunnerPicker key={state.runners.length} value={now} onChange={setBy} />
         <Check checked={net} onChange={setNet} hint={W.netHint}>{W.net}</Check>

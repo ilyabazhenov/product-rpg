@@ -2,16 +2,17 @@ import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import type { ApiLink, Hero, Settings } from '../contract/state.ts';
+import { savedUsage } from '../core/usage.ts';
 
 export const FORMAT = 1;
 const ID = /^[a-z0-9-]{8,40}$/;
 
-const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'scenes' | 'quest' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'left'> = {
-  about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, left: null,
+const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'scenes' | 'quest' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
+  about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
-const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, apis: [] };
+const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, apis: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -23,7 +24,7 @@ function readHero(v: unknown, id: string): Hero | null {
   if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${String(v.name)} сохранён более новой версией ProductRPG`);
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string') return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
-  return { ...structuredClone(EMPTY), ...(v as unknown as Hero) };
+  return { ...structuredClone(EMPTY), ...(v as unknown as Hero), usage: savedUsage(v.usage) };
 }
 
 /** Единственный, кто пишет данные героев. Записи одного файла идут друг за другом. */
@@ -98,6 +99,15 @@ export class Store {
 
   saveSettings(s: Settings): Promise<void> {
     return this.inLine(() => writeSafely(join(this.dir, 'settings.json'), JSON.stringify(s, null, 1)));
+  }
+
+  /** Поменять и записать одним делом: не записалось — не действует. Иначе на экране «выключено», а программа уже ходит в сеть. */
+  changeSettings(s: Settings, change: Partial<Settings>): Promise<void> {
+    return this.inLine(async () => {
+      const before = Object.fromEntries((Object.keys(change) as (keyof Settings)[]).map((k) => [k, s[k]]));
+      Object.assign(s, change);
+      try { await writeSafely(join(this.dir, 'settings.json'), JSON.stringify(s, null, 1)); } catch (e) { Object.assign(s, before); throw e; }
+    });
   }
 
   /** Дождаться записей перед выходом. */

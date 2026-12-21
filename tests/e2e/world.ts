@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
@@ -10,9 +10,20 @@ import { commit, g, program, put } from '../helpers.ts';
 
 export interface World { root: string; data: string; bin: string; config: string; projects: string }
 
+/** Папка этого прогона, одна на все файлы тестов: рядом могут идти чужие, общие данные и общая сборка роняли бы друг друга. */
+const RUN = resolve('.e2e', `run-${process.env.PRPG_RUN ?? process.pid}`);
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+for (const d of existsSync('.e2e') ? readdirSync('.e2e') : []) { const pid = /^run-(\d+)$/.exec(d)?.[1]; if (pid && (Number(pid) === process.pid || !alive(Number(pid)))) rmSync(resolve('.e2e', d), { recursive: true, force: true }); }
+/** Своя копия сборки: `dist` могут пересобрать посреди прогона. */
+function build(): string {
+  const to = join(RUN, 'app');
+  if (!existsSync(to)) { cpSync('dist', join(to, 'dist'), { recursive: true }); copyFileSync('package.json', join(to, 'package.json')); }
+  return to;
+}
+
 /** Отдельный мир: свои данные, свои программы, свой список проектов. Лежит в проекте: временные папки приложение продуктами не считает. */
 export function world(name: string): World {
-  const root = resolve('.e2e', name);
+  const root = join(RUN, name);
   rmSync(root, { recursive: true, force: true });
   const w: World = { root, data: join(root, 'data'), bin: join(root, 'bin'), config: join(root, 'claude'), projects: join(root, 'projects') };
   for (const d of Object.values(w)) mkdirSync(d, { recursive: true });
@@ -37,7 +48,7 @@ export function project(w: World, name: string, files: Record<string, string>, o
 
 export const hero = (id: string, more: Partial<Hero>): Hero => ({
   version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', beast: 'owl', hue: 'violet', sources: [], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: null,
-  assessedHeads: {}, runs: [], changes: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, left: null, ...more,
+  assessedHeads: {}, runs: [], changes: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
 });
 export function seed(w: World, heroes: Hero[], settings: object = { welcomed: true, net: false, last: { runner: 'claude', model: 'opus', effort: 'medium' } }): void {
   for (const h of heroes) put(w.data, { [`heroes/${h.id}.json`]: JSON.stringify(h) });
@@ -53,7 +64,7 @@ export function sample(key: 'c' | 'a' | 'd' | 'b'): Record<string, Answer> {
     const c = checksFor('app').find((x) => x.id === id)!;
     const verdict = RU[v]!;
     return [id, {
-      id, verdict, why: verdict === 'yes' ? 'Выполнено: нашли в коде и в истории.' : verdict === 'unknown' ? 'Записи о живой проверке не нашлось.' : `${c.todo}: сейчас этого нет.`, at, checkVersion: 1, judge: { by: 'model', runner: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
+      id, verdict, why: verdict === 'yes' ? 'Выполнено: нашли в коде и в истории.' : verdict === 'unknown' ? 'Записи о живой проверке не нашлось.' : `${c.todo}: сейчас этого нет.`, at, checkVersion: c.version, judge: { by: 'model', runner: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
       evidence: verdict === 'unknown' ? [] : [{ kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum = (a: number, b: number): number => a + b;', status: 'verified' }],
     }];
   }));
@@ -61,10 +72,10 @@ export function sample(key: 'c' | 'a' | 'd' | 'b'): Record<string, Answer> {
 export const levelOf = (h: Hero, stat: Stat): number | null => heroLevel(h.answers).stats[stat].level;
 
 export interface Running { app: ElectronApplication; page: Page; opened: () => Promise<string[]>; close: () => Promise<void> }
-export async function launch(w: World, o: { width?: number; height?: number; scheme?: 'light' | 'dark'; pick?: string } = {}): Promise<Running> {
+export async function launch(w: World, o: { width?: number; height?: number; scheme?: 'light' | 'dark'; pick?: string; env?: Record<string, string> } = {}): Promise<Running> {
   const app = await _electron.launch({
-    executablePath: createRequire(import.meta.url)('electron') as unknown as string, args: ['.'],
-    env: { ...process.env as Record<string, string>, PRPG_DATA_DIR: w.data, PRPG_FAKE_BIN: w.bin, PRPG_HIDDEN: '1', CLAUDE_CONFIG_DIR: w.config },
+    executablePath: createRequire(import.meta.url)('electron') as unknown as string, args: [build()],
+    env: { ...process.env as Record<string, string>, PRPG_DATA_DIR: w.data, PRPG_FAKE_BIN: w.bin, PRPG_HIDDEN: '1', CLAUDE_CONFIG_DIR: w.config, ...o.env },
   });
   const page = await app.firstWindow();
   await page.emulateMedia({ colorScheme: o.scheme ?? 'light' });
@@ -81,4 +92,13 @@ export async function launch(w: World, o: { width?: number; height?: number; sch
   }, o);
   await page.waitForSelector('main h1, .pr-top, main h2');
   return { app, page, opened: () => app.evaluate(() => (globalThis as { opened?: string[] }).opened ?? []), close: () => app.close() };
+}
+
+/** Что было на экране, когда тест упал: снимок и текст в `.e2e/failed`. */
+export async function failed(r: Running, name: string): Promise<void> {
+  const to = join(resolve('.e2e', 'failed'), name.replace(/[^\p{L}\d]+/gu, '-').slice(0, 60));
+  mkdirSync(to, { recursive: true });
+  await r.page.screenshot({ path: join(to, 'screen.png'), timeout: 5_000 }).catch(() => undefined);
+  const seen = await Promise.race([r.page.evaluate(async () => ({ text: document.body.innerText, state: await window.prpg.call('state') })).catch(String), new Promise((ok) => setTimeout(ok, 5_000, 'окно не ответило'))]);
+  writeFileSync(join(to, 'seen.json'), JSON.stringify(seen, null, 2));
 }

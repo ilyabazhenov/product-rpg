@@ -1,4 +1,5 @@
-import type { Effort, HeroView, Job, RunnerView } from '../contract/state.ts';
+import type { AppState, Effort, HeroView, Job, RunnerView, UpdateView } from '../contract/state.ts';
+import type { StatLevel } from '../core/levels.ts';
 import type { Answer, Judge } from '../core/types.ts';
 import { T } from './texts.ts';
 
@@ -19,6 +20,7 @@ export function day(iso: string, now = Date.now()): string {
   return t.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(t.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) }).replace(' г.', '');
 }
 /** Когда вернётся лимит: «29 декабря, 20:08». */
+export const time = (iso: string): string => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 export const moment = (iso: string): string => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? iso : `${t.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${t.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; };
 
 export function duration(ms: number): string {
@@ -43,7 +45,16 @@ export const fullModel = (id: string): string => {
   return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : id;
 };
 
-export const judgeName = (j: Judge): string => (j.by === 'program' ? T.judge.program : j.by === 'trial' ? T.judge.trial : j.by === 'user' ? T.judge.user : fullModel(j.model));
+export const judgeName = (j: Judge): string => (j.by === 'program' ? T.judge.program : j.by === 'trial' ? T.judge.trial : j.by === 'user' ? T.judge.user : j.by === 'owner' ? T.judge.owner : fullModel(j.model));
+
+/** «20 декабря»: день из поля даты, без «сегодня» и «вчера». */
+export const calendar = (date: string): string => new Date(`${date}T12:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+
+/** День по часам пользователя, ГГГГ-ММ-ДД: так его понимает поле даты. */
+export const isoDay = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** Уровень характеристики знаком: «?» — ещё не оценивали, «–» — не подходит. */
+export const levelText = (l: Pick<StatLevel, 'level' | 'na'>): string => (l.na ? '–' : String(l.level ?? '?'));
 
 export const jobOf = (jobs: readonly Job[], id: string): Job | undefined => jobs.find((j) => j.heroId === id);
 
@@ -54,5 +65,53 @@ export function estimate(hero: HeroView, stats: number): number {
   return one * stats;
 }
 
+/** Записи до появления `asked` полны, если в них девять характеристик: столько их тогда оценивал исполнитель. */
+const OLD_FULL = 9;
+
+export interface Usual { from: number; to: number; runs: number }
+/** Сколько минут шли такие же оценки у всех героев: тот же исполнитель, модель, усилие и число характеристик. Брошенные и со сбоем не в счёт. */
+export function usual(heroes: readonly HeroView[], by: Effort, stats: number): Usual | null {
+  const same = heroes.flatMap((h) => h.runs).filter((r) => r.reason === 'assess' && r.stats.length === stats && (r.asked ?? OLD_FULL) === stats
+    && r.by?.runner === by.runner && r.by.model === by.model && r.by.effort === by.effort);
+  const last = same.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5).map((r) => Math.max(1, Math.round(r.ms / 60_000)));
+  return last.length ? { from: Math.min(...last), to: Math.max(...last), runs: last.length } : null;
+}
+const span = (u: Usual): string => (u.from === u.to ? about(u.to * 60_000) : `${u.from}–${plural(u.to, 'минута', 'минуты', 'минут')}`);
+/** Обычное время словами; `passed` — сколько уже идёт. По одной оценке о «дольше обычного» не судим. */
+export function usualText(u: Usual, passed = 0): string {
+  if (u.runs === 1) return T.run.lastOne(plural(u.to, 'минута', 'минуты', 'минут'));
+  return passed > u.to * 60_000 ? T.run.longer(span(u)) : T.run.usual(span(u));
+}
+
 /** Как выглядит доказательство одной строкой. */
 export const uncertain = (a: Answer): boolean => a.evidence.length > 0 && a.evidence.every((e) => e.status === 'claimed');
+
+/** Состояние раздела настроек: беду видно, не заходя внутрь. */
+export interface PartNote { text: string; tone?: 'ok' | 'bad' }
+const N = T.settings.note;
+
+export function runnersNote({ runners, runnersAt }: Pick<AppState, 'runners' | 'runnersAt'>): PartNote {
+  if (runners.length === 0) return runnersAt === null ? { text: N.looking } : { text: N.empty, tone: 'bad' };
+  const ready = runners.filter((r) => r.state === 'ready').length;
+  if (ready > 0) return { text: N.ready(ready, runners.length) };
+  // Лимит вернётся сам, и начать с таким исполнителем можно.
+  return runners.some((r) => r.state === 'limit') ? { text: N.limit } : { text: N.none, tone: 'bad' };
+}
+
+export function dataNote({ github, settings }: Pick<AppState, 'github' | 'settings'>): PartNote {
+  const trouble = github.state !== 'ready' && github.state !== 'unknown';
+  return { text: !trouble && !settings.net ? N.noNet : N.github[github.state] };
+}
+
+export function aboutNote(v: UpdateView | null): PartNote | null {
+  if (!v) return null;
+  const next = v.next ?? '';
+  // О неудачной проверке по расписанию молчим: причина видна внутри.
+  if (v.phase === 'failed' && v.failed && v.failed.at !== 'check') return { text: N.failed, tone: 'bad' };
+  switch (v.phase) {
+    case 'ready': return { text: N.got(next), tone: 'ok' };
+    case 'found': case 'loading': case 'verifying': return { text: N.out(next) };
+    case 'installing': return { text: T.updates.installing(next) };
+    default: return { text: T.updates.version(v.version) };
+  }
+}

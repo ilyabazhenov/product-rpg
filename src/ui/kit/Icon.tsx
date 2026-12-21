@@ -9,7 +9,8 @@ const PATHS = {
   chevronDown: 'M3.5 6L8 10.5 12.5 6',
   arrowUp: 'M8 13V3M3.5 7.5L8 3l4.5 4.5',
   arrowDown: 'M8 3v10M3.5 8.5L8 13l4.5-4.5',
-  stop: 'M4.5 4.5h7v7h-7z',
+  /** Filled, see FILLED: an outlined square reads as an empty checkbox. */
+  stop: 'M4.25 4.25h7.5v7.5h-7.5z',
   doc: 'M4 1.75h5l3 3v9.5H4zM9 1.75v3h3M6 8.5h4M6 11h4',
   sheet: 'M2.5 2.5h11v11h-11zM2.5 6.5h11M2.5 10h11M6.5 2.5v11',
   slides: 'M2 2.75h12v8.5H2zM8 11.25v2.5M5.5 13.75h5',
@@ -77,6 +78,9 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
+/** Icons drawn as a solid shape. */
+const FILLED: ReadonlySet<IconName> = new Set(['stop']);
+
 interface IconProps {
   name: IconName;
   size?: number;
@@ -96,7 +100,7 @@ export function Icon({ name, size = 16, label, className, color }: IconProps) {
       width={size}
       height={size}
       viewBox="0 0 16 16"
-      fill="none"
+      fill={FILLED.has(name) ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth={dotted ? 2.25 : 1.5}
       strokeLinecap="round"

@@ -20,8 +20,13 @@ const answer = (id) => {
   const evidence = a.verdict === 'неизвестно' || a.verdict === 'не подходит' ? [] : a.verdict === 'нет' ? [{ ...none, kind: 'searched', where: ['src', 'README.md'] }] : [{ ...none, kind: 'quote', file: plan.file, line: plan.line, quote: plan.quote }];
   return { id, exceptions: a.verdict === 'почти' ? ['одно место'] : [], evidence, ...a };
 };
-const out = ids.length ? { run, summary: plan.summary, unreleased: null, answers: ids.map(answer) } : { run, attacks: plan.attacks };
+/** «Попробуй опровергнуть»: по умолчанию исключений нет, `plan.hunt` задаёт другое. */
+const probe = (id) => ({ id, outcome: 'не нашёл', places: [{ file: plan.file, what: 'главное место' }, { file: 'README.md', what: 'описание' }], flaws: [], fixed: [], why: 'Просмотрено', ...plan.hunt?.[id] });
+const out = prompt.includes('Попробуй опровергнуть') ? { run, checks: ids.map(probe) } : ids.length ? { run, summary: plan.summary, unreleased: null, answers: ids.map(answer) } : { run, attacks: plan.attacks };
 console.log(JSON.stringify({ type: 'system', subtype: 'init', model: plan.model }));
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: plan.file } }] } }));
-const wait = () => existsSync(join(here, 'hold')) ? setTimeout(wait, 50) : console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: out, usage: { input_tokens: 100, output_tokens: 50 }, total_cost_usd: 0.01, modelUsage: { [plan.model]: { outputTokens: 50 } } }));
+/** Файл `hold` держит всех, а с буквами проверок внутри — только этих. */
+const held = () => { try { const only = readFileSync(join(here, 'hold'), 'utf8'); return !only || only.includes(ids[0]?.[0]); } catch { return false; } };
+const broken = plan.broken && ids[0]?.[0] === plan.broken;
+const wait = () => held() ? setTimeout(wait, 50) : broken ? console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Модель читала проект, но ответа так и не сдала' })) : console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: out, usage: { input_tokens: 100, output_tokens: 50 }, total_cost_usd: 0.01, modelUsage: { [plan.model]: { outputTokens: 50 } } }));
 wait();

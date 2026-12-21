@@ -1,17 +1,23 @@
 import type { Effort, Hero, Trial } from '../contract/state.ts';
-import { checkById, checksOf } from '../core/checks.ts';
-import type { Answer, Stat } from '../core/types.ts';
+import { checkById, checksOf, withModel } from '../core/checks.ts';
+import { ofProgram } from '../core/change.ts';
+import { stillThere } from '../core/refute.ts';
+import type { Answer, Flaw, Stat } from '../core/types.ts';
+import { ownerOnly } from '../core/usage.ts';
+import { MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE } from '../runners/types.ts';
 import { changedFiles, dirtyFiles } from '../sources/repo.ts';
 import { apply } from './apply.ts';
-import { addSpent, askChecks, factAnswer, isFinal, merge, pool, type AskContext, type Spent } from './assess.ts';
-import { allow, message, progress, runnerOf, startJob, type Ctx, type Running } from './context.ts';
+import { askChecks, factAnswer, isFinal, merge, meter, pool, type AskContext } from './assess.ts';
+import { allow, message, progress, runnerOf, startJob, stepped, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
 import { gather, type Material } from './material.ts';
+import { refute } from './refute.ts';
+import { recount } from './usage.ts';
 
 /** Файлы, изменившиеся с прошлой оценки характеристики; null — узнать нельзя. */
-export async function changedSince(c: Ctx, h: Hero, stat: Stat, m: Material): Promise<string[] | null> {
+export async function changedSince(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, m: Material): Promise<string[] | null> {
   const was = h.assessedHeads[stat];
   if (!was) return null;
   const out: string[] = [];
@@ -37,29 +43,47 @@ export function trialNotes(h: Hero, now?: Trial): Record<string, string> {
   return { 'tests.md': lines.join('\n') };
 }
 
-/** Ответы на проверки: что можно, считает программа, остальное читает исполнитель. Спорное идёт на второе мнение. */
-export async function answer(c: Ctx, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<{ answers: Answer[]; summary: string; unreleased: boolean | null; spent: Spent; asked: boolean }> {
-  const checks = ids.map((id) => checkById(id)!);
-  const facts = await m.facts(checks.filter((k) => k.by === 'program').map((k) => k.id));
+/** Прежние находки по нынешним путям: добавили или убрали источник — у файлов появилась или пропала папка части. */
+async function located(a: Answer | undefined, m: Material): Promise<Flaw[]> {
+  return Promise.all((a?.probe?.flaws ?? a?.known ?? []).map(async (f) => {
+    if (await m.reader.lines(f.file)) return f;
+    const rest = f.file.split('/').slice(1).join('/');
+    for (const file of [...m.parts.map((p) => `${p.sub}/${f.file}`), rest, ...m.parts.map((p) => `${p.sub}/${rest}`)]) {
+      const lines = await m.reader.lines(file);
+      if (lines && stillThere(lines, f)) return { ...f, file };
+    }
+    return f;
+  }));
+}
+
+/** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
+const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS];
+
+/** Ответы на проверки: что можно, считает программа, остальное читает исполнитель. «Да» пробует опровергнуть новый запуск, спорное идёт на второе мнение. */
+export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<{ answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean }> {
+  // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
+  const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => checkById(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
+  const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)).map((k) => k.id));
   const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k.id, f)] : []; });
   const ask = checks.filter((k) => !facts.get(k.id));
-  if (ask.length === 0) return { answers: await merge(h.answers, own, null, async () => []), summary: '', unreleased: null, spent: { input: 0, output: 0, usd: null }, asked: false };
+  if (ask.length === 0) return { answers: await merge(h.answers, own, null, async () => []), summary: '', unreleased: null, asked: false };
   if (!x) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
   const r = await askChecks(x, stat, ask);
-  let spent = r.spent;
-  const answers = await merge(h.answers, [...own, ...r.answers], await changedSince(c, h, stat, m), async (doubt) => {
-    x.onStep?.('второе мнение');
+  const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
+  const tried = await refute(x, r.answers, { named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
+  const answers = await merge(h.answers, [...own, ...tried], await changedSince(c, h, stat, m), async (doubt) => {
+    (x.onNote ?? x.onStep)?.('второе мнение');
     try {
-      const s = await askChecks(x, stat, doubt.map((id) => checkById(id)!));
-      spent = addSpent(spent, s.spent);
-      return s.answers;
+      return (await askChecks(x, stat, ask.filter((k) => doubt.includes(k.id)))).answers;
     } catch (e) {
       // Сбой второго мнения не отменяет остальных ответов: спорные останутся прежними. Задание без него не решить.
       if (x.signal.aborted || (quest && isFinal(e))) throw e;
       return [];
     }
   });
-  return { answers, summary: r.summary, unreleased: r.unreleased, spent, asked: true };
+  // Три разных ответа дают «неизвестно»: находку при этом не забываем.
+  const kept = answers.map((a) => (a.verdict === 'unknown' && !a.probe?.flaws.length && prior.get(a.id)?.length ? { ...a, known: prior.get(a.id)! } : a));
+  return { answers: kept, summary: r.summary, unreleased: r.unreleased, asked: true };
 }
 
 export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean): void {
@@ -78,7 +102,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   c.settings.last = by;
   await Promise.all([c.save(h), c.store.saveSettings(c.settings)]);
   let m: Material | null = null;
-  let spent: Spent = { input: 0, output: 0, usd: null };
+  const spent = meter();
   const done: Stat[] = [];
   try {
     r.view.note = 'Готовлю снимок проекта';
@@ -91,13 +115,14 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       if (r.stop.signal.aborted) throw new Error('Остановлено');
       progress(c, r, stat, { state: 'running', step: 'читает проект' });
       const ids = checksOf(stat).filter((k) => k.by !== 'trial').map((k) => k.id);
-      const x: AskContext = { runner: runnerOf(c, by.runner), by, material, signal: r.stop.signal, onStep: (step) => progress(c, r, stat, { step }) };
+      const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material, signal: r.stop.signal, onStep: (step) => stepped(c, r, stat, step), onNote: (step) => progress(c, r, stat, { step }) };
       try {
         const a = await answer(c, h, stat, ids, x, material);
-        spent = addSpent(spent, a.spent);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         apply(h, a.answers, { scene: false, note: 'Оценка', title: '' });
-        if (a.summary) h.summaries[stat] = hideSecrets(a.summary);
+        // Узнали, что версия не выходила, или форму сохранили посреди оценки.
+        recount(h);
+        if (a.summary) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked) delete h.summaries[stat];
         h.assessedHeads[stat] = material.heads;
         h.assessedAt = new Date().toISOString();
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
@@ -105,7 +130,8 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         progress(c, r, stat, { state: 'done', step: null });
         await c.save(h);
       } catch (e) {
-        progress(c, r, stat, { state: 'failed', step: null, note: message(e) });
+        // Остановка — не сбой: недочитанное снова ждёт.
+        progress(c, r, stat, r.stop.signal.aborted ? { state: 'waiting', step: null } : { state: 'failed', step: null, note: message(e) });
         throw e;
       }
     });
@@ -115,7 +141,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     h.left = { ...h.left!, why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
   } finally {
     await m?.dispose();
-    if (done.length > 0) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, ...spent });
+    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...spent.total() });
     h.runs = h.runs.slice(-60);
     await c.save(h);
   }

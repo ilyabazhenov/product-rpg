@@ -5,6 +5,7 @@ import { apply } from './apply.ts';
 import { factAnswer } from './assess.ts';
 import { busy, type Ctx } from './context.ts';
 import { gather } from './material.ts';
+import { recount } from './usage.ts';
 
 /** Причина у ответа по прежним условиям проверки. По ней же узнаём, что ответ пора пересчитать. */
 export const OUTDATED = 'Условия этой проверки изменились: нужна новая оценка';
@@ -38,6 +39,7 @@ export function createRefresher(c: Ctx): Refresher {
       const got = ids.flatMap((id) => { const f = facts.get(id); return f && !f.offline && (outdated(h.answers[id]) || id === 'Т1') ? [factAnswer(id, f)] : []; });
       if (got.length === 0) return;
       apply(h, got, { scene: false, note: 'Пересчёт', title: '' });
+      recount(h);
       await c.save(h);
     } finally { await m.dispose(); }
   }

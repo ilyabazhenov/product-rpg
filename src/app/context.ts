@@ -40,7 +40,7 @@ export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | nul
     stop: new AbortController(), over: Promise.resolve(),
     view: {
       id: `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, heroId, by, startedAt: new Date().toISOString(), stopping: false,
-      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null })), trial: null, done: null, note: null,
+      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, done: null, note: null,
     },
   };
   c.jobs.set(r.view.id, r);
@@ -51,7 +51,19 @@ export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | nul
 
 export function progress(c: Ctx, r: Running, stat: Stat, patch: Partial<StatProgress>): void {
   const s = r.view.stats.find((x) => x.stat === stat);
-  if (s) { Object.assign(s, patch); c.changed(); }
+  if (!s) return;
+  const now = new Date().toISOString();
+  if (patch.state === 'running') s.startedAt ??= now;
+  if (patch.state === 'done' || patch.state === 'failed') s.endedAt = now;
+  Object.assign(s, patch);
+  c.changed();
+}
+/** Путь называет модель, длина у него может быть любой. */
+const STEP_MAX = 300;
+/** Исполнитель обратился к проекту: что смотрит и который это раз. */
+export function stepped(c: Ctx, r: Running, stat: Stat, what: string): void {
+  const s = r.view.stats.find((x) => x.stat === stat);
+  if (s) progress(c, r, stat, { step: what.slice(0, STEP_MAX), steps: s.steps + 1 });
 }
 export function trialProgress(c: Ctx, r: Running, patch: Partial<TrialProgress>): void {
   r.view.trial = { phase: 'copy', clean: 0, attacks: [], current: null, bet: 0, log: '', ...r.view.trial, ...patch };

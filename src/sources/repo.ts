@@ -18,7 +18,7 @@ const BIG = 1_500_000;
 export const isSecretFile = (f: string): boolean => SECRET.test(f);
 export const isHeavyFile = (f: string): boolean => HEAVY.test(f);
 
-export interface Snapshot { dir: string; files: string[]; commit: string | null; /** Не показаны: секреты, картинки, большие файлы. */ left: string[]; date: string }
+export interface Snapshot { dir: string; files: string[]; commit: string | null; /** Не показаны: секреты, картинки, большие файлы, ссылки. */ left: string[]; date: string }
 
 export async function headOf(git: Git, r: Repo): Promise<{ hash: string; at: string } | null> {
   const t = await git.text(r.dir, ['show', '-s', '--format=%H %cI', r.ref]);
@@ -78,17 +78,19 @@ export async function snapshotCommit(git: Git, r: Repo, dest: string): Promise<S
 }
 
 /** Файлы папки без git: всё, кроме сборок и библиотек. */
-export const plainFiles = (dir: string): Promise<string[]> => walk(dir, (n, d) => (d ? SKIP_DIR.test(n) : false));
+export const plainFiles = (dir: string, links = false): Promise<string[]> => walk(dir, (n, d) => (d ? SKIP_DIR.test(n) : false), undefined, links);
 
 /** Снимок рабочей папки: то, что не исключено из git. Без git — все файлы, кроме сборок. */
 export async function snapshotFolder(git: Git, dir: string, hasGit: boolean, dest: string): Promise<Snapshot> {
   const listed = hasGit
     ? ((await git.text(dir, ['ls-files', '-z', '-co', '--exclude-standard'])) ?? '').split('\0').filter(Boolean)
-    : await plainFiles(dir);
+    : await plainFiles(dir, true);
   const files: string[] = [];
   const left: string[] = [];
   for (const f of [...new Set(listed)].filter(safePath)) {
     const s = await lstat(join(dir, f)).catch(() => null);
+    // По ссылке не ходим, но помним о ней, как и в снимке коммита: «файла нет» было бы неправдой.
+    if (s?.isSymbolicLink()) { left.push(f); continue; }
     if (!s?.isFile()) continue;
     if (!wanted({ mode: '100644', size: s.size, path: f })) { left.push(f); continue; }
     await mkdir(dirname(join(dest, f)), { recursive: true });

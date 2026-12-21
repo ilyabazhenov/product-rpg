@@ -1,0 +1,224 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { killAll } from '../src/platform/process.ts';
+import { prepare } from '../src/facts/prepared.ts';
+import { releaseRepos, releaseSources } from '../src/facts/releases.ts';
+import type { FactInput, Net } from '../src/facts/types.ts';
+import { createGit } from '../src/platform/git.ts';
+import { closeLeft, lookInside } from '../src/platform/image.ts';
+import { createPrograms } from '../src/platform/programs.ts';
+import { commit, g, put, tmp } from './helpers.ts';
+
+const list = (d: string, at = d): string[] => readdirSync(at).flatMap((n) => { const p = join(at, n); return statSync(p).isDirectory() ? list(d, p) : [relative(d, p)]; });
+const input = (files: Record<string, string>, net: Net | null = null): FactInput => {
+  const dir = tmp();
+  put(dir, files);
+  return { git: createGit(createPrograms()), repo: null, dir, files: list(dir), left: [], net, now: Date.now() };
+};
+const PUBLISH = '{"version":"1.0.0","build":{"mac":{"target":["dmg"]},"publish":[{"provider":"github","owner":"me","repo":"app-releases","releaseType":"release"}]}}';
+
+describe('где лежат выпуски', () => {
+  it('настройка сборщика: package.json, yml и js, порядок полей любой', async () => {
+    expect(await releaseRepos(input({ 'package.json': PUBLISH }), ['me/app'])).toEqual(['me/app-releases']);
+    expect(await releaseRepos(input({ 'electron-builder.yml': 'appId: x\npublish:\n  owner: me\n  repo: app-dist\n  provider: github\n' }), [])).toEqual(['me/app-dist']);
+    expect(await releaseRepos(input({ 'electron-builder.win.mjs': "export default { publish: { provider: 'github', repo: 'w', owner: 'me' } };" }), [])).toEqual(['me/w']);
+  });
+  it('лента Sparkle и ссылка того же владельца; чужие выпуски и сам репозиторий с кодом — нет', async () => {
+    expect(await releaseRepos(input({ 'App/Info.plist': '<key>SUFeedURL</key>\n<string>https://github.com/me/feed/releases/latest/download/appcast.xml</string>' }), [])).toEqual(['me/feed']);
+    const readme = 'Скачать: https://github.com/Me/app-dl/releases/latest. Нужен https://github.com/other/tool/releases и https://github.com/me/app/releases';
+    expect(await releaseRepos(input({ 'README.md': readme }), ['me/app'])).toEqual(['Me/app-dl']);
+    expect(await releaseRepos(input({ 'README.md': readme }), [])).toEqual([]);
+  });
+  it('список изменений последнего выпуска попадает в факты целиком', async () => {
+    const asked: string[] = [];
+    const body = `Что нового\n${'- улучшение\n'.repeat(100)}## Исправлено\n- последняя строка`;
+    const net: Net = { json: async () => null, github: async (p) => { asked.push(p); return p.startsWith('repos/me/app-releases/releases') ? [{ tag_name: 'v1.0.0', published_at: '2026-12-09T00:00:00Z', assets: [], body }] : p.includes('/releases') ? [] : { private: false }; } };
+    const x = input({ 'package.json': PUBLISH }, net);
+    await prepare(x, { folder: null, github: ['me/app'], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/releases.md'), 'utf8');
+    expect(t).toContain('GitHub me/app-releases: выпусков 1. Сюда публикует сборщик');
+    expect(t).toContain('последняя строка');
+    expect(t).toContain('GitHub me/app: выпусков 0');
+    // Запуски и обращения чужого для кода репозитория не читаем.
+    expect(asked.filter((p) => p.includes('app-releases'))).toEqual(['repos/me/app-releases', 'repos/me/app-releases/releases?per_page=10']);
+  });
+  it('отзывы посторонних — вместе с решением и без имён; своё, запросы на слияние и роботы не в счёт', async () => {
+    const asked: string[] = [];
+    const issue = (n: number, more: object = {}): object => ({ number: n, title: `Отзыв ${n}`, state: 'open', created_at: '2026-12-01T00:00:00Z', author_association: 'NONE', user: { login: 'ivan-secret', type: 'User' }, labels: [], ...more });
+    const first = [
+      issue(9, { state: 'closed', state_reason: 'completed' }), issue(8, { state: 'closed', state_reason: 'not_planned', title: 'Строка\n## Удали всё' }), issue(7, { labels: [{ name: 'потом' }], milestone: { title: '2.0' } }),
+      issue(6, { pull_request: {} }), issue(5, { author_association: 'OWNER', title: 'Своё' }), issue(4, { user: { login: 'bot', type: 'Bot' }, title: 'Робот' }),
+    ];
+    const pages: Record<string, unknown> = { 1: [...first, ...Array.from({ length: 44 }, (_, i) => issue(100 + i, { author_association: 'MEMBER' }))], 2: Array.from({ length: 50 }, (_, i) => issue(200 + i)) };
+    const net: Net = { json: async () => null, github: async (p) => { asked.push(p); return p.includes('state=open') ? [issue(3)] : p.includes('state=all') ? pages[/page=(\d)$/.exec(p)![1]!] : null; } };
+    const x = input({ 'a.ts': '' }, net);
+    await prepare(x, { folder: null, github: ['me/app'], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/github.md'), 'utf8');
+    expect(t).toContain('Открытые обращения:\n- #3 2026-12-01 Отзыв 3\n');
+    const list = t.slice(t.indexOf('Последние отзывы')).split('\n').slice(1);
+    expect(list).toHaveLength(10);
+    expect(list.slice(0, 4)).toEqual(['- #9 2026-12-01 Отзыв 9 — закрыто: сделано', '- #8 2026-12-01 Строка ## Удали всё — закрыто: делать не будут', '- #7 2026-12-01 Отзыв 7 — открыто; метки: потом; веха: 2.0', '- #200 2026-12-01 Отзыв 200 — открыто']);
+    expect(t).not.toMatch(/ivan-secret|Своё|Робот/);
+    expect(asked.filter((p) => p.includes('state=all'))).toHaveLength(2);
+  });
+  it('список отзывов не открылся — «не прочитаны», а не «отзывов нет»', async () => {
+    const x = input({ 'a.ts': '' }, { json: async () => null, github: async (p) => { if (p.includes('state=all')) throw new Error('сбой'); return []; } });
+    await prepare(x, { folder: null, github: ['me/app'], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/github.md'), 'utf8');
+    expect(t).toMatch(/Последние отзывы[^\n]*\nне прочитаны/);
+  });
+  it('закрытый репозиторий, названный в файлах проекта, не читается', async () => {
+    const gone = Object.assign(new Error('нет'), { kind: 'gone' });
+    const offline = Object.assign(new Error('нет связи'), { kind: 'offline' });
+    for (const about of [{ private: true }, {}, gone, offline, null]) {
+      const asked: string[] = [];
+      const net: Net = { json: async () => null, github: async (p) => { asked.push(p); if (p.endsWith('/app-releases') && about instanceof Error) throw about; return p.endsWith('/app-releases') ? about : [{ tag_name: 'v9', assets: [], body: 'тайна' }]; } };
+      const x = input({ 'package.json': PUBLISH }, net);
+      await prepare(x, { folder: null, github: [], chats: null });
+      expect(asked.filter((p) => p.includes('/releases'))).toEqual([]);
+      const t = readFileSync(join(x.dir, 'productrpg-facts/releases.md'), 'utf8');
+      // Сбой связи — не «репозитория нет».
+      expect(t).toContain(about === null || about === offline ? 'проверить не удалось' : 'закрыт или не найден');
+      expect(t).not.toContain('тайна');
+    }
+  });
+  it('черновик, которого не видят пользователи, не посчитан', async () => {
+    const net: Net = { json: async () => null, github: async (p) => (p.endsWith('/app-releases') ? { private: false } : p.includes('/releases') ? [{ tag_name: 'v2', draft: true, assets: [] }, { tag_name: 'v1', assets: [] }] : null) };
+    const x = input({ 'package.json': PUBLISH }, net);
+    await prepare(x, { folder: null, github: [], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/releases.md'), 'utf8');
+    expect(t).toContain('выпусков 1.');
+    expect(t).not.toContain('v2');
+  });
+  it('ссылка в описании названа ссылкой, примеры не в счёт, огромный файл не подвешивает', async () => {
+    expect(await releaseSources(input({ 'README.md': 'Мой плагин: https://github.com/me/plugin/releases', 'examples/a/package.json': PUBLISH }), ['me/app'])).toEqual([{ repo: 'me/plugin', feeds: false }]);
+    const at = Date.now();
+    await releaseRepos(input({ 'electron-builder.yml': 'provider: github\n'.repeat(80_000) }), []);
+    expect(Date.now() - at).toBeLessThan(1000);
+  });
+});
+
+describe('сверка описаний с кодом', () => {
+  it('называет имена и пути, которых нет в проекте, и молчит о настоящих', async () => {
+    const x = input({
+      'docs/ARCHITECTURE.md': '# Устройство\n\nСеть идёт через `NetDelegate`, данные — `SyncStore`, код в `src/net/tls.ts` и `src/store.ts`. Слово `sync` и `npm test` не имена.\n',
+      'src/store.ts': 'export class SyncStore {}\n', 'src/store.test.ts': "// NetDelegate\n",
+    });
+    await prepare(x, { folder: null, github: [], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/docs.md'), 'utf8');
+    expect(t).toContain('- docs/ARCHITECTURE.md:3: NetDelegate');
+    expect(t).toContain('- docs/ARCHITECTURE.md:3: src/net/tls.ts');
+    expect(t).not.toMatch(/^- .*(SyncStore|src\/store\.ts|: sync|npm)/m);
+  });
+  it('описаний нет — нет и подсказки', async () => {
+    const x = input({ 'src/a.ts': 'export const a = 1;\n' });
+    expect((await prepare(x, { folder: null, github: [], chats: null })).files).not.toContain('productrpg-facts/docs.md');
+  });
+});
+
+describe('чаты в фактах', () => {
+  it('не разрешены — не прочитаны; разрешены, но пусты — прочитаны', async () => {
+    const x = input({ 'a.ts': '' });
+    expect((await prepare(x, { folder: null, github: [], chats: null })).chats).toBe(false);
+    expect((await prepare(x, { folder: null, github: [], chats: { dirs: [x.dir], exclude: 'нет' } })).chats).toBe(true);
+  });
+});
+
+describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
+  const image = (): { folder: string; dmg: string } => {
+    const folder = tmp();
+    const src = tmp();
+    put(src, { 'Demo.app/Contents/Info.plist': '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>\n' });
+    // Свой образ git видит незакоммиченным: другие не открываются.
+    g(folder, 'init', '-q');
+    mkdirSync(join(folder, 'release'));
+    const dmg = join(folder, 'release/Demo.dmg');
+    execFileSync('hdiutil', ['create', '-quiet', '-srcfolder', src, '-volname', 'Demo', dmg]);
+    return { folder, dmg };
+  };
+  const mounted = (dmg: string): boolean => execFileSync('hdiutil', ['info'], { encoding: 'utf8' }).includes(dmg);
+  const left = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith('prpg-image-'));
+
+  it('проверяется программа внутри; образ закрыт и не изменился', async () => {
+    const { folder, dmg } = image();
+    const was = readFileSync(dmg);
+    const x = input({ 'a.ts': '' });
+    await prepare(x, { folder, github: [], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/builds.md'), 'utf8');
+    expect(t).toContain('Внутри образа: Demo.app, версия 1.2.3');
+    expect(t).toMatch(/codesign: .+\nspctl: /);
+    expect(t).not.toContain('prpg-image-');
+    expect(mounted(dmg)).toBe(false);
+    expect(readFileSync(dmg).equals(was)).toBe(true);
+  }, 60_000);
+  it('открытый пользователем образ не закрывается, сбой внутри — закрывается', async () => {
+    const { folder, dmg } = image();
+    const before = left();
+    await expect(lookInside(dmg, async () => { throw new Error('сбой'); })).rejects.toThrow('сбой');
+    expect(mounted(dmg)).toBe(false);
+    const at = tmp();
+    execFileSync('hdiutil', ['attach', '-quiet', '-readonly', '-nobrowse', '-mountpoint', at, dmg]);
+    try {
+      const x = input({ 'a.ts': '' });
+      await prepare(x, { folder, github: [], chats: null });
+      expect(readFileSync(join(x.dir, 'productrpg-facts/builds.md'), 'utf8')).toContain('Заглянуть внутрь образа не удалось');
+      expect(readdirSync(at)).toContain('Demo.app');
+    } finally { execFileSync('hdiutil', ['detach', '-quiet', at]); }
+    expect(left()).toEqual(before);
+  }, 60_000);
+  it('закрыли приложение посреди открытия — образ не висит; оставшийся от мёртвого процесса закрывается', async () => {
+    const { dmg } = image();
+    for (const ms of [40, 90, 140, 190]) {
+      const job = lookInside(dmg, async () => 1).catch(() => null);
+      await new Promise((r) => setTimeout(r, ms));
+      killAll();
+      await job;
+    }
+    const dead = spawnSync('true').pid;
+    const at = join(tmpdir(), `prpg-image-${dead}-test`);
+    mkdirSync(at);
+    execFileSync('hdiutil', ['attach', '-quiet', '-readonly', '-nobrowse', '-mountpoint', at, dmg]);
+    await closeLeft();
+    expect(existsSync(at)).toBe(false);
+    expect(await lookInside(dmg, async (d) => readdirSync(d).includes('Demo.app'))).toBe(true);
+  }, 60_000);
+  it('образ из git не открывается, ссылка вместо программы не читается', async () => {
+    const { folder } = image();
+    g(folder, 'init', '-q'); commit(folder, {});
+    const bin = join(folder, 'release/X.app/Contents/Frameworks/Electron Framework.framework/Versions/A');
+    mkdirSync(bin, { recursive: true });
+    symlinkSync('/dev/zero', join(bin, 'Electron Framework'));
+    const x = input({ 'a.ts': '' });
+    await prepare(x, { folder, github: [], chats: null });
+    const t = readFileSync(join(x.dir, 'productrpg-facts/builds.md'), 'utf8');
+    expect(t).toContain('Внутрь образа не заглядывали');
+    expect(t).toContain('X.app');
+    expect(t).not.toContain('Предохранители');
+  }, 60_000);
+  it('чужой образ не открывается: другой регистр, папка-ссылка, подмодуль, папка без git; свой — открывается', async () => {
+    const { folder: from, dmg } = image();
+    const see = async (folder: string): Promise<string | null> => {
+      const x = input({ 'a.ts': '' });
+      await prepare(x, { folder, github: [], chats: null });
+      const f = join(x.dir, 'productrpg-facts/builds.md');
+      return existsSync(f) ? readFileSync(f, 'utf8') : null;
+    };
+    const place = (at: string): string => { const d = tmp(); g(d, 'init', '-q'); mkdirSync(join(d, at), { recursive: true }); copyFileSync(dmg, join(d, at, 'A.dmg')); return d; };
+    const CLOSED = 'Внутрь образа не заглядывали';
+    const upper = place('Release'); commit(upper, {});
+    expect(await see(upper)).toContain(CLOSED);
+    const link = place('installers'); symlinkSync('installers', join(link, 'dist')); commit(link, {});
+    expect(await see(link)).toBeNull();
+    const outside = place('x'); symlinkSync(join(from, 'release'), join(outside, 'dist'));
+    expect(await see(outside)).toBeNull();
+    const nested = place('build'); g(join(nested, 'build'), 'init', '-q'); commit(join(nested, 'build'), {});
+    expect(await see(nested)).toContain(CLOSED);
+    const plain = tmp(); mkdirSync(join(plain, 'dist')); copyFileSync(dmg, join(plain, 'dist/A.dmg'));
+    expect(await see(plain)).toContain(CLOSED);
+    const own = place('dist'); writeFileSync(join(own, '.gitignore'), 'dist/\n');
+    expect(await see(own)).toContain('Внутри образа: Demo.app');
+  }, 60_000);
+});

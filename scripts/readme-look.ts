@@ -31,7 +31,7 @@ const PAPER = '#fdfdfc';
 const GOLD = '#f0ab3c';
 const DEEP = '#dc9628';
 const CRACKED: Look = { ...SHINY, levels: { ...SHINY.levels, sec: 2, arm: 5, rel: 3, prt: 5 }, wounds: FINDS.map((f) => f.stat) };
-const OWL: Look = { beast: 'owl', hue: 'violet', levels: { sec: 7, arm: 6, tst: 8, ui: 5, sp: 3, rel: 4, arc: 8, stk: 9, agt: 6, prt: 4 }, wounds: ['sec'] };
+const OWL: Look = { beast: 'owl', hue: 'violet', levels: { sec: 7, arm: 6, tst: 8, ui: 5, sp: 3, rel: 4, arc: 8, stk: 9, agt: 6, prt: 4, ai: 5, use: 4 }, wounds: ['sec'] };
 const MARK = readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8').trim();
 const mark = (size: number): string => MARK.replace(/width="1024" height="1024"/, `width="${size}" height="${size}"`);
 const fig = (l: Look, id: string, css: string): string => `<svg viewBox="${VIEW}" overflow="visible" style="position:absolute;${css}">${draw(l, id)}</svg>`;
@@ -84,7 +84,7 @@ export function banner(lang: Lang, kind: 'wide' | 'phone', fonts: string, still 
 
 /* ---------- снаряжение ---------- */
 /** Часть снаряжения, точка на рисунке героя и строка подписи. */
-const CALLS: [Stat, number, number, number, 'left' | 'right'][] = [['rel', 8, 14, 0, 'left'], ['tst', 43, 178, 1, 'left'], ['ui', 62, 215, 2, 'left'], ['prt', 72, 238, 3, 'left'], ['sp', 100, 276, 4, 'left'], ['agt', 226, 52, 0, 'right'], ['stk', 152, 142, 1, 'right'], ['arm', 130, 180, 2, 'right'], ['sec', 196, 200, 3, 'right'], ['arc', 132, 229, 4, 'right']];
+const CALLS: [Stat, number, number, number, 'left' | 'right'][] = [['rel', 8, 14, 0, 'left'], ['ai', 0, 136, 1, 'left'], ['tst', 40, 186, 2, 'left'], ['ui', 62, 215, 3, 'left'], ['prt', 72, 238, 4, 'left'], ['sp', 100, 276, 5, 'left'], ['agt', 226, 52, 0, 'right'], ['stk', 152, 142, 1, 'right'], ['arm', 130, 180, 2, 'right'], ['sec', 196, 200, 3, 'right'], ['arc', 132, 229, 4, 'right'], ['use', 230, 268, 5, 'right']];
 const bar = (n: number, right = false): string => `<span style="display:flex;gap:2px;margin-top:5px;${right ? 'justify-content:flex-end' : ''}">${Array.from({ length: 10 }, (_, i) => `<i style="width:12px;height:6px;border-radius:2px;background:${i < n ? INK : 'rgba(27,28,30,.18)'}"></i>`).join('')}</span>`;
 
 function gear(lang: Lang, phone: boolean): string {
@@ -92,10 +92,12 @@ function gear(lang: Lang, phone: boolean): string {
   const made = `<small style="position:absolute;left:${phone ? 20 : 28}px;bottom:12px">${WORDS[lang].made}</small>`;
   const label = (stat: Stat, right: boolean): string => { const g = gearOf(lang, stat); return `<b style="font-size:19px;line-height:1.15;display:block">${g.gear}</b><span style="font-size:15px;line-height:1.3;display:block">${g.name}</span>${bar(OWL.levels[stat] ?? 0, right)}`; };
   if (phone) return `<div class="p" style="background:linear-gradient(${wall('violet')} 0 276px,${floor('violet')} 276px 292px,${wall('violet')} 292px);${bg};padding:312px 20px 44px">${fig(OWL, 'gr', 'left:66px;top:22px;width:228px;height:260px')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px 16px">${CALLS.map(([s]) => `<div>${label(s, false)}</div>`).join('')}</div>${made}</div>`;
-  const k = 372 / 326;
+  const k = 450 / 326;
   const left = WIDE.canvas / 2 - 145 * k;
-  const lines = CALLS.map(([, x, y, row, side]) => { const px = left + (x + 26) * k; const py = 34 + (y + 34) * k; const from = side === 'left' ? 190 : WIDE.canvas - 190; return `<path d="M${from} ${42 + row * 78}L${px} ${py}" stroke="${INK}" stroke-opacity=".5" stroke-width="1.5"/><circle cx="${px}" cy="${py}" r="4.5" fill="${PAPER}" stroke="${INK}" stroke-width="2.5"/>`; }).join('');
-  return `<div class="p" style="height:440px;background:linear-gradient(${wall('violet')} 0 392px,${floor('violet')} 392px);${bg}">${fig(OWL, 'gr', `left:${left}px;top:34px;height:372px;width:${290 * k}px`)}<svg width="${WIDE.canvas}" height="440" style="position:absolute;left:0;top:0">${lines}</svg>${CALLS.map(([s, , , row, side]) => `<div style="position:absolute;top:${22 + row * 78}px;${side}:28px;width:156px;text-align:${side}">${label(s, side === 'right')}</div>`).join('')}${made}</div>`;
+  // Прямая к рукавице прошла бы по фонарю.
+  const around = (s: Stat): string => (s === 'tst' ? 'L212 284' : '');
+  const lines = CALLS.map(([s, x, y, row, side]) => { const px = left + (x + 26) * k; const py = 34 + (y + 34) * k; const from = side === 'left' ? 190 : WIDE.canvas - 190; return `<path d="M${from} ${42 + row * 78}${around(s)}L${px} ${py}" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="1.5"/><circle cx="${px}" cy="${py}" r="4.5" fill="${PAPER}" stroke="${INK}" stroke-width="2.5"/>`; }).join('');
+  return `<div class="p" style="height:518px;background:linear-gradient(${wall('violet')} 0 470px,${floor('violet')} 470px);${bg}">${fig(OWL, 'gr', `left:${left}px;top:34px;height:450px;width:${290 * k}px`)}<svg width="${WIDE.canvas}" height="518" style="position:absolute;left:0;top:0">${lines}</svg>${CALLS.map(([s, , , row, side]) => `<div style="position:absolute;top:${22 + row * 78}px;${side}:28px;width:156px;text-align:${side}">${label(s, side === 'right')}</div>`).join('')}${made}</div>`;
 }
 
 /* ---------- доказательства ---------- */
@@ -127,7 +129,7 @@ function strikes(lang: Lang, phone: boolean): string {
     : `<div class="p" style="${box};height:400px"><div style="position:absolute;left:36px;top:36px;width:450px">${title}${grid}${note}</div>${fig(FIGHTER, 'ft', 'right:26px;bottom:26px;width:302px;height:340px')}</div>`;
 }
 
-/* ---------- сто проверок, одно задание ---------- */
+/* ---------- все проверки, одно задание ---------- */
 const CELL: Record<string, string> = { y: INK, a: `linear-gradient(90deg,${INK} 50%,#d2d0ca 50%)`, n: '#b9b7b0', u: `repeating-linear-gradient(-45deg,#b5b3ac 0 2px,${PAPER} 2px 6px);box-shadow:inset 0 0 0 1px #b5b3ac`, w: '#c23a30' };
 const cell = (kind: string, w: number, h: number): string => `<i style="flex:none;width:${w}px;height:${h}px;border-radius:4px;background:${CELL[kind]}"></i>`;
 

@@ -1,4 +1,5 @@
 import { checkById, checksFor } from './checks.ts';
+import { inFacts } from './evidence.ts';
 import { levelAfter, statLevel, type LevelOptions } from './levels.ts';
 import type { Answer, Answers, Evidence, HeroType, Stat } from './types.ts';
 
@@ -12,13 +13,20 @@ const BUNDLES: { ids: string[]; title: string }[] = [
 export interface Gain { stat: Stat; from: number; to: number }
 
 export interface QuestPlan {
-  /** Постоянный ключ задания: список проверок. */
+  /** Постоянный ключ задания: проверки, по которым оно собрано. */
   key: string;
   checks: string[];
   title: string;
   why: string;
   wound: boolean;
   gains: Gain[];
+}
+
+/** Отставшие библиотеки, все до одной названные в уязвимых или снятых с поддержки: их обновит то же задание. */
+function sameUpdate(answers: Answers): boolean {
+  const lines = (answers['Т2']?.evidence ?? []).filter((e) => e.kind === 'measure').flatMap((e) => (e.output ?? '').split('\n')).filter((l) => l.trim() !== '');
+  const named = new Set(['Б2', 'Т1'].flatMap((id) => (answers[id]?.why ?? '').toLowerCase().split(/[\s,]+/)));
+  return lines.length > 0 && lines.every((l) => { const m = /^(\S+) \S+ → /.exec(l); return m !== null && named.has(m[1]!.toLowerCase()); });
 }
 
 const isOpen = (a: Answer | undefined): a is Answer => a !== undefined && (a.verdict === 'no' || a.verdict === 'almost');
@@ -50,17 +58,20 @@ export function questFor(ids: readonly string[], answers: Answers, opts: LevelOp
 
 /**
  * Все задания героя: сначала ранения, потом прирост уровня, потом «нет» раньше «почти».
- * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка.
+ * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить.
  */
 export function quests(type: HeroType, answers: Answers, opts: LevelOptions = {}): QuestPlan[] {
-  const open = checksFor(type).filter((c) => isOpen(answers[c.id])).map((c) => c.id);
+  const open = checksFor(type).filter((c) => c.by !== 'owner' && isOpen(answers[c.id])).map((c) => c.id);
   const left = new Set(open);
   const out: QuestPlan[] = [];
   for (const b of BUNDLES) {
     const ids = b.ids.filter((id) => left.has(id));
     if (ids.length < 2) continue;
+    // Ключ прежний, что бы ни добавилось: по нему узнаётся уже взятое задание.
+    const key = ids.join('+');
+    if (ids.includes('Б2') && ids.includes('Т1') && left.has('Т2') && sameUpdate(answers)) ids.push('Т2');
     ids.forEach((id) => left.delete(id));
-    out.push(questFor(ids, answers, opts, b.title));
+    out.push({ ...questFor(ids, answers, opts, b.title), key });
   }
   for (const id of open) if (left.has(id)) out.push(questFor([id], answers, opts));
   const full = (q: QuestPlan): number => (q.checks.some((id) => answers[id]?.verdict === 'no') ? 1 : 0);
@@ -74,6 +85,8 @@ export function quests(type: HeroType, answers: Answers, opts: LevelOptions = {}
 
 /** Как доказательство выглядит в тексте задания. */
 export function evidenceLine(e: Evidence): string {
+  // Там чужой текст: заголовок обращения или слова из чата. Агенту с правом писать файлы его не передаём.
+  if (e.file && inFacts(e.file)) return `${e.file}${e.line ? `:${e.line}` : ''}`;
   if (e.file) return `${e.file}${e.line ? `:${e.line}` : ''}${e.quote ? ` — «${e.quote.trim().slice(0, 160)}»` : ''}`;
   if (e.commit) return `коммит ${e.commit}`;
   if (e.url) return e.url;

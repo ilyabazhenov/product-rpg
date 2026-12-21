@@ -131,7 +131,17 @@ describe('модель по API', () => {
   });
   it('ключ не отдают или адрес испорчен — ждать вечно и ходить наружу не станет', async () => {
     const stuck = api('http://127.0.0.1:1', { key: () => new Promise(() => undefined), patience: 50 });
-    expect(await stuck.status()).toMatchObject({ state: 'offline', note: expect.stringContaining('Связка ключей') as string });
+    expect(await stuck.status()).toMatchObject({ state: 'offline', note: expect.stringContaining('Всегда разрешать') as string });
+    // Разрешили позже — состояние узнаём заново сами; отказали — второй раз не спрашиваем.
+    for (const [given, times] of [['k', 1], [null, 0]] as const) {
+      let give = (_: string | null): void => undefined;
+      let late = 0;
+      const slow = api('http://127.0.0.1:1', { key: () => new Promise((ok) => { give = ok; }), patience: 20, late: () => { late += 1; } });
+      expect(await slow.status()).toMatchObject({ state: 'offline' });
+      give(given);
+      await new Promise((ok) => setTimeout(ok, 10));
+      expect(late).toBe(times);
+    }
     await expect(stuck.ask({ ...ask(tmp()), timeoutMs: 100 })).rejects.toMatchObject({ kind: 'timeout' });
     for (const url of ['не адрес', 'http://api.example.com']) expect(await api(url).status(), url).toMatchObject({ state: 'offline', note: expect.stringContaining('испорчен') as string });
   });
@@ -140,7 +150,7 @@ describe('модель по API', () => {
     const steps: string[] = [];
     const s = await service((n) => (n === 1 ? { text: 'Смотрю', calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }, { name: 'read_file', args: { path: '.env' } }, { name: 'read_file', args: { path: '../other/secret.txt' } }, { name: 'search', args: { pattern: 'a|b[0-9]+' } }] } : answer()), { key: 'secret-key-1' });
     const r = await api(s.url).ask({ ...ask(dir), onStep: (x) => steps.push(x) });
-    expect(r).toMatchObject({ json: { ok: 'да' }, model: 'fake-1.5', usage: { input: 200, output: 20, usd: null } });
+    expect(r).toMatchObject({ json: { ok: 'да' }, model: 'fake-1.5', usage: { input: 200, output: 20, usd: null, turns: 2, cached: null } });
     const [first, second] = s.chats();
     expect(first!.body!.tools!.map((t) => t.function.name)).toEqual(['list_files', 'search', 'read_file', 'answer']);
     expect(first!.body).not.toHaveProperty('reasoning_effort');
@@ -149,6 +159,12 @@ describe('модель по API', () => {
     expect(JSON.stringify(s.seen)).not.toMatch(/СЕКРЕТ-ENV|ЧУЖОЙ-ФАЙЛ/);
     expect(steps[0]).toBe('src/a.ts');
     expect(steps.at(-1)).toBe('ищет по коду');
+  });
+  it('токены из кэша понимает и у OpenAI, и у DeepSeek; ноль — это ноль, а не «не сказано»', async () => {
+    for (const [usage, cached] of [[{ prompt_tokens_details: { cached_tokens: 60 } }, 120], [{ prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60 }, 80], [{ prompt_tokens_details: { cached_tokens: 0 } }, 0], [{ prompt_tokens_details: null }, null]] as const) {
+      const s = await service((n) => (n === 1 ? { calls: [{ name: 'list_files', args: {} }] } : answer()), { usage });
+      expect((await api(s.url).ask(ask(tmp()))).usage, JSON.stringify(usage)).toMatchObject({ input: 200, turns: 2, cached });
+    }
   });
   it('усилие отправляет, только если его выбрали', async () => {
     const s = await service(() => answer());
@@ -199,7 +215,7 @@ describe('модель по API', () => {
     expect(e.message).toBe('С отклонил запрос (400): bad … or …');
   });
   it('облако держит девять вопросов сразу, своя сеть — три', () => {
-    for (const u of ['https://api.deepseek.com', 'https://openrouter.ai/api/v1']) expect(api(u).atOnce, u).toBe(9);
+    for (const u of ['https://api.deepseek.com', 'https://openrouter.ai/api/v1']) expect(api(u).atOnce, u).toBe(11);
     for (const u of ['http://localhost:11434/v1', 'http://192.168.1.5:1234/v1', 'https://mac.local/v1', 'не адрес']) expect(api(u).atOnce, u).toBe(3);
   });
   it('девять вопросов сразу к сервису без `stream_options`: отвечены все', async () => {
@@ -232,6 +248,19 @@ describe('модель по API', () => {
     setTimeout(() => stop.abort(), 100);
     await expect(api(s.url).ask({ ...ask(tmp()), signal: stop.signal })).rejects.toMatchObject({ kind: 'stopped' });
     await expect(api(s.url).ask({ ...ask(tmp()), timeoutMs: 200 })).rejects.toMatchObject({ kind: 'timeout' });
+  });
+  it('расход законченных ходов остаётся и при остановке, и при сбое', async () => {
+    const stop = new AbortController();
+    const s = await service((n) => { if (n < 3) return { calls: [{ name: 'list_files', args: {} }] }; stop.abort(); return { hang: true }; }, { usage: { prompt_cache_hit_tokens: 40 } });
+    const usage = { input: 200, output: 20, usd: null, turns: 2, cached: 80 };
+    await expect(api(s.url).ask({ ...ask(tmp()), signal: stop.signal })).rejects.toMatchObject({ kind: 'stopped', usage });
+    const bad = await service((n) => (n < 3 ? { calls: [{ name: 'list_files', args: {} }] } : { status: 401, error: { message: 'no' } }), { usage: { prompt_cache_hit_tokens: 40 } });
+    await expect(api(bad.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'login', usage });
+    // Отвергнутые ответы сервис тоже посчитал: и повторённый, и остановленный фильтром.
+    const odd = await service((n) => (n === 1 ? { text: 'пол', finish: 'error' } : { text: 'x', finish: 'content_filter' }), { usage: { cost: -1, prompt_cache_hit_tokens: -1 } });
+    await expect(api(odd.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'failed', usage: { input: 200, output: 20, usd: null, turns: 2, cached: null } });
+    const none = await service(() => ({ status: 401, error: { message: 'no' } }));
+    await expect(api(none.url).ask(ask(tmp()))).rejects.toMatchObject({ usage: null });
   });
   it('состояние: модели, усилия, нет ключа, нет связи', async () => {
     const s = await service(() => answer(), { key: 'secret-key-1', models: [{ id: 'big', name: 'Big', effort: { supported_levels: ['low', 'max'] } }, { id: 'fake' }] });

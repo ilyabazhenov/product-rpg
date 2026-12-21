@@ -1,17 +1,22 @@
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { METHODS, type Method } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
 import { isChatLink } from '../link/link.ts';
+import { exists, readJson } from '../platform/files.ts';
 import { Host } from './host.ts';
 import { INDEX, isOwnPage, SCHEME, serve } from './scheme.ts';
+import { createUpdater } from './updater.ts';
+import { Updates, type Updater } from './updates.ts';
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
-app.setName('ProductRPG');
+// Имя даёт `package.json`: у пробной сборки обновления оно своё, а с ним своя папка данных и свой ключ в Связке.
+const NAME = app.getName();
 // Подмена папки данных и программ — только для проверок несобранного приложения.
 const testing = !app.isPackaged;
-const dataDir = (testing && process.env.PRPG_DATA_DIR) || join(app.getPath('appData'), 'ProductRPG');
+const hidden = testing && !!process.env.PRPG_HIDDEN;
+const dataDir = (testing && process.env.PRPG_DATA_DIR) || join(app.getPath('appData'), NAME);
 // Проверкам настоящая Связка ключей не нужна: она спросила бы пароль.
 if (testing && process.env.PRPG_DATA_DIR) app.commandLine.appendSwitch('use-mock-keychain');
 app.setPath('userData', join(dataDir, 'window'));
@@ -19,6 +24,10 @@ app.setPath('userData', join(dataDir, 'window'));
 let host: Host | null = null;
 let window: BrowserWindow | null = null;
 let quitting = false;
+let updates: Updates | null = null;
+/** В меню попросили показать обновления, а страница ещё не слушает. */
+let showUpdate = false;
+let listening = false;
 
 const background = (): string => (nativeTheme.shouldUseDarkColors ? '#1c1d20' : '#fdfdfc');
 
@@ -29,8 +38,10 @@ function open(): void {
     webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   window = w;
-  w.once('ready-to-show', () => { if (!(testing && process.env.PRPG_HIDDEN)) w.show(); });
+  w.once('ready-to-show', () => { if (!hidden) w.show(); });
   w.on('closed', () => { window = null; });
+  listening = false;
+  w.webContents.on('did-start-loading', () => { listening = false; });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   let last = 0;
@@ -44,7 +55,7 @@ function open(): void {
 
 function menu(): void {
   const items: MenuItemConstructorOptions[] = [
-    { label: 'ProductRPG', submenu: [{ role: 'about', label: 'О ProductRPG' }, { type: 'separator' }, { role: 'hide', label: 'Скрыть ProductRPG' }, { role: 'hideOthers', label: 'Скрыть остальные' }, { role: 'unhide', label: 'Показать все' }, { type: 'separator' }, { role: 'quit', label: 'Завершить ProductRPG' }] },
+    { label: 'ProductRPG', submenu: [{ role: 'about', label: 'О ProductRPG' }, { label: 'Проверить обновления…', enabled: updates !== null && updates.view().phase !== 'source', click: askUpdate }, { type: 'separator' }, { role: 'hide', label: 'Скрыть ProductRPG' }, { role: 'hideOthers', label: 'Скрыть остальные' }, { role: 'unhide', label: 'Показать все' }, { type: 'separator' }, { role: 'quit', label: 'Завершить ProductRPG' }] },
     { label: 'Правка', submenu: [{ role: 'undo', label: 'Отменить' }, { role: 'redo', label: 'Повторить' }, { type: 'separator' }, { role: 'cut', label: 'Вырезать' }, { role: 'copy', label: 'Скопировать' }, { role: 'paste', label: 'Вставить' }, { role: 'selectAll', label: 'Выбрать всё' }] },
     { label: 'Вид', submenu: [{ role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
     { label: 'Окно', submenu: [{ role: 'minimize', label: 'Свернуть' }, { role: 'zoom', label: 'Увеличить' }, { role: 'close', label: 'Закрыть' }] },
@@ -80,14 +91,60 @@ function serveWindow(): void {
   // Только показать в Finder: открыть файл значило бы запустить его.
   handle('prpg:reveal', (path) => { if (typeof path === 'string' && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path); });
   handle('prpg:restart', () => { host!.restart(); });
+  handle('prpg:update', () => {
+    listening = true;
+    if (showUpdate) { showUpdate = false; window?.webContents.send('prpg:showUpdate'); }
+    return updates!.view();
+  });
+  handle('prpg:checkUpdate', () => updates!.check());
+  handle('prpg:downloadUpdate', () => updates!.download());
+  handle('prpg:installUpdate', () => updates!.install());
   handle('prpg:copy', (text) => { if (typeof text === 'string') clipboard.writeText(text); });
 }
 
-const send = (s: AppState): void => { if (window && !window.isDestroyed()) window.webContents.send('prpg:state', s); };
+const tell = (channel: string, value?: unknown): void => { if (window && !window.isDestroyed()) window.webContents.send(channel, value); };
+const send = (s: AppState): void => tell('prpg:state', s);
+
+/** Раздел «Обновления»: туда ведёт меню, и там причина, если обновиться не вышло. */
+function showSettings(): void {
+  if (window && listening) tell('prpg:showUpdate'); else showUpdate = true;
+  if (!window) open(); else if (!hidden) window.show();
+}
+function askUpdate(): void { showSettings(); void updates!.check(); }
+
+/** Читаем файл сами: сценарии могли не запуститься, а чинит такую версию только обновление. Испорченный файл обновлению не помеха, а нет файла — первый запуск ещё не пройден. */
+async function autoUpdates(): Promise<boolean> {
+  const path = join(dataDir, 'settings.json');
+  const v = await readJson(path) ?? await readJson(`${path}.bak`) as unknown;
+  if (typeof v !== 'object' || v === null) return exists(path);
+  const s = v as { welcomed?: unknown; updates?: unknown };
+  return s.welcomed === true && s.updates !== false;
+}
+function readOnly(): boolean {
+  try { accessSync(app.getPath('exe'), constants.W_OK); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EROFS'; }
+}
+/** Файл с адресом ленты есть только в сборке выпуска. Своя сборка из исходников сама себя не заменит. */
+async function loadUpdater(): Promise<Updater | null> {
+  const fake = testing && process.env.PRPG_UPDATE_CONFIG;
+  if (!fake && (!app.isPackaged || !existsSync(join(process.resourcesPath, 'app-update.yml')))) return null;
+  const { autoUpdater: lib, CancellationToken } = await import('electron-updater');
+  if (fake) { lib.forceDevUpdateConfig = true; lib.updateConfigPath = fake; }
+  return createUpdater(lib, autoUpdater, () => new CancellationToken());
+}
+async function startUpdates(): Promise<void> {
+  updates = new Updates({
+    current: app.getVersion(), updater: await loadUpdater().catch((e: unknown) => { console.error('Обновлятор не загрузился:', e); return null; }), readOnly: readOnly(), auto: autoUpdates, busy: async () => (await host?.busy()) ?? false,
+    close: async () => { await host?.close(); },
+    leaving: () => { quitting = true; },
+    revive: () => { quitting = false; host?.restart(); showSettings(); },
+    changed: (v) => tell('prpg:update', v),
+  });
+  updates.start();
+}
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } else open(); });
+  app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } else if (host) open(); });
   app.on('activate', () => { if (!window && host) open(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.on('before-quit', (e) => {
@@ -96,11 +153,12 @@ else {
     quitting = true;
     void host.close().finally(() => app.quit());
   });
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     protocol.handle(SCHEME, (req) => serve(join(__dirname, '../ui'), req));
     session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     app.setAboutPanelOptions({ applicationName: 'ProductRPG', applicationVersion: app.getVersion(), copyright: 'Уровень нельзя получить. Его можно доказать' });
+    await startUpdates();
     menu();
     serveWindow();
     host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', send);

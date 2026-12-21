@@ -1,4 +1,4 @@
-/** Английские формулировки ста проверок, ключ — постоянный номер из checks/app.json. */
+/** Английские формулировки проверок, ключ — постоянный номер из checks/app.json. */
 export const CHECKS_EN: Record<string, string> = {
   И1: 'A new user reaches a first useful result without hints', И2: 'Every main screen handles empty, loading and error states', И3: 'Error messages say what happened and what to do', И4: 'The smallest window and long text break nothing', И5: 'Light and dark themes have been looked over on every main screen',
   И6: 'The main flow works from the keyboard alone', И7: 'Body text has a contrast of at least 4.5:1 in every theme', И8: 'Deleting and other irreversible actions can be undone or ask for confirmation', И9: 'One thing has one name everywhere, with no internal jargon on screen', И10: 'The latest screen changes have been seen in the running app',
@@ -20,4 +20,8 @@ export const CHECKS_EN: Record<string, string> = {
   Г6: 'Multi-step work is packaged as a skill or command', Г7: 'The agent can see the result for itself', Г8: 'Dangerous actions are blocked by settings, not by words', Г9: 'Shared agent settings grant nothing extra', Г10: 'Repeated requests have become a rule or a command',
   П1: 'Supported systems and processors are stated', П2: 'The program can run on Mac, Windows and Linux', П3: 'The build runs on every common CPU architecture', П4: 'Nothing has to be installed separately', П5: 'No paths from the author’s computer in the code',
   П6: 'System calls live in one place, with a replacement for other systems', П7: 'The build and tests pass by themselves on every promised system', П8: 'The program has been run live on every promised system', П9: 'Data and settings can move to another computer', П10: 'A different system language, time zone or keyboard layout breaks nothing',
+  М1: 'A command measures answer quality, not an impression', М2: 'The latest quality measurement met its target', М3: 'Outside text can’t give the model orders', М4: 'Code or a person stops a dangerous action by the model', М5: 'The model’s answer is validated before it is used',
+  М6: 'Users can see that an answer came from a model, and can check it', М7: 'Spending is capped, and the user can see it', М8: 'A model failure does not ruin the work', М9: 'The model won’t disappear without warning', М10: 'Bad answers become test examples',
+  Ц1: 'It says who the product is for and what job it does', Ц2: 'There is a reason to pick it over the alternatives', Ц3: 'The benefit of the main action has been measured', Ц4: 'Someone other than the author uses the product', Ц5: 'People come back to the product',
+  Ц6: 'There is a way to find out whether people use the product', Ц7: 'Feedback is kept in one place, and every item has a decision', Ц8: 'New features come from users’ needs', Ц9: 'People pay for the product', Ц10: 'Success is written down, along with when to check it',
 };

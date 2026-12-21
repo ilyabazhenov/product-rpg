@@ -9,12 +9,13 @@ import { chatLink } from '../link/link.ts';
 import { isDirectory } from '../platform/files.ts';
 import { workFiles } from '../sources/repo.ts';
 import { apply } from './apply.ts';
-import { addSpent, type AskContext, type Spent } from './assess.ts';
+import { meter, type AskContext } from './assess.ts';
 import { allow, folders, hero, message, progress, startJob, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
 import { answer, trialNotes } from './study.ts';
+import { recount } from './usage.ts';
 import { remember } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
 
@@ -37,7 +38,7 @@ async function setQuest(c: Ctx, h: Hero, q: Quest): Promise<void> {
 
 export async function take(c: Ctx, h: Hero, key: string): Promise<void> {
   const plan = quests(h.type, h.answers, opts(h)).find((q) => q.key === key) ?? (checkById(key) ? questFor([key], h.answers, opts(h)) : undefined);
-  if (!plan) throw new Error('Этого задания уже нет');
+  if (!plan || plan.checks.some((id) => checkById(id)?.by === 'owner')) throw new Error('Этого задания уже нет');
   // «Научить тесты замечать поломку» — это всегда конкретная пробитая атака.
   if (key === 'К6') {
     const missed = openAttack(h);
@@ -157,7 +158,7 @@ export async function start(c: Ctx, h: Hero): Promise<string> {
 }
 
 /** Последний исполнитель этого героя: перепроверяет тот же судья. */
-export const lastJudge = (h: Hero): Effort | null => h.runs.filter((r) => r.by && r.reason !== 'trial').at(-1)?.by ?? h.runs.at(-1)?.by ?? null;
+export const lastJudge = (h: Pick<Hero, 'runs'>): Effort | null => { const done = h.runs.filter((r) => r.by && r.stats.length > 0); return (done.filter((r) => r.reason !== 'trial').at(-1) ?? done.at(-1))?.by ?? null; };
 
 export function check(c: Ctx, h: Hero, workPath: string | null, chosen: Effort | null, agreed: boolean): void {
   const q = h.quest;
@@ -185,7 +186,9 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
   let m: Material | null = null;
   /** Свежую версию с GitHub взять не вышло: о чём сказать рядом с ответом. */
   let old: string | null = null;
-  let spent: Spent = { input: 0, output: 0, usd: null };
+  const spent = meter();
+  /** Что проверено до конца. Сорвалось — пусто: расход запишем, а судьёй такой запуск не считаем. */
+  let judged: Stat[] = [];
   try {
     await c.save(h);
     if (work?.kind === 'branch') {
@@ -221,10 +224,9 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
       if (rest.length > 0) {
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
-        const x: AskContext | null = by && runner ? { runner, by, material, signal: r.stop.signal, onStep: (step) => progress(c, r, stat, { step }) } : null;
+        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (step) => progress(c, r, stat, { step }), onNote: (step) => progress(c, r, stat, { step }) } : null;
         const a = await answer(c, h, stat, rest, x, material, true);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
-        spent = addSpent(spent, a.spent);
         got.push(...a.answers);
       }
       progress(c, r, stat, { state: 'done', step: null });
@@ -233,6 +235,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
     apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true });
+    recount(h);
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
     const rest = q.plan.checks.map((id) => ({ a: ofProgram(h.answers[id]), was: q.gaps?.[id] ?? (ofProgram(before[id])?.verdict === 'no' ? ofProgram(before[id])!.gaps : undefined) })).filter(({ a }) => a && a.verdict !== 'yes' && a.verdict !== 'na');
     // Плохого больше нет, а непроверенным осталось то же, что и до задания: работа сделана, но уровня за это не даём.
@@ -241,12 +244,13 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
     q.state = open.length === 0 ? 'done' : 'failed';
     if (open.length === 0 && partly.length > 0) q.reason = `Опасного больше нет, но уровень пока не вырос. ${partly.map(({ a }) => a!.why).join(' ')}`;
     if (open.length > 0) q.reason = open.map((a) => a!.why).join(' ');
-    h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: [...stats], ...spent });
+    judged = [...stats];
   } catch (e) {
     q.state = q.openedAt ? 'sent' : 'open';
     q.reason = r.stop.signal.aborted ? 'Вы остановили проверку' : message(e);
   } finally {
     await m?.dispose();
+    if (judged.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: judged, ...spent.total() });
     if (old && q.state === 'failed') q.reason = `${q.reason ?? ''} ${old}`.trim();
     await c.save(h);
   }

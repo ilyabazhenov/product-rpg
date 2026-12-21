@@ -34,6 +34,8 @@ export const ofProgram = (a: Answer | undefined): Answer | undefined => (a?.judg
  * Исключение — проверка сделанного задания: доказанный ответ заменяет «нет» и «почти» пользователя.
  */
 export function accept(was: Answer | undefined, now: Answer, quest = false): Answer {
+  // Форма владельца закрывает прежний ответ, но не стирает: снимут «для себя» — он вернётся, и слово пользователя вместе с ним.
+  if (now.judge.by === 'owner') { const own = was?.judge.by === 'owner' ? was.before : was; return own ? { ...now, before: own } : now; }
   if (was?.judge.by !== 'user') return now;
   if (quest && now.verdict !== 'unknown' && was.verdict !== 'yes') return now;
   return { ...was, before: now };

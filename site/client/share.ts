@@ -15,10 +15,13 @@ export function encode(h: Hero): string {
   return `#h=${h.beast}.${h.hue}.${h.replies.map((r) => LETTER[r]).join('')}${name ? `&n=${encodeURIComponent(name)}` : ''}`;
 }
 
+/** Столько вопросов было, пока не добавили «ИИ» и «Пользу»: новые стоят в конце, поэтому прежние ссылки открываются. */
+const OLD_TOTAL = 10;
+
 /** null — в ссылке нет героя или она повреждена. */
 export function decode(hash: string, total: number): Hero | null {
   const m = /^#h=([a-z]+)\.([a-z]+)\.([pwnu]+)(?:&n=([^&]*))?$/.exec(hash);
-  if (!m || m[3]!.length !== total) return null;
+  if (!m || (m[3]!.length !== total && m[3]!.length !== OLD_TOTAL)) return null;
   const beast = BEASTS.find((b) => b === m[1]);
   const hue = HUES.find((b) => b === m[2]);
   if (!beast || !hue) return null;

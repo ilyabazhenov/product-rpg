@@ -8,7 +8,7 @@ export const BOX = { x: -26, y: -34, w: 290, h: 326 };
 
 export interface Look { beast: Beast; hue: Hue; levels: Levels; wounds?: readonly Stat[]; mode?: 'ok' | 'fog' }
 
-const all = (n: number): Levels => ({ ui: n, sp: n, sec: n, arm: n, rel: n, arc: n, stk: n, tst: n, agt: n, prt: n });
+const all = (n: number): Levels => ({ ui: n, sp: n, sec: n, arm: n, rel: n, arc: n, stk: n, tst: n, agt: n, prt: n, ai: n, use: n });
 
 export const SHINY: Look = { beast: 'fox', hue: 'violet', levels: all(9) };
 /** Тот же герой под лупой: плащ остался, остальное треснуло. */

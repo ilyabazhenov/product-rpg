@@ -2,21 +2,42 @@ import { randomBytes } from 'node:crypto';
 import type { Effort } from '../contract/state.ts';
 import { checkById } from '../core/checks.ts';
 import { filesOf, needsSecondOpinion, ofProgram, settle } from '../core/change.ts';
-import { judge, type Judged, type RawAnswer } from '../core/evidence.ts';
+import { judge, NO_CHATS, withExceptions, type Judged, type RawAnswer } from '../core/evidence.ts';
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
 import type { Answer, Answers, Check, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
-import { RunnerError, type Runner } from '../runners/types.ts';
+import { addUsage, NO_USAGE, RunnerError, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
 import { assessPrompt, retryPrompt, SYSTEM } from './prompts.ts';
 
 export const runId = (): string => randomBytes(6).toString('hex');
 
 /** Сколько ждём одну характеристику: самая долгая в пробах шла 14 минут. */
-const ASK_MS = 25 * 60_000;
+export const ASK_MS = 25 * 60_000;
 
-export interface Spent { input: number; output: number; usd: number | null }
-export const addSpent = (a: Spent, b: Spent): Spent => ({ input: a.input + b.input, output: a.output + b.output, usd: a.usd === null && b.usd === null ? null : (a.usd ?? 0) + (b.usd ?? 0) });
+export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; total(): Usage; /** Потрачено хоть что-то. */ any(): boolean }
+/** Расход работы целиком: и того, что пропало из-за остановки или сбоя. */
+export function meter(): Meter {
+  let sum: Usage = NO_USAGE;
+  return {
+    of: (r) => ({
+      ...r,
+      async ask(a) {
+        try {
+          const reply = await r.ask(a);
+          sum = addUsage(sum, reply.usage);
+          return reply;
+        } catch (e) {
+          if (e instanceof RunnerError && e.usage) sum = addUsage(sum, e.usage);
+          throw e;
+        }
+      },
+    }),
+    total: () => sum,
+    // Местный сервис токенов может не назвать, а ходы были.
+    any: () => sum.input + sum.output > 0 || (sum.turns ?? 0) > 0,
+  };
+}
 
 export interface AskContext {
   runner: Runner;
@@ -24,9 +45,11 @@ export interface AskContext {
   material: Material;
   signal: AbortSignal;
   onStep?: (what: string) => void;
+  /** Что происходит, но обращением к проекту не считается; не сказано — уходит в `onStep`. */
+  onNote?: (what: string) => void;
 }
 
-export interface StatResult { answers: Answer[]; summary: string; unreleased: boolean | null; spent: Spent }
+export interface StatResult { answers: Answer[]; /** Исключения, названные в принятых ответах. */ named: Map<string, string[]>; summary: string; unreleased: boolean | null }
 
 const LIMITED = new Set(['limit', 'login', 'missing', 'old', 'setup', 'stopped']);
 /** Дальше спрашивать бессмысленно: остальные характеристики ждут. */
@@ -36,7 +59,6 @@ export const isFinal = (e: unknown): e is RunnerError => e instanceof RunnerErro
 export async function askChecks(c: AskContext, stat: Stat | null, checks: readonly Check[]): Promise<StatResult> {
   const { runner, by, material, signal } = c;
   const got = new Map<string, { raw: RawAnswer; judged: Judged }>();
-  let spent: Spent = { input: 0, output: 0, usd: null };
   let model = by.model;
   let summary = '';
   let unreleased: boolean | null = null;
@@ -56,7 +78,6 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
       if (attempt > 0 && !isFinal(e) && left.every((x) => got.has(x.id))) break;
       throw e;
     }
-    spent = addSpent(spent, reply.usage);
     model = reply.model;
     let form;
     try { form = readAnswers(reply.json, run, left); } catch (e) {
@@ -69,7 +90,7 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
     problems = new Map();
     for (const raw of form.answers) {
       const check = left.find((x) => x.id === raw.id)!;
-      const judged = await judge(raw, check, material.reader, material.fresh);
+      const judged = await judge(raw, check, material.reader, material.fresh, material.chats);
       if (judged.problem) problems.set(raw.id, judged.problem);
       got.set(raw.id, { raw, judged });
     }
@@ -82,11 +103,11 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
     const g = got.get(check.id);
     const base = { id: check.id, judge: who, at, checkVersion: check.version };
     if (!g) return { ...base, verdict: 'unknown', why: 'Исполнитель не дал ответа по форме', evidence: [] };
-    const tail = g.raw.verdict === 'almost' && g.raw.exceptions.length ? ` Кроме: ${g.raw.exceptions.join('; ')}.` : '';
+    const why = g.raw.verdict === 'almost' && g.raw.exceptions.length ? withExceptions(g.raw.why, g.raw.exceptions) : g.raw.why;
     if (g.judged.problem) return { ...base, verdict: 'unknown', why: `Доказательство не подтвердилось: ${g.judged.problem.toLowerCase()}. Исполнитель утверждал: ${g.raw.why}`, evidence: g.judged.evidence };
-    return { ...base, verdict: g.judged.verdict, why: g.raw.why + tail + (g.judged.note ? ` ${g.judged.note}` : ''), evidence: g.judged.evidence };
+    return { ...base, verdict: g.judged.verdict, why: why + (g.judged.note ? ` ${g.judged.note}` : ''), evidence: g.judged.evidence };
   });
-  return { answers, summary, unreleased, spent };
+  return { answers, named: new Map([...got].map(([id, g]) => [id, g.raw.exceptions])), summary, unreleased };
 }
 
 export function factAnswer(id: string, f: Fact): Answer {
@@ -95,10 +116,11 @@ export function factAnswer(id: string, f: Fact): Answer {
 
 /**
  * Новые ответы поверх прежних. Изменился ответ, а связанные файлы нет — просим второе мнение.
+ * Найденное исключение спору не подлежит: второе мнение исключений не ищет и вернуло бы прежнее «да».
  * Оспоренный ответ сравниваем не с мнением пользователя, а с прежним ответом программы.
  */
 export async function merge(before: Answers, next: readonly Answer[], changed: readonly string[] | null, second: (ids: string[]) => Promise<Answer[]>): Promise<Answer[]> {
-  const doubt = next.filter((a) => a.judge.by === 'model' && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed));
+  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !(a.verdict === 'unknown' && a.why.endsWith(NO_CHATS)) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed));
   const opinions = new Map<string, Answer>();
   if (doubt.length > 0) for (const a of await second(doubt.map((d) => d.id))) opinions.set(a.id, a);
   return next.map((a) => (doubt.includes(a) ? settle(ofProgram(before[a.id])!, a, opinions.get(a.id)?.verdict ?? null) : a));

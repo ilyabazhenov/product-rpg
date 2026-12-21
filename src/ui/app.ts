@@ -1,13 +1,13 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { Args, Bridge, Method, Result } from '../contract/api.ts';
-import type { AppState, HeroView } from '../contract/state.ts';
+import type { AppState, HeroView, UpdateView } from '../contract/state.ts';
 import type { Stat } from '../core/types.ts';
 import { T } from './texts.ts';
 
 declare global { interface Window { prpg: Bridge } }
 
 export type Place =
-  | { at: 'armory' } | { at: 'add' } | { at: 'settings' }
+  | { at: 'armory' } | { at: 'add' } | { at: 'settings'; /** Раздел; без него — «Исполнители». */ part?: 'data' | 'about' }
   | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab }
   | { at: 'assess'; id: string; stats?: Stat[] } | { at: 'run'; id: string } | { at: 'quest'; id: string } | { at: 'trial'; id: string; fresh?: boolean } | { at: 'tune'; id: string };
 export type HeroTab = 'stats' | 'quests' | 'lessons' | 'trials';
@@ -16,6 +16,8 @@ export interface ToastSpec { text: string; tone: 'info' | 'danger' | 'success'; 
 
 export interface App {
   state: AppState;
+  /** Обновление программы; `null` — ещё не узнали. */
+  update: UpdateView | null;
   go(p: Place): void;
   toast(t: ToastSpec): void;
   /** Запрос к сценариям. Ошибка показывается сама, тогда вернётся `undefined`. */

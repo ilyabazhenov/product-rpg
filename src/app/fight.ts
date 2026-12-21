@@ -6,14 +6,14 @@ import { ofProgram } from '../core/change.ts';
 import { checkById, checksOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
 import { isTest } from '../core/files.ts';
-import type { Answer, Evidence, Verdict } from '../core/types.ts';
+import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
 import { cloneDir, exists, readText, removeDir } from '../platform/files.ts';
 import { RunnerError } from '../runners/types.ts';
 import { copyProject, copyWork, plainFiles } from '../sources/repo.ts';
 import { Battle, coverage, install, objection, runTests, summarize, types, type Arena, type Clean, type Extra, type Typed } from '../trial/battle.ts';
 import { guessTests, type Setup } from '../trial/setup.ts';
 import { apply } from './apply.ts';
-import { addSpent, isFinal, runId, type AskContext, type Spent } from './assess.ts';
+import { isFinal, meter, runId, type AskContext } from './assess.ts';
 import { allow, message, runnerOf, startJob, trialProgress, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoOf, workPlace, type Material } from './material.ts';
@@ -160,30 +160,30 @@ async function cleanRuns(c: Ctx, r: Running, f: Field, n: number): Promise<Clean
 }
 
 /** Атаки от исполнителя, уже проверенные: место есть, оно одно, раньше не было. */
-async function ideas(x: AskContext, f: Field, count: number, used: Set<string>): Promise<{ list: AttackIdea[]; spent: Spent }> {
+async function ideas(x: AskContext, f: Field, count: number, used: Set<string>): Promise<AttackIdea[]> {
   const run = runId();
   const sub = x.material.parts.find((p) => p.source.id === f.sourceId)?.sub ?? '';
-  const ask = async (): Promise<{ raw: AttackIdea[]; spent: Spent }> => {
+  const ask = async (): Promise<AttackIdea[]> => {
     const reply = await x.runner.ask({
       dir: x.material.dir, system: ATTACK_SYSTEM, schema: ATTACK_SCHEMA, model: x.by.model, effort: x.by.effort, timeoutMs: PLAN_MS, signal: x.signal,
       prompt: attackPrompt(x.material.prompt(run), count, [...used].map((u) => u.split('\n')[0]!)),
     });
-    return { raw: readAttacks(reply.json, run), spent: reply.usage };
+    return readAttacks(reply.json, run);
   };
   // Ответ не по форме стоит одного повтора, как и в оценке.
-  const reply = await ask().catch((e: unknown) => {
+  const got = await ask().catch((e: unknown) => {
     if (x.signal.aborted || !(e instanceof FormError || (e instanceof RunnerError && e.kind === 'format'))) throw e;
     return ask();
   });
   const list: AttackIdea[] = [];
-  for (const raw of reply.raw) {
+  for (const raw of got) {
     const a = sub && raw.file.startsWith(`${sub}/`) ? { ...raw, file: raw.file.slice(sub.length + 1) } : raw;
     // Место с секретом пришлось бы хранить и показывать: такая атака не годится.
     if (hideSecrets(a.before) !== a.before || hideSecrets(a.after) !== a.after || await objection(f.arena.dir, a, used)) continue;
     used.add(`${a.file}\n${a.before.trim()}`);
     list.push(a);
   }
-  return { list, spent: reply.spent };
+  return list;
 }
 
 const toAttack = (trial: Trial, a: AttackIdea, v: { outcome: Attack['outcome']; by: string | null }): Attack => ({ id: `${trial.id}-${trial.attacks.length + 1}`, title: hideSecrets(a.title), file: a.file, before: a.before, after: a.after, outcome: v.outcome, by: v.by && hideSecrets(v.by) });
@@ -205,7 +205,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   await Promise.all([c.save(h), c.store.saveSettings(c.settings)]);
   let f: Field | null = null;
   let m: Material | null = null;
-  let spent: Spent = { input: 0, output: 0, usd: null };
+  const spent = meter();
   const answers: Answer[] = [];
   // Чтение тестов идёт рядом: бой сорвался — оно уходит вместе с ним.
   const aside = new AbortController();
@@ -224,7 +224,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     }
     trialProgress(c, r, { phase: 'plan' });
     m = await gather(c, h, { net: c.settings.net, notes: trialNotes(h, trial), signal: r.stop.signal });
-    const x: AskContext = { runner: runnerOf(c, by.runner), by, material: m, signal: r.stop.signal };
+    const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material: m, signal: r.stop.signal };
     // Чтение тестов идёт рядом с боем: процессор ему не нужен.
     reading = read(c, h, { ...x, signal: AbortSignal.any([r.stop.signal, aside.signal]) }, m);
     const used = new Set(h.trials.flatMap((t) => t.attacks.map((a) => `${a.file}\n${a.before.trim()}`)));
@@ -236,9 +236,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
       if (queue.length === 0) {
         if (asked === 2) break;
         trialProgress(c, r, { phase: 'plan', current: null });
-        const more = await ideas(x, f, asked === 0 ? FIGHT + 6 : FIGHT - blocked - missed + 4, used);
-        spent = addSpent(spent, more.spent);
-        queue = more.list;
+        queue = await ideas(x, f, asked === 0 ? FIGHT + 6 : FIGHT - blocked - missed + 4, used);
         asked += 1;
         continue;
       }
@@ -258,7 +256,6 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     trial.coverage = cov?.share ?? null;
     answers.push(coverageAnswer(cov));
     const done = await reading;
-    spent = addSpent(spent, done.spent);
     answers.push(...done.answers);
   } catch (e) {
     if (r.stop.signal.aborted) { answers.length = 0; return; }
@@ -273,23 +270,24 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
       apply(h, answers, { scene: true, note: 'Испытание', title: 'Испытание' });
       if (trial.refused) trial.refused = hideSecrets(trial.refused);
       h.trials = [...h.trials, trial].slice(-20);
-      h.runs.push({ id: r.view.id, reason: 'trial', at: trial.at, ms: trial.ms, by, stats: ['tst'], ...spent });
     }
+    // Остановленный бой уровня не даёт, но за атаки уже заплачено.
+    const judged: Stat[] = r.stop.signal.aborted || answers.length === 0 ? [] : ['tst'];
+    if (judged.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'trial', at: trial.at, ms: Date.now() - started, by, stats: judged, ...spent.total() });
     await c.save(h);
   }
 }
 
 /** Проверки, где ответ даёт чтение тестов, а не запуск. Сбой чтения бой не отменяет. */
-async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answers: Answer[]; spent: Spent; error: string | null }> {
-  const spent: Spent = { input: 0, output: 0, usd: null };
+async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answers: Answer[]; error: string | null }> {
   try {
     const tst = await answer(c, h, 'tst', checksOf('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
     const arc = await answer(c, h, 'arc', ['А2'], x, m);
     if (tst.summary) h.summaries.tst = hideSecrets(tst.summary);
-    return { answers: [...tst.answers, ...arc.answers], spent: addSpent(tst.spent, arc.spent), error: null };
+    return { answers: [...tst.answers, ...arc.answers], error: null };
   } catch (e) {
-    if (e instanceof RunnerError && e.kind === 'stopped') return { answers: [], spent, error: null };
-    return { answers: [], spent, error: isFinal(e) ? e.message : message(e) };
+    if (e instanceof RunnerError && e.kind === 'stopped') return { answers: [], error: null };
+    return { answers: [], error: isFinal(e) ? e.message : message(e) };
   }
 }
 

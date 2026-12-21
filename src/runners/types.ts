@@ -43,13 +43,29 @@ export function stepFile(dir: string, path: string): string {
   return path.startsWith('/') ? path.slice(path.lastIndexOf('/') + 1) : path.replace(/^\.\//, '');
 }
 
-export interface Usage { input: number; output: number; usd: number | null }
+export interface Usage {
+  /** Всё, что получила модель, вместе с кэшем. */
+  input: number;
+  output: number;
+  usd: number | null;
+  /** Сколько раз ответила модель: каждый раз она заново получает всё прочитанное. Не сказано — null. */
+  turns: number | null;
+  /** Сколько из `input` взято из кэша: такие токены обычно дешевле. Не сказано — null, а не ноль. */
+  cached: number | null;
+}
+/** Число расхода из чужого ответа: конечное и не меньше нуля, иначе — не сказано. */
+export const count = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+export const NO_USAGE: Readonly<Usage> = { input: 0, output: 0, usd: null, turns: null, cached: null };
+const plus = (a: number | null, b: number | null): number | null => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+export const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, usd: plus(a.usd, b.usd), turns: plus(a.turns, b.turns), cached: plus(a.cached, b.cached) });
 export interface Reply { json: unknown; model: string; usage: Usage; ms: number }
 
 /** setup — сервис не принял выбранное: модель, усилие. Повторять то же самое незачем. */
 export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format' | 'stopped' | 'timeout' | 'failed';
 
 export class RunnerError extends Error {
+  /** Что потрачено до сбоя или остановки. Исполнитель не сказал — null. */
+  usage: Usage | null = null;
   constructor(readonly kind: FailKind, message: string, readonly until: string | null = null) { super(message); }
 }
 

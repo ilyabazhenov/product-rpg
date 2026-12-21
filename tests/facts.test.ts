@@ -3,6 +3,10 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compute, COMPUTED, type Fact, type Net } from '../src/facts/index.ts';
 import { lockedVersions } from '../src/facts/deps.ts';
+import { readCode } from '../src/facts/code.ts';
+import { graph, noLoops, pairs } from '../src/facts/links.ts';
+import { bare } from '../src/facts/syntax.ts';
+import { MODEL_CHECKS, modelFiles, modelsText, modelUse } from '../src/facts/models.ts';
 import { hideSecrets } from '../src/facts/secrets.ts';
 import { createGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
@@ -157,12 +161,122 @@ describe('пути автора', () => {
   });
 });
 
+describe('круги между частями', () => {
+  const a3 = (files: Record<string, string>): Promise<Fact | null> => one(files, 'А3');
+  it('две части и круг из трёх: «нет» со строками каждой связи', async () => {
+    const two = await a3({ 'src/a/x.ts': "import { y } from '../b/y.ts';\nexport const x = y;\n", 'src/b/y.ts': "import { x } from '../a/x';\nexport const y = () => x;\n" });
+    expect(two).toMatchObject({ verdict: 'no', why: 'Части зависят друг от друга по кругу: src/a → src/b → src/a', evidence: [{ file: 'src/a/x.ts', line: 1, quote: "import { y } from '../b/y.ts';" }, { file: 'src/b/y.ts', line: 1 }] });
+    const three = await a3({ 'src/a/x.ts': "import '../b/y';\n", 'src/b/y.ts': "export * from '../c/z';\n", 'src/c/z.ts': "// начало\nconst x = await import('../a/x');\n" });
+    expect(three).toMatchObject({ verdict: 'no', why: 'Части зависят друг от друга по кругу: src/a → src/b → src/c → src/a' });
+    expect(three!.evidence[2]).toMatchObject({ line: 2, quote: "const x = await import('../a/x');" });
+  });
+  it('типы, комментарии, строки и файл в общей папке круга не создают', async () => {
+    expect(await a3({
+      'src/main.ts': "import { x } from './a/x';\nx();\n", 'src/config.ts': 'export const c = 1;\n',
+      'src/a/x.ts': "import { c } from '../config';\nimport type { Y } from '../b/y';\nimport { type Z } from '../b/y';\nexport const x = (y: Y, z: Z) => [y, z, c];\n",
+      'src/b/y.ts': "import { c } from '../config';\n// import { x } from '../a/x';\n/*\nimport { x } from '../a/x';\n*/\nexport const path = '../a/x';\nexport type Y = typeof c;\nexport type Z = string;\n",
+    })).toMatchObject({ verdict: 'yes', evidence: [{ kind: 'measure' }] });
+  });
+  it('одна часть — «да»; части внутри единственной папки видны', async () => {
+    expect(await a3({ 'src/a.ts': 'export const a = 1;\n' })).toMatchObject({ verdict: 'yes', why: 'В программе одна часть: кругов быть не может' });
+    expect(await a3({ 'src/app/a/x.ts': "import '../b/y';\n", 'src/app/b/y.ts': "import '../a/x';\n" })).toMatchObject({ verdict: 'no' });
+  });
+  it('незнакомое сокращение пути, свой пакет и чужой язык: отвечает модель', async () => {
+    expect(await a3({ 'src/a/x.ts': "import { y } from '@/b/y';\n", 'src/b/y.ts': 'export const y = 1;\n' })).toBeNull();
+    expect(await a3({ 'src/a/x.py': 'import b\n', 'src/b/y.py': 'x = 1\n' })).toBeNull();
+    const own = { 'packages/a/package.json': '{\n"name": "@me/a"\n}', 'packages/b/package.json': '{\n"name": "@me/b"\n}', 'packages/a/src/x.ts': "import '@me/b/src/y.ts';\n" };
+    expect(await a3({ ...own, 'packages/b/src/y.ts': "import '@me/a/src/x.ts';\n" })).toMatchObject({ verdict: 'no' });
+    expect(await a3({ ...own, 'packages/b/src/y.ts': "import '@me/a';\n" })).toBeNull();
+  });
+  it('сокращение только в сборщике, baseUrl и чужие пакеты: неизвестный импорт — вопрос модели', async () => {
+    const back = { 'src/b/y.ts': "import '../a/x';\n" };
+    for (const to of ['b/y', '@store', '$lib/y', 'unknown-lib']) expect([to, await a3({ ...back, 'src/a/x.ts': `import '${to}';\n` })]).toEqual([to, null]);
+    // Библиотеки из package.json, модули Node и чужой метод import() известны.
+    expect(await a3({ 'package.json': '{"dependencies":{"react":"1"},"devDependencies":{"@types/lib":"1"}}', 'src/b/y.ts': 'export const y = 1;\n', 'src/a/x.ts': "import 'react/jsx';\nimport 'lib';\nimport fs from 'fs/promises';\nimport 'node:path';\nimport '../b/y';\nObjC.import('Vision');\n" })).toMatchObject({ verdict: 'yes' });
+  });
+  it('круг двух файлов одной папки — не круг частей; круг папок через такой файл смотрит модель', async () => {
+    const ring = { 'src/main.ts': "import './store';\n", 'src/store.ts': "import './main';\n" };
+    expect(await a3(ring)).toMatchObject({ verdict: 'yes' });
+    expect(await a3({ ...ring, 'src/ui/x.ts': 'export const x = 1;\n' })).toMatchObject({ verdict: 'yes' });
+    expect(await a3({ 'src/hub.ts': "import './a/x';\nimport './b/y';\n", 'src/a/x.ts': "import '../hub';\n", 'src/b/y.ts': "import '../hub';\n" })).toBeNull();
+  });
+  it('типы через import() при сборке исчезают', async () => {
+    expect(await a3({ 'src/a/x.ts': "import '../b/y';\nexport type V = string;\n", 'src/b/y.ts': "type A = typeof import('../a/x');\nexport type B = import('../a/x').V | A;\n" })).toMatchObject({ verdict: 'yes' });
+    expect(await a3({ 'src/a/x.ts': "import '../b/y';\n", 'src/b/y.ts': "import('../a/x').then(() => 1);\n" })).toMatchObject({ verdict: 'no' });
+  });
+  it('необычно записанный импорт не теряется', async () => {
+    const back = { 'src/b/y.ts': "import '../a/x';\n", 'src/b/index.ts': 'export const b = 1;\n' };
+    const ways = ["import { b } from '../b/';", "import 'fs'; import '../b/y';", "'use strict';import '../b/y';", "\uFEFFimport '../b/y';", "import { имя } from '../b/y';", "import('../b/y', { with: { type: 'json' } });", "require('../b/y',);",
+      "const t = `/*`;\nimport '../b/y';", "const r = /[/*]/;\nimport '../b/y';", "const r = `${`'`}`;\nimport '../b/y';", 'import {\n  a, // первое\n  b,\n} from "../b/y";', "export * as b from '../b/y';", 'import(`../b/y`);', "const all = [...require('../b/y')];", "import w from '../b/y?worker';", "new Worker(new URL('../b/y.ts', import.meta.url));", "const p = <p>Don't</p>;\nimport '../b/y';"];
+    for (const w of ways) expect([w, (await a3({ ...back, 'src/a/x.tsx': `${w}\n` }))?.verdict]).toEqual([w, 'no']);
+  });
+  it('куда ведёт импорт, из текста не узнать — вопрос модели; текст строки импортом не считается', async () => {
+    const back = { 'src/b/y.ts': "import '../a/x';\n" };
+    for (const w of ['import(name);', 'import(`../${name}`);', 'require(name);', "import.meta.glob('../b/*.ts');", "import { z } from '../gone/z';", 'const t = `не закрыта', "import 'constants/b';"]) expect([w, await a3({ ...back, 'src/a/x.ts': `${w}\n` })]).toEqual([w, null]);
+    for (const w of ["const t = `\nimport '../b/y';\n`;", "const o = { import: 1, export: 2 };", 'export { o };\nconst o = 1;', 'const u = import.meta.url;', "import '../b/style.css';", 'const o = { async import(file: string) { return file; } };']) expect([w, (await a3({ ...back, 'src/a/x.ts': `${w}\n` }))?.verdict]).toEqual([w, 'yes']);
+  });
+  it('импорт одних типов без слова type связью не считается', async () => {
+    const files = (y: string, w: string) => a3({ 'src/a/x.ts': `${w}\nexport const x = 1;\n`, 'src/b/y.ts': `import { x } from '../a/x';\n${y}\n` });
+    expect((await files('export interface Shape { n: number }\nexport type Name = string;', "import { Shape, Name as N } from '../b/y';"))?.verdict).toBe('yes');
+    expect((await files('export interface Shape { n: number }\nexport const Shape = 1;', "import { Shape } from '../b/y';"))?.verdict).toBe('no');
+    expect((await files('export interface Shape { n: number }\nexport const run = 1;', "import { Shape, run } from '../b/y';"))?.verdict).toBe('no');
+  });
+  it('Swift: код внутри строки виден, строки с решётками и вложенные комментарии не съедают остаток', () => {
+    const code = (t: string): string => bare(t, 'swift').code;
+    expect(code('let a = "имя \\(Alpha.name(x["k"])) Слово"; Beta()')).toMatch(/^let a = " +\\\(Alpha\.name\(x\[" "\]\)\) +"; Beta\(\)$/);
+    expect(code('let a = #""""#; Beta()')).toContain('Beta()');
+    expect(code('let a = #"\\(Нет) \\#(Alpha.n)"#; Beta()')).toMatch(/^(?!.*Нет).*Alpha\.n.*Beta\(\)$/);
+    expect(code('/* а /* б */ Gamma */ Beta()')).toMatch(/^ +Beta\(\)$/);
+    expect(bare('let a = """\nне закрыта', 'swift').broken).toBe(true);
+  });
+  it('испорченный package.json расчёту не мешает', async () => {
+    expect(await a3({ 'src/a/x.ts': 'export const x = 1;\n', 'fixtures/package.json': 'null', 'fixtures/b/package.json': '{' })).toMatchObject({ verdict: 'yes' });
+  });
+  it('нарочно построенные файлы и тысячи папок расчёт не вешают', async () => {
+    const big = [`import${' '.repeat(200_000)}`, 'import a\n'.repeat(20_000), `export {${' '.repeat(100_000)}`, `"${'\\"'.repeat(200_000)}`, `'${"/'".repeat(100_000)}`, '=/['.repeat(200_000), 'require(e);\n'.repeat(60_000), '/*'.repeat(100_000)].join('\n');
+    const x = { dir: '/нет', files: [] };
+    const time = async (files: Record<string, string>): Promise<number> => { const t = Date.now(); const list = new Map(Object.entries(files).map(([k, v]) => [k, v.split('\n')])); const g = await graph(x, { files: list, lines: [...list.values()].reduce((n, l) => n + l.length, 0) }); noLoops(g); pairs(g); return Date.now() - t; };
+    expect(await time({ 'src/a/x.ts': big, 'src/b/y.swift': `${'word\n'.repeat(20_000)}${'public '.repeat(20_000)}\n${'"""x'.repeat(20_001)}` })).toBeLessThan(3_000);
+    expect(await time(Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`src/p${i}/x.ts`, `import '../p${(i + 1) % 5_000}/x';`])))).toBeLessThan(3_000);
+    expect(await time(Object.fromEntries(Array.from({ length: 1_000 }, (_, i) => [`src/f${i}.ts`, Array.from({ length: 20 }, (_, k) => `import './f${(i + k * 7 + 1) % 1_000}';`).join('\n')])))).toBeLessThan(3_000);
+  });
+  const swift = (back: string): Record<string, string> => ({
+    'App/Views/List.swift': 'import SwiftUI\nstruct ListView { let store: Store; let kind: SyncKind }\nstruct RowView {}\nstruct Same {}\n',
+    'App/Services/Store.swift': `final class Store {\n${back}\n}\nenum SyncKind { case one }\nstruct Same {}\n`,
+  });
+  it('Swift: два типа — «нет», один — вопрос модели, одинаковые имена и слова в тексте не в счёт', async () => {
+    expect(await a3(swift('  let a: ListView\n  let b: RowView'))).toMatchObject({ verdict: 'no', evidence: [{}, { quote: expect.any(String) as string }] });
+    expect(await a3(swift('  let a: ListView'))).toBeNull();
+    expect(await a3(swift('  // ListView и RowView\n  let s = "ListView RowView"\n  let a: Same'))).toMatchObject({ verdict: 'yes' });
+  });
+  it('подсказка исполнителю называет пары', async () => {
+    const d = repo({ 'src/a/x.ts': "import '../b/y';\n", 'src/b/y.ts': "import '../a/x';\n" });
+    const x = { dir: d, files: list(d) };
+    expect(pairs(await graph(x, await readCode(x as never)))).toEqual(['src/a ⇄ src/b: ../b/y / ../a/x']);
+  });
+});
+
 describe('правила агента', () => {
   it('длина считается вместе с подключёнными файлами', async () => {
     const lines = (n: number): string => Array.from({ length: n }, (_, i) => `- правило ${i}`).join('\n');
     expect((await one({ 'CLAUDE.md': `${lines(100)}\n@docs/more.md\n`, 'docs/more.md': lines(80) }, 'Г3'))?.verdict).toBe('yes');
     expect((await one({ 'CLAUDE.md': `${lines(100)}\n@docs/more.md\n`, 'docs/more.md': lines(120) }, 'Г3'))?.verdict).toBe('no');
     expect((await one({ 'a.ts': '' }, 'Г3'))?.verdict).toBe('no');
+  });
+  it('нет файла правил — «нет» по всем пяти; есть — решает исполнитель', async () => {
+    const all = ['Г1', 'Г2', 'Г3', 'Г4', 'Г5'];
+    const bare = await facts(repo({ 'README.md': 'Проверка: `npm test`\n' }), all);
+    for (const id of all) expect([id, bare.get(id)?.verdict]).toEqual([id, 'no']);
+    const has = await facts(repo({ 'AGENTS.md': 'Проверка: `npm test`\n' }), all);
+    for (const id of ['Г1', 'Г4', 'Г5']) expect([id, has.get(id)]).toEqual([id, null]);
+  });
+  it('правила отдельной папкой или ссылкой — не «нет»: решает исполнитель', async () => {
+    const all = ['Г1', 'Г2', 'Г3', 'Г4', 'Г5'];
+    for (const f of ['.claude/rules/code.md', '.cursor/rules/a.mdc']) for (const v of (await facts(repo({ [f]: '- правило' }), all)).values()) expect([f, v]).toEqual([f, null]);
+    const d = repo({ 'a.ts': '' });
+    for (const v of (await compute(all, { git, repo: { dir: d, ref: 'HEAD' }, dir: d, files: list(d), left: ['CLAUDE.md'], net: null, now: Date.now() })).values()) expect(v).toBeNull();
+    // Ссылкой бывает и сама папка правил.
+    for (const v of (await compute(all, { git, repo: { dir: d, ref: 'HEAD' }, dir: d, files: list(d), left: ['.claude/rules'], net: null, now: Date.now() })).values()) expect(v).toBeNull();
   });
   it('устаревшие пути и команды', async () => {
     const files = { 'package.json': '{"scripts":{"check":"tsc"}}', 'src/a.ts': '' };
@@ -182,4 +296,53 @@ it('расчёт ничего не меняет в проекте', async () => 
   const was = list(d).map((f) => readFileSync(join(d, f), 'utf8')).join('\0');
   await facts(d, COMPUTED);
   expect(list(d).map((f) => readFileSync(join(d, f), 'utf8')).join('\0')).toBe(was);
+});
+
+describe('обращения к модели', () => {
+  const x = (files: Record<string, string>, left: string[] = []) => { const dir = repo(files); return { git, repo: { dir, ref: 'HEAD' }, dir, files: list(dir), left, net: null, now: Date.now() }; };
+  const sure = async (files: Record<string, string>, left: string[] = []): Promise<string[]> => (await modelUse(x(files, left))).places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`);
+  const BARE = { 'package.json': '{"name":"x","dependencies":{"left":"1.0.0"}}', 'src/a.ts': 'export const a = 1;\n', 'CLAUDE.md': '# Правила для Claude\n', '.claude/settings.json': '{}', 'README.md': 'Сделано с Claude Code\n' };
+  it('библиотека, адрес, запуск программы и файл модели — точное место', async () => {
+    expect(await sure({ ...BARE, 'package.json': '{"dependencies":{"@anthropic-ai/sdk":"1"}}' })).toEqual(['package.json']);
+    expect(await sure({ ...BARE, 'package.json': '{"dependencies":{"ai":"5"}}' })).toEqual(['package.json']);
+    expect(await sure({ ...BARE, 'src/b.ts': "\nawait fetch('https://api.openai.com/v1/responses');\n" })).toEqual(['src/b.ts:2']);
+    expect(await sure({ ...BARE, 'src/c.ts': "spawn('claude', ['-p']);\n" })).toEqual(['src/c.ts:1']);
+    expect(await sure({ 'Package.swift': '.package(url: "https://github.com/argmaxinc/WhisperKit", from: "0.9.0"),\n', 'Sources/App/a.swift': 'import FoundationModels\n' })).toEqual(['Package.swift:1', 'Sources/App/a.swift:1']);
+    expect(await sure({ 'requirements.txt': 'anthropic==0.40\n', 'app/main.py': 'from anthropic import Anthropic\n' })).toEqual(['app/main.py:1', 'requirements.txt:1']);
+    expect(await sure(BARE, ['models/small.gguf'])).toEqual(['models/small.gguf']);
+  });
+  it('модели нет — «не подходит» по всем десяти; настройки агента и описания не в счёт', async () => {
+    const r = await compute(MODEL_CHECKS, x(BARE));
+    expect([...r.values()].map((f) => f?.verdict)).toEqual(Array.from({ length: 10 }, () => 'na'));
+    expect(r.get('М1')!.why).toContain('не обращается к модели');
+  });
+  it('любое сомнение — вопрос исполнителю', async () => {
+    const doubt: [string, Record<string, string>, string[]][] = [
+      ['слово', { 'src/b.ts': "const systemPrompt = 'x';\n" }, []], ['только для разработки', { 'package.json': '{"devDependencies":{"openai":"1"}}' }, []],
+      ['тест', { 'tests/a.test.ts': "fetch('https://api.openai.com/v1/responses');\n" }, []], ['комментарий', { 'src/b.ts': '// ответ LLM\n' }, []],
+      ['незнакомый язык', { 'src/b.lua': 'local a = 1\n' }, []], ['код не показан', {}, ['src/huge.ts']], ['скрипт', { 'scripts/ask.sh': 'claude -p hi\n' }, []],
+      ['сгенерированное', { 'src/api.gen.ts': "// DO NOT EDIT\nexport const u = 'https://api.anthropic.com/v1/messages';\n" }, []],
+    ];
+    for (const [name, more, left] of doubt) expect([name, (await compute(['М3'], x({ ...BARE, ...more }, left))).get('М3')]).toEqual([name, null]);
+  });
+  it('своя обёртка над моделью и незнакомый поставщик: «модели нет» не говорим', async () => {
+    for (const line of ['struct ClaudeService { let url = "https://my.app/ask" }', "new OpenAIClient('/api/ask')", 'AnthropicClient(url: base)', "fetch(`${base}/api/paas/v4/chat/completions`)", "send({ model: 'glm-4.6' })", "messages: [{ role: 'user', content }]"]) {
+      expect([line, (await compute(['М3'], x({ ...BARE, 'src/b.ts': `${line}\n` }))).get('М3')]).toEqual([line, null]);
+    }
+  });
+  it('похожее слово в файле сборки и свой адрес сообщений — сомнение, а не модель', async () => {
+    const files = { ...BARE, 'pom.xml': '<artifactId>shade</artifactId>\n<transformers>\n', 'App.xcodeproj/project.pbxproj': 'A1 /* whisper.caf in Resources */ = {isa = PBXBuildFile; };\n', 'pyproject.toml': 'description = "openai style notes"\n', 'src/chat.ts': "app.get('/v1/messages', list);\n" };
+    expect(await sure(files)).toEqual([]);
+    expect((await compute(['М3'], x(files))).get('М3')).toBeNull();
+    expect(await sure({ ...BARE, 'pom.xml': '<artifactId>openai-java</artifactId>\n', 'App.xcodeproj/project.pbxproj': 'repositoryURL = "https://github.com/argmaxinc/WhisperKit";\n' })).toEqual(['App.xcodeproj/project.pbxproj:1', 'pom.xml:1']);
+  });
+  it('сбой поиска — тоже вопрос исполнителю, а не «неизвестно»', async () => {
+    const broken = { ...x(BARE), files: null as unknown as string[] };
+    expect((await compute(['М1'], broken)).get('М1')).toBeNull();
+  });
+  it('свежесть замера считается от файлов с запросами, а не от любой правки', async () => {
+    const use = await modelUse(x({ ...BARE, 'package.json': '{"dependencies":{"openai":"1"}}', 'src/ask.ts': "import OpenAI from 'openai';\nconst c = new OpenAI();\n", 'src/prompts/system.ts': 'export const s = 1;\n', 'src/field.ts': "const prompt = 'Имя';\n" }));
+    expect(modelFiles(use).sort()).toEqual(['src/ask.ts', 'src/prompts/system.ts']);
+    expect(modelsText(use)).toContain('src/ask.ts:1');
+  });
 });

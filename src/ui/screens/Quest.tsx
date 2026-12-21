@@ -16,7 +16,7 @@ import { T } from '../texts.ts';
 const Q = T.quest;
 /** Крупный план вещи на герое. */
 const CLOSE: Record<Stat, string> = {
-  ui: '34 108 172 172', sp: '54 212 132 84', sec: '128 130 136 136', arm: '70 118 100 122', rel: '-26 -34 84 140', arc: '74 196 92 62', stk: '56 118 128 56', tst: '18 136 74 76', agt: '182 24 90 72', prt: '34 196 80 72',
+  ui: '34 108 172 172', sp: '54 212 132 84', sec: '128 130 136 136', arm: '70 118 100 122', rel: '-26 -34 84 140', arc: '74 196 92 62', stk: '56 118 128 56', tst: '18 136 74 76', agt: '182 24 90 72', prt: '34 196 80 72', ai: '-26 92 72 72', use: '196 186 68 108',
 };
 
 function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { level: number; healed: boolean } | null }) {
@@ -51,7 +51,7 @@ export function QuestScreen({ id }: { id: string }) {
   const keep = useAutosave(text, mayEdit ? q.text : text, (v) => void ask('editQuest', id, v));
   // Пока задание в работе, следим за папкой: изменения должны появиться сами.
   useEffect(() => { if (!sent) return; const look = (): void => { window.prpg.call('refreshHeroes').catch(() => undefined); }; look(); const t = setInterval(look, 8_000); return () => clearInterval(t); }, [sent]);
-  if (!q) return <><TopBar title={Q.title} onBack={() => go({ at: 'hero', id })} /><main className="pr-empty"><Proof mood="unknown" quiet action={<Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button>}><h2>{Q.none}</h2></Proof></main></>;
+  if (!q) return <><TopBar title={Q.title} under={hero} /><main className="pr-empty"><Proof mood="unknown" quiet action={<Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button>}><h2>{Q.none}</h2></Proof></main></>;
 
   const stat = checkById(q.plan.checks[0]!)!.stat;
   const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks, { unreleased: hero.unreleased });
@@ -59,7 +59,7 @@ export function QuestScreen({ id }: { id: string }) {
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const repo = hero.sources.find((s) => s.kind === 'repo');
   const place = hero.works.find((w) => w.path === work)?.path ?? hero.works[0]?.path ?? null;
-  const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial').at(-1)?.by ?? null;
+  const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
   // Модель нужна не всегда: отбитую атаку и расчёт проверяет программа.
   const asks = !q.attackId && q.plan.checks.some((c) => { const k = checkById(c)!; return k.by === 'model' || k.reads === true; });
   const by = asks ? other ?? judge ?? state.settings.last : null;
@@ -82,7 +82,7 @@ export function QuestScreen({ id }: { id: string }) {
 
   return (
     <>
-      <TopBar title={hero.name} onBack={() => go({ at: 'hero', id })}>
+      <TopBar title={Q.title} under={hero}>
         {q.state !== 'checking' && q.state !== 'done' && <Button variant="ghost" size="sm" onClick={() => void ask('dropQuest', id).then((r) => { if (r) { toast({ text: Q.dropped, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id).then((x) => { if (x) go({ at: 'quest', id }); }) } }); go({ at: 'hero', id }); } })}>{Q.drop}</Button>}
       </TopBar>
       <main className="pr-quest">

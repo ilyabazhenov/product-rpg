@@ -1,12 +1,13 @@
 import type { ApiId, Stat, Verdict } from '../core/types.ts';
-import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source } from './state.ts';
+import type { Usage } from '../core/usage.ts';
+import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView } from './state.ts';
 
 /** Запросы окна к сценариям. Ошибка приходит текстом для пользователя. */
 export interface Api {
   state(): AppState;
   refreshRunners(): void;
   refreshHeroes(): void;
-  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'last'>>): void;
+  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'updates' | 'last'>>): void;
 
   /** Модели сервиса по адресу и ключу; `models: null` — списка он не отдаёт. Ничего не сохраняет. */
   apiModels(url: string, key: string): { url: string; models: { id: string; name: string }[] | null };
@@ -42,6 +43,8 @@ export interface Api {
 
   dispute(id: string, check: string, verdict: Verdict, why: string): void;
   undispute(id: string, check: string): void;
+  /** Что известно о пользователях; пустая форма убирает прежнюю. */
+  saveUsage(id: string, usage: Usage): void;
   preview(id: string, file: string, line: number): FilePreview;
   seen(id: string): void;
 
@@ -71,7 +74,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
-  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
   'preview', 'seen', 'takeQuest', 'takeLesson', 'takeAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers',
 ];
 
@@ -84,9 +87,18 @@ export interface Shell {
   copy(text: string): Promise<void>;
   /** Поднять сценарии заново, когда данные не открылись. */
   restart(): Promise<void>;
+  /** Обновление программы. Работает и когда данные не открылись. */
+  update(): Promise<UpdateView>;
+  checkUpdate(): Promise<void>;
+  downloadUpdate(): Promise<void>;
+  /** Поставить скачанное и открыться заново. Пока что-то идёт, ничего не делает. */
+  installUpdate(): Promise<void>;
 }
 
 export interface Bridge extends Shell {
   call<M extends Method>(method: M, ...args: Args<M>): Promise<Result<M>>;
   onState(listener: (s: AppState) => void): () => void;
+  onUpdate(listener: (v: UpdateView) => void): () => void;
+  /** В меню выбрали «Проверить обновления»: пора показать, что вышло. */
+  onShowUpdate(listener: () => void): () => void;
 }

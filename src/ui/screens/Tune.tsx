@@ -58,7 +58,7 @@ export function Tune({ id }: { id: string }) {
   };
   return (
     <>
-      <TopBar title={U.title} onBack={() => go({ at: 'hero', id })}><small>{U.saves}</small></TopBar>
+      <TopBar title={U.title} under={hero}><small>{U.saves}</small></TopBar>
       <main className="pr-page">
         {job && <JobNote job={job} />}
         <Field label={U.name}>{({ id: f }) => <TextInput id={f} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) saveName(); else setName(hero.name); }} />}</Field>

@@ -11,7 +11,7 @@ export interface EvidenceReader {
   writtenAt(file: string, line: number, count: number): Promise<string | null>;
 }
 
-export interface Freshness { ui?: string; code?: string }
+export interface Freshness { ui?: string; code?: string; /** Запросы и имя модели. */ ai?: string }
 
 const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -37,6 +37,18 @@ export function findQuote(lines: readonly string[], quote: string, near = 1): nu
 
 /** Папка, которую в снимок кладёт программа: история, выпуски, выписки чатов. Своя папка проекта с таким именем удаляется. */
 export const FACTS_DIR = 'productrpg-facts';
+
+/** Части пути так, как их понимает диск. */
+function partsOf(file: string): string[] {
+  const at: string[] = [];
+  // Диск Mac не различает регистр и часть похожих букв.
+  for (const s of file.normalize('NFKD').toUpperCase().toLowerCase().split('/')) if (s === '..') at.pop(); else if (s && s !== '.') at.push(s);
+  return at;
+}
+/** Подготовленное программой: там бывают слова чужих людей. */
+export const inFacts = (file: string): boolean => partsOf(file).includes(FACTS_DIR);
+/** Подсказка программы, а не доказательство: слово в ней может быть чужим. */
+const isHint = (file: string): boolean => { const at = partsOf(file); return (at.at(-1) === 'docs.md' || at.at(-1) === 'models.md') && at.at(-2) === FACTS_DIR; };
 
 /** По скобке или точке с запятой ничего не видно: в цитате должно быть что сверять. */
 const MIN_QUOTE = 4;
@@ -68,6 +80,7 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
   if (e.kind === 'quote' || e.kind === 'record') {
     if (!e.file || !e.quote) return failed(e, 'Не названы файл и строка');
     if (meaning(e.quote) < MIN_QUOTE) return failed(e, 'Цитата слишком короткая: по ней ничего не видно');
+    if (isHint(e.file)) return failed(e, 'Это подсказка программы: покажи строку самого описания');
     const lines = await reader.lines(e.file);
     if (!lines) return failed(e, 'Такого файла в проекте нет');
     const line = findQuote(lines, e.quote, e.line ?? 1);
@@ -86,6 +99,7 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
   } else if (!e.where || e.where.length === 0) return failed(e, 'Не сказано, где искали');
 
   const need = check.after ? fresh[check.after] : undefined;
+  if (!need && check.after === 'ai' && (e.kind === 'record' || e.kind === 'measure')) return failed(out, 'Когда последний раз меняли запросы к модели, узнать не удалось');
   if (need && (e.kind === 'record' || e.kind === 'measure')) {
     const chat = e.file ? chatDate(e.file) : undefined;
     const date = chat ?? out.date;
@@ -106,19 +120,32 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
   return out;
 }
 
+/** Фраза без точки в конце: исполнитель ставит её через раз, а мы склеиваем фразы своими знаками. */
+export const bare = (s: string): string => s.replace(/[.;\s]+$/, '');
+/** Объяснение «почти» вместе с названными исключениями. */
+export const withExceptions = (why: string, list: readonly string[]): string => `${bare(why) ? `${bare(why)}. ` : ''}Кроме: ${list.map(bare).join('; ')}.`;
+/** Прежние версии оставляли в списке исключений «.;» и «..»: правим уже сохранённое. */
+export const mended = (why: string): string => why.replace(/ Кроме: .*$/s, (t) => t.replace(/\.+(?=;)/g, '').replace(/(?<!\.)\.\.(?=\s|$)/g, '.'));
+
 /** Ответ исполнителя до сверки. */
 export interface RawAnswer { id: string; verdict: Verdict; why: string; exceptions: string[]; evidence: Evidence[] }
 
 export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят; такой ответ переспрашивают. */ problem?: string; /** Почему программа поправила ответ: дописывается к объяснению. */ note?: string }
 
+/** Программа сама заменила ответ: второе мнение тут ничего не решит. */
+export const NO_CHATS = 'Чаты о продукте приложение не читало, поэтому «неизвестно».';
+
 /** Можно ли принять ответ: «да» без принятого доказательства не считается. */
-export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Judged> {
+export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness, chats = true): Promise<Judged> {
   const evidence = await Promise.all(raw.evidence.slice(0, 8).map((e) => verifyEvidence(e, check, reader, fresh)));
   if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence } : { verdict: 'unknown', evidence, problem: 'Не сказано, почему неизвестно' };
   const good = evidence.filter((e) => e.status !== 'failed');
+  const blind = check.chats && !chats ? NO_CHATS : null;
   if (raw.verdict === 'na') {
     if (!check.na) return { verdict: 'na', evidence, problem: 'Эта проверка подходит всем' };
     if (!raw.why.trim()) return { verdict: 'na', evidence, problem: 'Не сказано, почему проверка не подходит' };
+    if (check.naQuote && !evidence.some((e) => e.kind === 'quote' && e.status === 'verified')) return { verdict: 'na', evidence, problem: 'Покажи строкой кода, что условие «не подходит» выполнено: слов «искал и не нашёл» здесь мало' };
+    if (good.length > 0 && blind) return { verdict: 'unknown', evidence, note: blind };
     return good.length > 0 ? { verdict: 'na', evidence } : { verdict: 'na', evidence, problem: evidence[0]?.note ?? 'Не показано, что условие «не подходит» выполнено' };
   }
   if (good.length === 0) return { verdict: raw.verdict, evidence, problem: evidence[0]?.note ?? 'Нет доказательства' };
@@ -135,5 +162,6 @@ export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader
     if (n === 0) return { verdict: 'almost', evidence, problem: 'Не названы исключения' };
     if (n > 3) return { verdict: 'no', evidence };
   }
+  if (blind) return { verdict: 'unknown', evidence, note: blind };
   return { verdict: raw.verdict, evidence };
 }

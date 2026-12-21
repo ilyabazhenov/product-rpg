@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
-import { day, duration, fullModel, plural } from '../src/ui/format.ts';
+import { aboutNote, dataNote, day, duration, fullModel, levelText, plural, runnersNote, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
-import type { HeroView, Job, Quest } from '../src/contract/state.ts';
+import type { AppState, GithubView, HeroView, Job, Quest, RunnerView, RunRecord, UpdateView } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import { BEASTS, STATS, type Stat } from '../src/core/types.ts';
 import { linesOf, weakFirst } from '../src/ui/lines.ts';
@@ -36,6 +36,60 @@ describe('слова и числа', () => {
   });
 });
 
+describe('состояние раздела настроек', () => {
+  it('исполнители', () => {
+    const of = (states: RunnerView['state'][], runnersAt: string | null = 'x') => runnersNote({ runners: states.map((state) => ({ state }) as RunnerView), runnersAt });
+    expect(of([], null)).toEqual({ text: 'Ищем программы' });
+    expect(of([])).toEqual({ text: 'Никто не подключён', tone: 'bad' });
+    expect([of(['ready', 'login']), of(['ready', 'limit', 'ready'], null)]).toEqual([{ text: 'Готов 1 из 2' }, { text: 'Готовы 2 из 3' }]);
+    expect(of(['limit', 'login'])).toEqual({ text: 'Лимит исчерпан' });
+    for (const s of ['missing', 'login', 'old', 'offline'] as const) expect(of([s])).toEqual({ text: 'Никто не готов', tone: 'bad' });
+  });
+  it('данные и сеть: беда с GitHub важнее выключенной сверки', () => {
+    const of = (state: GithubView['state'], net: boolean) => dataNote({ github: { state, login: null, note: null }, settings: { net } as AppState['settings'] }).text;
+    for (const net of [true, false]) expect([of('login', net), of('missing', net), of('offline', net)]).toEqual(['Нет входа в GitHub', 'gh не установлен', 'GitHub не отвечает']);
+    expect([of('ready', true), of('unknown', true), of('ready', false), of('unknown', false)]).toEqual(['GitHub подключён', 'Узнаём про GitHub', 'Без сверки с интернетом', 'Без сверки с интернетом']);
+  });
+  it('о программе: без связи при проверке не пугаем', () => {
+    const of = (phase: UpdateView['phase'], at?: 'check' | 'load' | 'install') => aboutNote({ version: '0.1.0', phase, next: '0.2.0', percent: 0, checkedAt: null, failed: at ? { at, why: 'offline' } : null });
+    expect(aboutNote(null)).toBeNull();
+    for (const p of ['source', 'place', 'idle', 'checking', 'current'] as const) expect(of(p)).toEqual({ text: 'Версия 0.1.0' });
+    for (const p of ['found', 'loading', 'verifying'] as const) expect(of(p)).toEqual({ text: 'Вышла 0.2.0' });
+    expect([of('ready'), of('installing')]).toEqual([{ text: 'Готова 0.2.0', tone: 'ok' }, { text: 'Обновляем до 0.2.0' }]);
+    expect([of('failed', 'check'), of('failed', 'load'), of('failed', 'install')]).toEqual([{ text: 'Версия 0.1.0' }, { text: 'Не обновилась', tone: 'bad' }, { text: 'Не обновилась', tone: 'bad' }]);
+  });
+});
+
+describe('обычное время оценки', () => {
+  const by = { runner: 'claude' as const, model: 'opus', effort: 'high' };
+  const MIN = 60_000;
+  const run = (min: number, more: Partial<RunRecord> = {}): RunRecord => ({ id: 'r', reason: 'assess', at: '2026-12-20T10:00:00.000Z', ms: min * MIN, by, stats: STATS.slice(0, 4), asked: 4, input: 0, output: 0, usd: null, ...more });
+  const of = (...runs: RunRecord[]): HeroView[] => runs.map((r) => ({ runs: [r] }) as unknown as HeroView);
+  it('считает только такие же и законченные', () => {
+    expect(usual([], by, 4)).toBeNull();
+    expect(usual(of(run(4.1), run(10.02)), by, 4)).toEqual({ from: 4, to: 10, runs: 2 });
+    const others = [run(1, { by: { ...by, model: 'sonnet' } }), run(1, { by: { ...by, effort: 'low' } }), run(1, { by: { ...by, runner: 'codex' } }), run(1, { by: null }), run(1, { reason: 'recheck' }),
+      run(1, { stats: STATS.slice(0, 5), asked: 5 }), run(1, { asked: 9 })];
+    expect(usual(of(...others), by, 4)).toBeNull();
+    // Старая запись не помнит, сколько просили: верим только полной.
+    const { asked: _, ...old } = run(7);
+    expect(usual(of(old), by, 4)).toBeNull();
+    // Полной тогда была оценка девяти: новые характеристики этого не меняют.
+    expect(usual(of({ ...old, stats: STATS.filter((s) => s !== 'tst').slice(0, 9) }), by, 9)).toEqual({ from: 7, to: 7, runs: 1 });
+  });
+  it('помнит пять последних', () => {
+    const day = (d: number, min: number): RunRecord => run(min, { at: `2026-12-${d}T10:00:00.000Z` });
+    expect(usual(of(day(10, 60), day(15, 5), day(14, 4), day(13, 3), day(12, 6), day(11, 7)), by, 4)).toEqual({ from: 3, to: 7, runs: 5 });
+  });
+  it('говорит словами', () => {
+    expect(usualText({ from: 4, to: 10, runs: 2 }, 10 * MIN)).toBe('обычно 4–10 минут');
+    expect(usualText({ from: 4, to: 10, runs: 2 }, 10 * MIN + 1)).toBe('дольше обычного: чаще 4–10 минут');
+    expect(usualText({ from: 4, to: 4, runs: 3 })).toBe('обычно около 4 минут');
+    expect(usualText({ from: 10, to: 10, runs: 1 }, 60 * MIN)).toBe('прошлая такая оценка: 10 минут');
+    expect(usual(of(run(0.1)), by, 4)).toEqual({ from: 1, to: 1, runs: 1 });
+  });
+});
+
 describe('рисунки', () => {
   it('у каждого зверя на месте все вещи, трещины и вид без оценки', () => {
     const levels = Object.fromEntries(STATS.map((s) => [s, 8]));
@@ -54,9 +108,9 @@ describe('Оружейная', () => {
   const task = (key: string, wound = false): QuestPlan => ({ key, title: `Задание ${key}`, why: 'Почему', checks: [key], gains: [], wound }) as unknown as QuestPlan;
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
     id: 'h', name: 'Демо', quest: null, left: null, works: [], quests: [], ...more,
-    level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
+    level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
-  const taken = (key: string, more: Partial<Quest> = {}): Quest => ({ id: 'q', plan: task(key), state: 'taken', ...more }) as unknown as Quest;
+  const taken = (key: string, more: Partial<Quest> = {}): Quest => ({ id: 'q', plan: task(key), state: 'open', ...more }) as unknown as Quest;
   const job = (kind: Job['kind']): Job => ({ id: 'j', heroId: 'h', kind, stats: [], note: null }) as unknown as Job;
 
   it('раненые характеристики выше слабых, неизвестные в конце', () => {
@@ -65,6 +119,12 @@ describe('Оружейная', () => {
     expect(order.at(-1)).toBe('tst');
     expect([...order].sort()).toEqual([...STATS].sort());
   });
+  it('неподходящая характеристика — последняя, и знак у неё свой', () => {
+    const h = view({}, { rel: [1], tst: [null], ai: [null] });
+    h.level.stats.ai.na = true;
+    expect(weakFirst(h).slice(-2)).toEqual(['tst', 'ai']);
+    expect([h.level.stats.rel, h.level.stats.tst, h.level.stats.ai].map(levelText)).toEqual(['1', '?', '–']);
+  });
   it('задание в работе стоит первым и не повторяется', () => {
     const lines = linesOf(view({ quests: [task('a', true), task('b'), task('c')], quest: taken('b') }), []);
     expect(lines.map((l) => [l.title, l.take])).toEqual([['Задание b', undefined], ['Задание a', 'a'], ['Задание c', 'c']]);
@@ -72,9 +132,15 @@ describe('Оружейная', () => {
   });
   it('идущая проверка выше всего, перепроверку задания дважды не показываем', () => {
     const h = view({ quests: [task('a')], quest: taken('b') });
-    expect(linesOf(h, [job('assess')]).map((l) => l.to.at)).toEqual(['run', 'quest', 'quest']);
-    expect(linesOf(h, [job('recheck')]).map((l) => l.take)).toEqual([undefined, 'a']);
+    expect(linesOf(h, [job('assess')]).map((l) => l.to.at)).toEqual(['run', 'quest', 'hero']);
+    expect(linesOf(h, [job('recheck')]).map((l) => l.title).slice(1)).toEqual(['Задание a']);
     expect(linesOf(h, [{ ...job('assess'), heroId: 'другой' }])[0]!.title).toBe('Задание b');
+  });
+  it('начатое задание не подменить с главного экрана: остальные ведут к списку', () => {
+    const rest = (quest: Quest, jobs: Job[] = []) => linesOf(view({ quests: [task('a')], quest }), jobs).at(-1)!;
+    const list = { at: 'hero', id: 'h', tab: 'quests' };
+    for (const l of [rest(taken('b', { state: 'sent' })), rest(taken('b', { state: 'failed' })), rest(taken('b', { edited: true })), rest(taken('b'), [job('recheck')]), rest(taken('b'), [job('assess')])]) expect([l.take, l.to]).toEqual([undefined, list]);
+    expect(rest(taken('b')).take).toBe('a');
   });
   it('сделанное задание местом не занимает', () => expect(linesOf(view({ quests: [task('a')], quest: taken('b', { state: 'done' }) }), []).map((l) => l.take)).toEqual(['a']));
 });

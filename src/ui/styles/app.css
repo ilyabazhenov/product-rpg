@@ -20,9 +20,18 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-app { display: flex; flex-direction: column; height: 100%; min-width: 0; }
 .pr-app main { flex: 1; min-height: 0; }
 .pr-top { display: flex; align-items: center; gap: 8px; flex: none; height: var(--titlebar-height); padding: 0 16px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
-.is-mac .pr-top { padding-left: 88px; }
+/* Кнопки окна кончаются на 80px. Отступ вдвое больше промежутка между ними, иначе заголовок читается четвёртой кнопкой. */
+.is-mac .pr-top { padding-left: 100px; }
 .pr-top button, .pr-top a { -webkit-app-region: no-drag; }
 .pr-top-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px/24px var(--font-sans); }
+/* Путь: тесно — сжимается имя героя, а не название экрана. */
+.pr-crumbs { min-width: 0; }
+.pr-crumbs ol { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.pr-crumbs li { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; }
+.pr-crumbs li.is-hero { flex: 0 1 auto; min-width: 64px; } .pr-crumbs li:last-child { flex: 0 1 auto; padding-left: 8px; } .pr-crumbs li.is-hero + li { flex: none; }
+.pr-crumbs li:first-child .hx-btn { margin-left: -8px; }
+.pr-crumbs .hx-btn { flex: 0 1 auto; min-width: 0; padding: 0 8px; font: 400 16px/24px var(--font-sans); }
+.pr-crumbs .hx-icon { flex: none; color: var(--fg-muted); }
 .pr-top-side { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 
 .pr-muted { color: var(--fg-muted); }
@@ -122,6 +131,10 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-box > * + * { border-top: 1px solid var(--border); }
 .pr-box-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 12px; }
 .pr-source { display: flex; align-items: flex-start; gap: 10px; padding: 12px; }
+.pr-source.is-middle { align-items: center; gap: 16px; } .pr-source label { cursor: pointer; } .pr-source .hx-switch { flex: none; height: 24px; padding: 0; } .pr-source .hx-switch:hover { background: none; }
+.pr-update { flex-wrap: wrap; } .pr-update .pr-source-main { flex: 1 1 260px; }
+.pr-update-bar { height: 6px; margin-top: 4px; border-radius: 3px; background: var(--bg-3); overflow: hidden; } .pr-update-bar i { display: block; height: 100%; background: var(--accent); }
+.pr-fatal > .pr-box { width: 100%; margin-top: 12px; }
 .pr-source > .hx-icon { margin-top: 2px; color: var(--fg-muted); }
 .pr-source-main { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-bad { display: flex; align-items: center; gap: 6px; }

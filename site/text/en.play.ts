@@ -11,6 +11,8 @@ const gear: Gear[] = [
   { stat: 'stk', gear: 'Pauldrons', name: 'Stack', text: 'Libraries rust even if you never touch them.', checks: ['No abandoned libraries', 'Dependency licenses let you sell the product'] },
   { stat: 'agt', gear: 'Companion', name: 'Agents', text: 'Whether your AI agent knows the project’s rules.', checks: ['The agent gets the project rules at the start of every chat', 'Dangerous actions are blocked by settings, not by words'] },
   { stat: 'prt', gear: 'Satchel', name: 'Portability', text: 'Whether it will run on someone else’s computer.', checks: ['No paths from the author’s computer in the code', 'Data and settings can move to another computer'] },
+  { stat: 'ai', gear: 'Lantern', name: 'AI', text: 'Whether the model inside your product can be trusted. No model, no score.', checks: ['Outside text can’t give the model orders', 'A command measures answer quality, not an impression'] },
+  { stat: 'use', gear: 'Sword', name: 'Value', text: 'Whether anyone but the author needs it.', checks: ['People come back to the product', 'There is a reason to pick it over the alternatives'] },
 ];
 
 const asks: Ask[] = [
@@ -24,6 +26,8 @@ const asks: Ask[] = [
   { stat: 'arc', wound: false, q: 'Does an ordinary change touch two or three parts, not everything?', hint: 'Proof: your last ten commits', fix: 'See how far changes spread', task: 'Take the last 20 meaningful commits and count how many parts of the program each one touched. Find the files that change together most often and explain why. Suggest the one split that would help most. Do not change the code yet.' },
   { stat: 'agt', wound: false, q: 'Does your agent know which command checks its work?', hint: 'Proof: a line in CLAUDE.md or AGENTS.md', fix: 'Tell the agent which command checks its work', task: 'Read CLAUDE.md or AGENTS.md. Check that it names one command for verifying work, and that the command runs. If there is none, find a suitable one in the project, run it and add the line. Also remove any paths and commands that no longer exist.' },
   { stat: 'prt', wound: false, q: 'Has it been run on a computer other than yours?', hint: 'Proof: where, when and by whom', fix: 'Run the program on someone else’s computer', task: 'Find paths, names and settings in the code that exist only on my computer. List everything that must be installed to run the program from scratch. Fix what should not be there and write a short check for a clean machine.' },
+  { stat: 'ai', wound: true, q: 'Is the AI inside your product safe from orders hidden in outside text?', hint: 'Proof: a test with a harmful instruction in the text. No AI inside also counts as “yes”', fix: 'Check that outside text can’t steer the model', task: 'Find every place where outside text goes into a model request: files, emails, web pages, messages. For each one, say whether it is kept apart from the instructions and what the model can do on its own. Write a test with a harmful instruction inside the text. Block dangerous actions with a check in the code, not with a request in the prompt. Show the test output before and after.' },
+  { stat: 'use', wound: false, q: 'Did five people other than you use it in the last month?', hint: 'Proof: a log, analytics, or five people you can name', fix: 'Get the product to five people', task: 'Help me get the product to its first five people. From the code and description, say who needs it and what job it does for them. Find what would stop a new person from installing it alone and suggest fixes. Write a short message I can offer it with, and three questions to ask after the first week. Do not send anything to anyone yourself.' },
 ];
 
 const strikes: Strike[] = [
@@ -44,8 +48,8 @@ const strikes: Strike[] = [
 export const play: Play = {
   hero: {
     left: 'AI says it’s done.', right: 'Let’s check.',
-    lead: 'ProductRPG is a Mac app that checks the products you build. It runs a hundred checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
-    cta: 'Build your hero', ctaNote: 'Ten questions, no sign-up. Your answers stay in the browser.',
+    lead: 'ProductRPG is a Mac app that checks the products you build. It runs 120 checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
+    cta: 'Build your hero', ctaNote: 'Twelve questions, no sign-up. Your answers stay in the browser.',
     status: 'The app isn’t out yet', download: 'Download for Mac',
     lens: 'Proof’s lens', hintMouse: 'Move the lens over the hero', hintTouch: 'Drag the lens with your finger', found: (a, b) => `Cracks found: ${a}\u00a0of\u00a0${b}`, all: 'That’s all four. None of them show from the outside.',
     finds: [
@@ -57,8 +61,8 @@ export const play: Play = {
     alt: 'A fox in a knight’s armor. Without the lens the armor is whole. Under the lens you can see cracks.',
   },
   gear: {
-    title: 'A hundred checks you can wear', intro: 'Each area has its own piece of gear and ten checks. The more you prove, the stronger the piece.',
-    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all hundred checks', items: gear,
+    title: '120 checks you can wear', intro: 'Each area has its own piece of gear and ten checks. The more you prove, the stronger the piece.',
+    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 120 checks', items: gear,
   },
   trial: {
     title: 'Twelve strikes', intro: 'Every test is green. Let’s put 12 bugs into a copy of the project and see how many the tests notice. Place your bet first.',
@@ -68,13 +72,13 @@ export const play: Play = {
     more: 'Try this on your own tests', strikes, log: 'The fight', alt: 'A bear in armor blocking arrows',
   },
   build: {
-    title: 'What can your hero do?', intro: 'Ten questions about your product. Only what you can show counts.',
-    name: 'Product name', nameHint: 'optional', start: 'Start', noscript: 'Turn on JavaScript to build a hero. The questions are also covered in the list of a hundred checks.',
+    title: 'What can your hero do?', intro: 'Twelve questions about your product. Only what you can show counts.',
+    name: 'Product name', nameHint: 'optional', start: 'Start', noscript: 'Turn on JavaScript to build a hero. The questions are also covered in the list of checks.',
     options: { proof: 'Yes, I can show it', word: 'Yes, take my word', no: 'No', unknown: 'I don’t know' },
     step: (a, b) => `Question ${a}\u00a0of\u00a0${b}`, back: 'Back', beast: 'Animal', color: 'Color',
     beasts: { fox: 'Fox', owl: 'Owl', bear: 'Bear', hare: 'Hare', deer: 'Deer', raccoon: 'Raccoon', imp: 'Imp' },
     hues: { violet: 'Violet', blue: 'Blue', teal: 'Teal', green: 'Green', red: 'Red', pink: 'Pink', orange: 'Orange', yellow: 'Mustard' },
-    result: (n) => `Proven: ${n}\u00a0of\u00a010`, yours: 'Your hero', shared: 'Someone sent you their hero', buildOwn: 'Build your own',
+    result: (n, all) => `Proven: ${n}\u00a0of\u00a0${all}`, yours: 'Your hero', shared: 'Someone sent you their hero', buildOwn: 'Build your own',
     first: 'Fix this first', task: 'Task for Claude Code', copy: 'Copy the task', copied: 'Copied', copyFail: 'Couldn’t copy. Select the text by hand.',
     share: 'Copy the link', edit: 'Change the last answer', trust: 'The answers are the author’s own word.', image: 'Download the picture', imageFail: 'Couldn’t make the picture. The link works.', again: 'Start over', linkNote: 'Your answers are stored in the link itself. We never receive them.',
     tally: { word: 'taken on trust', no: 'no', unknown: 'don’t know' }, perfect: 'Nothing to fix. Ask someone else to check your proof.',

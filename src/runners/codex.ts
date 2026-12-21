@@ -6,7 +6,7 @@ import type { Programs } from '../platform/programs.ts';
 import { withOwnDir } from '../platform/programs.ts';
 import { run, tryRun } from '../platform/process.ts';
 import { failure } from './failure.ts';
-import { EFFORTS, RunnerError, STEP_SEARCH, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus } from './types.ts';
+import { count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 const NAME = 'Codex';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -96,7 +96,10 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
         await writeFile(schema, JSON.stringify(a.schema));
         let last: string | null = null;
         let error: string | null = null;
-        const usage = { input: 0, output: 0 };
+        // Codex считает ходом весь вопрос, а ответы модели внутри него не называет: `turns` неизвестно.
+        const usage: Usage = { ...NO_USAGE };
+        // Расход Codex называет только в конце: у остановленного запуска его нет.
+        const failed = (e: RunnerError): RunnerError => { if (usage.input > 0) e.usage = usage; return e; };
         const r = await run(file, [...codexArgs(a, schema).slice(0, -1), ...extraArgs, '-'], {
           cwd: a.dir, env: await env(file), stdin: `${a.system}\n\n${a.prompt}`, timeoutMs: a.timeoutMs, ...(a.signal ? { signal: a.signal } : {}),
           onLine: (line, stream) => {
@@ -104,27 +107,30 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
             if (!isObj(ev)) return;
             const item = isObj(ev.item) ? ev.item : null;
             if (item?.type === 'agent_message' && typeof item.text === 'string') last = item.text;
-            else if (item?.type === 'command_execution' && typeof item.command === 'string') a.onStep?.(STEP_SEARCH);
+            // У команды два события, начало и конец: шаг один.
+            else if (ev.type === 'item.started' && item?.type === 'command_execution' && typeof item.command === 'string') a.onStep?.(STEP_SEARCH);
             if (ev.type === 'turn.failed') error = reason(ev.error) ?? 'ход не завершён';
             else if (ev.type === 'error') error = reason(ev.message);
             if (ev.type === 'turn.completed' && isObj(ev.usage)) {
               error = null;
-              usage.input += Number(ev.usage.input_tokens ?? 0);
-              usage.output += Number(ev.usage.output_tokens ?? 0);
+              usage.input += count(ev.usage.input_tokens) ?? 0;
+              usage.output += count(ev.usage.output_tokens) ?? 0;
+              const cached = count(ev.usage.cached_input_tokens);
+              if (cached !== null) usage.cached = (usage.cached ?? 0) + cached;
             }
           },
         });
-        if (r.stopped === 'signal' || a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
-        if (r.stopped === 'timeout') throw new RunnerError('timeout', 'Исполнитель не ответил вовремя');
+        if (r.stopped === 'signal' || a.signal?.aborted) throw failed(new RunnerError('stopped', 'Остановлено'));
+        if (r.stopped === 'timeout') throw failed(new RunnerError('timeout', 'Исполнитель не ответил вовремя'));
         if (error !== null || last === null) {
           const f = failure(NAME, error ?? (r.stderr || r.stdout));
           if (f.kind === 'limit') lastLimit = { at: Date.now(), until: f.until };
-          throw f;
+          throw failed(f);
         }
         lastLimit = null;
         const json = parse(last);
-        if (!isObj(json)) throw new RunnerError('format', 'Ответ не по форме');
-        return { json, model: a.model, ms: r.ms, usage: { ...usage, usd: null } };
+        if (!isObj(json)) throw failed(new RunnerError('format', 'Ответ не по форме'));
+        return { json, model: a.model, ms: r.ms, usage };
       } finally { await removeDir(tmp); }
     },
   };

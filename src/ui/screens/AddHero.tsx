@@ -118,7 +118,7 @@ export function AddHero() {
 
   return (
     <>
-      <TopBar title={A.title} onBack={() => go({ at: 'armory' })} />
+      <TopBar title={A.title} under="armory" />
       <main className="pr-add">
         <section className="pr-add-list" aria-label={A.from}>
           <div className="hx-seg pr-seg" role="group" aria-label={A.from}>

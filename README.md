@@ -11,16 +11,16 @@
 
 <p align="center">
   <a href="https://ilyabazhenov.github.io/product-rpg/en/">Website</a> ·
-  <a href="https://ilyabazhenov.github.io/product-rpg/en/#hero-builder">Build your hero in ten questions</a> ·
-  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 100 checks</a> ·
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/#hero-builder">Build your hero in twelve questions</a> ·
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 120 checks</a> ·
   <a href="docs/README.ru.md">Русский</a>
 </p>
 
-ProductRPG is a Mac app that shows each of your products as a hero, measures it with 100 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
+ProductRPG is a Mac app that shows each of your products as a hero, measures it with 120 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
 
 This is an early version: you [run it from source](#try-it), the interface is in Russian only, and the checks are ready for apps only.
 
-## Ten areas, ten pieces of gear
+## Twelve areas, twelve pieces of gear
 
 Each area has ten checks. The gear grows with the level, and a dangerous gap shows up as a crack.
 
@@ -28,7 +28,7 @@ Each area has ten checks. The gear grows with the level, and a dangerous gap sho
   <picture>
     <source media="(max-width: 1165px)" srcset="docs/images/en/gear-phone.png 3x">
     <source srcset="docs/images/en/gear.png 2x">
-    <img src="docs/images/en/gear.png" alt="An owl in armor. Banner: release. Gauntlets: tests. Cape: interface. Satchel: portability. Boots: speed. Companion: agents. Pauldrons: stack. Armor: reliability. Shield: security, cracked. Belt: architecture.">
+    <img src="docs/images/en/gear.png" alt="An owl in armor. Banner: release. Lantern: AI. Gauntlets: tests. Cape: interface. Satchel: portability. Boots: speed. Companion: agents. Pauldrons: stack. Armor: reliability. Shield: security, cracked. Belt: architecture. Sword: value.">
   </picture>
 </p>
 
@@ -58,13 +58,13 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
 
 ## One task at a time
 
-Out of a hundred answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
+Out of 120 answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
 <p align="center">
   <picture>
     <source media="(max-width: 1165px)" srcset="docs/images/en/task-phone.png 3x">
     <source srcset="docs/images/en/task.png 2x">
-    <img src="docs/images/en/task.png" alt="A sample card: a hundred cells, one of them red. Next task: remove secrets from the code and history, security 4 to 5.">
+    <img src="docs/images/en/task.png" alt="A sample card: a grid of cells, one of them red. Next task: remove secrets from the code and history, security 4 to 5.">
   </picture>
 </p>
 
@@ -90,7 +90,7 @@ To build `release/mac-arm64/ProductRPG.app`, run `npm run app:mac`.
 
 The hero screen in the app, with a sample product:
 
-![The hero screen: an owl in armor on the left, ten areas with their levels on the right, the next task below](docs/images/hero.png)
+![The hero screen: an owl in armor on the left, areas with their levels on the right](docs/images/hero.png)
 
 ## Your code and data
 
@@ -103,6 +103,7 @@ The hero screen in the app, with a sample product:
 
 - The checker gets your code: Anthropic for Claude Code, OpenAI for Codex, or the service whose API you connected.
 - Version checks are on by default and can be turned off in the settings. Library names and versions go to osv.dev and npm. The app also opens endoflife.date, GitHub, and addresses found in your project.
+- A released build asks GitHub for a new version every few hours. You can turn this off in the settings, and the app run from source doesn’t do it.
 - If you add a repository from GitHub, the app reads it through `gh`.
 - Your tests run only with your consent. They may use the network and your home folder themselves.
 

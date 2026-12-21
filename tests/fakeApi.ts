@@ -12,7 +12,7 @@ const read = async (req: IncomingMessage): Promise<string> => { const p: Buffer[
  * Сервис с протоколом OpenAI и привычками DeepSeek: мысли отдельным полем, которое надо вернуть, ответ мелкими кусками, строки `: keep-alive`.
  * `say` решает, что ответит модель на очередной запрос; номер — с единицы.
  */
-export async function fakeApi(say: (n: number, s: Seen) => Say | Promise<Say>, o: { key?: string; models?: unknown; prefix?: string } = {}): Promise<FakeApi> {
+export async function fakeApi(say: (n: number, s: Seen) => Say | Promise<Say>, o: { key?: string; models?: unknown; prefix?: string; /** Что сервис добавляет к расходу. */ usage?: object } = {}): Promise<FakeApi> {
   const seen: Seen[] = [];
   const prefix = o.prefix ?? '';
   let n = 0;
@@ -31,7 +31,7 @@ export async function fakeApi(say: (n: number, s: Seen) => Say | Promise<Say>, o
     // Мысли прошлых ходов обязаны вернуться, иначе DeepSeek отвечает 400.
     if (s.body!.messages.some((m) => m.role === 'assistant' && !m.reasoning_content)) { json(res, 400, { error: { message: 'The reasoning_content in the thinking mode must be passed back to the API.' } }); return; }
     const calls = (a.calls ?? []).map((c, i) => ({ id: `call-${n}-${i}`, name: c.name, args: typeof c.args === 'string' ? c.args : JSON.stringify(c.args) }));
-    const usage = { prompt_tokens: 100, completion_tokens: 10 };
+    const usage = { prompt_tokens: 100, completion_tokens: 10, ...o.usage };
     const finish = a.finish ?? (calls.length ? 'tool_calls' : 'stop');
     if (a.json) { json(res, 200, { model: 'fake-1.5', usage, choices: [{ index: 0, finish_reason: finish, message: { role: 'assistant', content: a.text ?? null, reasoning_content: 'думаю', tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } }] }); return; }
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });

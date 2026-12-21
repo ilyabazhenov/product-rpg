@@ -3,9 +3,9 @@ import { SITE } from '../config.ts';
 import { FIGHTER, floor, GEAR, SHINY, TRUTH, wall } from '../look.ts';
 import { COPY, esc, face, figure, pathOf, shell, type Page } from './parts.ts';
 
-/** Сто клеток примера: y — доказано, a — почти, n — нет, u — не проверено, w — ранение. Строка — характеристика. */
+/** Клетки примера: y — доказано, a — почти, n — нет, u — не проверено, w — ранение. Строка — характеристика. */
 export const GRID: Record<Stat, string> = {
-  sec: 'wyynuyyaun', arm: 'yuynyyayun', tst: 'yynauunynu', ui: 'yyyayyyyuy', sp: 'uuyuynuuyn', rel: 'ynyyuynayu', arc: 'yyaynyyuyy', stk: 'yyyyayynyu', agt: 'ynyyunyuay', prt: 'nyuyyunuyn',
+  sec: 'wyynuyyaun', arm: 'yuynyyayun', tst: 'yynauunynu', ui: 'yyyayyyyuy', sp: 'uuyuynuuyn', rel: 'ynyyuynayu', arc: 'yyaynyyuyy', stk: 'yyyyayynyu', agt: 'ynyyunyuay', prt: 'nyuyyunuyn', ai: 'ynuaynuyun', use: 'yunnuyuunu',
 };
 const KIND = { y: 'yes', a: 'almost', n: 'no', u: 'unknown', w: 'wound' } as const;
 

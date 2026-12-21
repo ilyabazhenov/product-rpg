@@ -8,7 +8,7 @@ import { cleanName, decode, encode, firstFix, lookOf, NAME_MAX, type Hero, type 
 
 const REPLIES: Reply[] = ['proof', 'word', 'no', 'unknown'];
 
-/** Десять вопросов и герой, который меняется от ответов. */
+/** Вопросы и герой, который меняется от ответов. */
 export function builder(t: Play['build']): void {
   const box = document.querySelector<HTMLElement>('[data-build]');
   if (!box) return;
@@ -61,7 +61,7 @@ export function builder(t: Play['build']): void {
   const done = (foreign: boolean): void => {
     const n = hero.replies.filter((r) => r === 'proof').length;
     const fix = firstFix(hero.replies, wounds);
-    const title = el('h3', { class: 'done-score', tabindex: '-1' }, t.result(n));
+    const title = el('h3', { class: 'done-score', tabindex: '-1' }, t.result(n, hero.replies.length));
     const tally = (['word', 'no', 'unknown'] as const).map((r) => [r, hero.replies.filter((x) => x === r).length] as const).filter(([, c]) => c > 0).map(([r, c]) => `${t.tally[r]}: ${c}`).join(', ');
     const restart = (): void => {
       if (location.hash.startsWith('#h=')) history.replaceState(null, '', location.pathname + location.search);
@@ -85,7 +85,7 @@ export function builder(t: Play['build']): void {
     const url = location.href.split('#')[0]! + encode(hero);
     /** Не скопировалось — показываем ссылку в поле, чтобы её можно было выделить. */
     const link = button(t.share, 'quiet', () => { void copyText(url).then((ok) => { after(link, ok, t.copyFail); if (!ok && !link.nextElementSibling?.matches('input')) { const box = el('input', { type: 'text', readonly: true, class: 'done-url', value: url, 'aria-label': t.share }); link.after(box); box.select(); } }); });
-    const image = button(t.image, 'quiet', () => { void picture(hero, stats, t.result(n), wounds).then((ok) => { if (!ok) image.textContent = t.imageFail; }); });
+    const image = button(t.image, 'quiet', () => { void picture(hero, stats, t.result(n, hero.replies.length), wounds).then((ok) => { if (!ok) image.textContent = t.imageFail; }); });
     show(title, ...nodes, el('div', { class: 'done-share' }, link, image, button(t.edit, 'quiet', () => { hero.replies = hero.replies.slice(0, -1); remark = null; ask(true); }), button(t.again, 'quiet', restart)), el('p', { class: 'note' }, `${t.rough} ${t.linkNote}`));
   };
 

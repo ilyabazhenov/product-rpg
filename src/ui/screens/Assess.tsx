@@ -3,10 +3,10 @@ import { ASSESSED_STATS } from '../../core/checks.ts';
 import { STAT_NAMES } from '../../core/names.ts';
 import { isApi, type Stat } from '../../core/types.ts';
 import { useApp, useHero } from '../app.ts';
-import { about, day, estimate, jobOf, modelName } from '../format.ts';
+import type { Job } from '../../contract/state.ts';
+import { about, day, duration, estimate, jobOf, modelName, plural, shortPath, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Check, Head, JobNote, Proof, TopBar, useNow } from '../parts/common.tsx';
-import { duration } from '../format.ts';
 import { Figure, hueOf, lookOf } from '../parts/Figure.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
@@ -16,7 +16,7 @@ const A = T.assess;
 function Side({ id }: { id: string }) {
   const { state } = useApp();
   const hero = useHero(id)!;
-  const run = hero.runs.filter((r) => r.by && r.reason === 'assess').at(-1);
+  const run = hero.runs.filter((r) => r.by && r.reason === 'assess' && r.stats.length > 0).at(-1);
   return (
     <aside className="pr-look" style={hueOf(hero.hue)}>
       <Figure look={lookOf(hero)} />
@@ -37,13 +37,14 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const job = jobOf(state.jobs, id);
   const why = (job ? T.run[job.kind] : null) ?? effortProblem(state, by) ?? (want.length === 0 ? A.needStat : !known && !agreed ? A.needConsent : null);
+  const time = usual(state.heroes, { ...by, model: by.model.trim() }, want.length);
   const start = async (): Promise<void> => {
     if (folder && chats !== hero.chats && !(await ask('updateHero', id, { chats }))) return;
     if (await ask('assess', id, [...want], { ...by, model: by.model.trim() }, agreed || known)) go({ at: 'run', id });
   };
   return (
     <>
-      <TopBar title={A.title} onBack={() => go({ at: 'hero', id })} />
+      <TopBar title={A.title} under={hero} />
       <main className="pr-three">
         <Side id={id} />
         <section className="pr-form">
@@ -57,7 +58,7 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
           </div>
         </section>
         <section className="pr-aside">
-          <Head title={A.what} hint={want.length ? about(estimate(hero, want.length)) : undefined} />
+          <Head title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length))) : undefined} />
           {ASSESSED_STATS.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(ASSESSED_STATS.filter((x) => (x === s ? v : want.includes(x))))}>{STAT_NAMES[s]}</Check>)}
           <p className="pr-muted">{A.tests}</p>
         </section>
@@ -66,33 +67,58 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
   );
 }
 
+const RANK = { done: 0, failed: 1, running: 2, waiting: 3 };
+
+/** Деление на характеристику: готовые слева, поэтому полоса растёт. */
+function RunBar({ job, time }: { job: Job; time: string | null }) {
+  const done = job.stats.filter((s) => s.state === 'done').length;
+  const reading = job.stats.filter((s) => s.state === 'running').length;
+  const begun = job.stats.some((s) => s.state !== 'waiting');
+  const parts = job.stats.map((s) => s.state).sort((a, b) => RANK[a] - RANK[b]);
+  return (
+    <div className="pr-run">
+      <div className={`pr-run-bar ${begun || job.stopping ? '' : 'is-prep'}`} role="progressbar" aria-label={T.run[job.kind]} aria-valuemin={0} aria-valuemax={job.stats.length} aria-valuenow={done} aria-valuetext={T.run.progress(done, job.stats.length)}>
+        {parts.map((s, i) => <i key={i} className={`is-${s}`} />)}
+      </div>
+      <p><span role="status">{!begun ? !job.stopping && <Note job={job} /> : reading > 0 && T.run.reading(reading)}</span><span>{time}</span></p>
+    </div>
+  );
+}
+const Note = ({ job }: { job: Job }) => <>{job.note ?? T.run.preparing}{job.done !== null && `: ${Math.round(job.done * 100)}%`}</>;
+
 /** Ход оценки: можно уйти и вернуться. */
 export function Run({ id }: { id: string }) {
-  const { state, go, ask } = useApp();
+  const { state, ask } = useApp();
   const hero = useHero(id)!;
   const job = jobOf(state.jobs, id);
   const now = useNow(job !== undefined);
   if (!job) return null;
   const done = job.stats.filter((s) => s.state === 'done').length;
+  const passed = now - Date.parse(job.startedAt);
+  const time = job.by && usual(state.heroes, job.by, job.stats.length);
+  const begun = job.stats.some((s) => s.state !== 'waiting');
   return (
     <>
-      <TopBar title={T.run[job.kind]} onBack={() => go({ at: 'hero', id })}>
+      <TopBar title={T.run[job.kind]} under={hero}>
         <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>
       </TopBar>
       <main className="pr-two">
         <Side id={id} />
         <section className="pr-form">
-          <Proof mood="checking"><p>{T.run.progress(done, job.stats.length)}. {T.run.passed} {duration(now - Date.parse(job.startedAt))}{job.by ? `. ${modelName(job.by, state.runners)}${job.by.effort === 'default' ? '' : `, ${(T.efforts[job.by.effort] ?? job.by.effort).toLowerCase()}`}` : ''}</p></Proof>
-          {job.note && <p className="pr-muted" role="status">{job.note}{job.done !== null && `: ${Math.round(job.done * 100)}%`}</p>}
+          <Proof mood="checking"><p>{T.run.progress(done, job.stats.length)}. {T.run.passed} {duration(passed)}{job.by ? `. ${modelName(job.by, state.runners)}${job.by.effort === 'default' ? '' : `, ${(T.efforts[job.by.effort] ?? job.by.effort).toLowerCase()}`}` : ''}</p></Proof>
+          <RunBar job={job} time={time ? usualText(time, passed) : null} />
+          {begun && job.note && <p className="pr-muted" role="status"><Note job={job} /></p>}
           <p className="pr-hidden" role="status">{T.run.progress(done, job.stats.length)}</p>
           <ul className="pr-progress">
             {job.stats.map((s) => {
               const l = hero.level.stats[s.stat].level;
+              const took = s.startedAt && s.state !== 'waiting' ? duration((s.endedAt ? Date.parse(s.endedAt) : now) - Date.parse(s.startedAt)) : null;
               return (
                 <li key={s.stat} className={`is-${s.state}`}>
                   <span className="pr-progress-mark" aria-hidden="true">{s.state === 'running' && <i className="hx-spin" />}</span>
                   <b>{STAT_NAMES[s.stat]}</b>
-                  <span>{s.state === 'failed' ? s.note ?? T.run.states.failed : s.state === 'running' ? s.step ?? T.run.states.running : T.run.states[s.state]}</span>
+                  <span title={s.state === 'running' && s.step?.includes('/') ? s.step : undefined}>{s.state === 'failed' ? s.note ?? T.run.states.failed : s.state === 'running' ? shortPath(s.step ?? T.run.states.running) : T.run.states[s.state]}</span>
+                  <small className="tnum">{took && s.state === 'running' && s.steps > 0 ? `${plural(s.steps, ...T.run.reads)} · ${took}` : took}</small>
                   <strong>{s.state === 'done' && l !== null ? l : ''}</strong>
                 </li>
               );

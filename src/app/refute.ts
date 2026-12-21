@@ -1,0 +1,60 @@
+import { checkById } from '../core/checks.ts';
+import { FormError, readProbes, REFUTE_SCHEMA } from '../core/form.ts';
+import { combine, huntable, weigh, type Weighed } from '../core/refute.ts';
+import type { Answer, Flaw } from '../core/types.ts';
+import { RunnerError } from '../runners/types.ts';
+import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
+import { REFUTE_SYSTEM, refutePrompt } from './prompts.ts';
+
+export const HUNTING = 'ищет исключения';
+
+export interface RefuteOptions {
+  /** Исключения, которые назвал первый ответ. */
+  named: ReadonlyMap<string, readonly string[]>;
+  /** Исключения, найденные в прошлый раз. */
+  prior(id: string): readonly Flaw[];
+  /** Проверяем сделанное задание: без поиска его не засчитать, поэтому сбой прерывает проверку. */
+  must: boolean;
+}
+
+/** Новый запуск пробует опровергнуть «да» и «почти». Остальные ответы возвращаются как есть. */
+export async function refute(c: AskContext, answers: readonly Answer[], o: RefuteOptions): Promise<Answer[]> {
+  const { runner, by, material, signal } = c;
+  const done = new Map<string, Weighed>();
+  let left = answers.filter((a) => huntable(a, checkById(a.id)!));
+  const weighOne = (a: Answer, raw: Parameters<typeof weigh>[3], failure = ''): Promise<Weighed> => weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, checkById(a.id)!, material.reader, failure);
+  for (let attempt = 0; attempt < 2 && left.length > 0; attempt += 1) {
+    const run = runId();
+    c.onNote?.(HUNTING);
+    let failure = 'ответ был не по форме';
+    try {
+      const reply = await runner.ask({
+        dir: material.dir, system: REFUTE_SYSTEM, schema: REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
+        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: checkById(a.id)!, answer: a, named: [...(o.named.get(a.id) ?? []), ...(done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`)], prior: o.prior(a.id), problem: done.get(a.id)?.problem ?? null }))),
+        // Путь файла стёр бы слова о том, что идёт поиск.
+        ...(c.onStep ? { onStep: () => c.onStep!(HUNTING) } : {}),
+      });
+      const got = new Map(readProbes(reply.json, run, left.map((a) => a.id)).map((p) => [p.id, p]));
+      for (const a of left) {
+        const raw = got.get(a.id);
+        const before = done.get(a.id);
+        // Повтор без ответа первого круга не отменяет.
+        if (!raw && before) { done.set(a.id, { ...before, problem: undefined }); continue; }
+        const w = await weighOne(a, raw && before?.raw ? combine(before.raw, raw) : raw ?? null, 'модель не ответила на этот вопрос');
+        done.set(a.id, raw ? w : { ...w, problem: 'Ответа не было' });
+      }
+    } catch (e) {
+      if (signal.aborted) throw e;
+      const form = e instanceof FormError || (e instanceof RunnerError && e.kind === 'format');
+      if (!form && o.must) throw e;
+      failure = form ? failure : e instanceof Error ? e.message.replace(/\.$/, '') : 'сбой';
+      for (const a of left) if (!done.has(a.id)) done.set(a.id, { ...await weighOne(a, null, failure), problem: 'Ответ был не по форме' });
+      if (!form || isFinal(e)) break;
+    }
+    left = left.filter((a) => done.get(a.id)?.problem);
+  }
+  const missed = o.must ? [...done.values()].find((w) => !w.searched) : undefined;
+  if (missed) throw new RunnerError('failed', `Поискать исключения не вышло: ${missed.answer.probe?.note ?? 'модель не ответила'}. Проверьте ещё раз`);
+  // «Нет» и «неизвестно» не опровергаем, но прежнюю находку помним: следующее «да» спросит о ней.
+  return answers.map((a) => done.get(a.id)?.answer ?? (o.prior(a.id).length > 0 ? { ...a, known: [...o.prior(a.id)] } : a));
+}

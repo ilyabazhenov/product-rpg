@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
-import { checksFor } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import checking from '../brand/checking.svg';
@@ -11,12 +10,20 @@ import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { T } from '../texts.ts';
 
-/** Верхняя полоса: за неё же двигают окно. */
-export function TopBar({ title, onBack, children }: { title: ReactNode; onBack?: () => void; children?: ReactNode }) {
+/** Верхняя полоса: за неё же двигают окно. `under` — чем открыт экран: Оружейной или героем, из этого складывается путь. */
+export function TopBar({ title, under, children }: { title: string; under?: 'armory' | HeroView; children?: ReactNode }) {
+  const { go } = useApp();
+  const hero = under === 'armory' ? undefined : under;
+  const heading = <h1 className="pr-top-title" tabIndex={-1} title={title} aria-current={under && 'page'}>{title}</h1>;
   return (
     <header className="pr-top">
-      {onBack && <Button variant="ghost" size="sm" icon="chevronLeft" label={T.back} tipAlign="start" onClick={onBack} />}
-      <h1 className="pr-top-title" tabIndex={-1}>{title}</h1>
+      {under ? (
+        <nav className="pr-crumbs" aria-label={T.path}><ol>
+          <li><Button variant="ghost" size="sm" onClick={() => go({ at: 'armory' })}>{T.armory.title}</Button><Icon name="chevronRight" size={12} /></li>
+          {hero && <li className="is-hero"><Button variant="ghost" size="sm" title={hero.name} onClick={() => go({ at: 'hero', id: hero.id })}>{hero.name}</Button><Icon name="chevronRight" size={12} /></li>}
+          <li>{heading}</li>
+        </ol></nav>
+      ) : heading}
       <div className="pr-top-side">{children}</div>
     </header>
   );
@@ -42,7 +49,7 @@ export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: '
   const l = hero.level.stats[stat];
   const level = l.level ?? 0;
   const wounds = Math.min(l.wounds.length, 10 - level);
-  const unknown = l.level === null ? 10 : Math.min(l.unknown, 10 - level - wounds);
+  const unknown = l.na ? 0 : l.level === null ? 10 : Math.min(l.unknown, 10 - level - wounds);
   return (
     <span className={`pr-bar ${size === 'lg' ? 'is-lg' : ''}`} aria-hidden="true">
       {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < level ? 'is-on' : i < level + wounds ? 'is-wound' : i < level + wounds + unknown ? 'is-unknown' : ''} />)}
@@ -52,18 +59,22 @@ export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: '
 
 export const Legend = () => <div className="pr-legend"><span><i className="is-on" />{T.hero.proven}</span><span><i className="is-wound" />{T.hero.wound}</span><span><i className="is-unknown" />{T.hero.unchecked}</span></div>;
 
-const TOTAL = checksFor('app').length;
-/** Проверки характеристик, которые ещё не оценивали. */
-const missing = (h: HeroView): number => Object.values(h.level.stats).filter((s) => s.level === null).length * 10;
-/** Имя, уровень и сколько ещё не проверено. */
+/** Почему уровень неполный: чего ждём от испытания и для чего не нашлось данных. По строке на причину: в колонке героя вместе они не помещаются. */
+function gaps({ unknown, awaitTrial }: HeroView['level']): string[] {
+  const A = T.armory;
+  if (unknown === 0) return [A.allChecked];
+  return [...(awaitTrial > 0 ? [A.waits(awaitTrial)] : []), ...(unknown > awaitTrial ? [A.noData(unknown - awaitTrial)] : [])];
+}
+
+/** Имя, уровень и что ещё не проверено. */
 export function HeroInfo({ hero }: { hero: HeroView }) {
   const A = T.armory;
-  const { level, unknown } = hero.level;
+  const { level } = hero.level;
   return (
     <>
       <b>{hero.name}</b>
-      <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? `${A.level}, ${A.stale}` : A.level}</small></span>
-      <small>{level === null ? (hero.canAssess ? A.study : T.noChecks) : A.unchecked(unknown + missing(hero), TOTAL)}</small>
+      <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? A.stale : A.level}</small></span>
+      {(level === null ? [hero.canAssess ? A.study : T.noChecks] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
     </>
   );
 }
@@ -75,6 +86,17 @@ export function Check({ checked, onChange, children, hint, disabled }: { checked
       <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-describedby={hint ? `${id}-h` : undefined} />
       <label htmlFor={id}>{children}</label>
       {hint && <p id={`${id}-h`}>{hint}</p>}
+    </div>
+  );
+}
+
+/** Настройка с переключателем: строка в рамке `pr-box`. Нажать можно и на название. */
+export function SwitchRow({ checked, onChange, title, hint }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint: string }) {
+  const id = useId();
+  return (
+    <div className="pr-source is-middle">
+      <div className="pr-source-main"><label id={`${id}-t`} htmlFor={id}><b>{title}</b></label><small id={`${id}-h`}>{hint}</small></div>
+      <button id={id} type="button" role="switch" aria-checked={checked} aria-labelledby={`${id}-t`} aria-describedby={`${id}-h`} className={`hx-switch ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)}><i /></button>
     </div>
   );
 }

@@ -1,16 +1,15 @@
 import { events, send } from '../platform/http.ts';
 import { untilOf } from './failure.ts';
-import { RunnerError } from './types.ts';
+import { count, NO_USAGE, RunnerError, type Usage } from './types.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const parse = (s: string): unknown => { try { return JSON.parse(s) as unknown; } catch { return undefined; } };
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 export interface Link { name: string; url: string; key: string | null }
 export interface ToolCall { id: string; name: string; args: string }
 export type Message = Record<string, unknown> & { role: string };
 /** Ход модели: сообщение, каким его надо вернуть ей в следующем запросе, и то, что в нём есть. */
-export interface Turn { message: Message; text: string; calls: ToolCall[]; finish: string | null; model: string | null; input: number; output: number; usd: number | null }
+export interface Turn { message: Message; text: string; calls: ToolCall[]; finish: string | null; model: string | null; input: number; output: number }
 
 /** Разговор не поместился в окно модели: его можно сократить и повторить. */
 export class Overflow extends Error {}
@@ -108,17 +107,24 @@ function settle(raw: Record<string, unknown>, salt: string): { message: Message;
   return { calls, text, message: { ...rest, role: 'assistant', content: parts?.length ? parts : text || (tools.length ? null : ''), ...(tools.length ? { tool_calls: tools } : {}) } };
 }
 
-async function once(link: Link, body: Record<string, unknown>, signal: AbortSignal, salt: string): Promise<Turn> {
+/** Токены из кэша: у OpenAI и OpenRouter внутри `prompt_tokens_details`, у DeepSeek своим полем. */
+function cachedOf(u: Record<string, unknown>): number | null {
+  const inner = isObj(u.prompt_tokens_details) ? u.prompt_tokens_details.cached_tokens : undefined;
+  return count(inner) ?? count(u.prompt_cache_hit_tokens);
+}
+
+async function once(link: Link, body: Record<string, unknown>, signal: AbortSignal, salt: string, pay: (u: Usage) => void): Promise<Turn> {
   const model = String(body.model);
   const lost = (): Passing => new Passing(new RunnerError('failed', `Нет связи с ${link.name}`));
   const raw: Record<string, unknown> = {};
-  const t = { finish: null as string | null, model: null as string | null, input: 0, output: 0, usd: null as number | null };
+  const t = { finish: null as string | null, model: null as string | null, input: 0, output: 0 };
+  let usage: Usage = NO_USAGE;
   let any = false;
   const take = (v: unknown): void => {
     if (!isObj(v)) return;
     if (v.error) throw refusal(link, isObj(v.error) && typeof v.error.code === 'number' && v.error.code >= 400 ? v.error.code : 500, JSON.stringify(v), model);
     if (typeof v.model === 'string' && v.model) t.model = v.model;
-    if (isObj(v.usage)) { t.input = num(v.usage.prompt_tokens); t.output = num(v.usage.completion_tokens); if (typeof v.usage.cost === 'number') t.usd = v.usage.cost; }
+    if (isObj(v.usage)) { t.input = count(v.usage.prompt_tokens) ?? 0; t.output = count(v.usage.completion_tokens) ?? 0; usage = { input: t.input, output: t.output, usd: count(v.usage.cost), turns: null, cached: cachedOf(v.usage) }; }
     const c = Array.isArray(v.choices) ? (v.choices as unknown[]).find(isObj) : undefined;
     if (!c) return;
     const part = isObj(c.delta) ? c.delta : c.message;
@@ -137,15 +143,17 @@ async function once(link: Link, body: Record<string, unknown>, signal: AbortSign
   }
   // Поток оборвался на полуслове: половина ответа хуже повтора.
   if (!any || t.finish === null) throw lost();
+  // Ответ, который мы сейчас отвергнем, сервис тоже посчитал.
+  pay({ ...usage, turns: 1 });
   if (t.finish === 'insufficient_system_resource' || t.finish === 'error') throw new Passing(new RunnerError('failed', `${link.name} перегружен и прервал ответ`));
   if (t.finish === 'content_filter') throw new RunnerError('failed', `${link.name} остановил ответ: сработал его фильтр содержимого`);
   return { ...settle(raw, salt), ...t };
 }
 
-/** Один ход модели. Что проходит само — перегрузка, обрыв — повторяем. */
-export async function turn(link: Link, body: Record<string, unknown>, signal: AbortSignal, salt: string, pauses: readonly number[] = PAUSES): Promise<Turn> {
+/** Один ход модели. Что проходит само — перегрузка, обрыв — повторяем. `pay` узнаёт расход каждого ответа, и отвергнутого. */
+export async function turn(link: Link, body: Record<string, unknown>, signal: AbortSignal, salt: string, pay: (u: Usage) => void, pauses: readonly number[] = PAUSES): Promise<Turn> {
   for (let i = 0; ; i += 1) {
-    try { return await once(link, body, signal, salt); } catch (e) {
+    try { return await once(link, body, signal, salt, pay); } catch (e) {
       if (!(e instanceof Passing)) throw e;
       if (i >= pauses.length) throw e.error;
       await sleep(Math.min(PATIENCE, Math.max(e.wait ?? 0, pauses[i]!)), signal);

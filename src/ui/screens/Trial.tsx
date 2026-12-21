@@ -150,7 +150,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
 }
 
 export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
-  const { state, go, ask } = useApp();
+  const { state, ask } = useApp();
   const hero = useHero(id)!;
   const job = jobOf(state.jobs, id);
   const live = job?.kind === 'trial' ? job.trial : null;
@@ -186,7 +186,7 @@ export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
   const best = last && !last.refused ? R.result(scoreOf(last).blocked, scoreOf(last).of) : T.hero.notTried;
   return (
     <>
-      <TopBar title={R.title} onBack={() => go({ at: 'hero', id })}>
+      <TopBar title={R.title} under={hero}>
         {job && live && <><small className="tnum">{duration(now - Date.parse(job.startedAt))}</small><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></>}
       </TopBar>
       <main className="pr-two">

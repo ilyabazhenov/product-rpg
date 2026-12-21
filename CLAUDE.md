@@ -11,7 +11,9 @@
 - `npx vite-node scripts/shots.ts .e2e/shots dark 900 600` — снимки всех экранов (тема, ширина, высота). Перед этим `npm run build`. Нужны после правки интерфейса.
 - `npm run readme:art` — картинки README из `scripts/readme-look.ts` в `docs/images`, нужны Chrome и ImageMagick. Запускай, если об этом просит `tests/readme.test.ts`: тексты и рисунки берутся с сайта, и старые картинки с ними расходятся.
 - `npx vite-node scripts/vulns-live.ts` — настоящие osv.dev и endoflife.date, без моделей: в каждом языке уязвимый пакет находится, чистый — нет. Запускай, если менялись `src/facts/locks`, `vulns.ts` или `platforms.ts`.
-- `npm run app:mac` — приложение в `release/mac-arm64/ProductRPG.app`.
+- `npm run app:mac` — приложение в `release/mac-arm64/ProductRPG.app`. Подписывает сертификатом того, кто собирает (`scripts/app-mac.ts`): с разовой подписью Связка ключей спрашивала бы пароль после каждой сборки. Имя и номер сертификата в репозиторий не пиши.
+- `npm run release:mac` — нотаризованный выпуск в `release/publish`, сам не публикует. Только по слову владельца. Доступ к Apple — `productrpg-notary` в Связке ключей.
+- `npx vite-node scripts/update-trial.ts <папка>` — настоящее обновление пробных сборок на этом Mac, около минуты. Как их собрать, написано в начале файла. Обязательно перед выпуском и после правки `src/main/updat*.ts` или `host.ts`.
 
 ## Слои
 
@@ -22,7 +24,7 @@
 - `src/platform` — процессы, файлы, поиск программ. Всё системное только здесь.
 - `src/sources`, `src/facts`, `src/runners`, `src/trial`, `src/store`, `src/link` — по одному делу, друг о друге не знают.
 - `src/app` — сценарии, связывает остальных. `src/engine` — вход отдельного процесса.
-- `src/main`, `src/preload` — окно. `src/ui` — экраны: файлов, сети и программ не видит.
+- `src/main`, `src/preload` — окно и обновление программы. `src/ui` — экраны: файлов, сети и программ не видит.
 
 ## Правила
 

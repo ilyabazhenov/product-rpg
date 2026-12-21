@@ -1,4 +1,5 @@
 import type { RawAnswer } from './evidence.ts';
+import type { RawProbe } from './refute.ts';
 import type { Check, Evidence, EvidenceKind, Verdict } from './types.ts';
 
 const VERDICTS: Record<string, Verdict> = { да: 'yes', почти: 'almost', нет: 'no', неизвестно: 'unknown', 'не подходит': 'na' };
@@ -27,6 +28,27 @@ export const ANSWER_SCHEMA = obj({
           command: str, output: str, date: str, url: str, where: { type: ['array', 'null'], items: { type: 'string' } },
         }),
       },
+    }),
+  },
+});
+
+const OUTCOMES: Record<string, RawProbe['outcome']> = { нашёл: 'found', 'не нашёл': 'clean', 'не успел': 'late' };
+const HARM = ['опасно', 'неопасно'];
+const int = { type: ['integer', 'null'] };
+const text1 = { type: 'string' };
+
+/** Форма поиска исключений. Опасность — словом, а не да/нет: пропущенное слово видно, а пропущенное «нет» — нет. */
+export const REFUTE_SCHEMA = obj({
+  run: text1,
+  checks: {
+    type: 'array',
+    items: obj({
+      id: text1,
+      outcome: { type: 'string', enum: Object.keys(OUTCOMES) },
+      places: { type: 'array', items: obj({ file: text1, what: text1 }) },
+      flaws: { type: 'array', items: obj({ what: text1, harm: { type: 'string', enum: HARM }, file: text1, line: int, quote: text1 }) },
+      fixed: { type: 'array', items: obj({ n: int, file: text1, line: int, quote: text1 }) },
+      why: text1,
     }),
   },
 });
@@ -72,6 +94,26 @@ export function readAnswers(json: unknown, run: string, asked: readonly Check[])
     });
   }
   return { answers, summary: text(json.summary, 140), unreleased: typeof json.unreleased === 'boolean' ? json.unreleased : null };
+}
+
+const path = (v: unknown): string => text(v, 400).replace(/^\.\//, '');
+const list = (v: unknown, max: number): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj).slice(0, max) : []);
+const row = (v: unknown): { line?: number } => (typeof v === 'number' && v > 0 ? { line: Math.floor(v) } : {});
+
+export function readProbes(json: unknown, run: string, asked: readonly string[]): RawProbe[] {
+  if (!isObj(json) || !Array.isArray(json.checks)) throw new FormError('Ответ не по форме');
+  if (json.run !== run) throw new FormError('В ответе чужой номер оценки');
+  const ids = new Set(asked);
+  return json.checks.filter(isObj).flatMap((v): RawProbe[] => {
+    const outcome = OUTCOMES[text(v.outcome).toLowerCase()];
+    if (typeof v.id !== 'string' || !outcome || !ids.delete(v.id)) return [];
+    return [{
+      id: v.id, outcome, why: text(v.why),
+      places: list(v.places, 40).map((p) => ({ file: path(p.file), what: text(p.what, 160) })).filter((p) => p.file),
+      flaws: list(v.flaws, 12).map((f) => ({ what: text(f.what, 300), harm: f.harm !== HARM[1], file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) })).filter((f) => f.what),
+      fixed: list(v.fixed, 12).flatMap((f) => (typeof f.n === 'number' ? [{ n: f.n, file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) }] : [])),
+    }];
+  });
 }
 
 export interface AttackIdea { title: string; file: string; before: string; after: string; hidden: boolean }

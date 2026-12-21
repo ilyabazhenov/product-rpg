@@ -1,6 +1,7 @@
 import type { Gain, QuestPlan } from '../core/quest.ts';
 import type { HeroLevel } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
+import type { Usage } from '../core/usage.ts';
 import type { Answers, ApiId, Beast, HeroType, Hue, RunnerId, Stat, Verdict } from '../core/types.ts';
 
 export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
@@ -15,10 +16,16 @@ export interface RunRecord {
   at: string;
   ms: number;
   by: Effort | null;
+  /** Пусто — остановили или сорвалось до первого ответа: запись держит только расход. */
   stats: Stat[];
+  /** Сколько характеристик просили: `stats` — только готовые. В старых записях нет. */
+  asked?: number;
   input: number;
   output: number;
   usd: number | null;
+  /** Сколько раз ответила модель и сколько из `input` взято из кэша. Исполнитель не сказал — null, в старых записях нет. */
+  turns?: number | null;
+  cached?: number | null;
 }
 
 export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string }
@@ -111,6 +118,8 @@ export interface Hero {
   testConsent: string | null;
   /** Установка библиотек в копии, если их там нет. */
   testInstall: string | null;
+  /** Что известно о пользователях, со слов владельца. Лежит только на этом Mac: исполнителю, в задание и в журнал не попадает. */
+  usage: Usage | null;
   /** Характеристики, которые осталось оценить после остановки. */
   left: { stats: Stat[]; by: Effort; why: string; until: string | null } | null;
 }
@@ -133,7 +142,16 @@ export interface HeroView extends Omit<Hero, 'version'> {
 }
 
 export type JobKind = 'assess' | 'recheck' | 'trial' | 'download';
-export interface StatProgress { stat: Stat; state: 'waiting' | 'running' | 'done' | 'failed'; step: string | null; note: string | null }
+export interface StatProgress {
+  stat: Stat;
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  step: string | null;
+  note: string | null;
+  /** Сколько раз исполнитель обратился к проекту. */
+  steps: number;
+  startedAt: string | null;
+  endedAt: string | null;
+}
 export interface TrialProgress {
   phase: 'copy' | 'install' | 'clean' | 'plan' | 'fight' | 'extras';
   clean: number;
@@ -162,6 +180,8 @@ export interface Settings {
   last: Effort | null;
   /** Ходить в сеть при оценке: osv.dev, npm, endoflife.date, адреса из файлов проекта, данные GitHub. */
   net: boolean;
+  /** Самим искать, скачивать и ставить новые версии программы. Читает и главный процесс, прямо из файла. */
+  updates: boolean;
   /** Модели по API. Удалённое остаётся здесь без ключа: по нему видно, кто читал код. */
   apis: ApiLink[];
 }

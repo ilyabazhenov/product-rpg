@@ -4,11 +4,12 @@ import { draw, floor, GEAR, wall } from '../look.ts';
 import { CHECKS_EN } from '../text/checks.en.ts';
 import { COPY, esc, face, link, pathOf, shell, type Page } from './parts.ts';
 
-const CHECKS = data.checks as unknown as Check[];
 /** Куда смотреть на рисунке героя, чтобы видеть одну часть снаряжения. */
 const CROP: Record<Stat, string> = {
-  sec: '126 138 116 116', arm: '62 106 116 116', tst: '10 128 100 100', ui: '46 178 130 130', sp: '50 200 120 100', rel: '-34 -34 100 100', arc: '70 178 100 100', stk: '54 96 130 110', agt: '176 12 100 100', prt: '28 186 90 90',
+  sec: '126 138 116 116', arm: '62 106 116 116', tst: '10 128 100 100', ui: '46 178 130 130', sp: '50 200 120 100', rel: '-34 -34 100 100', arc: '70 178 100 100', stk: '54 96 130 110', agt: '176 12 100 100', prt: '28 186 90 90', ai: '-40 80 100 100', use: '172 190 106 106',
 };
+
+const CHECKS = data.checks as unknown as Check[];
 
 export function checks(p: Page): string {
   const t = COPY[p.lang];

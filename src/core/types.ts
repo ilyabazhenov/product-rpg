@@ -1,10 +1,10 @@
-export const STATS = ['ui', 'sp', 'sec', 'arm', 'rel', 'arc', 'stk', 'tst', 'agt', 'prt'] as const;
+export const STATS = ['ui', 'sp', 'sec', 'arm', 'rel', 'arc', 'stk', 'tst', 'agt', 'prt', 'ai', 'use'] as const;
 export type Stat = (typeof STATS)[number];
 
 export type Verdict = 'yes' | 'almost' | 'no' | 'unknown' | 'na';
 export type EvidenceKind = 'quote' | 'commit' | 'measure' | 'record' | 'url' | 'searched';
 
-/** Проверка в данных (`checks/`). `by` — кто отвечает: расчёт программы, модель или испытание. */
+/** Проверка в данных (`checks/`). `by` — кто отвечает: расчёт программы, модель, испытание или форма владельца. */
 export interface Check {
   id: string;
   stat: Stat;
@@ -12,18 +12,24 @@ export interface Check {
   title: string;
   proof: string;
   na?: string;
-  by: 'program' | 'model' | 'trial';
+  /** «Не подходит» принимаем только с цитатой из кода: ошибка здесь прятала бы ранение. */
+  naQuote?: boolean;
+  by: 'program' | 'model' | 'trial' | 'owner';
   /** Испытание, но ответ даёт чтение кода, а не запуск. */
   reads?: boolean;
   accepts?: EvidenceKind[];
-  /** Доказательство должно быть позже последней правки экранов или кода. */
-  after?: 'ui' | 'code';
+  /** Доказательство должно быть позже последней правки экранов, кода или запросов к модели. */
+  after?: 'ui' | 'code' | 'ai';
   /** «Нет» — только по замеру или записи с плохим итогом: не мерили — «неизвестно». */
   measured?: boolean;
   /** Одного исключения хватает для «нет»: «почти» не бывает. */
   strict?: boolean;
+  /** Без чатов «да» и «не подходит» не принимаются: искали не везде. */
+  chats?: boolean;
   wound?: boolean;
   transferable?: boolean;
+  /** Что просмотреть и что считать исключением: «да» и «почти» здесь пробует опровергнуть отдельный запуск. */
+  hunt?: string;
   todo: string;
 }
 
@@ -43,6 +49,22 @@ export interface Evidence {
   note?: string;
 }
 
+/** Место, где условие проверки нарушено. Цитату сверила программа. */
+export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string }
+
+/** Поиск исключений после «да» и «почти». */
+export interface Probe {
+  /** found — нашли, clean — не нашли, skipped — поискать не вышло. */
+  outcome: 'found' | 'clean' | 'skipped';
+  /** Каким был ответ до поиска. */
+  was: Verdict;
+  /** Что просмотрено, со слов модели; файлы из этого списка в снимке есть. */
+  places: string[];
+  flaws: Flaw[];
+  /** Почему поискать не вышло. */
+  note?: string;
+}
+
 /** Подключение по API: у каждого свой номер, потому что согласие на чтение кода дают каждому отдельно. */
 export type ApiId = `api-${string}`;
 export type RunnerId = 'claude' | 'codex' | ApiId;
@@ -53,6 +75,8 @@ export type Judge =
   | { by: 'program' }
   | { by: 'trial' }
   | { by: 'user' }
+  /** Программа посчитала по форме владельца: сверить это не с чем. */
+  | { by: 'owner' }
   | { by: 'model'; runner: RunnerId; model: string; effort: string };
 
 export interface Answer {
@@ -71,8 +95,11 @@ export interface Answer {
   work?: { source: string; path: string; head: string | null; dirty: boolean; base: string | null; files: Record<string, string | null> };
   /** Что решило второе мнение, когда ответ изменился без правок в связанных файлах. */
   second?: string;
-  /** Ответ программы до того, как его оспорил пользователь. */
-  before?: Omit<Answer, 'before'>;
+  probe?: Probe;
+  /** Найденное раньше и ещё не снятое, если сейчас поиска не было: следующий поиск о нём спросит. */
+  known?: Flaw[];
+  /** Прежний ответ: до того, как его оспорил пользователь или заменила форма владельца. Под ответом формы может лежать и оспоренный. */
+  before?: Answer;
 }
 
 export type Answers = Record<string, Answer>;

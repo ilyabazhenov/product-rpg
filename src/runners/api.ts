@@ -2,7 +2,7 @@ import type { ApiId } from '../core/types.ts';
 import { isOwn, serviceUrl } from '../platform/http.ts';
 import { ANSWER, createReader, fit, jsonIn, READ_TOOLS } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
-import { AT_ONCE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus } from './types.ts';
+import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 export interface ApiOptions {
   id: ApiId;
@@ -13,6 +13,8 @@ export interface ApiOptions {
   /** Нужен ли ключ: своей модели на этом Mac он ни к чему. */
   needsKey: boolean;
   key(): Promise<string | null>;
+  /** Ключ отдали, когда состояние уже показано без него: пора узнать его заново. */
+  late?(): void;
   /** Паузы между повторами — для тестов. */
   pauses?: readonly number[];
   /** Сколько ждём ключ, когда узнаём состояние, — для тестов. */
@@ -30,7 +32,7 @@ const CLOSE = `Время на чтение вышло. Сдай ответ се
 const GONE = '[Этот результат убран, чтобы освободить место. Понадобится — прочитай ещё раз]';
 
 /** Облачный сервис держит все характеристики сразу: оценка идёт столько, сколько самая долгая из них. */
-const CLOUD_AT_ONCE = 9;
+const CLOUD_AT_ONCE = 11;
 const TURNS = 90;
 /** Сколько раз прощаем ответ не по форме внутри одного вопроса. */
 const SLIPS = 3;
@@ -64,10 +66,15 @@ export function createApi(o: ApiOptions): Runner {
   /** Сервис не знает `stream_options`: помним, пока приложение открыто. */
   let plain = false;
   /** Ключ может ждать, пока человек разрешит доступ к Связке ключей: дольше `signal` не ждём. */
-  const link = async (signal: AbortSignal): Promise<Link> => {
+  const link = async (signal: AbortSignal, late?: () => void): Promise<Link> => {
     // Файл настроек могли поправить руками: без шифрования наружу не ходим и тогда.
     try { serviceUrl(o.url); } catch { throw new RunnerError('setup', `Адрес ${o.name} испорчен. Удалите подключение и добавьте снова`); }
-    const key = o.needsKey ? await until(o.key(), signal) : null;
+    const asked = o.needsKey ? o.key() : Promise.resolve(null);
+    const key = await until(asked, signal).catch((e: unknown) => {
+      // Отказали — не переспрашиваем: Mac показал бы то же окно ещё раз.
+      if (signal.aborted) asked.then((k) => { if (k) late?.(); }, () => undefined);
+      throw e;
+    });
     if (o.needsKey && !key) throw new RunnerError('login', `Ключ ${o.name} не прочитался. Введите его снова в настройках`);
     return { name: o.name, url: o.url, key };
   };
@@ -86,8 +93,8 @@ export function createApi(o: ApiOptions): Runner {
     async status(): Promise<RunnerStatus> {
       const base = (): RunnerStatus => ({ id: o.id, state: 'ready', version: null, pays: o.needsKey ? 'key' : null, note: null, until: null, freeModel: true, ...models() });
       const locked = AbortSignal.timeout(o.patience ?? 8_000);
-      try { known = await listModels(await link(locked), AbortSignal.timeout(8_000)) ?? known; } catch (e) {
-        if (e === locked.reason) return { ...base(), state: 'offline', note: 'Связка ключей Mac не ответила. Разрешите доступ и проверьте снова' };
+      try { known = await listModels(await link(locked, () => o.late?.()), AbortSignal.timeout(8_000)) ?? known; } catch (e) {
+        if (e === locked.reason) return { ...base(), state: 'offline', note: 'Mac ждёт разрешения на доступ к ключу. Введите пароль от Mac и нажмите «Всегда разрешать»' };
         return { ...base(), state: e instanceof RunnerError && e.kind === 'login' ? 'login' : 'offline', note: e instanceof Error ? e.message : `${o.name} не отвечает` };
       }
       return base();
@@ -103,7 +110,8 @@ export function createApi(o: ApiOptions): Runner {
       const room = Math.min(OUTPUT, window ? Math.floor(window * 0.6) : OUTPUT);
       const tools = [...READ_TOOLS, { type: 'function', function: { name: ANSWER, description: 'Сдать готовый ответ. Вызывается один раз, в самом конце.', parameters: a.schema } }];
       const messages: Message[] = [{ role: 'system', content: `${a.system}\n\n${HOW}` }, { role: 'user', content: a.prompt }];
-      const spent = { input: 0, output: 0, usd: null as number | null };
+      let spent: Usage = { ...NO_USAGE, turns: 0 };
+      const pay = (u: Usage): void => { spent = addUsage(spent, u); };
       let to: Link;
       let model = a.model;
       let slips = 0;
@@ -116,7 +124,7 @@ export function createApi(o: ApiOptions): Runner {
           try {
             return await turn(to, {
               model: a.model, messages, tools, stream: true, ...(bare ? {} : { stream_options: { include_usage: true } }), ...(a.effort && a.effort !== OWN_EFFORT ? { reasoning_effort: a.effort } : {}),
-            }, signal, String(n), o.pauses);
+            }, signal, String(n), pay, o.pauses);
           } catch (e) {
             if (e instanceof NoStreamOptions && !bare) { plain = true; continue; }
             if (!(e instanceof Overflow)) throw e;
@@ -144,9 +152,6 @@ export function createApi(o: ApiOptions): Runner {
           if (closing > 0 && n - closing > SLIPS) throw new RunnerError('format', 'Модель читала проект, но ответа так и не сдала');
           const t = await step(n);
           if (t.model) model = t.model;
-          spent.input += t.input;
-          spent.output += t.output;
-          if (t.usd !== null) spent.usd = (spent.usd ?? 0) + t.usd;
 
           if (t.calls.length === 0) {
             const said = jsonIn(t.text);
@@ -176,9 +181,10 @@ export function createApi(o: ApiOptions): Runner {
           if (window && t.input + t.output + results.join('').length / 3 > window * 0.8) squeeze(messages, 4);
         }
       } catch (e) {
-        if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
-        if (late.aborted) throw new RunnerError('timeout', 'Исполнитель не ответил вовремя');
-        throw e;
+        const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', 'Исполнитель не ответил вовремя') : e;
+        // Расход хода, прерванного на полуслове, сервис не сообщает: здесь только законченные.
+        if (why instanceof RunnerError && (spent.turns ?? 0) > 0) why.usage = spent;
+        throw why;
       }
     },
   };

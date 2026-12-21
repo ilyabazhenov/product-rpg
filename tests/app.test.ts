@@ -1,9 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Draft, Effort, Hero, HeroView } from '../src/contract/state.ts';
+import type { Draft, Effort, Hero, HeroView, StatProgress } from '../src/contract/state.ts';
 import { createEngine, type Engine } from '../src/app/engine.ts';
 import { checkById, checksOf } from '../src/core/checks.ts';
+import { lastJudge } from '../src/app/tasks.ts';
+import { recount } from '../src/app/usage.ts';
+import { EMPTY_USAGE, type Usage } from '../src/core/usage.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import { RunnerError, type Ask, type Reply, type Runner } from '../src/runners/types.ts';
 import { GithubError, type Github } from '../src/sources/github.ts';
@@ -18,26 +21,36 @@ const APP = {
   'src/sum.test.ts': "import { expect, it } from 'vitest';\nimport { quiet, sum } from './sum.ts';\nit('складывает', () => expect(sum(2, 3)).toBe(5));\nit('молчит', () => { quiet(1); });\n",
 };
 
-interface Fake extends Runner { asks: { ids: string[]; a: Ask }[] }
+type Asked = { ids: string[]; a: Ask }[];
+/** `hunts` — вопросы «попробуй опровергнуть», отдельно от обычных. */
+interface Fake extends Runner { asks: Asked; hunts: Asked }
 type Say = (id: string, n: number) => Record<string, unknown>;
 const none = { file: null, line: null, quote: null, commit: null, command: null, output: null, date: null, url: null, where: null };
 const yes = (id: string): Record<string, unknown> => ({ id, verdict: 'да', why: `Есть ${id}`, exceptions: [], evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum' }] });
 const no = (id: string): Record<string, unknown> => ({ id, verdict: 'нет', why: `Нет ${id}`, exceptions: [], evidence: [{ ...none, kind: 'searched', where: ['src'] }] });
 
+const clean = (id: string): Record<string, unknown> => ({ id, outcome: 'не нашёл', places: [{ file: 'src/sum.ts', what: 'сложение' }], flaws: [], fixed: [], why: 'Просмотрел' });
+const flaw = (id: string, harm = 'опасно', quote = 'export const quiet'): Record<string, unknown> => ({ ...clean(id), outcome: 'нашёл', flaws: [{ what: `Не защищено ${id}`, harm, file: 'src/sum.ts', line: 2, quote }] });
 /** Подставной исполнитель: отвечает по списку проверок из вопроса. */
-function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string } = {}): Fake {
+function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void } = {}): Fake {
   const seen = new Map<string, number>();
-  const asks: Fake['asks'] = [];
+  const asks: Asked = [];
+  const hunts: Asked = [];
   return {
-    id: 'claude', asks,
+    id: 'claude', asks, hunts,
     status: async () => ({ id: 'claude', state: 'ready', version: '1', pays: 'subscription', note: null, until: null, models: [], freeModel: true }),
     async ask(a): Promise<Reply> {
       const run = /Номер оценки: (\w+)/.exec(a.prompt)![1]!;
       const ids = [...a.prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!);
-      asks.push({ ids, a });
+      const hunt = a.prompt.includes('Попробуй опровергнуть');
+      (hunt ? hunts : asks).push({ ids, a });
       await more.wait?.();
       if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
-      const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01 } });
+      const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
+      if (hunt) {
+        more.failHunt?.(hunts.length);
+        return reply({ run, checks: ids.map((id) => ({ ...clean(id), ...more.hunt?.(id, hunts.length) })) });
+      }
       if (ids.length === 0) return reply({ run, attacks: more.attacks?.() ?? [] });
       more.fail?.(ids, asks.length);
       return reply({ run, summary: 'Коротко о главном', unreleased: ids.includes('Р1') ? true : null, answers: ids.map((id) => { const n = (seen.get(id) ?? 0) + 1; seen.set(id, n); return say(id, n); }) });
@@ -60,6 +73,24 @@ async function engine(claude: Runner, dataDir = tmp(), github: Github = noGithub
 const draft = (path: string, more: Partial<Draft> = {}): Draft => ({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], ...more });
 const until = async (f: () => Promise<boolean>): Promise<void> => { for (let i = 0; i < 500 && !(await f()); i += 1) await new Promise((r) => setTimeout(r, 10)); };
 const print = (d: string): string => g(d, 'status', '--porcelain', '-uall', '--ignored') + g(d, 'rev-parse', 'HEAD') + readFileSync(join(d, 'src/sum.ts'), 'utf8');
+
+describe('настройки', () => {
+  it('не записались — не действуют, и две неудачи подряд прежнего не портят', async () => {
+    const e = await engine(fake(yes));
+    const net = async (): Promise<boolean> => (await e.api.state()).settings.net;
+    chmodSync(e.dir, 0o500);
+    try {
+      const all = await Promise.allSettled([e.api.saveSettings({ net: true, updates: false }), e.api.saveSettings({ net: false }), e.api.saveSettings({ net: true })]);
+      expect(all.map((x) => x.status)).toEqual(['rejected', 'rejected', 'rejected']);
+      expect((await e.api.state()).settings).toMatchObject({ net: false, updates: true });
+    } finally { chmodSync(e.dir, 0o700); }
+    await e.api.saveSettings({ net: true });
+    // Закрыли сразу после нескольких нажатий: последнее на диске.
+    for (const net of [false, true, false, true]) void e.api.saveSettings({ net });
+    await e.close();
+    expect([await net(), (JSON.parse(readFileSync(join(e.dir, 'settings.json'), 'utf8')) as { net: boolean }).net]).toEqual([true, true]);
+  });
+});
 
 describe('герой', () => {
   it('папка узнаётся, двойника нет, данные переживают перезапуск', async () => {
@@ -120,6 +151,8 @@ describe('оценка', () => {
     expect(h.answers['Т4']).toMatchObject({ judge: { by: 'program' }, verdict: 'na' });
     expect(f.asks.some((x) => x.ids.includes('Б1'))).toBe(false);
     expect(h.runs.at(-1)).toMatchObject({ reason: 'assess', usd: expect.any(Number) as number });
+    const paid = h.runs.at(-1)!;
+    expect([paid.turns, paid.cached]).toEqual([paid.input / 5, (paid.input * 4) / 10]);
     expect(h.scenes).toEqual([]);
     expect(print(d)).toBe(was);
     expect(readdirSync(join(e.dir, 'snapshots'))).toEqual([]);
@@ -193,18 +226,218 @@ describe('оценка', () => {
     await e.idle();
     expect((await e.view(id)).left).toMatchObject({ stats: ['ui', 'sp'], why: 'Вы остановили оценку' });
   });
+  it('ход: шаги и время у каждой характеристики, остановка — не сбой', async () => {
+    const f = fake(no);
+    const ask = f.ask.bind(f);
+    let n = 0;
+    f.ask = async (a) => {
+      const mine = n += 1;
+      a.onStep?.('src/sum.ts');
+      a.onStep?.('x'.repeat(5_000));
+      // Первый вопрос отвечен, остальные ждут остановки.
+      if (mine > 1 && !a.signal!.aborted) await new Promise((r) => a.signal!.addEventListener('abort', r));
+      return ask(a);
+    };
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.assess(id, ['ui', 'sp', 'sec', 'arm', 'rel'], BY, true);
+    const stats = async (): Promise<StatProgress[]> => (await e.api.state()).jobs[0]!.stats;
+    // «Читает» ставится раньше вопроса: ждём, пока все трое его зададут.
+    await until(async () => { const now = await stats(); return now.filter((s) => s.state === 'running' && s.steps === 2).length === 3 && now.some((s) => s.state === 'done'); });
+    const now = structuredClone(await stats());
+    const at = (state: StatProgress['state']): StatProgress => now.find((s) => s.state === state)!;
+    expect(at('running')).toMatchObject({ steps: 2, endedAt: null });
+    expect(at('running').startedAt).not.toBeNull();
+    expect(at('running').step).toHaveLength(300);
+    expect(at('done').endedAt! >= at('done').startedAt!).toBe(true);
+    expect(at('waiting')).toMatchObject({ steps: 0, startedAt: null, endedAt: null });
+    const live = (await e.api.state()).jobs[0]!;
+    await e.api.stop(live.id);
+    await e.idle();
+    expect(live.stats.map((s) => s.state)).not.toContain('failed');
+    const run = (await e.view(id)).runs.at(-1)!;
+    expect([run.stats.length, run.asked]).toEqual([1, 5]);
+  });
+  it('расход пропавшей работы записан, но судьёй такой запуск не становится', async () => {
+    const f = fake(no);
+    const ask = f.ask.bind(f);
+    let broken = false;
+    f.ask = async (a) => {
+      if (!broken) return ask(a);
+      throw Object.assign(new RunnerError('failed', 'Обрыв связи'), { usage: { input: 70, output: 7, usd: null, turns: 3, cached: 60 } });
+    };
+    const e = await engine(f);
+    const d = repo(APP);
+    const id = await e.api.addHero(draft(d));
+    await e.api.assess(id, ['ui'], BY, true);
+    await e.idle();
+    broken = true;
+    await e.api.assess(id, ['ui'], { ...BY, model: 'sonnet' }, true);
+    await e.idle();
+    let h = await e.view(id);
+    expect(h.left).toMatchObject({ stats: ['ui'], why: 'Обрыв связи' });
+    expect(h.runs.at(-1)).toMatchObject({ reason: 'assess', stats: [], asked: 1, input: 70, output: 7, usd: null, turns: 3, cached: 60 });
+    expect(lastJudge(h)).toEqual(BY);
+    // Перепроверка сорвалась: ответа нет, расход есть.
+    await e.api.takeQuest(id, 'И8');
+    await e.api.startQuest(id);
+    put(d, { 'src/extra.ts': 'export const undo = 1;\n' });
+    await e.api.refreshHeroes();
+    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.idle();
+    h = await e.view(id);
+    expect(h.quest!.reason).toBe('Обрыв связи');
+    expect(h.runs.at(-1)).toMatchObject({ reason: 'recheck', stats: [], input: 70 });
+    // Исполнитель о расходе не сказал — пустой записи нет.
+    f.ask = async () => { throw new RunnerError('failed', 'Обрыв связи'); };
+    await e.api.assess(id, ['ui'], BY, true);
+    await e.idle();
+    expect((await e.view(id)).runs).toHaveLength(3);
+  });
   it('сразу столько вопросов, сколько держит исполнитель, без его слова — три', async () => {
-    for (const [atOnce, want] of [[undefined, 3], [9, 9]] as const) {
+    for (const [atOnce, want] of [[undefined, 3], [11, 9]] as const) {
+      // Десятая — «ИИ»: у продукта без модели на неё отвечает программа, вопроса нет.
       let now = 0;
       let most = 0;
       const f = fake(no, { wait: async () => { now += 1; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 200)); now -= 1; } });
       const e = await engine(atOnce ? { ...f, atOnce } : f);
       const id = await e.api.addHero(draft(repo(APP)));
-      await e.api.assess(id, ['ui', 'sp', 'sec', 'arm', 'rel', 'arc', 'stk', 'agt', 'prt'], BY, true);
+      await e.api.assess(id, ['ui', 'sp', 'sec', 'arm', 'rel', 'arc', 'stk', 'agt', 'prt', 'ai'], BY, true);
       await e.idle();
       expect(most).toBe(want);
       expect((await e.view(id)).left).toBeNull();
     }
+  });
+  it('без файла правил о нём не спрашивают; без чатов «ошибок нет» не засчитывается', async () => {
+    const claude = fake((id) => (id === 'Н10' ? { ...no(id), verdict: 'да' } : yes(id)));
+    const study = async (sources: Draft['sources'], chats: boolean): Promise<HeroView> => {
+      const e = await engine(claude);
+      const id = await e.api.addHero(draft('', { sources }));
+      await e.api.updateHero(id, { chats });
+      claude.asks.length = 0;
+      await e.api.assess(id, ['agt', 'arm'], BY, true);
+      await e.idle();
+      return e.view(id);
+    };
+    const src = (path: string, id = 'x'): Draft['sources'][number] => ({ id, kind: 'folder', path, remote: null });
+    const bare = repo({ 'src/sum.ts': APP['src/sum.ts'] });
+    const one = await study([src(bare)], false);
+    for (const id of ['Г1', 'Г4', 'Г5']) expect([id, one.answers[id]!.verdict, one.answers[id]!.judge.by]).toEqual([id, 'no', 'program']);
+    expect(claude.asks.flatMap((a) => a.ids)).not.toContain('Г4');
+    expect(one.answers['Н10']).toMatchObject({ verdict: 'unknown', why: expect.stringContaining('Чаты о продукте') as string });
+    // Правила лежат в одном источнике из двух: решает исполнитель. Чаты разрешены — «да» остаётся.
+    const two = await study([src(bare, 'a'), src(repo(APP), 'b')], true);
+    expect(claude.asks.flatMap((a) => a.ids)).toEqual(expect.arrayContaining(['Г1', 'Г4', 'Г5']));
+    expect(two.answers['Н10']!.verdict).toBe('yes');
+    for (const id of ['Г2', 'Г3']) expect([id, two.answers[id]!.verdict]).toEqual([id, 'yes']);
+  });
+  it('«ИИ»: модели нет — отвечает программа; модель найдена — «модели нет» не принимается', async () => {
+    const gone = (id: string): Record<string, unknown> => ({ ...no(id), verdict: 'не подходит', why: 'Модели нет' });
+    const study = async (files: Record<string, string>, more: Record<string, string> | null = null): Promise<{ h: HeroView; f: Fake }> => {
+      const f = fake(gone);
+      const e = await engine(f);
+      const src = (path: string, id: string): Draft['sources'][number] => ({ id, kind: 'folder', path, remote: null });
+      const id = await e.api.addHero(draft('', { sources: [src(repo(files), 'a'), ...(more ? [src(repo(more), 'b')] : [])] }));
+      await e.api.assess(id, ['ai'], BY, true);
+      await e.idle();
+      return { h: await e.view(id), f };
+    };
+    const bare = await study(APP);
+    expect(bare.f.asks).toHaveLength(0);
+    expect(checksOf('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(Array.from({ length: 10 }, () => ['na', 'program']));
+    expect(bare.h.level.stats.ai).toMatchObject({ level: null, na: true });
+    // Похожее слово: решает исполнитель, и ранение словами «искал и не нашёл» не снять.
+    const maybe = await study({ ...APP, 'src/ask.ts': "export const prompt = 'Введите имя';\n" });
+    expect(maybe.h.answers['М1']).toMatchObject({ verdict: 'na', judge: { by: 'model' } });
+    expect(maybe.h.answers['М3']!.verdict).toBe('unknown');
+    const LIB = { 'package.json': '{"name":"ai","dependencies":{"openai":"^6.0.0"}}', 'scripts/ask.ts': 'export const a = 1;\n' };
+    for (const x of [await study({ ...APP, ...LIB }), await study(APP, LIB)]) {
+      expect(x.f.asks[0]!.a.prompt).not.toContain('Продукт не обращается к модели');
+      for (const id of ['М1', 'М2', 'М6', 'М8']) expect([id, x.h.answers[id]!.verdict, x.h.answers[id]!.why]).toEqual([id, 'unknown', expect.stringContaining('подходит всем')]);
+    }
+  });
+  it('«Польза»: числа владельца считает программа и никуда не отправляет', async () => {
+    const MARK = 'МЕТКА-ВЛАДЕЛЬЦА-7431';
+    const f = fake((id) => (id === 'Ц2' ? no(id) : yes(id)));
+    const seen: string[] = [];
+    const deep = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? deep(join(at, x.name)) : x.isFile() ? [readFileSync(join(at, x.name), 'utf8')] : []));
+    const spy: Fake = { ...f, ask: (a) => { seen.push(a.system, a.prompt, ...deep(a.dir)); return f.ask(a); } };
+    const e = await engine(spy);
+    const id = await e.api.addHero(draft(repo(APP)));
+    const day = new Date().toLocaleDateString('sv-SE');
+    const form: Usage = { ...EMPTY_USAGE, active: 7431, paid: 1, started: 20, returned: 10, at: day, from: MARK, goal: `${MARK} 10 оплат`, due: '2999-01-01' };
+    for (const bad of [{ ...form, active: -1 }, { ...form, returned: 21 }, { ...form, at: '2999-01-01' }, { ...form, goal: 'я'.repeat(201) }, { own: true }]) await expect(e.api.saveUsage(id, bad as Usage)).rejects.toThrow();
+    expect((await e.view(id)).usage).toBeNull();
+    await e.api.saveUsage(id, form);
+    expect((await e.view(id)).level).toMatchObject({ level: null, stats: { use: { level: null } } });
+    await e.api.assess(id, ['use', 'rel'], BY, true);
+    await e.idle();
+    const h = await e.view(id);
+    expect(f.asks.filter((x) => x.ids.includes('Ц1'))[0]!.ids).toEqual(['Ц1', 'Ц2', 'Ц3', 'Ц6', 'Ц7', 'Ц8']);
+    // Оценка узнала, что версия не выходила: пользоваться нечем.
+    expect(h.unreleased).toBe(true);
+    expect(['Ц4', 'Ц9', 'Ц10'].map((k) => [h.answers[k]!.verdict, h.answers[k]!.judge.by])).toEqual([['unknown', 'owner'], ['unknown', 'owner'], ['yes', 'owner']]);
+    await e.api.takeQuest(id, 'Ц2');
+    await expect(e.api.takeQuest(id, 'Ц10')).rejects.toThrow('уже нет');
+    await expect(e.api.dispute(id, 'Ц10', 'no', 'x')).rejects.toThrow('измените их');
+    seen.push(await e.api.copyQuest(id));
+    expect(seen.length).toBeGreaterThan(4);
+    expect(seen.some((t) => t.includes(MARK) || t.includes('7431'))).toBe(false);
+    // Для себя: исполнителя спрашивают о двух, прежний ответ о замене не пропадает.
+    await e.api.saveUsage(id, { ...EMPTY_USAGE, own: true, weeks: 4, at: day });
+    expect((await e.view(id)).answers['Ц2']).toMatchObject({ verdict: 'na', judge: { by: 'owner' } });
+    await e.api.assess(id, ['use'], BY, true);
+    await e.idle();
+    expect(f.asks.at(-1)!.ids).toEqual(['Ц1', 'Ц3']);
+    await e.api.saveUsage(id, EMPTY_USAGE);
+    const back = await e.view(id);
+    expect([back.usage, back.answers['Ц2']!.verdict, back.answers['Ц4']]).toEqual([null, 'no', undefined]);
+    // Мнение пользователя переживает «для себя» туда и обратно.
+    await e.api.dispute(id, 'Ц2', 'almost', 'Моё слово');
+    await e.api.saveUsage(id, { ...EMPTY_USAGE, own: true });
+    await e.api.undispute(id, 'Ц2');
+    expect((await e.view(id)).answers['Ц2']!.verdict).toBe('na');
+    await e.api.saveUsage(id, EMPTY_USAGE);
+    expect((await e.view(id)).answers['Ц2']).toMatchObject({ verdict: 'almost', why: 'Моё слово', judge: { by: 'user' }, before: { verdict: 'no' } });
+  });
+  it('форма переживает перезапуск, а числа в ней стареют; испорченная не мешает герою открыться', async () => {
+    const e = await engine(fake(yes));
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.saveUsage(id, { ...EMPTY_USAGE, active: 9, at: new Date().toLocaleDateString('sv-SE') });
+    expect((await e.view(id)).answers['Ц4']!.verdict).toBe('yes');
+    await e.close();
+    const file = join(e.dir, 'heroes', `${id}.json`);
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as Hero;
+    const reopen = async (usage: unknown): Promise<HeroView> => {
+      writeFileSync(file, JSON.stringify({ ...saved, usage }));
+      const again = await engine(fake(yes), e.dir);
+      await again.api.refreshHeroes();
+      const h = await again.view(id);
+      await again.close();
+      return h;
+    };
+    // Похожее на ключ в источнике прячем один раз: при следующем обходе ответ тот же.
+    const key: Hero = { ...structuredClone(saved), usage: { ...saved.usage!, from: `sk-ant-api03-${'a1B2c3D4'.repeat(6)}` } }; // leak-ok
+    expect([recount(key), recount(key)]).toEqual([true, false]);
+    expect(key.answers['Ц4']!.evidence[0]!.note).not.toContain('a1B2c3D4');
+    expect((await reopen(saved.usage)).answers['Ц4']!.at).toBe(saved.answers['Ц4']!.at);
+    expect((await reopen({ ...saved.usage!, at: '2020-01-01' })).answers['Ц4']!.verdict).toBe('unknown');
+    const broken = await reopen({ active: 'много' });
+    expect([broken.usage, broken.answers['Ц4']]).toEqual([null, undefined]);
+  });
+  it('чаты закрыли: прежнее «да» снимается сразу, без второго мнения', async () => {
+    const claude = fake((id) => (id === 'Н10' ? { ...no(id), verdict: 'да' } : yes(id)));
+    const e = await engine(claude);
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.updateHero(id, { chats: true });
+    await e.api.assess(id, ['arm'], BY, true); await e.idle();
+    expect((await e.view(id)).answers['Н10']!.verdict).toBe('yes');
+    await e.api.updateHero(id, { chats: false });
+    claude.asks.length = 0;
+    await e.api.assess(id, ['arm'], BY, true); await e.idle();
+    expect((await e.view(id)).answers['Н10']!.verdict).toBe('unknown');
+    // Повторы по другим проверкам бывают, но о чатах второй раз не спрашивают.
+    expect(claude.asks.filter((a) => a.ids.includes('Н10'))).toHaveLength(1);
   });
   it('ответ изменился, а файлы нет: решает второе мнение', async () => {
     const d = repo(APP);
@@ -221,7 +454,10 @@ describe('оценка', () => {
     round = 2;
     commit(d, { 'README.md': 'x' });
     await e.api.assess(id, ['ui'], BY, true);
+    const live = (await e.api.state()).jobs[0]!;
     await e.idle();
+    // Второе мнение видно в ходе, но обращением к проекту не считается.
+    expect(live.stats[0]!.steps).toBe(0);
     const h = await e.view(id);
     expect(h.answers['И2']).toMatchObject({ verdict: 'yes', second: expect.stringContaining('не подтвердило') as string });
     expect(h.answers['И3']).toMatchObject({ verdict: 'no', second: expect.stringContaining('подтвердило новый') as string });
@@ -248,6 +484,20 @@ describe('оценка', () => {
     await again.api.assess(id, ['ui'], BY, true);
     await again.idle();
     expect((await again.view(id)).left).toBeNull();
+  });
+  it('исключения из «почти» склеены без лишних точек, и в прежнем файле героя тоже', async () => {
+    const almost = (id: string): Record<string, unknown> => ({ ...yes(id), verdict: 'почти', why: 'Почти всё', exceptions: ['Нет отмены.', 'Минимум 15.0.'] });
+    const e = await engine(fake((id) => (id === 'И3' ? almost(id) : yes(id))));
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.assess(id, ['ui'], BY, true);
+    await e.idle();
+    const good = 'Почти всё. Кроме: Нет отмены; Минимум 15.0.';
+    expect((await e.view(id)).answers['И3']).toMatchObject({ verdict: 'almost', why: good });
+    await e.close();
+    const h = JSON.parse(readFileSync(join(e.dir, 'heroes', `${id}.json`), 'utf8')) as { answers: Record<string, { why: string }> };
+    h.answers['И3']!.why = 'Почти всё. Кроме: Нет отмены.; Минимум 15.0..';
+    put(e.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+    expect((await (await engine(fake(yes), e.dir)).view(id)).answers['И3']!.why).toBe(good);
   });
   it('условия проверки сменились: ответ программы устарел, слово пользователя осталось', async () => {
     const e = await engine(fake(no));
@@ -362,6 +612,149 @@ describe('оценка', () => {
   });
 });
 
+describe('поиск исключений', () => {
+  const run = async (e: Awaited<ReturnType<typeof engine>>, id: string): Promise<HeroView> => { await e.api.assess(id, ['ui'], BY, true); await e.idle(); return e.view(id); };
+  it('«да» становится «нет», второе мнение его не возвращает; «нет» второй раз не спрашивают', async () => {
+    let found = false;
+    const f = fake((id) => (id === 'И3' ? no(id) : yes(id)), { hunt: (id) => (found && id === 'И8' ? flaw(id) : {}) });
+    const e = await engine(f);
+    const d = repo(APP);
+    const id = await e.api.addHero(draft(d));
+    const one = await run(e, id);
+    expect(f.hunts.map((h) => h.ids)).toEqual([['И2', 'И7', 'И8']]);
+    expect(f.hunts[0]!.a.prompt).toContain('Есть И8');
+    expect(one.answers['И8']).toMatchObject({ verdict: 'yes', probe: { outcome: 'clean', was: 'yes', places: ['src/sum.ts: сложение'] } });
+    expect(one.answers['И3']!.probe).toBeUndefined();
+    // Расход первого вопроса и поиска сложен.
+    expect(one.runs.at(-1)).toMatchObject({ input: 10 * (f.asks.length + 1) });
+    found = true;
+    commit(d, { 'README.md': 'x' });
+    const asked = f.asks.length;
+    const two = await run(e, id);
+    expect(two.answers['И8']).toMatchObject({ verdict: 'no', probe: { outcome: 'found', was: 'yes' }, evidence: [{ file: 'src/sum.ts', line: 2, status: 'verified' }, {}] });
+    expect(two.answers['И8']!.second).toBeUndefined();
+    expect(two.level.wounds).toContain('И8');
+    expect(f.asks.slice(asked).filter((x) => x.ids.join() === 'И8')).toEqual([]);
+  });
+  it('прежнее исключение само не проходит: снимает его названное исправление', async () => {
+    let say: Record<string, unknown> = {};
+    const f = fake(yes, { hunt: (id) => (id === 'И8' ? { ...clean(id), ...say } : {}) });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo(APP)));
+    say = flaw('И8');
+    expect((await run(e, id)).answers['И8']!.verdict).toBe('no');
+    say = {};
+    const asked = f.hunts.length;
+    const h = await run(e, id);
+    expect(h.answers['И8']).toMatchObject({ verdict: 'no', probe: { outcome: 'found', flaws: [{ what: 'Не защищено И8' }] } });
+    expect(f.hunts[asked]!.a.prompt).toContain('№1. Не защищено И8');
+    // Первому запуску о прежней находке не говорят.
+    expect(f.asks.at(-1)!.a.prompt).not.toContain('Не защищено');
+    say = { fixed: [{ n: 1, file: 'src/sum.ts', line: 1, quote: 'export const sum' }] };
+    // «Нет» сменилось на «да» без правки файлов: тут второе мнение нужно, и оно согласно.
+    expect((await run(e, id)).answers['И8']).toMatchObject({ verdict: 'yes', probe: { outcome: 'clean' } });
+  });
+  it('находка помнится и после ответа «нет» без поиска, и когда к герою добавили источник', async () => {
+    let round = 1;
+    let at = 'src/sum.ts';
+    const f = fake((id) => (round === 2 && id === 'И8' ? no(id) : { ...yes(id), evidence: [{ ...none, kind: 'quote', file: at, line: 1, quote: 'export const sum' }] }), { hunt: (id) => (round === 1 && id === 'И8' ? flaw(id) : {}) });
+    const e = await engine(f);
+    const d = repo(APP);
+    const id = await e.api.addHero(draft(d));
+    expect((await run(e, id)).answers['И8']!.verdict).toBe('no');
+    round = 2;
+    expect((await run(e, id)).answers['И8']).toMatchObject({ verdict: 'no', known: [{ what: 'Не защищено И8' }] });
+    round = 3;
+    at = `${basename(d)}/src/sum.ts`;
+    await e.api.addSource(id, { id: 'y', kind: 'folder', path: repo({ 'b.ts': 'export const b = 1;\n' }), remote: null });
+    const asked = f.hunts.length;
+    const h = await run(e, id);
+    expect(f.hunts[asked]!.a.prompt).toContain('№1. Не защищено И8');
+    expect(h.answers['И8']).toMatchObject({ verdict: 'no', probe: { outcome: 'found', flaws: [{ file: at }] } });
+  });
+  it('повтор не стирает находку первого круга; задание не проваливается, если искать не вышло', async () => {
+    let n = 0;
+    let mode = 'первое';
+    const f = fake(yes, { hunt: (id) => {
+      if (id !== 'И8') return {};
+      n += 1;
+      if (mode === 'первое') return flaw(id, 'неопасно');
+      if (mode === 'поздно') return { outcome: 'не успел' };
+      return n % 2 ? flaw(id, 'опасно', 'const c = (a: number)') : { fixed: [{ n: 1, file: 'src/sum.ts', line: 1, quote: 'export const sum' }] };
+    } });
+    const d = repo(APP);
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(d));
+    expect((await run(e, id)).answers['И8']!.verdict).toBe('almost');
+    commit(d, { 'src/sum.ts': 'export const sum = 1;\n// ---\nexport const quiet = 1;\nconst c = (a: number) => a * 2;\n' });
+    mode = 'второе';
+    n = 0;
+    expect((await run(e, id)).answers['И8']).toMatchObject({ verdict: 'no', probe: { flaws: [{ quote: 'const c = (a: number)' }] } });
+    expect(n).toBe(2);
+    mode = 'поздно';
+    await e.api.takeQuest(id, 'И8');
+    await e.api.startQuest(id);
+    put(d, { 'src/extra.ts': 'export const undo = 1;\n' });
+    await e.api.refreshHeroes();
+    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.idle();
+    expect((await e.view(id)).quest!.state).not.toBe('failed');
+    expect((await e.view(id)).quest!.state).not.toBe('done');
+  });
+  it('сбой поиска ответ не портит; остановка прерывает оценку', async () => {
+    const f = fake(yes, { failHunt: () => { throw new RunnerError('failed', 'Обрыв связи.'); } });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo(APP)));
+    const h = await run(e, id);
+    expect(h.left).toBeNull();
+    expect(h.answers['И8']).toMatchObject({ verdict: 'yes', probe: { outcome: 'skipped', note: 'Обрыв связи' } });
+    expect(f.hunts).toHaveLength(1);
+    let stop: (() => void) | null = null;
+    const g2 = fake(yes, { failHunt: () => { stop!(); throw new RunnerError('stopped', 'Остановлено'); } });
+    const e2 = await engine(g2);
+    const id2 = await e2.api.addHero(draft(repo(APP)));
+    await e2.api.assess(id2, ['ui'], BY, true);
+    const job = (await e2.api.state()).jobs[0]!.id;
+    stop = () => void e2.api.stop(job);
+    await e2.idle();
+    expect(await e2.view(id2)).toMatchObject({ left: { why: 'Вы остановили оценку', stats: ['ui'] }, answers: {} });
+  });
+  it('в задании без поиска не засчитываем: сбой и «не успел» прерывают проверку', async () => {
+    for (const bad of ['сбой', 'не успел']) {
+      let fixed = false;
+      const f = fake((id) => (fixed ? yes(id) : no(id)), { hunt: () => (bad === 'не успел' ? { outcome: bad } : {}), failHunt: () => { if (bad === 'сбой') throw new RunnerError('failed', 'Обрыв связи'); } });
+      const d = repo(APP);
+      const e = await engine(f);
+      const id = await e.api.addHero(draft(d));
+      await run(e, id);
+      await e.api.takeQuest(id, 'И8');
+      await e.api.startQuest(id);
+      put(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 1;\n` });
+      fixed = true;
+      await e.api.refreshHeroes();
+      await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+      await e.idle();
+      const h = await e.view(id);
+      expect(h.answers['И8']!.verdict, bad).toBe('no');
+      expect(h.quest!.state, bad).not.toBe('done');
+    }
+  });
+  it('секрет из слов модели в данные не попадает', async () => {
+    const key = `AKIA${'ABCDEFGHIJKLMNOP'}`;
+    const f = fake((id) => (id === 'И3' ? { ...no(id), evidence: [{ ...none, kind: 'searched', where: [`src ${key}`] }] } : yes(id)), {
+      hunt: (id) => (id === 'И2' ? { places: [{ file: 'src/sum.ts', what: `ключ ${key}` }] } : id === 'И8' ? { ...flaw(id), flaws: [{ what: `Ключ ${key}`, harm: 'опасно', file: 'src/key.ts', line: 1, quote: `key = '${key}'` }] } : {}),
+    });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo({ ...APP, 'src/key.ts': `export const key = '${key}';\n` })));
+    const h = await run(e, id);
+    expect(h.answers['И8']!.verdict).toBe('no');
+    expect(readFileSync(join(e.dir, 'heroes', `${id}.json`), 'utf8')).not.toContain(key);
+    // Строка с пометкой на месте секрета узнаётся: исключение не пропало само.
+    const again = await run(e, id);
+    expect(again.answers['И8']!.verdict).toBe('no');
+  });
+});
+
 describe('задание и перепроверка', () => {
   async function ready(say: Say): Promise<{ e: Awaited<ReturnType<typeof engine>>; id: string; d: string; f: Fake }> {
     const d = repo(APP);
@@ -394,6 +787,8 @@ describe('задание и перепроверка', () => {
     let h = await e.view(id);
     expect(f.asks.slice(asked).map((x) => x.ids)).toEqual([['И8']]);
     expect(f.asks.at(-1)!.a.prompt).not.toContain('Нет И8');
+    // «Да» по заданию тоже пробуют опровергнуть.
+    expect(f.hunts.at(-1)!.ids).toEqual(['И8']);
     expect(h.quest).toMatchObject({ state: 'done' });
     expect(h.answers['И8']).toMatchObject({ verdict: 'yes', uncommitted: true });
     expect(h.scenes[0]).toMatchObject({ stat: 'ui', healed: ['И8'] });
@@ -561,21 +956,21 @@ describe('задание и перепроверка', () => {
     expect(seen).toBe(true);
   });
   it('урок берётся у своего героя только с разрешения', async () => {
-    const e = await engine(fake((id, n) => (n === 1 && id === 'А3' ? { ...yes(id), evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 2, quote: 'export const quiet' }] } : no(id))));
+    const e = await engine(fake((id, n) => (n === 1 && id === 'Н7' ? { ...yes(id), evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 2, quote: 'export const quiet' }] } : no(id))));
     const t = await e.api.addHero(draft(repo(APP), { name: 'Учитель' }));
     const id = await e.api.addHero(draft(repo(APP), { name: 'Ученик' }));
     expect((await e.view(id)).noLessons).toContain('изучите');
-    for (const x of [t, id]) { await e.api.assess(x, ['arc'], BY, true); await e.idle(); }
+    for (const x of [t, id]) { await e.api.assess(x, ['arm'], BY, true); await e.idle(); }
     expect((await e.view(id)).lessons).toEqual([]);
     expect((await e.view(id)).noLessons).toContain('не разрешено');
     await e.api.updateHero(t, { mayTeach: true });
     const lesson = (await e.view(id)).lessons[0]!;
-    expect(lesson).toMatchObject({ check: 'А3', teacherName: 'Учитель' });
+    expect(lesson).toMatchObject({ check: 'Н7', teacherName: 'Учитель' });
     await e.api.takeLesson(id, lesson.key);
     const q = (await e.view(id)).quest!;
     expect(q.text).toContain('Образец из «Учитель»');
     expect(q.text).toContain('export const quiet');
-    expect(q.lesson).toEqual({ teacher: t, check: 'А3' });
+    expect(q.lesson).toEqual({ teacher: t, check: 'Н7' });
   });
 });
 
@@ -618,6 +1013,28 @@ describe('испытание', () => {
     await e.idle();
     expect((await e.view(id)).trials[0]!.attacks[1]!.outcome).toBe('disputed');
   }, 120_000);
+  it('остановленный бой: уровня нет, расход записан', async () => {
+    const d = repo(APP);
+    symlinkSync(resolve('node_modules'), join(d, 'node_modules'));
+    const f = fake(no);
+    let asked = 0;
+    f.ask = async (a) => {
+      asked += 1;
+      if (!a.signal!.aborted) await new Promise((r) => a.signal!.addEventListener('abort', r));
+      throw Object.assign(new RunnerError('stopped', 'Остановлено'), { usage: { input: 70, output: 7, usd: null, turns: 3, cached: 60 } });
+    };
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(d));
+    await e.api.trial(id, 3, { command: 'npm test', install: null }, BY, true);
+    await until(async () => asked === 2);
+    await e.api.stop((await e.api.state()).jobs[0]!.id);
+    await e.idle();
+    const h = await e.view(id);
+    expect(h.trials).toEqual([]);
+    expect(h.runs).toHaveLength(1);
+    // Два вопроса сразу: атаки и чтение тестов.
+    expect(h.runs[0]).toMatchObject({ reason: 'trial', stats: [], input: 140, turns: 6 });
+  }, 60_000);
   it('падающие тесты: боя нет, причина и задание есть', async () => {
     const d = repo({ ...APP, 'src/bad.test.ts': "import { expect, it } from 'vitest';\nit('сломан', () => expect(1).toBe(2));\n" });
     symlinkSync(resolve('node_modules'), join(d, 'node_modules'));

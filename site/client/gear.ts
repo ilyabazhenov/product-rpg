@@ -3,7 +3,7 @@ import { GEAR } from '../look.ts';
 import type { Play } from '../text/ru.play.ts';
 import { one, redraw } from './dom.ts';
 
-/** Десять частей снаряжения: выбрали часть — она видна, потянули уровень — она растёт. */
+/** Части снаряжения: выбрали часть — она видна, потянули уровень — она растёт. */
 export function gear(t: Play['gear']): void {
   const box = document.querySelector<HTMLElement>('[data-gear]');
   if (!box) return;

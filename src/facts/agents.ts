@@ -1,10 +1,11 @@
 import { join, normalize } from 'node:path';
 import { readText } from '../platform/files.ts';
+import { NOT_PATH, PATH, projectPaths } from './docs.ts';
 import { secretIn } from './secrets.ts';
 import { found, looked, measured, plural, type Fact, type FactInput } from './types.ts';
 
 const ROOT = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.github/copilot-instructions.md'];
-const NO_RULES: Fact = { verdict: 'no', why: 'Файла правил для агента нет', evidence: [looked(...ROOT)] };
+export const NO_RULES: Fact = { verdict: 'no', why: 'Файла правил для агента нет', evidence: [looked(...ROOT)] };
 
 export interface Rule { file: string; lines: string[] }
 
@@ -35,8 +36,16 @@ export async function rules(x: FactInput): Promise<Rule[]> {
   return out;
 }
 
-export function short(list: readonly Rule[]): Fact {
-  if (list.length === 0) return NO_RULES;
+const ELSEWHERE = /(^|\/)(\.claude\/rules|\.cursor\/rules|\.github\/instructions)(\/|$)|(^|\/)\.(windsurfrules|clinerules)/;
+/**
+ * Нет файла правил — нет и того, что проверяют у правил. null — решает исполнитель: файл есть, правила лежат
+ * отдельной папкой или файл в снимок не попал (например, это ссылка).
+ */
+export const needRules = (x: FactInput, list: readonly Rule[]): Fact | null =>
+  (list.length > 0 || x.files.some((f) => ELSEWHERE.test(f)) || x.left.some((f) => ROOT.includes(f) || ELSEWHERE.test(f)) ? null : NO_RULES);
+
+export function short(x: FactInput, list: readonly Rule[]): Fact | null {
+  if (list.length === 0) return needRules(x, list);
   const n = (r: Rule): number => r.lines.filter((l) => l.trim() !== '').length;
   const total = list.reduce((a, r) => a + n(r), 0);
   return {
@@ -45,15 +54,10 @@ export function short(list: readonly Rule[]): Fact {
   };
 }
 
-const PATH = /^(?:\.{0,2}\/)?[\w.@-]+(?:\/[\w.@*-]+)+\/?$|^[\w.-]+\.(?:md|ts|tsx|js|mjs|json|swift|py|sh|yml|yaml|toml|css|html)$/;
-
 /** Пути и команды из правил, которых в проекте нет. Берём только то, что названо как код. */
-export async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact> {
-  if (list.length === 0) return NO_RULES;
-  const all = [...x.files, ...x.left];
-  const have = new Set(all);
-  const dirs = new Set(all.flatMap((f) => f.split('/').slice(0, -1).map((_, i, s) => s.slice(0, i + 1).join('/'))));
-  const names = new Set(all.map((f) => f.split('/').at(-1)!));
+export async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact | null> {
+  if (list.length === 0) return needRules(x, list);
+  const paths = projectPaths(x);
   const scripts = new Set<string>();
   for (const f of x.files.filter((p) => /(^|\/)package\.json$/.test(p))) {
     try { const j = JSON.parse((await readText(join(x.dir, f))) ?? '{}') as { scripts?: Record<string, string> }; Object.keys(j.scripts ?? {}).forEach((s) => scripts.add(s)); } catch { /* не разобрался */ }
@@ -63,18 +67,6 @@ export async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fa
 
   const bad: { file: string; line: number; text: string; what: string }[] = [];
   let checked = 0;
-  const pathOk = (from: string, p: string): boolean => {
-    const clean = p.replace(/[/*]+$/, '').replace(/\/\*\*?.*$/, '').replace(/:\d+(-\d+)?$/, '');
-    const tries = [normalize(clean), normalize(join(from, '..', clean))].map((t) => t.replace(/^\.\//, '').replace(/\/$/, ''));
-    return tries.some((t) => have.has(t) || dirs.has(t)) || (!clean.includes('/') && names.has(clean)) || all.some((f) => f.endsWith(`/${clean}`)) || [...dirs].some((d) => d.endsWith(`/${clean}`));
-  };
-  const roots = new Set(all.map((f) => f.split('/')[0]!));
-  /** Путь внутри проекта, а не адрес метода, имя репозитория или файл соседней папки. */
-  const aboutProject = (from: string, p: string): boolean => {
-    if (!p.includes('/')) return p.endsWith('.md');
-    const at = p.startsWith('.') && !roots.has(p.split('/')[0]!) ? normalize(join(from, '..', p)) : p;
-    return !at.startsWith('..') && roots.has(at.split('/')[0]!);
-  };
   for (const r of list) {
     let fence = false;
     for (const [i, l] of r.lines.entries()) {
@@ -83,10 +75,10 @@ export async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fa
       for (const p of pieces) {
         const cmd = /(?:^|&&\s*|;\s*)(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/.exec(p);
         const make = /^make\s+([\w-]+)/.exec(p);
-        if (cmd && !/^(install|i|ci|add|remove|exec|dlx|init|publish|link|run|test|start|outdated|audit|view|pack|version|create|prefix|root|x|-.*)$/.test(cmd[1]!)) { checked += 1; if (!scripts.has(cmd[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (cmd && /^(test|start)$/.test(cmd[1]!)) { checked += 1; if (!scripts.has(cmd[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (make) { checked += 1; if (!targets.has(make[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (PATH.test(p) && !/^(https?:|~|\/|@[\w-]+\/[\w-]+$)|[<>{}$…]|\.\.\.|^node_modules|^(dist|build|release|out|coverage)\b|^\.env|^origin\//.test(p)) {
-          if (!aboutProject(r.file, p)) continue;
+        if (cmd && !/^(install|i|ci|add|remove|exec|dlx|init|publish|link|run|test|start|outdated|audit|view|pack|version|create|prefix|root|x|-.*)$/.test(cmd[1]!)) { checked += 1; if (!scripts.has(cmd[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (cmd && /^(test|start)$/.test(cmd[1]!)) { checked += 1; if (!scripts.has(cmd[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (make) { checked += 1; if (!targets.has(make[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (PATH.test(p) && !NOT_PATH.test(p)) {
+          if (!paths.about(r.file, p)) continue;
           checked += 1;
-          if (!pathOk(r.file, p)) bad.push({ file: r.file, line: i + 1, text: l, what: p });
+          if (!paths.ok(r.file, p)) bad.push({ file: r.file, line: i + 1, text: l, what: p });
         }
       }
     }

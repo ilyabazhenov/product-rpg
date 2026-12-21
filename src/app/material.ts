@@ -6,7 +6,7 @@ import type { EvidenceReader, Freshness } from '../core/evidence.ts';
 import { isOwnCode } from '../core/files.ts';
 import { QUEST_MARK } from '../core/quest.ts';
 import type { Evidence, Verdict } from '../core/types.ts';
-import { compute, type Fact, type Net } from '../facts/index.ts';
+import { compute, MODEL_CHECKS, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { prepare, type Prepared } from '../facts/prepared.ts';
 import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
@@ -35,6 +35,10 @@ export interface Material {
   parts: Part[];
   reader: EvidenceReader;
   fresh: Freshness;
+  /** Чаты о продукте прочитаны и лежат в снимке. */
+  chats: boolean;
+  /** Где программа точно нашла обращение к модели: «модели нет» от исполнителя тогда не принимаем. */
+  models: string[];
   prompt(run: string): PromptInput;
   facts(ids: readonly string[]): Promise<Map<string, Fact | null>>;
   /** Коммиты источников, по которым сделан снимок. */
@@ -138,6 +142,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
     const ready: Prepared[] = o.bare ? [] : await Promise.all(parts.map((p, i) => prepare(input(p), {
       folder: p.source.kind === 'folder' ? p.source.path : null,
       github: i === 0 ? github : [],
+      repos: github,
       chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK } : null,
       ...(i === 0 && o.notes ? { notes: o.notes } : {}),
     })));
@@ -146,6 +151,10 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       if (r.lastUi && (!fresh.ui || Date.parse(r.lastUi) > Date.parse(fresh.ui))) fresh.ui = r.lastUi;
       if (r.lastCode && (!fresh.code || Date.parse(r.lastCode) > Date.parse(fresh.code))) fresh.code = r.lastCode;
     });
+
+    // Даты нет хоть у одной части с моделью — свежесть замера не доказать.
+    const ai = ready.flatMap((r) => (r.lastAi === undefined ? [] : [r.lastAi]));
+    if (ai.length > 0 && !ai.includes(null)) fresh.ai = (ai as string[]).sort((a, b) => Date.parse(b) - Date.parse(a))[0]!;
 
     let urls: Promise<Set<string>> | null = null;
     const known = async (raw: string): Promise<boolean> => {
@@ -177,23 +186,29 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
     };
 
     return {
-      dir, parts, reader, fresh, dispose,
+      dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({
-        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}),
+        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}),
         parts: parts.map((p) => ({ name: lastName(p.source), dir: p.sub, note: p.snap.commit ? `коммит ${p.snap.commit.slice(0, 10)} от ${p.snap.date.slice(0, 10)}` : 'рабочая папка, вместе с незакоммиченным' })),
       }),
       async facts(ids) {
         // Источник без кода (например, только выпуски) отвечает лишь за секреты: иначе он портил бы ответы о коде.
         const withCode = parts.filter((p) => p.snap.files.some(isOwnCode));
         const main = withCode.length > 0 ? withCode : parts;
-        const all = await Promise.all(parts.map((p) => compute(main.includes(p) ? ids : ids.filter((id) => id === 'Б1'), input(p))));
+        // Модель могут звать из скриптов и держать отдельно от кода: её ищем во всех источниках. Кода нет нигде — судить не по чему.
+        const ofModel = (id: string): boolean => (MODEL_CHECKS as readonly string[]).includes(id);
+        const scope = (id: string): Part[] => (id === 'Б1' || ofModel(id) ? parts : main);
+        const all = await Promise.all(parts.map((p) => compute(ids.filter((id) => scope(id).includes(p)), input(p))));
         const out = new Map<string, Fact | null>();
         for (const id of ids) {
-          const got = all.flatMap((m, i) => { const f = m.get(id); return f ? [{ f, sub: parts[i]!.sub }] : []; }).sort((a, b) => RANK[a.f.verdict] - RANK[b.f.verdict]);
+          // Правила могут лежать в одном источнике из нескольких: «файла нет» — ответ, только когда его нет нигде.
+          const ruled = all.some((m, i) => main.includes(parts[i]!) && m.get(id) !== NO_RULES);
+          const got = all.flatMap((m, i) => { const f = m.get(id); return f && !(ruled && f === NO_RULES) ? [{ f, sub: parts[i]!.sub }] : []; }).sort((a, b) => RANK[a.f.verdict] - RANK[b.f.verdict]);
           const worst = got[0];
           // Об одной из частей расчёт судить не может: его «да» за остальные её не заменит, нужен исполнитель.
-          if (worst?.f.verdict !== 'no' && all.some((m, i) => main.includes(parts[i]!) && m.get(id) === null)) { out.set(id, null); continue; }
+          if (ofModel(id) && withCode.length === 0) { out.set(id, null); continue; }
+          if (worst?.f.verdict !== 'no' && all.some((m, i) => scope(id).includes(parts[i]!) && m.get(id) === null)) { out.set(id, null); continue; }
           // «Не подходит» от расчёта принимаем, только если оно есть в самой проверке.
           if (worst?.f.verdict === 'na' && !checkById(id)?.na) { out.set(id, { ...worst.f, verdict: 'unknown' }); continue; }
           out.set(id, !worst ? null : id === 'Б2' && got.length > 1 ? together(got) : { ...worst.f, evidence: worst.f.evidence.map((e) => moved(worst.sub, e)) });

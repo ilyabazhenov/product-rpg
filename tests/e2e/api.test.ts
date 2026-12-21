@@ -14,7 +14,9 @@ const say = (_n: number, s: Seen): Say => {
   const run = /Номер оценки: (\w+)/.exec(text)?.[1];
   if (!run) return probe(s);
   if (results(s).length === 0) return { calls: [{ name: 'read_file', args: { path: 'src/sum.ts' } }] };
-  return { calls: [{ name: 'answer', args: { run, summary: 'Держится', answers: [...text.matchAll(/^### (\S+)\. /gm)].map((m) => ({ id: m[1], verdict: 'да', why: 'Есть в коде', evidence: [{ kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum' }] })) } }] };
+  const ids = [...text.matchAll(/^### (\S+)\. /gm)];
+  if (text.includes('Попробуй опровергнуть')) return { calls: [{ name: 'answer', args: { run, checks: ids.map((m) => ({ id: m[1], outcome: 'не нашёл', places: [{ file: 'src/sum.ts', what: 'сумма' }], why: 'Просмотрено' })) } }] };
+  return { calls: [{ name: 'answer', args: { run, summary: 'Держится', answers: ids.map((m) => ({ id: m[1], verdict: 'да', why: 'Есть в коде', evidence: [{ kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum' }] })) } }] };
 };
 
 describe('модель по API', () => {

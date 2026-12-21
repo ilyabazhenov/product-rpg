@@ -81,6 +81,15 @@ describe('снимок', () => {
     expect(s.files.sort()).toEqual(['.gitignore', 'a.ts', 'b.ts']);
     expect(readFileSync(join(s.dir, 'a.ts'), 'utf8')).toBe('2\n');
   });
+  it('ссылка не читается, но названа среди непоказанных: и с git, и без него', async () => {
+    for (const hasGit of [true, false]) {
+      const d = hasGit ? repo({ 'a.ts': '' }) : tmp();
+      put(d, { 'a.ts': '' });
+      symlinkSync('../чужое.md', join(d, 'CLAUDE.md'));
+      const s = await snapshotFolder(git, d, hasGit, join(tmp(), 's'));
+      expect([s.files, s.left]).toEqual([['a.ts'], ['CLAUDE.md']]);
+    }
+  });
   it('отпечаток меняется от правки, у чистой папки пустой', async () => {
     const d = repo();
     expect(await workPrint(git, d)).toBe('');

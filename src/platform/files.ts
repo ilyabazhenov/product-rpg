@@ -49,7 +49,7 @@ export async function readJson(path: string): Promise<unknown> {
 }
 
 /** Файлы папки (пути от неё), без ссылок и без названных папок. */
-export async function walk(root: string, skip: (name: string, dir: boolean) => boolean = () => false, limit = 60_000): Promise<string[]> {
+export async function walk(root: string, skip: (name: string, dir: boolean) => boolean = () => false, limit = 60_000, links = false): Promise<string[]> {
   const out: string[] = [];
   const go = async (dir: string): Promise<void> => {
     let list: Dirent[];
@@ -59,7 +59,7 @@ export async function walk(root: string, skip: (name: string, dir: boolean) => b
       if (skip(e.name, e.isDirectory())) continue;
       const p = join(dir, e.name);
       if (e.isDirectory()) await go(p);
-      else if (e.isFile()) out.push(relative(root, p).split(sep).join('/'));
+      else if (e.isFile() || (links && e.isSymbolicLink())) out.push(relative(root, p).split(sep).join('/'));
     }
   };
   await go(root);

@@ -4,12 +4,14 @@ import type { Api } from '../contract/api.ts';
 import type { AppState, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
 import { isStale } from '../core/change.ts';
 import { checkById } from '../core/checks.ts';
+import { mended } from '../core/evidence.ts';
 import { heroLevel } from '../core/levels.ts';
 import { quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { removeDir } from '../platform/files.ts';
 import { createGit } from '../platform/git.ts';
+import { closeLeft } from '../platform/image.ts';
 import { killAll } from '../platform/process.ts';
 import { ignoredKeys, type Programs } from '../platform/programs.ts';
 import { createClaude } from '../runners/claude.ts';
@@ -26,6 +28,7 @@ import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './
 import { startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, lessonsOf, noLessons, openAttack, start, take, takeAttack, takeLesson } from './tasks.ts';
 import { createRefresher, OUTDATED } from './refresh.ts';
+import { recount, setUsage } from './usage.ts';
 import { look } from './watch.ts';
 import { preview } from './where.ts';
 
@@ -52,8 +55,13 @@ function renew(h: Hero): void {
     const now = checkById(id);
     // В прежних файлах под оспоренным ответом лежал неполный ответ программы.
     if (a.before && !Array.isArray(a.before.evidence)) a.before = { ...a.before, id, why: a.before.why ?? '', evidence: [], judge: a.before.judge ?? { by: 'program' }, at: a.before.at ?? a.at, checkVersion: a.checkVersion };
+    for (const x of [a, a.before]) if (x?.judge.by === 'model') x.why = mended(x.why);
     if (!now) delete h.answers[id];
-    else h.answers[id] = current(a, now.version);
+    // Ответ формы посчитаем заново при обходе героев.
+    else if (a.judge.by === 'owner') {
+      if (a.before) a.before = current(a.before, now.version);
+      if (a.checkVersion !== now.version) { if (a.before) h.answers[id] = a.before; else delete h.answers[id]; }
+    } else h.answers[id] = current(a, now.version);
   }
 }
 
@@ -98,6 +106,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
   for (const h of list) if (h.quest?.state === 'checking') { h.quest.state = 'sent'; h.quest.reason = 'Проверку прервали: приложение закрыли'; }
   await removeDir(join(o.dataDir, 'snapshots'));
+  void closeLeft().catch(() => undefined);
 
   function view(h: Hero): HeroView {
     const { version: _, ...rest } = h;
@@ -138,7 +147,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const refresher = createRefresher(c);
   let looking: Promise<void> | null = null;
   const refreshHeroes = (): Promise<void> => (looking ??= (async () => {
-    for (const h of [...c.heroes.values()]) if (!busy(c, h.id)) await look(c, h);
+    for (const h of [...c.heroes.values()]) if (!busy(c, h.id)) { if (recount(h)) await c.save(h); await look(c, h); }
     c.changed();
     void refresher.run();
   })().finally(() => { looking = null; }));
@@ -161,10 +170,10 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     refreshRunners,
     refreshHeroes,
     async saveSettings(p) {
-      if (typeof p.welcomed === 'boolean') c.settings.welcomed = p.welcomed;
-      if (typeof p.net === 'boolean') c.settings.net = p.net;
-      if (p.last && c.runners.has(p.last.runner)) c.settings.last = { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) };
-      await store.saveSettings(c.settings);
+      await store.changeSettings(c.settings, {
+        ...(typeof p.welcomed === 'boolean' ? { welcomed: p.welcomed } : {}), ...(typeof p.net === 'boolean' ? { net: p.net } : {}), ...(typeof p.updates === 'boolean' ? { updates: p.updates } : {}),
+        ...(p.last && c.runners.has(p.last.runner) ? { last: { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) } } : {}),
+      });
       c.changed();
     },
     apiModels: (url, key) => apis.models(url, key),
@@ -254,6 +263,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async dispute(id, check, verdict, why) {
       const h = hero(c, id);
       const a = h.answers[check];
+      if (a?.judge.by === 'owner') throw new Error('Этот ответ следует из ваших данных: измените их');
       if (!a || !VERDICTS.includes(verdict)) throw new Error('Этот ответ оспорить нельзя');
       if (!why.trim()) throw new Error('Напишите, почему ответ другой');
       const { before: own, ...rest } = a;
@@ -263,11 +273,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     },
     async undispute(id, check) {
       const h = hero(c, id);
-      const before = h.answers[check]?.before;
-      if (!before) return;
+      const { before, judge } = h.answers[check] ?? {};
+      if (!before || judge?.by !== 'user') return;
       h.answers[check] = before;
       await c.save(h);
     },
+    async saveUsage(id, usage) { const h = hero(c, id); setUsage(h, usage); await c.save(h); },
     preview: (id, file, line) => preview(c, hero(c, id), file, line),
     async seen(id) { const h = hero(c, id); if (h.scenes.length > 0) { h.scenes = []; await c.save(h); } },
     takeQuest: (id, key) => take(c, hero(c, id), key),

@@ -11,6 +11,8 @@ export class Host {
   private next = 1;
   private closing = false;
   private closed: (() => void) | null = null;
+  private ending: Promise<void> | null = null;
+  private jobs = 0;
   private starts: number[] = [];
   /** Данные не открылись: отвечать нечем, пока пользователь не попробует снова. */
   private fatal: string | null = null;
@@ -21,7 +23,14 @@ export class Host {
 
   constructor(dataDir: string, fakeBin: string, onState: (s: AppState) => void) { this.args = [dataDir, fakeBin]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
 
+  /** Идёт ли работа. Спрашиваем сами: о только что начатой присланное состояние ещё не знает. Погибшие сценарии ничем не заняты. */
+  busy(): Promise<boolean> {
+    const asked = this.call('state', []).then((s) => (s as AppState).jobs.length > 0, () => false);
+    return Promise.race([asked, new Promise<boolean>((r) => { setTimeout(() => r(this.jobs > 0), 2_000).unref(); })]);
+  }
+
   private start(): void {
+    this.jobs = 0;
     this.starts = [...this.starts.filter((t) => Date.now() - t < 60_000), Date.now()];
     const child = utilityProcess.fork(join(__dirname, '../engine/index.cjs'), this.args, { serviceName: 'ProductRPG', stdio: 'inherit' });
     this.child = child;
@@ -31,7 +40,11 @@ export class Host {
       if (this.child === child) child.postMessage({ type: 'key', id: q.id, ...r });
     };
     child.on('message', (m: { type: string; id?: number; ok?: boolean; value?: unknown; state?: AppState; message?: string }) => {
-      if (m.type === 'state') this.onState(m.state!);
+      if (m.type === 'state') {
+        if (this.child !== child) return;
+        this.jobs = m.state!.jobs.length;
+        this.onState(m.state!);
+      }
       else if (m.type === 'key') void key(m as unknown as KeyRequest);
       else if (m.type === 'closed') this.closed?.();
       else if (m.type === 'fatal') { this.fatal = m.message ?? 'Не удалось открыть данные героев'; this.fail(this.fatal); }
@@ -66,7 +79,11 @@ export class Host {
     });
   }
 
+  /** Поднять сценарии заново, в том числе после `close`, если программа всё-таки не закрылась. */
   restart(): void {
+    this.closing = false;
+    this.closed = null;
+    this.ending = null;
     const old = this.child;
     this.child = null;
     this.fatal = null;
@@ -76,11 +93,14 @@ export class Host {
     this.start();
   }
 
-  /** Остановить всё запущенное и дождаться записи данных, но не дольше пяти секунд. */
-  async close(): Promise<void> {
+  /** Остановить всё запущенное и дождаться записи данных, но не дольше пяти секунд. Второй вызов ждёт первый. */
+  close(): Promise<void> { return (this.ending ??= this.end()); }
+  private async end(): Promise<void> {
     this.closing = true;
-    if (!this.child) return;
-    await Promise.race([new Promise<void>((r) => { this.closed = r; this.child!.postMessage({ type: 'close' }); }), new Promise((r) => setTimeout(r, 5_000))]);
-    this.child?.kill();
+    // Пока ждём, сценарии могут поднять заново: новый процесс не наш.
+    const child = this.child;
+    if (!child) return;
+    await Promise.race([new Promise<void>((r) => { this.closed = r; child.postMessage({ type: 'close' }); }), new Promise((r) => setTimeout(r, 5_000))]);
+    child.kill();
   }
 }

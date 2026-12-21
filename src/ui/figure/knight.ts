@@ -18,6 +18,13 @@ const n1 = (x: number): string => x.toFixed(1);
 const part = (stat: Stat, inner: string): string => (inner ? `<g data-part="${stat}">${inner}</g>` : '');
 const crack = (d: string, wide: number, thin: number): string => `<g data-crack=""><path d="${d}" stroke="${INK}" stroke-width="${wide}" fill="none" stroke-linejoin="round"/><path d="${d}" stroke="${PAPER}" stroke-width="${thin}" fill="none" stroke-linejoin="round"/></g>`;
 
+/** Размеры, которые растут с уровнем. По ним же `points.ts` ставит точки подписей. */
+export const bannerLeft = (level: number): number => 36 - Math.min([0, 14, 24, 34, 44, 54, 62, 70, 78, 84, 90][level]!, 54);
+export const lanternScale = (level: number): number => 0.8 + level * 0.025;
+export const bagScale = (level: number): number => 0.82 + level * 0.034;
+export const pauldronRadius = (level: number): number => 14 + level * 1.1;
+export const shieldPlace = (level: number): { x: number; y: number; k: number } => ({ x: 182 + Math.max(0, level - 4) * 2.6, y: 196, k: 0.62 + level * 0.05 });
+
 export function shield(x: number, y: number, k: number, level: number, c: Paint, m: Metal, wound: boolean, id: string): string {
   const p = 'M0 -50Q22 -38 42 -38Q46 26 0 56Q-46 26 -42 -38Q-22 -38 0 -50Z';
   const inside = level >= 5 ? `<path d="M0 -38V43M-33 -2H33" stroke="${c.P}" stroke-width="6" opacity=".9"/>${level >= 7 ? `<circle r="12" cy="-2" fill="${c.G}"/>` : ''}`
@@ -28,7 +35,7 @@ export function shield(x: number, y: number, k: number, level: number, c: Paint,
 function banner(level: number, c: Paint, m: Metal, torn: boolean): string {
   const pole = `<path d="M36 -18V286" stroke="${m[2]}" stroke-width="5" stroke-linecap="round"/><circle cx="36" cy="-22" r="6" fill="${level >= 6 ? c.G : m[1]}"/>`;
   if (torn) return `${pole}<path d="M33 -12Q10 -22 -14 -12L-8 2L-20 12L-6 22L-14 36L4 30L8 46L20 34L33 42Z" fill="${c.H}"/><path d="M33 -12Q10 -22 -14 -12L-11 -3Q10 -11 33 -2Z" fill="${c.D}"/><path d="M8 8L16 14L10 22L2 16Z" fill="var(--figure-bg)"/>`;
-  const x = 36 - Math.min([0, 14, 24, 34, 44, 54, 62, 70, 78, 84, 90][level]!, 54);
+  const x = bannerLeft(level);
   const h = [0, 26, 30, 36, 44, 52, 60, 66, 72, 78, 84][level]!;
   const mid = n0((33 + x) / 2);
   return `${pole}<path d="M33 -10Q${mid} -20 ${x} -8V${h}L${mid} ${h - 12}L33 ${h}Z" fill="${c.H}"/><path d="M33 -10Q${mid} -20 ${x} -8V2Q${mid} -8 33 2Z" fill="${c.D}"/>${level >= 7 ? `<circle cx="${mid}" cy="${n0(h / 2 + 4)}" r="9" fill="${c.G}"/>` : ''}`;
@@ -66,7 +73,7 @@ function glove(level: number, c: Paint, m: Metal, wound: boolean): string {
 }
 
 function pauldrons(level: number, c: Paint, m: Metal, rust: boolean): string {
-  const r = 14 + level * 1.1;
+  const r = pauldronRadius(level);
   const [a, b, line] = rust ? [mix(m[0], '#b5541c', 0.45), mix(m[1], '#8f3f14', 0.55), '#7a3a18'] : m;
   return [84, 156].map((x) => `<path d="M${n0(x - r)} 146A${n1(r)} ${n1(r)} 0 0 1 ${n0(x + r)} 146Q${x} 156 ${n0(x - r)} 146Z" fill="${x > 120 ? b : a}" stroke="${line}" stroke-width="2"/>${rust
     ? `<circle cx="${x - 7}" cy="139" r="2.6" fill="${line}"/><circle cx="${x + 5}" cy="136" r="1.8" fill="${line}"/><circle cx="${x + 8}" cy="143" r="2.2" fill="${line}"/>` : level >= 7 ? `<circle cx="${x}" cy="141" r="2.6" fill="${c.G}"/>` : ''}`).join('');
@@ -83,11 +90,30 @@ function companion(level: number, c: Paint, wound: boolean): string {
 
 /** Сумка у пояса — «Переносимость»: со второго уровня, с пятого торчит карта, с седьмого застёжка золотая. Порванная — ранение. */
 function bag(level: number, c: Paint, m: Metal, wound: boolean): string {
-  const k = 0.82 + level * 0.034;
+  const k = bagScale(level);
   const at = `<g transform="translate(72 234) rotate(-5) scale(${k.toFixed(2)})">`;
   if (level < 2 && !wound) return `${at}<path d="M-17 -12H17V12Q0 18 -17 12Z" fill="none" stroke="${c.L}" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round"/></g>`;
   const map = level >= 5 ? `<path d="M-13 -26H5V-8H-13Z" fill="${c.P}" stroke="${m[2]}" stroke-width="1.8" stroke-linejoin="round"/><path d="M-9 -20l5 3l5 -4" fill="none" stroke="${c.H}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : '';
   return `${at}<path d="M15 -12L30 -20" stroke="${c.I}" stroke-width="5" stroke-linecap="round"/>${map}<path d="M-18 -13H18V11Q0 19 -18 11Z" fill="#8a5a34" stroke="#6b4326" stroke-width="2" stroke-linejoin="round"/><path d="M-18 -13H18V-2Q0 8 -18 -2Z" fill="#6b4326"/><rect x="-5" y="-4" width="10" height="11" rx="2" fill="${level >= 7 ? c.G : m[1]}"/>${wound ? crack('M10 -12L5 -4L12 2L6 14', 5, 2) : ''}</g>`;
+}
+
+/** Фонарь на древке знамени — «ИИ»: со второго уровня, с пятого светит, с седьмого крышка золотая. Разбитое стекло — ранение. */
+function lantern(level: number, c: Paint, m: Metal, wound: boolean): string {
+  const at = `<path d="M36 106H10V114" fill="none" stroke="${m[2]}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><g transform="translate(10 134) scale(${lanternScale(level).toFixed(2)})">`;
+  if (level < 2 && !wound) return `${at}<path d="M-13 -14H13V18H-13Z" fill="none" stroke="${c.L}" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round"/></g>`;
+  const f = 0.55 + level * 0.06;
+  const rays = level >= 5 ? `<circle r="27" cy="3" fill="${c.G}" opacity="${level >= 8 ? 0.3 : 0.2}"/>` : '';
+  return `${at}${rays}<path d="M-14 -12H14L17 18H-17Z" fill="${c.P}" stroke="${m[2]}" stroke-width="2.5" stroke-linejoin="round"/><path transform="translate(0 15) scale(${f.toFixed(2)})" d="M0 -24Q12 -9 7 -2Q4 2 0 2Q-4 2 -7 -2Q-12 -9 0 -24Z" fill="${c.G}"/><path d="M0 -12V18" stroke="${m[2]}" stroke-width="1.6" opacity=".55"/><path d="M-10 -21H10L16 -11H-16Z" fill="${level >= 7 ? c.G : m[1]}" stroke="${m[2]}" stroke-width="2" stroke-linejoin="round"/><rect x="-18" y="17" width="36" height="6" rx="2" fill="${m[1]}" stroke="${m[2]}" stroke-width="2"/>${wound ? crack('M6 -12L0 -3L8 3L1 10L6 18', 5, 2) : ''}</g>`;
+}
+
+/** Меч, воткнутый в землю, — «Польза»: со второго уровня, клинок растёт, с пятого дол, с седьмого рукоять золотая. */
+function sword(level: number, c: Paint, m: Metal): string {
+  const top = 258 - level * 2.6;
+  const w = 5 + level * 0.35;
+  const at = '<g transform="translate(-13 0) rotate(7 238 288)">';
+  if (level < 2) return `${at}<path d="M232 288V246H226M244 288V246H250M238 246V230" fill="none" stroke="${c.L}" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round"/></g>`;
+  const gold = level >= 7 ? c.G : m[1];
+  return `${at}<path d="M${n1(238 - w)} ${n1(top)}H${n1(238 + w)}V280L238 290L${n1(238 - w)} 280Z" fill="${m[0]}" stroke="${m[2]}" stroke-width="2" stroke-linejoin="round"/>${level >= 5 ? `<path d="M238 ${n1(top + 6)}V270" stroke="${m[2]}" stroke-width="2.4" stroke-linecap="round"/>` : ''}<rect x="222" y="${n1(top - 6)}" width="32" height="7" rx="3" fill="${gold}" stroke="${m[2]}" stroke-width="1.6"/><path d="M238 ${n1(top - 7)}V${n1(top - 24)}" stroke="${c.D}" stroke-width="7" stroke-linecap="round"/><circle cx="238" cy="${n1(top - 28)}" r="5.5" fill="${gold}" stroke="${m[2]}" stroke-width="1.6"/></g>`;
 }
 
 /** Рыцарь: каждая характеристика — часть снаряжения. `dim` — проверки устарели, `fog` — не изучен. */
@@ -117,9 +143,12 @@ export function knight({ beast, hue, levels, wounds = [], mode = 'ok', id }: Kni
     : `<circle cx="120" cy="175" r="26" fill="${arm < 3 ? c.D : c.P}"/><path d="${EMBLEM[beast]}" stroke="${arm >= 3 ? c.H : c.P}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
   const arms = `<path d="M84 142Q62 160 46 186" stroke="${c.D}" stroke-width="20" stroke-linecap="round" fill="none"/><circle cx="42" cy="190" r="11" fill="${c.H}"/><path d="M156 142Q176 158 182 182" stroke="${c.D}" stroke-width="20" stroke-linecap="round" fill="none"/>`;
   const sec = lv('sec', 1);
+  const at = shieldPlace(sec);
 
   return [
     fog ? '' : part('rel', banner(lv('rel', 1), c, m, hurt('rel'))),
+    fog || levels.ai === undefined || levels.ai === null ? '' : part('ai', lantern(lv('ai'), c, m, hurt('ai'))),
+    fog || levels.use === undefined || levels.use === null ? '' : part('use', sword(lv('use'), c, m)),
     part('ui', cape(lv('ui', 1), c, hurt('ui'))),
     part('sp', boots(lv('sp'), c, m, hurt('sp'))),
     part('arm', armour), part('arc', strap), fog || levels.prt === undefined || levels.prt === null ? '' : part('prt', bag(lv('prt'), c, m, hurt('prt'))), part('arm', emblem + (hurt('arm') ? crack('M86 150L92 162L84 174L93 188L87 201', 7, 3) : '')),
@@ -127,7 +156,7 @@ export function knight({ beast, hue, levels, wounds = [], mode = 'ok', id }: Kni
     fog ? '' : part('tst', glove(lv('tst'), c, m, hurt('tst'))),
     !fog && (arm >= 4 || lv('stk') > 0) ? part('stk', pauldrons(lv('stk'), c, m, hurt('stk'))) : '',
     headGroup(beast, c, id, fog ? 0 : 0.1, fog),
-    fog ? `<circle cx="186" cy="188" r="11" fill="${c.H}"/>` : part('sec', shield(182 + Math.max(0, sec - 4) * 2.6, 196, 0.62 + sec * 0.05, sec, c, m, hurt('sec'), id)),
+    fog ? `<circle cx="186" cy="188" r="11" fill="${c.H}"/>` : part('sec', shield(at.x, at.y, at.k, sec, c, m, hurt('sec'), id)),
     fog || levels.agt === undefined || levels.agt === null ? '' : part('agt', companion(lv('agt'), c, hurt('agt'))),
   ].join('');
 }

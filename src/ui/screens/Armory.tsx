@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { useApp, useTake } from '../app.ts';
 import { plural } from '../format.ts';
@@ -13,9 +14,14 @@ const A = T.armory;
 /** Сколько заданий видно, пока герой один. Остальные — в его карточке. */
 const SOLO_LINES = 3;
 
-function Column({ hero, big, onOpen }: { hero: HeroView; big: boolean; onOpen: () => void }) {
+/** Рост героя — его уровень из 100, а не сравнение с соседями. Неизученный стоит самым маленьким: первая оценка его только вырастит. */
+const grown = (hero: HeroView): CSSProperties => ({ '--grown': (hero.level.level ?? 0) / 100 } as CSSProperties);
+/** Сильные впереди, неизученные в конце; при равном уровне порядок прежний. */
+const byLevel = (a: HeroView, b: HeroView): number => (b.level.level ?? -1) - (a.level.level ?? -1);
+
+function Column({ hero, last, onOpen }: { hero: HeroView; last: boolean; onOpen: () => void }) {
   return (
-    <button type="button" className={`pr-hero-col ${big ? 'is-big' : ''}`} style={hueOf(hero.hue)} onClick={onOpen}>
+    <button type="button" className={`pr-hero-col ${last ? 'is-last' : ''}`} style={{ ...hueOf(hero.hue), ...grown(hero) }} onClick={onOpen}>
       <span className="pr-hero-pic"><Figure look={lookOf(hero)} /></span>
       <span className="pr-hero-info"><HeroInfo hero={hero} /></span>
     </button>
@@ -23,16 +29,18 @@ function Column({ hero, big, onOpen }: { hero: HeroView; big: boolean; onOpen: (
 }
 
 export function Armory({ last }: { last: string | null }) {
-  const { state, go, ask } = useApp();
+  const { state, update, go, ask } = useApp();
   const takeQuest = useTake();
   // Герой один — показываем его подробно. Несколько — по одному делу на каждого.
   const solo = state.heroes.length === 1 ? state.heroes[0]! : null;
-  const lines = state.heroes.flatMap((h) => linesOf(h, state.jobs).slice(0, solo ? SOLO_LINES : 1)).sort((a, b) => a.rank - b.rank);
-  const big = state.heroes.some((h) => h.id === last) ? last : state.heroes[0]?.id;
+  const all = state.heroes.map((h) => linesOf(h, state.jobs));
+  const lines = all.flatMap((x) => x.slice(0, solo ? SOLO_LINES : 1)).sort((a, b) => a.rank - b.rank);
   const studied = state.heroes.some((h) => h.level.level !== null);
   return (
     <>
       <TopBar title={A.title}>
+        {update?.next && state.jobs.length === 0 && (update.phase === 'ready' || update.phase === 'installing')
+          && <Button size="sm" disabled={update.phase === 'installing'} onClick={() => void window.prpg.installUpdate()}>{update.phase === 'ready' ? T.updates.to(update.next) : T.updates.installing(update.next)}</Button>}
         <Button size="sm" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>
         <Button variant="ghost" size="sm" icon="gear" label={A.settings} tipAlign="end" onClick={() => go({ at: 'settings' })} />
       </TopBar>
@@ -44,7 +52,7 @@ export function Armory({ last }: { last: string | null }) {
           <>
             {solo ? <Solo hero={solo} /> : (
               <section className="pr-stage" aria-label={A.heroes}><div className="pr-stage-row">
-                {state.heroes.map((h) => <Column key={h.id} hero={h} big={h.id === big} onOpen={() => go({ at: 'hero', id: h.id })} />)}
+                {[...state.heroes].sort(byLevel).map((h) => <Column key={h.id} hero={h} last={h.id === last} onOpen={() => go({ at: 'hero', id: h.id })} />)}
               </div></section>
             )}
             <section className="pr-work">
@@ -61,7 +69,7 @@ export function Armory({ last }: { last: string | null }) {
                   </li>
                 ))}
               </ul>
-              {solo && solo.quests.length > SOLO_LINES && <Button variant="ghost" size="sm" iconRight="chevronRight" className="pr-work-more" onClick={() => go({ at: 'hero', id: solo.id, tab: 'quests' })}>{A.allQuests(solo.quests.length)}</Button>}
+              {solo && solo.quests.length > 0 && all[0]!.length > lines.length && <Button variant="ghost" size="sm" iconRight="chevronRight" className="pr-work-more" onClick={() => go({ at: 'hero', id: solo.id, tab: 'quests' })}>{A.allQuests(solo.quests.length)}</Button>}
               {state.leftovers.length > 0 && <div className="pr-quiet"><span>{A.leftovers(plural(state.leftovers.length, 'копия', 'копии', 'копий'))}</span><Button variant="ghost" size="sm" icon="trash" onClick={() => void ask('removeLeftovers')}>{A.removeLeftovers}</Button></div>}
             </section>
           </>

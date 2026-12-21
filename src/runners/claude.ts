@@ -2,7 +2,7 @@ import type { Programs } from '../platform/programs.ts';
 import { withOwnDir } from '../platform/programs.ts';
 import { run, tryRun } from '../platform/process.ts';
 import { failure } from './failure.ts';
-import { EFFORTS, RunnerError, STEP_SEARCH, stepFile, type Ask, type Reply, type Runner, type RunnerStatus } from './types.ts';
+import { addUsage, count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, stepFile, type Ask, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 const NAME = 'Claude Code';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -36,7 +36,8 @@ function stepOf(e: Record<string, unknown>, dir: string): string | null {
   for (const c of content) {
     if (!isObj(c) || c.type !== 'tool_use' || !isObj(c.input)) continue;
     if (typeof c.input.file_path === 'string') return stepFile(dir, c.input.file_path);
-    if (typeof c.input.pattern === 'string') return STEP_SEARCH;
+    // Список файлов — ещё не чтение и не поиск по коду.
+    if (typeof c.input.pattern === 'string' && c.name !== 'Glob') return STEP_SEARCH;
   }
   return null;
 }
@@ -46,6 +47,13 @@ function modelOf(result: Record<string, unknown>, fallback: string): string {
   if (!isObj(result.modelUsage)) return fallback;
   const list = Object.entries(result.modelUsage).map(([m, u]) => [m, isObj(u) && typeof u.outputTokens === 'number' ? u.outputTokens : 0] as const);
   return list.sort((x, y) => y[1] - x[1])[0]?.[0] ?? fallback;
+}
+
+/** Расход из итога или одного сообщения: поля у них общие. */
+function usageOf(v: unknown): Usage {
+  const u = isObj(v) ? v : {};
+  const cached = count(u.cache_read_input_tokens);
+  return { input: (count(u.input_tokens) ?? 0) + (cached ?? 0) + (count(u.cache_creation_input_tokens) ?? 0), output: count(u.output_tokens) ?? 0, usd: null, turns: null, cached };
 }
 
 export function createClaude(programs: Programs, extraEnv: Record<string, string> = {}): Runner {
@@ -100,6 +108,19 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
       if (lock) throw new RunnerError('old', `Claude Code ${version} не знает нужного запрета (${lock}). Обновите его: claude update`);
       let init = a.model;
       let result: Record<string, unknown> | null = null;
+      /**
+       * Расход по сообщениям: итога у прерванного запуска нет. Одно сообщение приходит несколькими событиями.
+       * `output` в них ещё неполный: у прерванного запуска это нижняя граница.
+       */
+      const said = new Map<string, Usage>();
+      const spent = (): Usage | null => {
+        // `num_turns` растёт и на каждом ответе инструмента: ответы модели считаем сами.
+        const turns = said.size;
+        const res = result as Record<string, unknown> | null;
+        if (isObj(res?.usage)) return { ...usageOf(res.usage), usd: count(res.total_cost_usd), turns: turns || count(res.num_turns) };
+        return turns > 0 ? { ...[...said.values()].reduce(addUsage), turns } : null;
+      };
+      const failed = (e: RunnerError): RunnerError => { const u = spent(); if (u && u.input + u.output > 0) e.usage = u; return e; };
       const r = await run(file, claudeArgs(a), {
         cwd: a.dir, env: e, stdin: a.prompt, timeoutMs: a.timeoutMs, ...(a.signal ? { signal: a.signal } : {}),
         onLine: (line, stream) => {
@@ -111,22 +132,18 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
           else if (ev.type === 'assistant') {
             const step = stepOf(ev, a.dir);
             if (step) a.onStep?.(step);
+            if (isObj(ev.message) && typeof ev.message.id === 'string' && isObj(ev.message.usage)) said.set(ev.message.id, usageOf(ev.message.usage));
           }
         },
       });
-      if (r.stopped === 'signal' || a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
-      if (r.stopped === 'timeout') throw new RunnerError('timeout', 'Исполнитель не ответил вовремя');
+      if (r.stopped === 'signal' || a.signal?.aborted) throw failed(new RunnerError('stopped', 'Остановлено'));
+      if (r.stopped === 'timeout') throw failed(new RunnerError('timeout', 'Исполнитель не ответил вовремя'));
       const res = result as Record<string, unknown> | null;
-      if (!res) throw failure(NAME, r.stderr || r.stdout);
-      if (res.is_error === true) throw failure(NAME, typeof res.result === 'string' && res.result ? res.result : JSON.stringify(res.errors ?? res.subtype ?? ''));
+      if (!res) throw failed(failure(NAME, r.stderr || r.stdout));
+      if (res.is_error === true) throw failed(failure(NAME, typeof res.result === 'string' && res.result ? res.result : JSON.stringify(res.errors ?? res.subtype ?? '')));
       const json = isObj(res.structured_output) ? res.structured_output : typeof res.result === 'string' ? parse(res.result) : undefined;
-      if (!isObj(json)) throw new RunnerError('format', 'Ответ не по форме');
-      const u = isObj(res.usage) ? res.usage : {};
-      const n = (k: string): number => (typeof u[k] === 'number' ? u[k] : 0);
-      return {
-        json, model: modelOf(res, init), ms: r.ms,
-        usage: { input: n('input_tokens') + n('cache_read_input_tokens') + n('cache_creation_input_tokens'), output: n('output_tokens'), usd: typeof res.total_cost_usd === 'number' ? res.total_cost_usd : null },
-      };
+      if (!isObj(json)) throw failed(new RunnerError('format', 'Ответ не по форме'));
+      return { json, model: modelOf(res, init), ms: r.ms, usage: spent() ?? { ...NO_USAGE, usd: count(res.total_cost_usd), turns: count(res.num_turns) } };
     },
   };
 }

@@ -48,7 +48,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
     const v = await keys.get(l.id).then((s) => (s === null ? null : JSON.parse(s) as { url?: unknown; key?: unknown }), () => null);
     return v && v.url === l.url && typeof v.key === 'string' ? v.key : null;
   };
-  const runner = (l: ApiLink, key = (): Promise<string | null> => keyOf(l)): Runner => createApi({ id: l.id, name: l.name, url: l.url, model: l.model, needsKey: l.key, key });
+  const runner = (l: ApiLink, key = (): Promise<string | null> => keyOf(l)): Runner => createApi({ id: l.id, name: l.name, url: l.url, model: l.model, needsKey: l.key, key, late: () => { if (c.runners.has(l.id)) void show(l.id).catch(() => undefined); } });
   const linkOf = (id: ApiId): ApiLink => {
     const l = c.settings.apis.find((x) => x.id === id && !x.removed);
     if (!l) throw new Error('Такого подключения уже нет');
