@@ -21,7 +21,8 @@
     "site": "vite-node scripts/site.ts",
     "site:og": "vite-node scripts/site-og.ts",
     "readme:art": "vite-node scripts/readme-art.ts",
-    "app:mac": "npm run check && npm run build && electron-builder --mac --dir --publish never"
+    "app:mac": "npm run check && npm run build && node scripts/app-mac.ts",
+    "release:mac": "node scripts/release-mac.ts ready && npm run check && node scripts/release-mac.ts release"
   },
   "build": {
     "appId": "app.productrpg.desktop",
@@ -74,6 +75,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "electron": "^43.10.1",
     "electron-builder": "^26.18.0",
+    "electron-updater": "6.8.11",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^5.2.0",

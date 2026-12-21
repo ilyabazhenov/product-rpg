@@ -1,9 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-export const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'prpg-test-')));
+/** Все временные папки одного файла проверок лежат в общей и удаляются вместе с ней: иначе системная папка разрастается до десятков тысяч. */
+let root = '';
+export const tmp = (): string => {
+  root ||= realpathSync(mkdtempSync(join(tmpdir(), 'prpg-test-')));
+  return mkdtempSync(join(root, 'd-'));
+};
+/** Зовёт `tests/cleanup.ts` после каждого файла. Здесь vitest не подключаем: этот файл нужен и `scripts/shots.ts`. */
+export const dropTmp = (): void => {
+  if (root) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  root = '';
+};
 export const put = (root: string, files: Record<string, string>): void => {
   for (const [f, t] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), t); }
 };

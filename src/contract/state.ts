@@ -185,6 +185,23 @@ export interface RunnerView {
 
 export interface GithubView { state: 'unknown' | 'ready' | 'missing' | 'login' | 'offline'; login: string | null; note: string | null }
 
+/** Обновление программы. Его ведёт главный процесс, сценарии о нём не знают. */
+export interface UpdateView {
+  /** Версия, которая работает сейчас. */
+  version: string;
+  /**
+   * `source` — собрана не из выпуска, обновлять неоткуда; `place` — открыта с диска, куда нельзя писать;
+   * `found` — нашли и ждём слова человека; `verifying` — скачано, macOS сверяет подпись; `ready` — можно ставить.
+   */
+  phase: 'source' | 'place' | 'idle' | 'checking' | 'current' | 'found' | 'loading' | 'verifying' | 'ready' | 'installing' | 'failed';
+  /** Найденная версия. */
+  next: string | null;
+  percent: number;
+  /** Когда GitHub последний раз ответил. */
+  checkedAt: string | null;
+  failed: { at: 'check' | 'load' | 'install'; why: 'offline' | 'stuck' | 'signature' | 'broken' | 'space' | 'system' | 'other' } | null;
+}
+
 export interface AppState {
   ready: boolean;
   heroes: HeroView[];
