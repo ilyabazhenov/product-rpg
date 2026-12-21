@@ -7,7 +7,7 @@ import { questOf, useApp, useHero, useTake, type HeroTab } from '../app.ts';
 import { day, jobOf, moment } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Bar, Gain, JobNote, Proof, TopBar, problemText } from '../parts/common.tsx';
+import { Bar, Gain, JobNote, Legend, Proof, TopBar, problemText } from '../parts/common.tsx';
 import { Figure, hueOf, levelsOf, lookOf, woundsOf } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
 import { Lessons } from './Lessons.tsx';
@@ -118,7 +118,7 @@ function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) 
   const open = (): void => { if (!q && plan) void takeQuest(hero, 'takeQuest', plan.key); else go({ at: 'quest', id: hero.id }); };
   return (
     <>
-      <div className="pr-legend"><span><i className="is-on" />{H.proven}</span><span><i className="is-wound" />{H.wound}</span><span><i className="is-unknown" />{H.unchecked}</span></div>
+      <Legend />
       <ul className="pr-stats">
         {list.map((s) => (
           <li key={s}><button type="button" onClick={() => onStat(s)}><b>{STAT_NAMES[s]}</b><strong>{hero.level.stats[s].level ?? '?'}</strong><Bar hero={hero} stat={s} /><Icon name="chevronRight" /><span>{line(s)}</span></button></li>

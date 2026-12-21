@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
+import { checksFor } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import checking from '../brand/checking.svg';
@@ -46,6 +47,24 @@ export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: '
     <span className={`pr-bar ${size === 'lg' ? 'is-lg' : ''}`} aria-hidden="true">
       {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < level ? 'is-on' : i < level + wounds ? 'is-wound' : i < level + wounds + unknown ? 'is-unknown' : ''} />)}
     </span>
+  );
+}
+
+export const Legend = () => <div className="pr-legend"><span><i className="is-on" />{T.hero.proven}</span><span><i className="is-wound" />{T.hero.wound}</span><span><i className="is-unknown" />{T.hero.unchecked}</span></div>;
+
+const TOTAL = checksFor('app').length;
+/** Проверки характеристик, которые ещё не оценивали. */
+const missing = (h: HeroView): number => Object.values(h.level.stats).filter((s) => s.level === null).length * 10;
+/** Имя, уровень и сколько ещё не проверено. */
+export function HeroInfo({ hero }: { hero: HeroView }) {
+  const A = T.armory;
+  const { level, unknown } = hero.level;
+  return (
+    <>
+      <b>{hero.name}</b>
+      <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? `${A.level}, ${A.stale}` : A.level}</small></span>
+      <small>{level === null ? (hero.canAssess ? A.study : T.noChecks) : A.unchecked(unknown + missing(hero), TOTAL)}</small>
+    </>
   );
 }
 

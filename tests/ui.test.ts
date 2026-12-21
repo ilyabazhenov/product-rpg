@@ -3,7 +3,10 @@ import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
 import { day, duration, fullModel, plural } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
-import { BEASTS, STATS } from '../src/core/types.ts';
+import type { HeroView, Job, Quest } from '../src/contract/state.ts';
+import type { QuestPlan } from '../src/core/quest.ts';
+import { BEASTS, STATS, type Stat } from '../src/core/types.ts';
+import { linesOf, weakFirst } from '../src/ui/lines.ts';
 
 describe('адреса окна', () => {
   it('свои файлы открываются, наружу не выйти', () => {
@@ -45,4 +48,33 @@ describe('рисунки', () => {
       expect(svg).not.toMatch(/undefined|NaN/);
     }
   });
+});
+
+describe('Оружейная', () => {
+  const task = (key: string, wound = false): QuestPlan => ({ key, title: `Задание ${key}`, why: 'Почему', checks: [key], gains: [], wound }) as unknown as QuestPlan;
+  const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
+    id: 'h', name: 'Демо', quest: null, left: null, works: [], quests: [], ...more,
+    level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
+  }) as unknown as HeroView;
+  const taken = (key: string, more: Partial<Quest> = {}): Quest => ({ id: 'q', plan: task(key), state: 'taken', ...more }) as unknown as Quest;
+  const job = (kind: Job['kind']): Job => ({ id: 'j', heroId: 'h', kind, stats: [], note: null }) as unknown as Job;
+
+  it('раненые характеристики выше слабых, неизвестные в конце', () => {
+    const order = weakFirst(view({}, { arm: [7, ['Н10']], sec: [4, ['Б2']], rel: [1], tst: [null] }));
+    expect(order.slice(0, 3)).toEqual(['sec', 'arm', 'rel']);
+    expect(order.at(-1)).toBe('tst');
+    expect([...order].sort()).toEqual([...STATS].sort());
+  });
+  it('задание в работе стоит первым и не повторяется', () => {
+    const lines = linesOf(view({ quests: [task('a', true), task('b'), task('c')], quest: taken('b') }), []);
+    expect(lines.map((l) => [l.title, l.take])).toEqual([['Задание b', undefined], ['Задание a', 'a'], ['Задание c', 'c']]);
+    expect(new Set(lines.map((l) => l.key)).size).toBe(3);
+  });
+  it('идущая проверка выше всего, перепроверку задания дважды не показываем', () => {
+    const h = view({ quests: [task('a')], quest: taken('b') });
+    expect(linesOf(h, [job('assess')]).map((l) => l.to.at)).toEqual(['run', 'quest', 'quest']);
+    expect(linesOf(h, [job('recheck')]).map((l) => l.take)).toEqual([undefined, 'a']);
+    expect(linesOf(h, [{ ...job('assess'), heroId: 'другой' }])[0]!.title).toBe('Задание b');
+  });
+  it('сделанное задание местом не занимает', () => expect(linesOf(view({ quests: [task('a')], quest: taken('b', { state: 'done' }) }), []).map((l) => l.take)).toEqual(['a']));
 });

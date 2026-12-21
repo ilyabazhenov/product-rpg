@@ -256,4 +256,33 @@ describe('окно', () => {
     expect(await r.page.evaluate(() => typeof (globalThis as { require?: unknown }).require)).toBe('undefined');
     expect(await r.opened()).toEqual([]);
   });
+
+  it('один герой в Оружейной: видны характеристики и три задания, со вторым — ряд героев', async () => {
+    const w = world('solo');
+    const one = hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString() });
+    seed(w, [one]);
+    let r = await start(w, { width: 900, height: 600 });
+    const stats = r.page.locator('.pr-solo-stats button');
+    await stats.first().waitFor();
+    expect(await stats.count()).toBe(10);
+    expect(await r.page.locator('.pr-lines li').count()).toBe(3);
+    expect(await r.page.evaluate(() => [...document.querySelectorAll('.pr-solo, .pr-solo *:not(svg *)')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).length)).toBe(0);
+    const name = await stats.first().locator('b').innerText();
+    await stats.first().focus();
+    await r.page.keyboard.press('Enter');
+    expect(await r.page.locator('.pr-stat-title h2').innerText()).toBe(name);
+    await button(r, 'Назад').click();
+    await button(r, 'Назад').click();
+    await button(r, /^Все задания/).click();
+    await r.page.locator('.pr-quests li').nth(3).waitFor();
+    await button(r, 'Назад').click();
+    await button(r, 'Открыть').click();
+    await r.page.getByLabel('Задание для Claude Code').waitFor();
+    await r.close();
+    seed(w, [hero('second', { name: 'Второй', sources: folder('second', project(w, 'second', APP)) })]);
+    r = await start(w);
+    await r.page.locator('.pr-hero-col').nth(1).waitFor();
+    expect(await r.page.locator('.pr-solo').count()).toBe(0);
+    expect(await r.page.locator('.pr-lines li').count()).toBe(1);
+  });
 });
