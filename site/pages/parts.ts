@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { LANGS, PATHS, SITE, type Lang, type PageId } from '../config.ts';
+import { BASE, LANGS, PATHS, SITE, type Lang, type PageId } from '../config.ts';
 import { draw, VIEW, type Look } from '../look.ts';
 import { en } from '../text/en.ts';
 import { ru, type Copy } from '../text/ru.ts';
@@ -24,9 +24,9 @@ const word = 'Product<b>RPG</b>';
 
 export interface Page { lang: Lang; id: PageId | 'notFound'; css: string; js: string }
 
-/** Адрес внутри сайта от нынешней страницы: сайт открывается и из вложенной папки. Кроме страницы 404: сервер отдаёт её по любому адресу, поэтому пути в ней от корня. */
+/** Адрес внутри сайта от нынешней страницы: сайт открывается и из вложенной папки. Кроме страницы 404: сервер отдаёт её по любому адресу, поэтому пути в ней полные, вместе с папкой сайта. */
 export function link(from: Page, to: string): string {
-  if (from.id === 'notFound') return to;
+  if (from.id === 'notFound') return BASE + to;
   const depth = PATHS[from.lang][from.id].split('/').filter(Boolean).length;
   return `${'../'.repeat(depth) || './'}${to.replace(/^\//, '')}`;
 }

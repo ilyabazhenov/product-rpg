@@ -2,7 +2,7 @@ import data from '../../checks/app.json' with { type: 'json' };
 import type { Check, Stat } from '../../src/core/types.ts';
 import { draw, floor, GEAR, wall } from '../look.ts';
 import { CHECKS_EN } from '../text/checks.en.ts';
-import { COPY, esc, face, pathOf, shell, type Page } from './parts.ts';
+import { COPY, esc, face, link, pathOf, shell, type Page } from './parts.ts';
 
 const CHECKS = data.checks as unknown as Check[];
 /** Куда смотреть на рисунке героя, чтобы видеть одну часть снаряжения. */
@@ -54,5 +54,5 @@ ${next(c.ctaTitle, c.ctaText, `${pathOf(p, 'home')}#trial`, c.cta)}`);
 
 export function notFound(p: Page): string {
   const t = COPY[p.lang];
-  return shell(p, `<section class="lost">${face('unknown')}<h1>${t.notFound.title}</h1><p class="lead">${t.notFound.text} <span lang="en">${COPY.en.notFound.text}</span></p><p><a class="btn" href="/">${t.notFound.back}</a> <a class="btn btn-line" href="/en/" lang="en">${COPY.en.notFound.back}</a></p></section>`);
+  return shell(p, `<section class="lost">${face('unknown')}<h1>${t.notFound.title}</h1><p class="lead">${t.notFound.text} <span lang="en">${COPY.en.notFound.text}</span></p><p><a class="btn" href="${link(p, '/')}">${t.notFound.back}</a> <a class="btn btn-line" href="${link(p, '/en/')}" lang="en">${COPY.en.notFound.back}</a></p></section>`);
 }

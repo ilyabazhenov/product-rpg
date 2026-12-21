@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import data from '../checks/app.json' with { type: 'json' };
 import { buildSite } from '../site/build.ts';
 import { cleanName, decode, encode, firstFix, lookOf, type Reply } from '../site/client/share.ts';
-import { LANGS, PAGES, PATHS, SITE } from '../site/config.ts';
+import { BASE, LANGS, PAGES, PATHS, SITE } from '../site/config.ts';
 import { GRID } from '../site/pages/home.ts';
 import { CHECKS_EN } from '../site/text/checks.en.ts';
 import { en } from '../site/text/en.ts';
@@ -94,7 +94,9 @@ describe('страницы', () => {
       for (const m of html.matchAll(/<(a|link|script|img)\b[^>]*?(?:href|src)="([^"]+)"[^>]*>/g)) {
         const [tag, kind, href] = [m[0], m[1]!, m[2]!];
         if (/^https?:/.test(href)) { expect(kind === 'a' || /rel="(canonical|alternate)"/.test(tag), tag).toBe(true); continue; }
-        const [path, hash] = href.split('#');
+        const [full, hash] = href.split('#');
+        if (full!.startsWith('/')) expect(full!.startsWith(`${BASE}/`), `${name} → ${href}`).toBe(true);
+        const path = full!.startsWith('/') ? full!.slice(BASE.length) : full;
         let file = path ? join(path.startsWith('/') ? '' : join(name, '..'), path) : name;
         if (path && (path.endsWith('/') || path === './')) file = join(file, 'index.html');
         file = file.replace(/^\//, '');

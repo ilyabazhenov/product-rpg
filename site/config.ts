@@ -1,10 +1,13 @@
 /** Всё, что меняется при публикации. `null` — этого ещё нет, и сайт говорит об этом прямо. */
 export const SITE: { url: string; download: string | null; email: string | null; updated: string } = {
-  url: 'https://productrpg.com',
+  url: 'https://ilyabazhenov.github.io/product-rpg',
   download: null,
   email: null,
   updated: '2026-12-21',
 };
+
+/** Папка сайта на сервере: на GitHub Pages сайт лежит не в корне. */
+export const BASE = new URL(SITE.url).pathname.replace(/\/$/, '');
 
 export const LANGS = ['ru', 'en'] as const;
 export type Lang = (typeof LANGS)[number];
