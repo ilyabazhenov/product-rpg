@@ -57,8 +57,8 @@ describe('причина нового ответа', () => {
 const ids = checksOf('sec').map((c) => c.id);
 const sec = (list: Verdict[], more: Record<string, Partial<Answer>> = {}): Answers => Object.fromEntries(ids.map((id, i) => [id, a(list[i]!, { id, ...more[id] })]));
 const seen = (one: Compared): Map<string, Compared> => new Map(ids.map((id) => [id, one]));
-const WAS: Verdict[] = ['yes', 'yes', 'yes', 'yes', 'almost', 'no', 'almost', 'almost', 'no', 'almost'];
-const NOW: Verdict[] = ['yes', 'yes', 'no', 'no', 'almost', 'no', 'almost', 'unknown', 'no', 'no'];
+const WAS: Verdict[] = ['yes', 'yes', 'yes', 'yes', 'almost', 'no', 'almost', 'almost'];
+const NOW: Verdict[] = ['yes', 'yes', 'no', 'no', 'almost', 'no', 'unknown', 'no'];
 
 describe('изменение характеристики', () => {
   it('код не менялся, а уровень упал с 6 до 3: проверка стала строже', () => {
@@ -66,7 +66,7 @@ describe('изменение характеристики', () => {
     expect([statLevel('sec', was).level, statLevel('sec', now).level]).toEqual([6, 3]);
     const x = explain('sec', was, now, seen(same));
     expect(x.code).toBe('same');
-    expect(x.items!.map((i) => [i.check, i.cause])).toEqual([['Б3', 'search'], ['Б4', 'search'], ['Б8', 'split'], ['Б10', 'strict']]);
+    expect(x.items!.map((i) => [i.check, i.cause])).toEqual([['Б3', 'search'], ['Б4', 'search'], ['Б8', 'split'], ['Б9', 'strict']]);
     expect(headline({ from: 6, to: 3, ...x })).toEqual({ causes: ['search'], wait: false, count: 3, total: 4 });
   });
 
@@ -88,9 +88,9 @@ describe('изменение характеристики', () => {
     expect(explain('sec', {}, sec(NOW))).toEqual({});
     const none = sec(ids.map(() => 'na' as const));
     const gone = explain('sec', sec(NOW), none, seen(same));
-    expect(gone.items).toHaveLength(10);
+    expect(gone.items).toHaveLength(ids.length);
     expect(headline({ from: 3, to: null, ...gone }).count).toBeGreaterThan(0);
-    expect(explain('sec', none, sec(NOW), seen(same)).items).toHaveLength(10);
+    expect(explain('sec', none, sec(NOW), seen(same)).items).toHaveLength(ids.length);
   });
 
   const item = (cause: ChangeItem['cause'], from: Verdict, to: Verdict): ChangeItem => ({ check: 'Б1', from, to, cause });

@@ -1,8 +1,8 @@
 import { checksFor } from './checks.ts';
-import { levelAfter, statLevel, type LevelOptions } from './levels.ts';
+import { levelAfter, statLevel } from './levels.ts';
 import type { Answers, HeroType } from './types.ts';
 
-export interface Pupil { id: string; type: HeroType; answers: Answers; opts?: LevelOptions }
+export interface Pupil { id: string; type: HeroType; answers: Answers }
 export interface Teacher { id: string; type: HeroType; answers: Answers; mayTeach: boolean }
 export interface Lesson { key: string; check: string; pupil: string; teacher: string; wound: boolean; gain: number }
 
@@ -17,11 +17,11 @@ export function lessons(pupil: Pupil, others: readonly Teacher[]): Lesson[] {
     if (!c.transferable || pupil.answers[c.id]?.verdict !== 'no') continue;
     const teacher = others.find((t) => t.id !== pupil.id && t.mayTeach && checksFor(t.type).includes(c) && proven(t.answers[c.id]));
     if (!teacher) continue;
-    const from = statLevel(c.stat, pupil.answers, pupil.opts);
+    const from = statLevel(c.stat, pupil.answers);
     out.push({
       key: `${pupil.id}:${c.id}:${teacher.id}`, check: c.id, pupil: pupil.id, teacher: teacher.id,
       wound: from.wounds.includes(c.id),
-      gain: (levelAfter(c.stat, pupil.answers, [c.id], pupil.opts) ?? 0) - (from.level ?? 0),
+      gain: (levelAfter(c.stat, pupil.answers, [c.id]) ?? 0) - (from.level ?? 0),
     });
   }
   return out.sort((a, b) => Number(b.wound) - Number(a.wound) || b.gain - a.gain);

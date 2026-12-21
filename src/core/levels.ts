@@ -13,15 +13,10 @@ export interface StatLevel {
 
 export const POINTS: Record<Verdict, number> = { yes: 1, almost: 0.5, no: 0, unknown: 0, na: 0 };
 
-export interface LevelOptions {
-  /** Нынешняя версия ещё не выходила: проверки релиза ранением не считаются. */
-  unreleased?: boolean;
-}
-
 /** Одной формы владельца для уровня мало: пока характеристику не оценивали, его числа ждут. */
 const studied = (stat: Stat, answers: Answers): boolean => checksOf(stat).some((c) => answers[c.id] !== undefined && answers[c.id]!.judge.by !== 'owner');
 
-export function statLevel(stat: Stat, answers: Answers, opts: LevelOptions = {}): StatLevel {
+export function statLevel(stat: Stat, answers: Answers): StatLevel {
   const checks = checksOf(stat);
   if (!studied(stat, answers)) return { stat, level: null, na: false, unknown: 0, wounds: [] };
   let sum = 0;
@@ -34,7 +29,7 @@ export function statLevel(stat: Stat, answers: Answers, opts: LevelOptions = {})
     applicable += 1;
     sum += POINTS[v];
     if (v === 'unknown') unknown += 1;
-    if (v === 'no' && c.wound && !(stat === 'rel' && opts.unreleased)) wounds.push(c.id);
+    if (v === 'no' && c.wound) wounds.push(c.id);
   }
   return { stat, level: applicable === 0 ? null : Math.floor((sum * 10) / applicable), na: applicable === 0, unknown, wounds };
 }
@@ -61,8 +56,8 @@ function share(verdicts: readonly Verdict[]): number {
  * Уровень героя считаем по самим проверкам, а не по уровням характеристик: каждая доказанная видна в числе.
  * Непроверенное ничего не даёт, поэтому первая оценка характеристики уровень не уронит.
  */
-export function heroLevel(answers: Answers, opts: LevelOptions = {}): HeroLevel {
-  const list = STATS.map((s) => statLevel(s, answers, opts));
+export function heroLevel(answers: Answers): HeroLevel {
+  const list = STATS.map((s) => statLevel(s, answers));
   const verdicts = verdictsOf(STATS, answers);
   return {
     stats: Object.fromEntries(list.map((l) => [l.stat, l])) as Record<Stat, StatLevel>,
@@ -83,11 +78,11 @@ export function unassessed(l: HeroLevel, answers: Answers): { stats: Stat[]; res
 }
 
 /** Каким станет уровень, если эти проверки получат «да». */
-export function levelAfter(stat: Stat, answers: Answers, fixed: readonly string[], opts: LevelOptions = {}): number | null {
+export function levelAfter(stat: Stat, answers: Answers, fixed: readonly string[]): number | null {
   const next: Answers = { ...answers };
   for (const id of fixed) {
     const a = next[id];
     if (a) next[id] = { ...a, verdict: 'yes' };
   }
-  return statLevel(stat, next, opts).level;
+  return statLevel(stat, next).level;
 }

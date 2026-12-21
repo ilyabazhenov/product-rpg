@@ -80,7 +80,6 @@ export interface Trial {
   broken: string[];
   ms: number;
   oneRunMs: number;
-  coverage: number | null;
   by: Effort | null;
   /** Запасные атаки: заменяют оспоренную. */
   spares: AttackIdea[];

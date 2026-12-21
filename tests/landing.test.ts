@@ -35,17 +35,17 @@ describe('тексты сайта', () => {
   it('переведены ровно те проверки, что есть в приложении', () => {
     expect(Object.keys(CHECKS_EN).sort()).toEqual(data.checks.map((c) => c.id).sort());
   });
-  it('у каждой характеристики одна часть снаряжения, один вопрос и десять клеток', () => {
+  it('у каждой характеристики одна часть снаряжения, один вопрос и клетка на каждую проверку', () => {
     for (const t of [ru, en]) {
       expect(t.gear.items.map((g) => g.stat).sort()).toEqual([...STATS].sort());
       expect(t.build.asks.map((a) => a.stat).sort()).toEqual([...STATS].sort());
       expect(t.trial.strikes).toHaveLength(12);
     }
-    expect(Object.values(GRID).every((r) => r.length === 10)).toBe(true);
+    for (const s of STATS) expect([s, GRID[s].length]).toEqual([s, data.checks.filter((c) => c.stat === s).length]);
     expect(Object.values(GRID).join('').match(/w/g)).toHaveLength(1);
   });
   it('пример ранения растит уровень так, как написано на карточке', () => {
-    const points = (row: string): number => Math.floor([...row].reduce((a, c) => a + (c === 'y' ? 1 : c === 'a' ? 0.5 : 0), 0));
+    const points = (row: string): number => Math.floor(([...row].reduce((a, c) => a + (c === 'y' ? 1 : c === 'a' ? 0.5 : 0), 0) * 10) / row.length);
     expect(ru.quest.gain).toContain(`${points(GRID.sec)} → ${points(GRID.sec.replace('w', 'y'))}`);
   });
 });

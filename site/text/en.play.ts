@@ -4,14 +4,14 @@ const gear: Gear[] = [
   { stat: 'sec', gear: 'Shield', name: 'Security', text: 'Secrets, vulnerabilities, outside input, signed updates.', checks: ['No secrets in the code or git history', 'An update installs only if its signature is valid'] },
   { stat: 'arm', gear: 'Armor', name: 'Reliability', text: 'What happens to the data when things go wrong.', checks: ['A sudden crash loses no data', 'Data from an old version survives an update'] },
   { stat: 'tst', gear: 'Gauntlets', name: 'Tests', text: 'Whether tests notice a break, or are simply green.', checks: ['Tests notice when the code is broken', 'Every risky spot has a test'] },
-  { stat: 'ui', gear: 'Cape', name: 'Interface', text: 'People see it first, so it is usually in good shape.', checks: ['A new user reaches a first useful result without hints', 'The main flow works from the keyboard alone'] },
-  { stat: 'sp', gear: 'Boots', name: 'Speed', text: 'Launch, memory, long operations. Measurements only.', checks: ['Cold start to a working screen takes 2 seconds or less', 'Memory does not grow over a long session'] },
-  { stat: 'rel', gear: 'Banner', name: 'Release', text: 'Whether your work has reached your users.', checks: ['The released version has every important fix', 'You can roll back a bad release'] },
-  { stat: 'arc', gear: 'Belt', name: 'Architecture', text: 'Whether it all holds together after many edits.', checks: ['An ordinary change does not spread across the whole program', 'Parts do not depend on each other in a circle'] },
+  { stat: 'ui', gear: 'Cape', name: 'Interface', text: 'People see it first, so it is usually in good shape.', checks: ['A new user reaches a first useful result without hints', 'Error messages say what happened and what to do'] },
+  { stat: 'sp', gear: 'Boots', name: 'Speed', text: 'Launch, memory, long operations. Measurements only.', checks: ['Cold start to a working screen takes 2 seconds or less', 'Screens stay smooth with a lot of data'] },
+  { stat: 'rel', gear: 'Banner', name: 'Release', text: 'Whether your work has reached your users.', checks: ['The released version has every important fix', 'You can roll back a bad release without losing data'] },
+  { stat: 'arc', gear: 'Belt', name: 'Architecture', text: 'Whether it all holds together after many edits.', checks: ['The program’s structure is written down, and the description matches the code', 'Every kind of data has one owner'] },
   { stat: 'stk', gear: 'Pauldrons', name: 'Stack', text: 'Libraries rust even if you never touch them.', checks: ['No abandoned libraries', 'Dependency licenses let you sell the product'] },
   { stat: 'agt', gear: 'Companion', name: 'Agents', text: 'Whether your AI agent knows the project’s rules.', checks: ['The agent gets the project rules at the start of every chat', 'Dangerous actions are blocked by settings, not by words'] },
   { stat: 'prt', gear: 'Satchel', name: 'Portability', text: 'Whether it will run on someone else’s computer.', checks: ['No paths from the author’s computer in the code', 'Data and settings can move to another computer'] },
-  { stat: 'ai', gear: 'Lantern', name: 'AI', text: 'Whether the model inside your product can be trusted. No model, no score.', checks: ['Outside text can’t give the model orders', 'A command measures answer quality, not an impression'] },
+  { stat: 'ai', gear: 'Lantern', name: 'AI', text: 'Whether the model inside your product can be trusted. No model, no score.', checks: ['Outside text can’t give the model orders', 'A command measures answer quality, and the latest run met its target'] },
   { stat: 'use', gear: 'Sword', name: 'Value', text: 'Whether anyone but the author needs it.', checks: ['People come back to the product', 'There is a reason to pick it over the alternatives'] },
 ];
 
@@ -23,7 +23,7 @@ const asks: Ask[] = [
   { stat: 'rel', wound: false, q: 'Do your users already have every important fix you made?', hint: 'Proof: the released version number and its commit', fix: 'Compare the released version with the code', task: 'Compare the latest released version with the current code. List the fixes users do not have yet, most important first. Tell me what stands in the way of releasing them now. Do not release anything yourself.' },
   { stat: 'sp', wound: false, q: 'Have you timed the launch, and do you know the number?', hint: 'Proof: a time in seconds, newer than your latest changes', fix: 'Time a cold start', task: 'Measure the program’s cold start to a working screen. Run it five times and show every number and the median. If it takes more than two seconds, find where the time goes and suggest the single most worthwhile fix.' },
   { stat: 'stk', wound: false, q: 'Are none of your libraries abandoned?', hint: 'Proof: the latest release date of each main library', fix: 'Find abandoned libraries', task: 'For each direct dependency, find the date of its latest release and any sign the project is abandoned: archived, a warning in its description, no releases for over two years. Show a table. For abandoned ones, suggest a maintained replacement and estimate how much code would change. Change nothing without my approval.' },
-  { stat: 'arc', wound: false, q: 'Does an ordinary change touch two or three parts, not everything?', hint: 'Proof: your last ten commits', fix: 'See how far changes spread', task: 'Take the last 20 meaningful commits and count how many parts of the program each one touched. Find the files that change together most often and explain why. Suggest the one split that would help most. Do not change the code yet.' },
+  { stat: 'arc', wound: false, q: 'If new code crosses the borders between parts of the program, will you know?', hint: 'Proof: a test or linter rule that turns red', fix: 'Add a check for the borders between parts', task: 'Describe the parts the program consists of and which part may use which. Find the places that already break this. Add one check, a test or a linter rule, that fails when a border is crossed, and show that it works: cross a border on purpose, then restore the code. Do not restructure the code itself yet.' },
   { stat: 'agt', wound: false, q: 'Does your agent know which command checks its work?', hint: 'Proof: a line in CLAUDE.md or AGENTS.md', fix: 'Tell the agent which command checks its work', task: 'Read CLAUDE.md or AGENTS.md. Check that it names one command for verifying work, and that the command runs. If there is none, find a suitable one in the project, run it and add the line. Also remove any paths and commands that no longer exist.' },
   { stat: 'prt', wound: false, q: 'Has it been run on a computer other than yours?', hint: 'Proof: where, when and by whom', fix: 'Run the program on someone else’s computer', task: 'Find paths, names and settings in the code that exist only on my computer. List everything that must be installed to run the program from scratch. Fix what should not be there and write a short check for a clean machine.' },
   { stat: 'ai', wound: true, q: 'Is the AI inside your product safe from orders hidden in outside text?', hint: 'Proof: a test with a harmful instruction in the text. No AI inside also counts as “yes”', fix: 'Check that outside text can’t steer the model', task: 'Find every place where outside text goes into a model request: files, emails, web pages, messages. For each one, say whether it is kept apart from the instructions and what the model can do on its own. Write a test with a harmful instruction inside the text. Block dangerous actions with a check in the code, not with a request in the prompt. Show the test output before and after.' },
@@ -48,7 +48,7 @@ const strikes: Strike[] = [
 export const play: Play = {
   hero: {
     left: 'AI says it’s done.', right: 'Let’s check.',
-    lead: 'ProductRPG is a Mac app that checks the products you build. It runs 120 checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
+    lead: 'ProductRPG is a Mac app that checks the products you build. It runs 73 checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
     cta: 'Build your hero', ctaNote: 'Twelve questions, no sign-up. Your answers stay in the browser.',
     status: 'The app isn’t out yet', download: 'Download for Mac',
     lens: 'Proof’s lens', hintMouse: 'Move the lens over the hero', hintTouch: 'Drag the lens with your finger', found: (a, b) => `Cracks found: ${a}\u00a0of\u00a0${b}`, all: 'That’s all four. None of them show from the outside.',
@@ -61,8 +61,8 @@ export const play: Play = {
     alt: 'A fox in a knight’s armor. Without the lens the armor is whole. Under the lens you can see cracks.',
   },
   gear: {
-    title: '120 checks you can wear', intro: 'Each area has its own piece of gear and ten checks. The more you prove, the stronger the piece.',
-    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 120 checks', items: gear,
+    title: '73 checks you can wear', intro: 'Each area has its own piece of gear and its own checks. The more you prove, the stronger the piece.',
+    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 73 checks', items: gear,
   },
   trial: {
     title: 'Twelve strikes', intro: 'Every test is green. Let’s put 12 bugs into a copy of the project and see how many the tests notice. Place your bet first.',
@@ -82,7 +82,7 @@ export const play: Play = {
     first: 'Fix this first', task: 'Task for Claude Code', copy: 'Copy the task', copied: 'Copied', copyFail: 'Couldn’t copy. Select the text by hand.',
     share: 'Copy the link', edit: 'Change the last answer', trust: 'The answers are the author’s own word.', image: 'Download the picture', imageFail: 'Couldn’t make the picture. The link works.', again: 'Start over', linkNote: 'Your answers are stored in the link itself. We never receive them.',
     tally: { word: 'taken on trust', no: 'no', unknown: 'don’t know' }, perfect: 'Nothing to fix. Ask someone else to check your proof.',
-    rough: 'This is a rough guess from one question per area. A crack appears only where a “no” could hurt a user. The app asks ten and finds the answers itself.',
+    rough: 'This is a rough guess from one question per area. A crack appears only where a “no” could hurt a user. The app asks more and finds the answers itself.',
     remarks: { proof: 'I see it. That counts', word: 'I believe you. It doesn’t count', no: 'No. I’ll add it to the tasks', wound: 'There’s a crack here. Start with it', unknown: 'I’ll write it down: not checked' }, asks,
     alt: 'Your hero: the gear changes with your answers',
   },

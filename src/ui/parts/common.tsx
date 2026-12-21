@@ -8,6 +8,7 @@ import unknown from '../brand/unknown.svg';
 import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { barEnds } from '../format.ts';
 import { T } from '../texts.ts';
 
 /** Верхняя полоса: за неё же двигают окно. `under` — чем открыт экран: Оружейной или героем, из этого складывается путь. */
@@ -46,13 +47,10 @@ export function Proof({ mood, children, quiet, action }: { mood: keyof typeof FA
 
 /** Десять делений: доказано, ранение, не проверено, остальное. */
 export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: 'lg' }) {
-  const l = hero.level.stats[stat];
-  const level = l.level ?? 0;
-  const wounds = Math.min(l.wounds.length, 10 - level);
-  const unknown = l.na ? 0 : l.level === null ? 10 : Math.min(l.unknown, 10 - level - wounds);
+  const [on, wound, unknown] = barEnds(stat, hero.level.stats[stat], hero.answers);
   return (
     <span className={`pr-bar ${size === 'lg' ? 'is-lg' : ''}`} aria-hidden="true">
-      {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < level ? 'is-on' : i < level + wounds ? 'is-wound' : i < level + wounds + unknown ? 'is-unknown' : ''} />)}
+      {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < on ? 'is-on' : i < wound ? 'is-wound' : i < unknown ? 'is-unknown' : ''} />)}
     </span>
   );
 }

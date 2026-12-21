@@ -75,7 +75,6 @@ export function trialNotes(h: Hero, now?: Trial): Record<string, string> {
   const lines = [
     `# Последний запуск тестов приложением ProductRPG, ${t.at.slice(0, 10)}`, '', `Команда: ${t.command}`, `Тестов: ${t.tests}, один прогон ${Math.round(t.oneRunMs / 1000)} с`,
     `Всегда падают: ${t.broken.join(', ') || 'нет'}`, `Падают через раз: ${t.flaky.join(', ') || 'нет'}`,
-    `Покрытие строк: ${t.coverage === null ? 'не измерено' : `${t.coverage.toFixed(1)}%`}`,
   ];
   return { 'tests.md': lines.join('\n') };
 }

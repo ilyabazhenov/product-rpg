@@ -1,4 +1,4 @@
-import { checksOf } from './checks.ts';
+import { checkById, checksOf } from './checks.ts';
 import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
 import { FACTS_DIR } from './evidence.ts';
 import { POINTS, statLevel } from './levels.ts';
@@ -6,11 +6,11 @@ import { sameText } from './refute.ts';
 import { STATS, type Answer, type Answers, type Check, type Stat, type Verdict } from './types.ts';
 
 /** Почему сменился ответ. Имена остаются в файлах героев: старое не переиспользуем. */
-export const CAUSES = ['said', 'form', 'proved', 'rules', 'strict', 'trial', 'split', 'lost', 'code', 'search', 'missed', 'learned', 'data', 'judge', 'unsure', 'again'] as const;
+export const CAUSES = ['said', 'form', 'proved', 'rules', 'strict', 'trial', 'split', 'lost', 'code', 'search', 'missed', 'learned', 'data', 'judge', 'unsure', 'again', 'cut'] as const;
 export type Cause = (typeof CAUSES)[number];
-export type Group = 'you' | 'rules' | 'trial' | 'code' | 'model' | 'data' | 'unsure';
+export type Group = 'you' | 'rules' | 'cut' | 'trial' | 'code' | 'model' | 'data' | 'unsure';
 const GROUP: Record<Cause, Group> = {
-  said: 'you', form: 'you', proved: 'data', rules: 'rules', strict: 'rules', search: 'rules', trial: 'trial', code: 'code',
+  said: 'you', form: 'you', proved: 'data', rules: 'rules', strict: 'rules', search: 'rules', cut: 'cut', trial: 'trial', code: 'code',
   split: 'model', missed: 'model', judge: 'model', again: 'model', lost: 'data', learned: 'data', data: 'data', unsure: 'unsure',
 };
 
@@ -81,6 +81,12 @@ export function explain(stat: Stat, before: Answers, after: Answers, seen: Reado
   if (pairs.some(([a, s]) => touches(a, s))) return { items, code: 'touched' };
   if (!pairs.every(([a, s]) => placed(a, s))) return { items };
   return { items, code: all.some((x) => x.changed!.length > 0) ? 'apart' : 'same' };
+}
+
+/** Ответы на проверки, которых больше нет: из счёта они ушли. Характеристику узнаём по букве номера. */
+export function cut(stat: Stat, before: Answers): ChangeItem[] {
+  const letter = checksOf(stat)[0]!.id[0]!;
+  return Object.entries(before).filter(([id, a]) => id.startsWith(letter) && !checkById(id) && a.verdict !== 'na').map(([check, a]) => ({ check, from: a.verdict, to: 'na', cause: 'cut' }));
 }
 
 export interface Headline { /** Главная причина группы: по ней выбирается фраза. */ causes: Cause[]; /** Ждёт новой оценки. */ wait: boolean; /** Сколько сменившихся ответов относится к этим группам. */ count: number; total: number }

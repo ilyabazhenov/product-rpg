@@ -4,7 +4,7 @@
       <source media="(max-width: 1165px) and (prefers-reduced-motion: reduce)" srcset="docs/images/en/lens-phone.png 3x">
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/en/lens.png 2x">
       <source media="(max-width: 1165px)" srcset="docs/images/en/lens-phone.svg">
-      <img src="docs/images/en/lens.svg" alt="ProductRPG. AI says it’s done. Let’s check. A fox in armor looks flawless, but a lens moving over it finds four cracks: a database key in the code, data lost on closing, a path from the author’s Mac, and a new version that can’t open old data.">
+      <img src="docs/images/en/lens.svg" alt="ProductRPG. AI says it’s done. Let’s check. A fox in armor looks flawless, but a lens moving over it finds four cracks: a database key in the code, data lost on closing, a path from the author’s Mac, and AI that takes orders from someone else’s text.">
     </picture>
   </a>
 </p>
@@ -12,17 +12,17 @@
 <p align="center">
   <a href="https://ilyabazhenov.github.io/product-rpg/en/">Website</a> ·
   <a href="https://ilyabazhenov.github.io/product-rpg/en/#hero-builder">Build your hero in twelve questions</a> ·
-  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 120 checks</a> ·
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 73 checks</a> ·
   <a href="docs/README.ru.md">Русский</a>
 </p>
 
-ProductRPG is a Mac app that shows each of your products as a hero, measures it with 120 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
+ProductRPG is a Mac app that shows each of your products as a hero, measures it with 73 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
 
 This is an early version: you [run it from source](#try-it), the interface is in Russian only, and the checks are ready for apps only.
 
 ## Twelve areas, twelve pieces of gear
 
-Each area has ten checks. The gear grows with the level, and a dangerous gap shows up as a crack.
+Each area has its own checks. The gear grows with the level, and a dangerous gap shows up as a crack.
 
 <p align="center">
   <picture>
@@ -58,7 +58,7 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
 
 ## One task at a time
 
-Out of 120 answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
+Out of 73 answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
 <p align="center">
   <picture>

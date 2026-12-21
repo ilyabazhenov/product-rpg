@@ -56,7 +56,7 @@ function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?
       }
       if (ids.length === 0) return reply({ run, attacks: more.attacks?.() ?? [] });
       more.fail?.(ids, asks.length);
-      return reply({ run, summary: 'Коротко о главном', unreleased: ids.includes('Р1') ? true : null, answers: ids.map((id) => { const n = (seen.get(id) ?? 0) + 1; seen.set(id, n); return say(id, n); }) });
+      return reply({ run, summary: 'Коротко о главном', unreleased: ids.includes('Р2') ? true : null, answers: ids.map((id) => { const n = (seen.get(id) ?? 0) + 1; seen.set(id, n); return say(id, n); }) });
     },
   };
 }
@@ -325,12 +325,12 @@ describe('оценка', () => {
     const src = (path: string, id = 'x'): Draft['sources'][number] => ({ id, kind: 'folder', path, remote: null });
     const bare = repo({ 'src/sum.ts': APP['src/sum.ts'] });
     const one = await study([src(bare)], false);
-    for (const id of ['Г1', 'Г4', 'Г5']) expect([id, one.answers[id]!.verdict, one.answers[id]!.judge.by]).toEqual([id, 'no', 'program']);
+    for (const id of ['Г1', 'Г4']) expect([id, one.answers[id]!.verdict, one.answers[id]!.judge.by]).toEqual([id, 'no', 'program']);
     expect(claude.asks.flatMap((a) => a.ids)).not.toContain('Г4');
     expect(one.answers['Н10']).toMatchObject({ verdict: 'unknown', why: expect.stringContaining('Чаты о продукте') as string });
     // Правила лежат в одном источнике из двух: решает исполнитель. Чаты разрешены — «да» остаётся.
     const two = await study([src(bare, 'a'), src(repo(APP), 'b')], true);
-    expect(claude.asks.flatMap((a) => a.ids)).toEqual(expect.arrayContaining(['Г1', 'Г4', 'Г5']));
+    expect(claude.asks.flatMap((a) => a.ids)).toEqual(expect.arrayContaining(['Г1', 'Г4']));
     expect(two.answers['Н10']!.verdict).toBe('yes');
     for (const id of ['Г2', 'Г3']) expect([id, two.answers[id]!.verdict]).toEqual([id, 'yes']);
   });
@@ -347,7 +347,7 @@ describe('оценка', () => {
     };
     const bare = await study(APP);
     expect(bare.f.asks).toHaveLength(0);
-    expect(checksOf('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(Array.from({ length: 10 }, () => ['na', 'program']));
+    expect(checksOf('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(Array.from({ length: 7 }, () => ['na', 'program']));
     expect(bare.h.level.stats.ai).toMatchObject({ level: null, na: true });
     // Похожее слово: решает исполнитель, и ранение словами «искал и не нашёл» не снять.
     const maybe = await study({ ...APP, 'src/ask.ts': "export const prompt = 'Введите имя';\n" });
@@ -356,7 +356,7 @@ describe('оценка', () => {
     const LIB = { 'package.json': '{"name":"ai","dependencies":{"openai":"^6.0.0"}}', 'scripts/ask.ts': 'export const a = 1;\n' };
     for (const x of [await study({ ...APP, ...LIB }), await study(APP, LIB)]) {
       expect(x.f.asks[0]!.a.prompt).not.toContain('Продукт не обращается к модели');
-      for (const id of ['М1', 'М2', 'М6', 'М8']) expect([id, x.h.answers[id]!.verdict, x.h.answers[id]!.why]).toEqual([id, 'unknown', expect.stringContaining('подходит всем')]);
+      for (const id of ['М1', 'М6', 'М8']) expect([id, x.h.answers[id]!.verdict, x.h.answers[id]!.why]).toEqual([id, 'unknown', expect.stringContaining('подходит всем')]);
     }
   });
   it('«Польза»: числа владельца считает программа и никуда не отправляет', async () => {
@@ -368,30 +368,30 @@ describe('оценка', () => {
     const e = await engine(spy);
     const id = await e.api.addHero(draft(repo(APP)));
     const day = new Date().toLocaleDateString('sv-SE');
-    const form: Usage = { ...EMPTY_USAGE, active: 7431, paid: 1, started: 20, returned: 10, at: day, from: MARK, goal: `${MARK} 10 оплат`, due: '2999-01-01' };
-    for (const bad of [{ ...form, active: -1 }, { ...form, returned: 21 }, { ...form, at: '2999-01-01' }, { ...form, goal: 'я'.repeat(201) }, { own: true }]) await expect(e.api.saveUsage(id, bad as Usage)).rejects.toThrow();
+    const form: Usage = { ...EMPTY_USAGE, active: 7431, paid: 1, started: 20, returned: 10, at: day, from: MARK };
+    for (const bad of [{ ...form, active: -1 }, { ...form, returned: 21 }, { ...form, at: '2999-01-01' }, { ...form, from: 'я'.repeat(201) }, { own: true }]) await expect(e.api.saveUsage(id, bad as Usage)).rejects.toThrow();
     expect((await e.view(id)).usage).toBeNull();
     await e.api.saveUsage(id, form);
     expect((await e.view(id)).level).toMatchObject({ level: null, stats: { use: { level: null } } });
     await e.api.assess(id, ['use', 'rel'], BY, true);
     await e.idle();
     const h = await e.view(id);
-    expect(f.asks.filter((x) => x.ids.includes('Ц1'))[0]!.ids).toEqual(['Ц1', 'Ц2', 'Ц3', 'Ц6', 'Ц7', 'Ц8']);
+    expect(f.asks.filter((x) => x.ids.includes('Ц1'))[0]!.ids).toEqual(['Ц1', 'Ц2', 'Ц6', 'Ц7']);
     // Оценка узнала, что версия не выходила: пользоваться нечем.
     expect(h.unreleased).toBe(true);
-    expect(['Ц4', 'Ц9', 'Ц10'].map((k) => [h.answers[k]!.verdict, h.answers[k]!.judge.by])).toEqual([['unknown', 'owner'], ['unknown', 'owner'], ['yes', 'owner']]);
+    expect(['Ц4', 'Ц9'].map((k) => [h.answers[k]!.verdict, h.answers[k]!.judge.by])).toEqual([['unknown', 'owner'], ['unknown', 'owner']]);
     await e.api.takeQuest(id, 'Ц2');
-    await expect(e.api.takeQuest(id, 'Ц10')).rejects.toThrow('уже нет');
-    await expect(e.api.dispute(id, 'Ц10', 'no', 'x')).rejects.toThrow('измените их');
+    await expect(e.api.takeQuest(id, 'Ц4')).rejects.toThrow('уже нет');
+    await expect(e.api.dispute(id, 'Ц4', 'no', 'x')).rejects.toThrow('измените их');
     seen.push(await e.api.copyQuest(id));
     expect(seen.length).toBeGreaterThan(4);
     expect(seen.some((t) => t.includes(MARK) || t.includes('7431'))).toBe(false);
-    // Для себя: исполнителя спрашивают о двух, прежний ответ о замене не пропадает.
+    // Для себя: исполнителя спрашивают об одной, прежний ответ о замене не пропадает.
     await e.api.saveUsage(id, { ...EMPTY_USAGE, own: true, weeks: 4, at: day });
     expect((await e.view(id)).answers['Ц2']).toMatchObject({ verdict: 'na', judge: { by: 'owner' } });
     await e.api.assess(id, ['use'], BY, true);
     await e.idle();
-    expect(f.asks.at(-1)!.ids).toEqual(['Ц1', 'Ц3']);
+    expect(f.asks.at(-1)!.ids).toEqual(['Ц1']);
     await e.api.saveUsage(id, EMPTY_USAGE);
     const back = await e.view(id);
     expect([back.usage, back.answers['Ц2']!.verdict, back.answers['Ц4']]).toEqual([null, 'no', undefined]);
@@ -1018,6 +1018,20 @@ describe('испытание', () => {
     await e.idle();
     expect((await e.view(id)).trials[0]!.attacks[1]!.outcome).toBe('disputed');
   }, 120_000);
+  it('проверка типов, которая пишет файлы рядом с кодом, бою не мешает; сорвался бой — К1 всё равно отвечена', async () => {
+    const files = { ...APP, 'package.json': APP['package.json'].replace('"vitest run"', '"vitest run","typecheck":"cp good.txt src/sum.js"'), 'good.txt': 'export const sum = (a, b) => a + b;\nexport const quiet = (a) => a * 2;\n', 'src/sum.test.ts': APP['src/sum.test.ts'].replace('./sum.ts', './sum') };
+    for (const attacks of [() => [idea('a + b', 'a - b')], () => { throw new RunnerError('limit', 'Лимит исчерпан'); }]) {
+      const d = repo(files);
+      symlinkSync(resolve('node_modules'), join(d, 'node_modules'));
+      const e = await engine(fake(no, { attacks }));
+      const id = await e.api.addHero(draft(d));
+      await e.api.trial(id, 1, { command: 'npm test', install: null }, BY, true);
+      await e.idle();
+      const h = await e.view(id);
+      expect(h.trials[0]!.attacks.map((a) => a.outcome)).toEqual(h.trials[0]!.refused ? [] : ['blocked']);
+      expect(h.answers['К1']).toMatchObject({ verdict: 'yes', why: expect.stringContaining('ошибок типов нет') as string });
+    }
+  }, 60_000);
   it('остановленный бой: уровня нет, расход записан', async () => {
     const d = repo(APP);
     symlinkSync(resolve('node_modules'), join(d, 'node_modules'));
@@ -1061,8 +1075,8 @@ describe('испытание', () => {
     const id = await e.api.addHero(draft(d));
     await e.api.trial(id, 0, { command: 'npm test', install: null }, BY, true);
     await e.idle();
-    expect((await e.view(id)).answers['Н2']!.verdict).toBe('no');
-    await e.api.takeQuest(id, 'Н2');
+    expect((await e.view(id)).answers['К1']!.verdict).toBe('no');
+    await e.api.takeQuest(id, 'К1');
     await e.api.copyQuest(id);
     return { e, id };
   }
@@ -1074,7 +1088,7 @@ describe('испытание', () => {
     await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect((await e.view(id)).quest).toMatchObject({ state: 'failed' });
-    expect((await e.view(id)).answers['Н2']!.verdict).toBe('no');
+    expect((await e.view(id)).answers['К1']!.verdict).toBe('no');
   }, 120_000);
   it('работа в рабочей копии без своих библиотек: берёт их из основной папки', async () => {
     const d = repo(TYPED);
@@ -1103,7 +1117,7 @@ describe('испытание', () => {
 
 it('у каждой проверки один источник ответа', () => {
   for (const id of ['Б1', 'И1', 'К6', 'А2']) expect(checkById(id)!.by).toMatch(/program|model|trial/);
-  expect(checksOf('tst').filter((c) => c.by === 'trial' && !c.reads).map((c) => c.id)).toEqual(['К1', 'К3', 'К6', 'К8', 'К10']);
+  expect(checksOf('tst').filter((c) => c.by === 'trial' && !c.reads).map((c) => c.id)).toEqual(['К1', 'К6']);
 });
 
 describe('почему изменился уровень', () => {
@@ -1290,7 +1304,7 @@ describe('почему изменился уровень', () => {
     apply(h, [a('Б2', 'yes'), a('Т1', 'yes')], { scene: true, note: 'Задание', title: 'Обновить', quest: true, seen: new Map([['Б2', { changed: ['a.ts'], old: true }], ['Т1', { changed: [], old: true }]]) });
     expect(h.changes).toMatchObject([
       { stat: 'sec', from: 0, to: 1, code: 'touched', items: [{ check: 'Б2', cause: 'code' }] },
-      { stat: 'stk', from: 0, to: 1, code: 'same', items: [{ check: 'Т1', cause: 'again' }] },
+      { stat: 'stk', from: 0, to: 2, code: 'same', items: [{ check: 'Т1', cause: 'again' }] },
     ]);
     expect(h.scenes.map((x) => x.stat)).toEqual(['sec', 'stk']);
   });
@@ -1361,15 +1375,58 @@ describe('почему изменился уровень', () => {
     expect((await (await engine(fake(yes), e.dir)).view(id)).changes).toHaveLength(3);
   });
 
+  it('проверку убрали: ответ уходит, начатое задание остаётся с тем, что есть, пустое — уходит', async () => {
+    const e = await engine(fake(yes));
+    const [one, two] = [await e.api.addHero(draft(repo(APP))), await e.api.addHero(draft(repo(APP)))];
+    for (const id of [one, two]) { await study(e, id); await e.api.dispute(id, 'И8', 'no', 'x'); await e.api.takeQuest(id, 'И8'); }
+    await e.close();
+    for (const [id, checks] of [[one, ['И999', 'И8']], [two, ['И999']]] as const) {
+      const h = saved(e.dir, id);
+      h.answers['И999'] = { ...h.answers['И2']!, id: 'И999' };
+      h.quest!.plan.checks = [...checks];
+      put(e.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+    }
+    const next = await engine(fake(yes), e.dir);
+    const [a, b] = [await next.view(one), await next.view(two)];
+    expect([a.answers['И999'], a.quest!.plan.checks, b.answers['И999'], b.quest]).toEqual([undefined, ['И8'], undefined, null]);
+  });
+
+  it('набор проверок стал короче: в истории уровень, который видели, и причина; задание узнаётся по новому ключу; из удалённых герой возвращается таким же', async () => {
+    const e = await engine(fake(yes));
+    const [id, gone] = [await e.api.addHero(draft(repo(APP))), await e.api.addHero(draft(repo(APP)))];
+    for (const x of [id, gone]) { await study(e, x); await e.api.dispute(x, 'И8', 'no', 'x'); await e.api.takeQuest(x, 'И8'); }
+    await e.api.removeHero(gone);
+    await e.close();
+    const old = (path: string): number => {
+      const h = JSON.parse(readFileSync(path, 'utf8')) as Hero;
+      for (const n of ['И901', 'И902', 'И903', 'И904']) h.answers[n] = { ...h.answers['И2']!, id: n, verdict: 'no' };
+      h.quest!.plan = { ...h.quest!.plan, key: 'И8+И901', checks: ['И8', 'И901'], title: 'Прежнее' };
+      const shown = h.changes.at(-1)!.to! - 2;
+      h.changes.push({ ...h.changes.at(-1)!, to: shown });
+      writeFileSync(path, JSON.stringify(h));
+      return shown;
+    };
+    const shown = old(join(e.dir, 'heroes', `${id}.json`));
+    old(join(e.dir, 'removed', `${gone}.json`));
+    const next = await engine(fake(yes), e.dir);
+    await next.api.restoreHero(gone);
+    for (const x of [id, gone]) {
+      const h = await next.view(x);
+      expect(last(h)).toMatchObject({ from: shown, to: h.level.stats.ui.level, note: 'Новые условия', items: ['И901', 'И902', 'И903', 'И904'].map((check) => ({ check, from: 'no', to: 'na', cause: 'cut' })) });
+      expect(h.quest!.plan).toMatchObject({ key: 'И8', checks: ['И8'], title: h.quests.find((q) => q.key === 'И8')!.title });
+      expect(h.answers['И901']).toBeUndefined();
+    }
+  });
+
   it('пересчёт после смены условий: провала, которого человек не видел, в истории нет', () => {
     const at = new Date().toISOString();
     const a = (id: string, verdict: 'yes' | 'no' | 'unknown', why = ''): Hero['answers'][string] => ({ id, verdict, why, evidence: [], judge: { by: 'program' }, at, checkVersion: 2 });
     const h = { answers: Object.fromEntries(checksOf('stk').map((c) => [c.id, a(c.id, 'yes')])), changes: [], scenes: [], unreleased: false } as unknown as Hero;
     const outdated = (): void => { h.answers['Т2'] = a('Т2', 'unknown', OUTDATED); h.answers['Т3'] = a('Т3', 'unknown', OUTDATED); };
     trackRules(h, outdated);
-    expect(h.changes).toMatchObject([{ from: 10, to: 8 }]);
+    expect(h.changes).toMatchObject([{ from: 10, to: 6 }]);
     apply(h, [a('Т2', 'yes'), a('Т3', 'no')], { scene: false, note: 'Пересчёт', title: '', rejoin: true });
-    expect(h.changes).toMatchObject([{ from: 10, to: 9, note: 'Пересчёт', items: [{ check: 'Т3', from: 'yes', to: 'no', cause: 'rules' }] }]);
+    expect(h.changes).toMatchObject([{ from: 10, to: 8, note: 'Пересчёт', items: [{ check: 'Т3', from: 'yes', to: 'no', cause: 'rules' }] }]);
     trackRules(h, outdated);
     apply(h, [a('Т2', 'yes'), a('Т3', 'no')], { scene: false, note: 'Пересчёт', title: '', rejoin: true });
     expect(h.changes).toHaveLength(1);

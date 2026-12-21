@@ -1,9 +1,20 @@
 import type { AppState, Effort, HeroView, Job, RunnerView, UpdateView } from '../contract/state.ts';
-import type { StatLevel } from '../core/levels.ts';
-import type { Answer, Judge } from '../core/types.ts';
+import { checksOf } from '../core/checks.ts';
+import { POINTS, type StatLevel } from '../core/levels.ts';
+import type { Answer, Answers, Judge, Stat } from '../core/types.ts';
 import { T } from './texts.ts';
 
 const DAY = 86_400_000;
+
+/** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Проверок бывает меньше десяти, и каждая занимает свою долю полосы. */
+export function barEnds(stat: Stat, l: StatLevel, answers: Answers): [number, number, number] {
+  if (l.level === null) return [0, 0, l.na ? 0 : 10];
+  const verdicts = checksOf(stat).map((c) => answers[c.id]?.verdict ?? 'unknown').filter((v) => v !== 'na');
+  const sum = verdicts.reduce((a, v) => a + POINTS[v], 0);
+  const end = (n: number): number => Math.round((n * 10) / verdicts.length);
+  const wound = l.wounds.length ? end(sum + l.wounds.length) : l.level;
+  return [l.level, wound, l.unknown ? end(sum + l.wounds.length + l.unknown) : wound];
+}
 
 export function plural(n: number, one: string, few: string, many: string): string {
   const d = n % 10, h = n % 100;

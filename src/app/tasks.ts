@@ -20,7 +20,6 @@ import { recount } from './usage.ts';
 import { remember } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
 
-const opts = (h: Hero): { unreleased: boolean } => ({ unreleased: h.unreleased });
 const newQuest = (plan: QuestPlan, text: string): Quest => ({ id: `q-${Date.now().toString(36)}`, plan, text, state: 'open', openedAt: null, base: {} });
 
 const inWork = (q: Quest | null): q is Quest => q?.state === 'sent' || q?.state === 'failed';
@@ -38,7 +37,7 @@ async function setQuest(c: Ctx, h: Hero, q: Quest): Promise<void> {
 }
 
 export async function take(c: Ctx, h: Hero, key: string): Promise<void> {
-  const plan = quests(h.type, h.answers, opts(h)).find((q) => q.key === key) ?? (checkById(key) ? questFor([key], h.answers, opts(h)) : undefined);
+  const plan = quests(h.type, h.answers).find((q) => q.key === key) ?? (checkById(key) ? questFor([key], h.answers) : undefined);
   if (!plan || plan.checks.some((id) => checkById(id)?.by === 'owner')) throw new Error('Этого задания уже нет');
   // «Научить тесты замечать поломку» — это всегда конкретная пробитая атака.
   if (key === 'К6') {
@@ -75,7 +74,7 @@ export const openAttack = (h: Hero): Attack | undefined => lastFight(h)?.attacks
 export async function takeAttack(c: Ctx, h: Hero, attackId: string): Promise<void> {
   const attack = lastFight(h)?.attacks.find((a) => a.id === attackId);
   if (!attack || attack.outcome !== 'missed') throw new Error('Эта атака уже отбита или её нет');
-  const base = questFor(['К6'], h.answers, opts(h));
+  const base = questFor(['К6'], h.answers);
   const plan: QuestPlan = { ...base, title: `Закрыть тестом: ${attack.title}`, why: `Тесты не заметили ошибку в ${attack.file}`, gains: [] };
   return setQuest(c, h, { ...newQuest(plan, questText(h.name, plan, {}, { attack })), attackId });
 }
@@ -83,7 +82,7 @@ export async function takeAttack(c: Ctx, h: Hero, attackId: string): Promise<voi
 /** Уроки от других героев владельца. */
 export function lessonsOf(c: Ctx, h: Hero): LessonView[] {
   const others = [...c.heroes.values()].map((t) => ({ id: t.id, type: t.type, answers: t.answers, mayTeach: t.mayTeach }));
-  return lessons({ id: h.id, type: h.type, answers: h.answers, opts: opts(h) }, others).map((l: Lesson): LessonView => {
+  return lessons({ id: h.id, type: h.type, answers: h.answers }, others).map((l: Lesson): LessonView => {
     const check = checkById(l.check)!;
     const t = c.heroes.get(l.teacher)!;
     return { key: l.key, check: l.check, title: check.title, todo: check.todo, teacher: t.id, teacherName: t.name, why: t.answers[l.check]!.why, wound: l.wound, gain: l.gain, stat: check.stat };
@@ -111,7 +110,7 @@ export async function takeLesson(c: Ctx, h: Hero, key: string): Promise<void> {
   const text = top?.file ? await linesOf(c, t, top.file).catch(() => null) : null;
   const from = Math.max(0, (top?.line ?? 1) - 3);
   const at = top?.file ? locate(t, top.file) : null;
-  const plan = questFor([l.check], h.answers, opts(h));
+  const plan = questFor([l.check], h.answers);
   const lesson: LessonSource = {
     teacher: t.name, why: a.why, root: at ? root(at.source) : '',
     evidence: proof.map((e) => ({ ...e, file: locate(t, e.file!)?.file ?? e.file! })),

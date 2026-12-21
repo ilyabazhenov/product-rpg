@@ -96,7 +96,7 @@ function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) 
     const l = hero.level.stats[s];
     if (l.na) return H.notFit(hero.answers[checksOf(s)[0]!.id]?.why ?? '');
     if (l.level === null) return s === 'tst' ? H.notTried : H.noStat;
-    return hero.answers[l.wounds[0] ?? '']?.why || hero.summaries[s] || hero.quests.find((q) => q.gains.some((g) => g.stat === s))?.why || T.armory.unchecked(l.unknown, 10);
+    return hero.answers[l.wounds[0] ?? '']?.why || hero.summaries[s] || hero.quests.find((q) => q.gains.some((g) => g.stat === s))?.why || T.armory.unchecked(l.unknown, checksOf(s).length);
   };
   const q = questOf(hero);
   const plan = q?.plan ?? hero.quests[0];

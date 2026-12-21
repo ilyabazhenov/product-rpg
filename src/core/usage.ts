@@ -18,17 +18,11 @@ export interface Usage {
   /** На какой день числа, ГГГГ-ММ-ДД. */
   at: string | null;
   from: string;
-  goal: string;
-  due: string | null;
-  /** Что вышло и что решили, когда срок прошёл. */
-  result: string;
 }
 
-export const EMPTY_USAGE: Usage = { own: false, free: false, weeks: null, active: null, paid: null, started: null, returned: null, at: null, from: '', goal: '', due: null, result: '' };
+export const EMPTY_USAGE: Usage = { own: false, free: false, weeks: null, active: null, paid: null, started: null, returned: null, at: null, from: '' };
 
 const COUNTS = ['weeks', 'active', 'paid', 'started', 'returned'] as const;
-const TEXTS = ['from', 'goal', 'result'] as const;
-const DATES = ['at', 'due'] as const;
 export const USAGE_MAX = 1_000_000_000;
 export const USAGE_TEXT = 200;
 const DAY = 86_400_000;
@@ -49,11 +43,11 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 export function readUsage(v: unknown): Usage | null {
   if (!isObj(v) || typeof v.own !== 'boolean' || typeof v.free !== 'boolean') return null;
   if (!COUNTS.every((k) => v[k] === null || typeof v[k] === 'number')) return null;
-  if (!TEXTS.every((k) => typeof v[k] === 'string') || !DATES.every((k) => v[k] === null || typeof v[k] === 'string')) return null;
+  if (typeof v.from !== 'string' || (v.at !== null && typeof v.at !== 'string')) return null;
   const u = v as unknown as Usage;
   return {
     own: u.own, free: u.free, weeks: u.weeks, active: u.active, paid: u.paid, started: u.started, returned: u.returned,
-    at: u.at, from: u.from.trim(), goal: u.goal.trim(), due: u.due, result: u.result.trim(),
+    at: u.at, from: u.from.trim(),
   };
 }
 
@@ -72,10 +66,10 @@ export function usageErrors(u: Usage, now: number): Partial<Record<keyof Usage, 
     if (u.started === null) out.started = 'Укажите, сколько начали';
     else if (u.returned > u.started) out.returned = 'Вернулось больше, чем начали';
   }
-  for (const k of DATES) if (u[k] !== null && dayOf(u[k]) === null) out[k] = 'Такой даты нет';
+  if (u.at !== null && dayOf(u.at) === null) out.at = 'Такой даты нет';
   if (!out.at && u.at !== null && dayOf(u.at)! > today(now)) out.at = 'Этот день ещё не наступил';
   if (!out.at && u.at === null && asked(u).some((k) => u[k] !== null)) out.at = 'Укажите, на какой день числа';
-  for (const k of TEXTS) if (u[k].length > USAGE_TEXT) out[k] = `Не длиннее ${USAGE_TEXT} знаков`;
+  if (u.from.length > USAGE_TEXT) out.from = `Не длиннее ${USAGE_TEXT} знаков`;
   return out;
 }
 
@@ -87,20 +81,17 @@ export function savedUsage(v: unknown): Usage | null {
   const u = readUsage(v);
   if (!u) return null;
   const bad = Object.keys(usageErrors(u, END)) as (keyof Usage)[];
-  return { ...u, ...Object.fromEntries(bad.map((k) => [k, (TEXTS as readonly string[]).includes(k) ? '' : null])) };
+  return { ...u, ...Object.fromEntries(bad.map((k) => [k, k === 'from' ? '' : null])) };
 }
 
-/** Срок перенесли вперёд, а итог прежний: он о прошлой цели. */
-export const withoutOldResult = (was: Usage | null, u: Usage): Usage => (was?.due && u.due && u.due > was.due && u.result !== '' && u.result === was.result ? { ...u, result: '' } : u);
-
-export const isBlank = (u: Usage): boolean => !u.own && !u.free && [...COUNTS, ...DATES].every((k) => u[k] === null) && TEXTS.every((k) => u[k] === '');
+export const isBlank = (u: Usage): boolean => !u.own && !u.free && u.at === null && u.from === '' && COUNTS.every((k) => u[k] === null);
 
 export interface Word { verdict: Verdict; why: string; evidence: Evidence[] }
 
 /** Отвечает только форма. */
-export const OWNER_CHECKS: readonly string[] = ['Ц4', 'Ц5', 'Ц9', 'Ц10'];
+export const OWNER_CHECKS: readonly string[] = ['Ц4', 'Ц5', 'Ц9'];
 /** Не подходят продукту, который делают для себя. */
-const NOT_OWN = ['Ц2', 'Ц4', 'Ц6', 'Ц7', 'Ц8', 'Ц9'] as const;
+const NOT_OWN = ['Ц2', 'Ц4', 'Ц6', 'Ц7', 'Ц9'] as const;
 
 /** Проверки, о которых исполнителя не спрашивают: ответ уже дала форма. */
 export const ownerOnly = (id: string, u: Usage | null): boolean => OWNER_CHECKS.includes(id) || (u?.own === true && (NOT_OWN as readonly string[]).includes(id));
@@ -137,15 +128,5 @@ export function usageAnswers(u: Usage | null, o: { unreleased: boolean; now: num
       if (n < 10) return word('unknown', `Начали 30–60 дней назад: ${n}. По такому числу судить рано, нужно от 10`, text);
       return word(u.returned! * 3 >= n ? 'yes' : 'no', `Вернулись на прошлой неделе: ${u.returned!} из ${n}. Нужна хотя бы треть`, text);
     });
-  out['Ц10'] = goal(u, o.now);
   return out;
-}
-
-function goal(u: Usage, now: number): Word {
-  if (!u.goal) return word('unknown', 'Не указано, что вы считаете успехом');
-  const proof: Evidence[] = [{ kind: 'record', output: [u.goal, u.due ? `проверить ${ru(u.due)}` : '', u.result ? `вышло: ${u.result}` : ''].filter(Boolean).join('; '), status: 'claimed' }];
-  const lacks = [/\d/.test(u.goal) ? '' : 'числа', u.due ? '' : 'срока'].filter(Boolean);
-  if (lacks.length > 0) return word(lacks.length === 2 ? 'no' : 'almost', `Цель записана, но без ${lacks.join(' и ')}`, proof);
-  if (dayOf(u.due!)! < today(now) && !u.result) return word('unknown', `Срок прошёл ${ru(u.due!)}, а что вышло, не записано`, proof);
-  return word('yes', 'Цель записана с числом и сроком', proof);
 }

@@ -3,8 +3,6 @@ export interface Bare {
   code: string;
   /** Строки по месту открывающей кавычки: что внутри и где закрылась. */
   strings: Map<number, { value: string; end: number }>;
-  /** Не разобрали до конца: кавычка шаблона или комментарий не закрылись. */
-  broken: boolean;
 }
 
 /** После этих знаков и слов косая черта начинает регулярное выражение, а не деление. */
@@ -22,7 +20,6 @@ export function bare(text: string, lang: 'js' | 'swift'): Bare {
   const nested: { depth: number; close: string }[] = [];
   const js = lang === 'js';
   let depth = 0;
-  let broken = false;
   let last = '';
   let from = 0;
   let i = 0;
@@ -33,7 +30,7 @@ export function bare(text: string, lang: 'js' | 'swift'): Bare {
     while (j < text.length && text[j] !== '`' && !(text[j] === '$' && text[j + 1] === '{')) j += text[j] === '\\' ? 2 : 1;
     j = Math.min(j, text.length);
     hide(start, j);
-    if (j >= text.length) { broken = true; i = j; return; }
+    if (j >= text.length) { i = j; return; }
     if (text[j] === '`') { if (text[start - 1] === '`') strings.set(start - 1, { value: text.slice(start, j), end: j }); last = '`'; i = j + 1; return; }
     nested.push({ depth, close: '`' });
     last = '{';
@@ -48,7 +45,6 @@ export function bare(text: string, lang: 'js' | 'swift'): Bare {
     j = Math.min(j, text.length);
     hide(start, j);
     if (text.startsWith(code, j)) { nested.push({ depth, close }); i = j + code.length; return; }
-    if (long && j >= text.length) broken = true;
     i = text.startsWith(close, j) ? j + close.length : j;
   };
   while (i < text.length) {
@@ -61,12 +57,12 @@ export function bare(text: string, lang: 'js' | 'swift'): Bare {
       let open = 0;
       let end = -1;
       for (let m = next.exec(text); m; m = next.exec(text)) { open += m[0] === '/*' ? 1 : -1; if (open === 0) { end = next.lastIndex; break; } }
-      if (end < 0) { broken = true; end = text.length; }
+      if (end < 0) end = text.length;
       hide(i, end);
       i = end;
       continue;
     }
-    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); if (e < 0) broken = true; const b = e < 0 ? text.length : e + 2; hide(i, b); i = b; continue; }
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); const b = e < 0 ? text.length : e + 2; hide(i, b); i = b; continue; }
     if (!js && (c === '"' || c === '#')) {
       let at = i;
       while (text[at] === '#') at += 1;
@@ -108,36 +104,25 @@ export function bare(text: string, lang: 'js' | 'swift'): Bare {
     i += 1;
   }
   out.push(text.slice(from));
-  return { code: out.join(''), strings, broken: broken || nested.length > 0 };
+  return { code: out.join(''), strings };
 }
 
-export interface Import { /** null — куда ведёт, из текста не узнать. */ to: string | null; index: number; /** Исчезает при сборке. */ typeOnly: boolean; /** Что берут по именам; пусто — берут файл целиком. */ names?: string[] }
+export interface Import { to: string; /** Исчезает при сборке. */ typeOnly: boolean; /** Что берут по именам; пусто — берут файл целиком. */ names?: string[] }
 
 /** Длиннее список имён в импорте не бывает. */
 const LONGEST = 5000;
 const CLAUSE = /^(?:type )?[\p{ID_Continue}$ {},*]+ ?from$/u;
 const namesOf = (clause: string): string[] => /^(?:type )?\{([^}]*)\} ?from$/.exec(clause)?.[1]?.split(',').map((s) => s.trim().replace(/^type /, '').replace(/ as .*$/, '')).filter(Boolean) ?? [];
-/** `import(…)` — имя метода, а не загрузка: за скобкой тело или тип ответа. */
-function isMethod(code: string, open: number, before: string): boolean {
-  let depth = 0;
-  for (let j = open; j < Math.min(code.length, open + 500); j += 1) {
-    if (code[j] === '(') depth += 1;
-    if (code[j] !== ')' || (depth -= 1) > 0) continue;
-    const after = code.slice(j + 1, j + 40).trimStart()[0];
-    return after === '{' || (after === ':' && /(?:[{};,]|\basync)$/.test(before));
-  }
-  return false;
-}
 const onlyTypes = (clause: string): boolean => {
   if (/^type (?!from$|,)/.test(clause)) return true;
   const names = /^\{([^}]*)\}/.exec(clause)?.[1]?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
   return names.length > 0 && names.every((n) => n.startsWith('type '));
 };
 
-/** Все связи файла с другими: import, export … from, import() и require(). Непонятое не пропускаем, а называем непонятым. */
+/** Все связи файла с другими: import, export … from, import() и require(). Куда ведёт импорт, из текста не узнать — пропускаем: это подсказка, а не ответ. */
 export function importsOf(text: string): Import[] {
-  const { code, strings, broken } = bare(text, 'js');
-  const out: Import[] = broken ? [{ to: null, index: 0, typeOnly: false }] : [];
+  const { code, strings } = bare(text, 'js');
+  const out: Import[] = [];
   /** До этого места знаков, которыми кончается список имён, нет: второй раз не читаем. */
   let plain = 0;
   const skip = (at: number): number => { let j = at; while (j < code.length && /\s/.test(code[j]!)) j += 1; return j; };
@@ -146,26 +131,24 @@ export function importsOf(text: string): Import[] {
     const word = m[1]!;
     const at = skip(index + word.length);
     const next = code[at];
-    const before = code.slice(Math.max(0, index - 40), index).trimEnd();
     if (next === '(' && word !== 'export') {
       const s = strings.get(skip(at + 1));
       const end = s ? skip(s.end + 1) : -1;
-      if (!s || (code[end] !== ')' && code[end] !== ',') || s.value.includes('${')) { if (!isMethod(code, at, before)) out.push({ to: null, index, typeOnly: false }); continue; }
+      if (!s || (code[end] !== ')' && code[end] !== ',') || s.value.includes('${')) continue;
       // `typeof import('…')` и `import('…').Имя` — это типы.
       const typeOnly = /\btypeof\s{1,20}$/.test(code.slice(Math.max(0, index - 30), index)) || (word === 'import' && /^\)\s{0,20}\.\s{0,20}(?!then\b|catch\b|finally\b)\p{ID_Start}/u.test(code.slice(end, end + 60)));
-      out.push({ to: s.value, index, typeOnly });
+      out.push({ to: s.value, typeOnly });
       continue;
     }
     if (word === 'require') continue;
     if (word === 'import' && next === '.') {
-      if (/^\.\s{0,20}meta\s{0,20}\.\s{0,20}glob/.test(code.slice(at, at + 80))) out.push({ to: null, index, typeOnly: false });
       // `new Worker(new URL('./x.ts', import.meta.url))`: файл запускают по адресу.
       const url = /\bnew\s{1,20}URL\s{0,20}\(\s{0,20}(["'`][^"'`]*["'`])\s{0,20},\s{0,20}$/.exec(code.slice(Math.max(0, index - 400), index));
       const s = url && strings.get(Math.max(0, index - 400) + url.index + url[0].indexOf(url[1]!));
-      if (s && /\.[cm]?[jt]sx?$/.test(s.value)) out.push({ to: s.value, index, typeOnly: false });
+      if (s && /\.[cm]?[jt]sx?$/.test(s.value)) out.push({ to: s.value, typeOnly: false });
       continue;
     }
-    if (word === 'import' && strings.has(at)) { out.push({ to: strings.get(at)!.value, index, typeOnly: false }); continue; }
+    if (word === 'import' && strings.has(at)) { out.push({ to: strings.get(at)!.value, typeOnly: false }); continue; }
     if (word === 'export' && !/^(?:type\s{1,20})?[*{]/.test(code.slice(at, at + 30))) continue;
     let j = Math.max(at, plain);
     const stop = Math.min(code.length, at + LONGEST);
@@ -173,9 +156,7 @@ export function importsOf(text: string): Import[] {
     plain = j;
     const s = strings.get(j);
     const clause = s && j - at <= LONGEST ? code.slice(at, j).replace(/\s+/g, ' ').trim() : '';
-    if (s && CLAUSE.test(clause)) { out.push({ to: s.value, index, typeOnly: onlyTypes(clause), names: namesOf(clause) }); continue; }
-    // `import x = require('…')` найдёт require, `export { a }` никуда не ведёт, слово в тексте экрана — не оператор.
-    if (word === 'import' && code[j] !== '=' && code[j] !== ':' && /(?:^|[;}])$/.test(before)) out.push({ to: null, index, typeOnly: false });
+    if (s && CLAUSE.test(clause)) { out.push({ to: s.value, typeOnly: onlyTypes(clause), names: namesOf(clause) }); continue; }
   }
   return out;
 }

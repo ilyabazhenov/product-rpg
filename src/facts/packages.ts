@@ -83,12 +83,3 @@ export async function readPackages(x: FactInput, npmOrSwift: boolean): Promise<P
   const uniq = [...new Map(gaps.map((g) => [`${g.from} ${g.why}`, g])).values()];
   return { ...r, packs: good.packs, gaps: uniq, aside: every.filter((f) => ASIDE.test(f) && !/(^|\/)(node_modules|vendor|third_party|Pods|\.venv|venv)\//i.test(f) && MANIFEST.test(baseOf(f))), any: touched || uniq.length > 0 };
 }
-
-/** Версии тех же файлов в прошлом коммите: по ним видно, обновлялись ли библиотеки. */
-export async function packagesAt(x: FactInput, commit: string): Promise<Pack[]> {
-  if (!x.repo) return [];
-  const dir = x.repo.dir;
-  const list = (await x.git.text(dir, ['ls-tree', '-r', '--name-only', '-z', '--full-tree', commit]))?.split('\0').filter((f) => f && !ASIDE.test(f) && !f.endsWith('.go')) ?? [];
-  const r = await readAll(filesOf(list, list, (f) => x.git.text(dir, ['show', '--no-textconv', `${commit}:${f}`])));
-  return sane(r.packs).packs;
-}

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
-import { aboutNote, dataNote, day, duration, fullModel, levelText, plural, runnersNote, usual, usualText } from '../src/ui/format.ts';
+import { aboutNote, barEnds, dataNote, day, duration, fullModel, levelText, plural, runnersNote, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import type { AppState, GithubView, HeroView, Job, Quest, RunnerView, RunRecord, UpdateView } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
-import { BEASTS, STATS, type Stat, type Verdict } from '../src/core/types.ts';
+import { checksOf } from '../src/core/checks.ts';
+import { statLevel } from '../src/core/levels.ts';
+import { BEASTS, STATS, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
 import { linesOf, weakFirst } from '../src/ui/lines.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 
@@ -35,6 +37,26 @@ describe('слова и числа', () => {
   it('время и модели', () => {
     expect([duration(5_000), duration(125_000), duration(3_700_000)]).toEqual(['5 с', '2 мин 5 с', '1 ч 1 мин']);
     expect(['claude-opus-5-5', 'claude-haiku-4-5-20251001', 'gpt-5.5', 'свой'].map(fullModel)).toEqual(['Opus 5.5', 'Haiku 4.5', 'gpt-5.5', 'свой']);
+  });
+});
+
+describe('полоса характеристики', () => {
+  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(checksOf(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds(stat, statLevel(stat, a), a); };
+  it('непроверенное занимает свою долю из десяти делений, а не деление на проверку', () => {
+    expect(ends('stk', ['yes', 'yes', 'yes', 'unknown', 'unknown'])).toEqual([6, 6, 10]);
+    expect(ends('stk', ['yes', 'yes', 'yes', 'no', 'unknown'])).toEqual([6, 6, 8]);
+    expect(ends('stk', ['na', 'na', 'na', 'na', 'na'])).toEqual([0, 0, 0]);
+    expect(barEnds('stk', statLevel('stk', {}), {})).toEqual([0, 0, 10]);
+  });
+  it('при любых ответах ранение и непроверенное видны, а «нет» не прячется', () => {
+    for (const stat of STATS) for (let n = 0; n < 5 ** checksOf(stat).length; n += checksOf(stat).length > 6 ? 97 : 7) {
+      const v = checksOf(stat).map((_, i) => (['yes', 'almost', 'no', 'unknown', 'na'] as const)[Math.floor(n / 5 ** i) % 5]!);
+      const [on, wound, unknown] = ends(stat, v) as [number, number, number];
+      const seen = [wound > on, unknown > wound, unknown <= 10, unknown < 10];
+      const no = checksOf(stat).map((c, i) => (v[i] === 'no' ? c.wound : null));
+      const all = v.every((x) => x === 'na');
+      expect([stat, v, ...seen.slice(0, 3), all || seen[3] || !no.includes(false)]).toEqual([stat, v, no.includes(true), v.includes('unknown'), true, true]);
+    }
   });
 });
 

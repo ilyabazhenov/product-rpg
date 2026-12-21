@@ -26,11 +26,11 @@ const quote = (s: string): string => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAl
 
 /** Что приложение запустит само, кроме команды тестов: показываем вместе с согласием. `own` — только с командой самого проекта. */
 export function extraCommands(s: Setup): { always: string[]; own: string[] } {
-  if (s.swift) return { always: [], own: ['swift test --enable-code-coverage'] };
+  if (s.swift) return { always: [], own: [] };
   const at = (p: Package, c: string): string => (p.dir ? `${p.dir}: ${c}` : c);
   return {
     always: s.packages.map((p) => at(p, p.types ? `npm run ${p.types}` : 'npx tsc --noEmit')),
-    own: s.packages.some((p) => /\bvitest(\.mjs)?\s+run\s*$/.test(p.script)) ? ['vitest related', 'vitest run --coverage'] : [],
+    own: s.packages.some((p) => /\bvitest(\.mjs)?\s+run\s*$/.test(p.script)) ? ['vitest related'] : [],
   };
 }
 

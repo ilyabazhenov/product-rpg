@@ -6,7 +6,7 @@ import { compute, type Fact, type Net } from '../src/facts/index.ts';
 import { evidenceLine } from '../src/core/quest.ts';
 import { createGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
-import { commit, g, repo, tmp } from './helpers.ts';
+import { repo } from './helpers.ts';
 
 const git = createGit(createPrograms());
 const list = (d: string, at = d): string[] => readdirSync(at).flatMap((n) => { const p = join(at, n); return n === '.git' ? [] : statSync(p).isDirectory() ? list(d, p) : [relative(d, p)]; });
@@ -200,18 +200,6 @@ describe('соседние проверки', () => {
     expect(await one({ ...NPM, ...PY }, 'Т4')).toMatchObject({ verdict: 'yes', why: expect.stringContaining('requirements.txt') as string });
     expect((await one({ ...NPM, 'requirements.txt': 'flask\n' }, 'Т4'))?.verdict).toBe('no');
     expect((await one({ ...NPM, 'requirements.txt': 'flask==2.0.0\n' }, 'Т4'))?.verdict).toBe('unknown');
-  });
-  it('Т8: видит обновление библиотеки Python и его отсутствие', async () => {
-    const ago = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
-    /** Проект, которому 200 дней: первый коммит тоже старый. */
-    const old = (): string => { const d = tmp(); g(d, 'init', '-q', '-b', 'main'); commit(d, { ...PY, ...NPM }, 'old', ago(200)); return d; };
-    const [e, d] = [old(), old()];
-    commit(e, { 'requirements.txt': FULL.replace('2.0.0', '3.0.0') }, 'new', ago(10));
-    commit(d, { 'app.py': 'y\n' }, 'new', ago(10));
-    expect((await at(d, 'Т8', null))?.verdict).toBe('no');
-    expect(await at(e, 'Т8', null)).toMatchObject({ verdict: 'yes', why: expect.stringContaining('flask: 2.0.0 → 3.0.0') as string });
-    commit(d, { 'Podfile.lock': 'PODS:\n' }, 'new', ago(5));
-    expect((await at(d, 'Т8', null))?.verdict).toBe('unknown');
   });
 });
 

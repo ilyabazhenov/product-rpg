@@ -6,7 +6,7 @@ import { isStale, OUTDATED } from '../core/change.ts';
 import { checkById } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
 import { heroLevel } from '../core/levels.ts';
-import { quests } from '../core/quest.ts';
+import { questFor, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { removeDir } from '../platform/files.ts';
@@ -64,6 +64,12 @@ function renew(h: Hero): void {
       if (a.checkVersion !== now.version) { if (a.before) h.answers[id] = a.before; else delete h.answers[id]; }
     } else h.answers[id] = current(a, now.version);
   }
+  // Из начатого задания уходят проверки, которых больше нет; других не было — уходит и задание. Ключ новый: по нему список узнаёт взятое.
+  const left = h.quest?.plan.checks.filter((id) => checkById(id)) ?? [];
+  if (h.quest && left.length < h.quest.plan.checks.length) {
+    if (left.length === 0) h.quest = null;
+    else h.quest.plan = questFor(left, h.answers, left.length > 1 ? h.quest.plan.title : undefined);
+  }
 }
 
 /** Ответ по прежним условиям проверки устарел. */
@@ -111,13 +117,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
 
   function view(h: Hero): HeroView {
     const { version: _, ...rest } = h;
-    const opts = { unreleased: h.unreleased };
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
-      ...rest, level: heroLevel(h.answers, opts), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
+      ...rest, level: heroLevel(h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
       // Все пробитые места закрыты: «Научить тесты замечать поломку» решает только новое испытание.
-      quests: quests(h.type, h.answers, opts).filter((q) => q.key !== 'К6' || openAttack(h) !== undefined),
+      quests: quests(h.type, h.answers).filter((q) => q.key !== 'К6' || openAttack(h) !== undefined),
       lessons: lessonsOf(c, h), noLessons: noLessons(c, h), works: c.works.get(h.id) ?? [], canAssess: h.type === 'app',
     };
   }
@@ -245,6 +250,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       leaving.delete(id);
       const h = await store.restoreHero(id);
       if (!h) throw new Error('Вернуть героя не получилось: его файла нет');
+      // Пока герой лежал в удалённых, проверки могли смениться.
+      trackRules(h, () => renew(h));
       for (const s of h.sources) if (s.kind === 'repo') s.fetchedAt = null;
       c.heroes.set(id, h);
       await c.save(h);

@@ -1,12 +1,11 @@
 import { checkById, checksFor } from './checks.ts';
 import { inFacts } from './evidence.ts';
-import { levelAfter, statLevel, type LevelOptions } from './levels.ts';
+import { levelAfter, statLevel } from './levels.ts';
 import type { Answer, Answers, Evidence, HeroType, Stat } from './types.ts';
 
 /** Проверки, которые чинятся одной работой: обновление платформы закрывает и уязвимость, и поддержку. */
 const BUNDLES: { ids: string[]; title: string }[] = [
   { ids: ['Б2', 'Т1'], title: 'Обновить платформу и уязвимые библиотеки' },
-  { ids: ['Р2', 'Р3', 'Р9'], title: 'Выпустить новую версию' },
   { ids: ['Г2', 'Г3'], title: 'Привести в порядок правила для агента' },
 ];
 
@@ -31,11 +30,11 @@ function sameUpdate(answers: Answers): boolean {
 
 const isOpen = (a: Answer | undefined): a is Answer => a !== undefined && (a.verdict === 'no' || a.verdict === 'almost');
 
-function gainsOf(ids: readonly string[], answers: Answers, opts: LevelOptions): Gain[] {
+function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
   const stats = [...new Set(ids.map((id) => checkById(id)!.stat))];
   return stats.flatMap((stat) => {
-    const from = statLevel(stat, answers, opts).level;
-    const to = levelAfter(stat, answers, ids, opts);
+    const from = statLevel(stat, answers).level;
+    const to = levelAfter(stat, answers, ids);
     return from === null || to === null ? [] : [{ stat, from, to }];
   });
 }
@@ -43,16 +42,16 @@ function gainsOf(ids: readonly string[], answers: Answers, opts: LevelOptions): 
 const total = (gains: readonly Gain[]): number => gains.reduce((a, g) => a + g.to - g.from, 0);
 
 /** Одно задание на одну или несколько связанных проверок. */
-export function questFor(ids: readonly string[], answers: Answers, opts: LevelOptions = {}, title?: string): QuestPlan {
+export function questFor(ids: readonly string[], answers: Answers, title?: string): QuestPlan {
   const checks = ids.map((id) => checkById(id)!);
-  const wounds = new Set(checks.flatMap((c) => statLevel(c.stat, answers, opts).wounds));
+  const wounds = new Set(checks.flatMap((c) => statLevel(c.stat, answers).wounds));
   return {
     key: ids.join('+'),
     checks: [...ids],
     title: title ?? checks[0]!.todo,
     why: answers[ids[0]!]?.why ?? '',
     wound: ids.some((id) => wounds.has(id)),
-    gains: gainsOf(ids, answers, opts),
+    gains: gainsOf(ids, answers),
   };
 }
 
@@ -60,7 +59,7 @@ export function questFor(ids: readonly string[], answers: Answers, opts: LevelOp
  * Все задания героя: сначала ранения, потом прирост уровня, потом «нет» раньше «почти».
  * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить.
  */
-export function quests(type: HeroType, answers: Answers, opts: LevelOptions = {}): QuestPlan[] {
+export function quests(type: HeroType, answers: Answers): QuestPlan[] {
   const open = checksFor(type).filter((c) => c.by !== 'owner' && isOpen(answers[c.id])).map((c) => c.id);
   const left = new Set(open);
   const out: QuestPlan[] = [];
@@ -71,9 +70,9 @@ export function quests(type: HeroType, answers: Answers, opts: LevelOptions = {}
     const key = ids.join('+');
     if (ids.includes('Б2') && ids.includes('Т1') && left.has('Т2') && sameUpdate(answers)) ids.push('Т2');
     ids.forEach((id) => left.delete(id));
-    out.push({ ...questFor(ids, answers, opts, b.title), key });
+    out.push({ ...questFor(ids, answers, b.title), key });
   }
-  for (const id of open) if (left.has(id)) out.push(questFor([id], answers, opts));
+  for (const id of open) if (left.has(id)) out.push(questFor([id], answers));
   const full = (q: QuestPlan): number => (q.checks.some((id) => answers[id]?.verdict === 'no') ? 1 : 0);
   const order = new Map(open.map((id, i) => [id, i]));
   return out.sort((a, b) =>

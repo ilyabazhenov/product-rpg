@@ -120,7 +120,7 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
   );
 }
 
-/** Десять проверок одной характеристики: сначала ранения. */
+/** Проверки одной характеристики: сначала ранения. */
 export function StatPanel({ hero, stat, onBack }: { hero: HeroView; stat: Stat; onBack: () => void }) {
   const { go, state } = useApp();
   const [data, setData] = useState(0);
@@ -147,7 +147,7 @@ export function StatPanel({ hero, stat, onBack }: { hero: HeroView; stat: Stat; 
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
       {stat === 'use' && hero.canAssess && <Usage hero={hero} open={data} onOpen={openData} />}
       {fresh
-        ? <Proof mood="unknown" action={hero.canAssess && !busy && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{hero.canAssess ? (tests ? S.noneTestsText : S.noneText) : T.noChecks}</p></Proof>
+        ? <Proof mood="unknown" action={hero.canAssess && !busy && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{hero.canAssess ? (tests ? S.noneTestsText : S.noneText(plural(checksOf(stat).length, 'проверка', 'проверки', 'проверок'))) : T.noChecks}</p></Proof>
         : <>
             {level.wounds.length > 0 && <Proof mood="wound"><p>{hero.answers[level.wounds[0]!]?.why}</p></Proof>}
             <ul className="pr-answers">{[...checks].sort((a, b) => rank(a) - rank(b)).map((c) => <Row key={c.id} hero={hero} check={c} answer={hero.answers[c.id]} wound={level.wounds.includes(c.id)} main={main} onData={() => openData(true)} />)}</ul>

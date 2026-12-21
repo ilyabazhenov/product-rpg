@@ -1,11 +1,11 @@
 import { cpSync, existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { battleAnswer, cleanAnswers, typesAnswer } from '../src/app/fight.ts';
+import { battleAnswer, cleanAnswer } from '../src/app/fight.ts';
 import { createGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import { copyProject, copyWork } from '../src/sources/repo.ts';
-import { Battle, coverage, objection, runTests, summarize, types, type Arena, type TestRun } from '../src/trial/battle.ts';
+import { Battle, objection, runTests, summarize, types, type Arena, type TestRun } from '../src/trial/battle.ts';
 import { parseTests } from '../src/trial/parse.ts';
 import { guessTests } from '../src/trial/setup.ts';
 import { g, put, repo, tmp } from './helpers.ts';
@@ -119,7 +119,6 @@ describe('бой на настоящем vitest', () => {
     expect(await objection(d, { ...idea('a', 'b'), file: '../x.ts' }, new Set())).toBe('Такого файла в проекте нет');
     expect(await objection(d, { ...idea('a', 'b'), file: 'src/sum.test.ts' }, new Set())).toBe('Это не код программы');
     expect(await types(a, files)).toMatchObject({ ok: true });
-    expect(await coverage(a, 1000, join(tmp(), 'cov'))).toMatchObject({ share: null, note: expect.stringContaining('@vitest/coverage-v8') as string });
   }, 120_000);
 
   it('своя команда: других команд с тестами не запускаем; нет компилятора — «неизвестно»', async () => {
@@ -127,18 +126,36 @@ describe('бой на настоящем vitest', () => {
     const files = ['package.json', 'src/a.ts'];
     const setup = await guessTests(d, files);
     const a: Arena = { dir: d, env: await programs.env(), command: 'echo ok', setup };
-    expect(await coverage(a, 1000, join(tmp(), 'cov'))).toMatchObject({ share: null, note: expect.stringContaining('ваша') as string });
     const b = new Battle(a, { total: 1, broken: [], flaky: [], ms: 10, refused: null, empty: false });
     expect(await b.attack({ title: 't', file: 'src/a.ts', before: '1', after: '2', hidden: false })).toMatchObject({ outcome: 'missed' });
-    expect(typesAnswer(await types(a, files))).toMatchObject({ verdict: 'unknown' });
-    expect(typesAnswer(await types({ ...a, command: 'cargo test', setup: { ...setup, packages: [] } }, ['src/main.rs']))).toMatchObject({ verdict: 'yes' });
-    expect(typesAnswer(await types({ ...a, setup: { ...setup, packages: [] } }, ['a.py']))).toMatchObject({ verdict: 'na' });
-    expect(cleanAnswers('x', summarize([run([], 127, { total: null, broken: 'sh: x: command not found' })]), files)).toMatchObject([{ id: 'К1', verdict: 'unknown' }]);
+    const good = summarize([run([], 0), run([], 0), run([], 0)]);
+    const typed = async (x: Arena, list: string[]) => cleanAnswer('x', good, await types(x, list), list);
+    expect(await typed(a, files)).toMatchObject({ id: 'К1', verdict: 'unknown', why: expect.stringContaining('не запустилась') as string });
+    expect(await typed({ ...a, command: 'cargo test', setup: { ...setup, packages: [] } }, ['src/main.rs'])).toMatchObject({ verdict: 'yes', why: expect.stringContaining('ошибок типов нет') as string });
+    // Проверять типы нечем или команда не названа — судим по тестам.
+    for (const list of [['a.py'], ['src/Main.java']]) expect(await typed({ ...a, setup: { ...setup, packages: [] } }, list)).toMatchObject({ verdict: 'yes' });
+    expect(cleanAnswer('x', summarize([run([], 127, { total: null, broken: 'sh: x: command not found' })]), null, files)).toMatchObject({ id: 'К1', verdict: 'unknown' });
     // Команда прошла, тестов нет ни в выводе, ни среди файлов — «нет»; файлы тестов есть, а вывод непонятен — «неизвестно».
     const quiet = summarize([run([], 0, { total: null })]);
-    expect(cleanAnswers('x', quiet, files)).toMatchObject([{ id: 'К1', verdict: 'no' }]);
-    expect(cleanAnswers('x', quiet, [...files, 'src/a.test.ts'])).toMatchObject([{ id: 'К1', verdict: 'unknown' }]);
-    expect(cleanAnswers('x', summarize([run([], 1, { total: null, tail: 'No test files found, exiting with code 1' })]), files)).toMatchObject([{ id: 'К1', verdict: 'no' }]);
+    expect(cleanAnswer('x', quiet, null, files)).toMatchObject({ id: 'К1', verdict: 'no' });
+    expect(cleanAnswer('x', quiet, null, [...files, 'src/a.test.ts'])).toMatchObject({ id: 'К1', verdict: 'unknown' });
+    expect(cleanAnswer('x', summarize([run([], 1, { total: null, tail: 'No test files found, exiting with code 1' })]), null, files)).toMatchObject({ id: 'К1', verdict: 'no' });
+  });
+  it('К1: падение всегда, через раз и ошибка типов — «нет», и названо всё сразу', () => {
+    const say = (runs: TestRun[], ok: boolean | null = true) => cleanAnswer('x', summarize(runs), { ok, command: 'tsc', output: '' }, []);
+    expect(say([run([], 0), run([], 0), run([], 0)])).toMatchObject({ verdict: 'yes' });
+    expect(say([run(['а'], 1), run(['а'], 1), run(['а'], 1)])).toMatchObject({ verdict: 'no', why: 'Всегда падают тесты: а' });
+    expect(say([run(['б'], 1), run([], 0), run([], 0)])).toMatchObject({ verdict: 'no', why: 'Падают через раз: б' });
+    expect(say([run([], 0), run([], 0), run([], 0)], false)).toMatchObject({ verdict: 'no', why: 'Проверка типов находит ошибки' });
+    expect(say([run(['б'], 1), run([], 0), run([], 0)], false).why).toBe('Падают через раз: б. Проверка типов находит ошибки');
+  });
+  it('tsconfig без установленного компилятора — не проверка типов: судим по тестам', async () => {
+    const files = { 'package.json': '{"scripts":{"test":"vitest run"}}', 'tsconfig.json': '{}', 'src/a.ts': 'export const a = 1;\n' };
+    const d = repo(files);
+    const list = Object.keys(files);
+    const setup = await guessTests(d, list);
+    const a: Arena = { dir: d, env: await programs.env(), command: 'echo ok', setup };
+    expect(cleanAnswer('x', summarize([run([]), run([]), run([])]), await types(a, list), list)).toMatchObject({ verdict: 'yes' });
   });
   it('спор не опускает итог боя', () => {
     const at = (n: number, outcome: 'blocked' | 'missed' | 'disputed') => Array.from({ length: n }, (_, i) => ({ id: `${outcome}${i}`, title: 't', file: 'a.ts', before: '1', after: '2', outcome, by: null }));

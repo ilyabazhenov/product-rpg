@@ -1,9 +1,8 @@
 import { expect, it } from 'vitest';
 import { createPrograms } from '../../src/platform/programs.ts';
-import { Battle, coverage, runTests, summarize, type Arena } from '../../src/trial/battle.ts';
+import { Battle, runTests, summarize, type Arena } from '../../src/trial/battle.ts';
 import { guessTests } from '../../src/trial/setup.ts';
-import { join } from 'node:path';
-import { g, repo, tmp } from '../helpers.ts';
+import { g, repo } from '../helpers.ts';
 
 it('бой на настоящем swift test', async () => {
   const files = {
@@ -23,7 +22,5 @@ it('бой на настоящем swift test', async () => {
   expect(await b.attack(idea('a + b', 'a - b'))).toMatchObject({ outcome: 'blocked' });
   expect(await b.attack(idea('a * 2', 'a * 3'))).toMatchObject({ outcome: 'missed' });
   expect(await b.attack(idea('a * 2', 'a * nope'))).toMatchObject({ outcome: 'invalid' });
-  const c = await coverage(a, 1000, join(tmp(), 'cov'));
-  expect(c?.share).toBeGreaterThan(90);
   expect(g(d, 'status', '--porcelain')).toBe('');
 }, 400_000);

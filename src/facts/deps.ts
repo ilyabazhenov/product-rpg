@@ -1,13 +1,12 @@
 import { join } from 'node:path';
 import { readText } from '../platform/files.ts';
 import { isName, isVersion, tidy } from './locks/types.ts';
-import { isAside, packagesAt, type Pack, type Packages } from './packages.ts';
-import { committed, looked, measured, type Fact, type FactInput } from './types.ts';
+import { isAside, type Packages } from './packages.ts';
+import { looked, measured, type Fact, type FactInput } from './types.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const major = (v: string): number => { const m = /(\d+)(?:\.(\d+))?/.exec(v); return m ? (m[1] === '0' ? Number(m[2] ?? 0) / 1000 : Number(m[1])) : NaN; };
 const YEAR = 365.25 * 86_400_000;
-const DAY = 86_400_000;
 
 interface Dep { name: string; version: string; ships: boolean; from: string; swift?: string }
 export interface Deps { npm: Dep[]; swift: Dep[]; all: { name: string; version: string; ships: boolean | null }[]; manifests: string[]; locks: string[]; unlocked: string[]; /** Из них те, где есть что-то для пользователя: чего именно, без блокировки не узнать. */ loose: string[]; /** Здесь есть библиотеки Swift, которые сверить не с чем. */ blind: string[]; /** Версии из блокировки прочитать не вышло. */ unread: string[] }
@@ -241,54 +240,3 @@ function quiet(x: FactInput, d: Deps, fresh: Fresh[] | null): Fact {
     ? { verdict: 'yes', why: `У каждой прямой библиотеки выпуск был за последние два года: сверено ${fresh.length}`, evidence: [measured('даты выпусков', fresh.slice(0, 12).map(line).join('\n'))] }
     : { verdict: 'no', why: `Больше двух лет без выпусков: ${old.map((f) => f.dep.name).slice(0, 5).join(', ')}`, evidence: [measured('даты выпусков', old.map(line).join('\n'))] };
 }
-
-/** Библиотека, у которой за 90 дней сменилась версия; null — такой нет, undefined — сравнить не с чем. */
-async function changed(x: FactInput, now: readonly Pack[]): Promise<string | null | undefined> {
-  const was = (await x.git.text(x.repo!.dir, ['log', '-1', '--before=90.days', '--format=%H', x.repo!.ref]))?.trim();
-  if (!was) return undefined;
-  const versions = (l: readonly Pack[]): Map<string, Set<string>> => { const m = new Map<string, Set<string>>(); for (const p of l) m.set(`${p.ecosystem} ${p.name}`, (m.get(`${p.ecosystem} ${p.name}`) ?? new Set()).add(p.version)); return m; };
-  const old = versions(await packagesAt(x, was));
-  if (old.size === 0) return undefined;
-  for (const [key, set] of versions(now)) {
-    const before = old.get(key);
-    if (before && ![...set].every((v) => before.has(v))) return `${key.split(' ')[1]!}: ${[...before].join(', ')} → ${[...set].join(', ')}`;
-  }
-  return null;
-}
-
-const ver = (s: string): string => /^[~^]?\d[\w.+-]{0,60}/.exec(s)?.[0] ?? '?';
-
-/** Обновлялись ли существующие библиотеки за 90 дней: одна и та же библиотека сменила версию. */
-export async function updated(x: FactInput, d: Deps, more: Packages): Promise<Fact> {
-  if (!hasAny(d) && !more.any) return none();
-  if (!x.repo) return { verdict: 'unknown', why: 'У проекта нет истории git', evidence: [] };
-  const files = [...new Set([...d.npm.map((n) => n.from), ...d.swift.map((s) => s.from), ...d.unlocked])];
-  const t = files.length === 0 ? '' : await x.git.text(x.repo.dir, ['log', '--since=90.days', '--no-ext-diff', '--no-textconv', '-p', '-U0', '--format=%x00%H %cs', x.repo.ref, '--', ...files]);
-  if (t === null) return { verdict: 'unknown', why: 'Не удалось прочитать историю', evidence: [] };
-  for (const c of t.split('\0').filter(Boolean)) {
-    const was = new Map<string, string>();
-    const now = new Map<string, string>();
-    let swift = { minus: '', plus: '' };
-    for (const l of c.split('\n')) {
-      const m = /^([+-])\s*"(@?[\w./-]+)"\s*:\s*"([~^]?\d[^"]*)"/.exec(l);
-      if (m && m[2] !== 'version') (m[1] === '-' ? was : now).set(m[2]!, m[3]!);
-      const s = /^([+-])\s*"version"\s*:\s*"(\d[^"]*)"/.exec(l);
-      if (s) swift = s[1] === '-' ? { ...swift, minus: s[2]! } : { ...swift, plus: s[2]! };
-    }
-    const hit = [...now].find(([n, v]) => was.has(n) && was.get(n) !== v);
-    const pin = d.swift.length > 0 && swift.minus && swift.plus && swift.minus !== swift.plus && /Package\.resolved/.test(c);
-    if (!hit && !pin) continue;
-    const [hash = '', date = ''] = c.split('\n')[0]!.split(' ');
-    return { verdict: 'yes', why: hit ? `${date.split('-').reverse().join('.')} обновлена ${hit[0]}: ${ver(was.get(hit[0])!)} → ${ver(hit[1])}` : `${date.split('-').reverse().join('.')} обновлены версии библиотек`, evidence: [committed(hash.slice(0, 10))] };
-  }
-  const first = (await x.git.text(x.repo.dir, ['log', '--reverse', '--format=%cI', x.repo.ref]))?.split('\n')[0];
-  if (first && x.now - Date.parse(first) < 90 * DAY) return { verdict: 'na', why: 'Проекту меньше 90 дней', evidence: [measured('первый коммит', first)] };
-  if (more.any) {
-    const other = await changed(x, more.packs);
-    if (other) return { verdict: 'yes', why: `За 90 дней обновлена ${other}`, evidence: [measured('версии сейчас и 90 дней назад', other)] };
-    if (other === undefined || more.packs.length === 0 || more.gaps.length > 0) return { verdict: 'unknown', why: `Не удалось сравнить версии: ${shortList([...new Set([...more.locks, ...more.gaps.map((g) => g.from)])])}`, evidence: [] };
-    files.push(...more.locks);
-  }
-  return { verdict: 'no', why: 'За 90 дней версии библиотек не обновлялись', evidence: [measured(`git log --since=90.days -- ${files.slice(0, 4).join(' ')}`, 'обновлений нет')] };
-}
-

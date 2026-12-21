@@ -99,7 +99,7 @@ function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Tr
     <>
       <div><h2 className="pr-big">{R.result(blocked, of)}</h2><p className="pr-muted">{of < FIGHT ? R.short(of) : off === 0 ? R.exact : R.miss(trial.bet, off)}</p></div>
       <Pips attacks={trial.attacks} />
-      <p className="pr-muted">{[R.tests(String(trial.tests)), trial.coverage === null ? null : R.coverage(trial.coverage.toFixed(1).replace('.', ',')), duration(trial.ms), trial.flaky.length ? R.flaky(trial.flaky.join(', ')) : null].filter(Boolean).join('. ')}</p>
+      <p className="pr-muted">{[R.tests(String(trial.tests)), duration(trial.ms), trial.flaky.length ? R.flaky(trial.flaky.join(', ')) : null].filter(Boolean).join('. ')}</p>
       {missed.length === 0 ? <Proof mood="proven"><p>{R.clear}</p></Proof> : (
         <section><Head title={R.broke} hint={plural(missed.length, 'место', 'места', 'мест')} />
           <ul className="pr-quests">{missed.map((a) => <li key={a.id}><div><span className={`pr-mark is-${a.defended ? 'ok' : 'bad'}`}><Icon name={a.defended ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{a.title}</b><code>{a.file}</code></span>
@@ -130,7 +130,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   }, [hero.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const vendor = vendorOf(state, by.runner);
   const known = hero.readers.includes(by.runner);
-  // Покрытие и отдельные тесты запускаем только рядом с командой самого проекта.
+  // Отдельные тесты запускаем только рядом с командой самого проекта.
   const extra = guess ? [...guess.extra.always, ...(command.trim() === guess.guess ? guess.extra.own : [])] : [];
   const why = bet === null ? R.needBet : !command.trim() ? R.needCommand : !run || (guess?.install && !libs) ? R.needConsent : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
   return (

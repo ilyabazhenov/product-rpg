@@ -38,13 +38,13 @@ const moved = (stat: Stat, n: number, cause: Cause, to: Verdict = 'no'): ChangeI
 /** Продукт без модели: на «ИИ» ответила программа. */
 const noModel = Object.fromEntries(checksOf('ai').map((c) => [c.id, { id: c.id, verdict: 'na', why: 'Продукт не обращается к модели', at: day(0), checkVersion: c.version, judge: { by: 'program' }, evidence: [{ kind: 'measure', command: 'поиск библиотек, адресов и запуска моделей', output: 'прочитано: 212 файлов, найдено: 0', status: 'verified' }] } satisfies Answer]));
 const list = [
-  make('c', 'recorder', { name: 'Диктофон', answers: hunted(sample('c')), about: 'Записывает и расшифровывает голосовые заметки', trials: [{ id: 't1', at: day(1), bet: 11, command: 'npm test', attacks, tests: 1840, flaky: [], broken: [], ms: 1_900_000, oneRunMs: 61_000, coverage: 71.4, by, spares: [] }], testCommand: 'npm test',
+  make('c', 'recorder', { name: 'Диктофон', answers: hunted(sample('c')), about: 'Записывает и расшифровывает голосовые заметки', trials: [{ id: 't1', at: day(1), bet: 11, command: 'npm test', attacks, tests: 1840, flaky: [], broken: [], ms: 1_900_000, oneRunMs: 61_000, by, spares: [] }], testCommand: 'npm test',
     changes: [{ at: day(5), stat: 'stk', from: 7, to: 8, note: 'Оценка' }, { at: day(2), stat: 'rel', from: 3, to: 1, note: 'Ваш ответ', items: moved('rel', 2, 'said') }, { at: day(1), stat: 'ui', from: 0, to: 1, note: 'Задание', code: 'touched', items: [{ check: 'И8', from: 'no', to: 'yes', cause: 'code' }] },
-      { at: day(0), stat: 'sec', from: 9, to: statLevel('sec', hunted(sample('c'))).level, note: 'Оценка', code: 'same', items: [...moved('sec', 3, 'search'), { check: 'Б8', from: 'almost', to: 'unknown', cause: 'split' }, { check: 'Б10', from: 'almost', to: 'no', cause: 'strict' }] },
-      { at: day(0), stat: 'arc', from: 10, to: statLevel('arc', sample('c')).level, note: 'Новые условия', items: moved('arc', 10, 'rules', 'unknown') }] }),
-  make('a', 'planner', { name: 'Планировщик', beast: 'fox', hue: 'blue', answers: { ...sample('a'), ...more('agt', 8), ...more('prt', 3), ...more('ai', 7), ...more('use', 7) }, usage: { own: false, free: false, weeks: null, active: 23, paid: 2, started: 14, returned: 6, at: day(1).slice(0, 10), from: 'Магазин и журнал сервера', goal: '10 оплат за месяц', due: '2027-01-31', result: '' } }),
+      { at: day(0), stat: 'sec', from: 9, to: statLevel('sec', hunted(sample('c'))).level, note: 'Оценка', code: 'same', items: [...moved('sec', 3, 'search'), { check: 'Б8', from: 'almost', to: 'unknown', cause: 'split' }, { check: 'Б9', from: 'almost', to: 'no', cause: 'strict' }] },
+      { at: day(0), stat: 'arc', from: 10, to: statLevel('arc', sample('c')).level, note: 'Новые условия', items: moved('arc', 5, 'rules', 'unknown') }] }),
+  make('a', 'planner', { name: 'Планировщик', beast: 'fox', hue: 'blue', answers: { ...sample('a'), ...more('agt', 5), ...more('prt', 2), ...more('ai', 5), ...more('use', 5) }, usage: { own: false, free: false, weeks: null, active: 23, paid: 2, started: 14, returned: 6, at: day(1).slice(0, 10), from: 'Магазин и журнал сервера' } }),
   make('d', 'helper', { name: 'Помощник', beast: 'imp', hue: 'red' }),
-  make('b', 'calendar', { name: 'Календарь', beast: 'hare', hue: 'teal', assessedAt: day(45), answers: { ...sample('b'), ...more('agt', 5), ...more('prt', 6), ...noModel, ...more('use', 2) }, usage: { own: true, free: false, weeks: 4, active: null, paid: null, started: null, returned: null, at: day(1).slice(0, 10), from: '', goal: '', due: null, result: '' } }),
+  make('b', 'calendar', { name: 'Календарь', beast: 'hare', hue: 'teal', assessedAt: day(45), answers: { ...sample('b'), ...more('agt', 3), ...more('prt', 3), ...noModel, ...more('use', 1) }, usage: { own: true, free: false, weeks: 4, active: null, paid: null, started: null, returned: null, at: day(1).slice(0, 10), from: '' } }),
   hero('tickets', { name: 'Билеты', beast: 'bear', hue: 'orange', sources: [{ id: 'src-tickets', kind: 'folder', path: project(w, 'tickets', files), remote: null }], createdAt: day(1) }),
   hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
 ];
@@ -58,7 +58,7 @@ const back = (): Promise<void> => page.locator('.pr-crumbs button').last().click
 await shot('01-armory');
 await page.getByRole('button', { name: /Диктофон/ }).first().click(); await shot('02-hero');
 await page.locator('.pr-history summary').click(); await page.locator('.pr-history li').last().scrollIntoViewIfNeeded(); await shot('02a-history');
-await page.getByRole('button', { name: /^Пояс/ }).click(); await page.locator('.pr-why summary').click(); await shot('02b-why-ten'); await back();
+await page.getByRole('button', { name: /^Пояс/ }).click(); await page.locator('.pr-why summary').click(); await shot('02b-why-all'); await back();
 await page.getByRole('button', { name: /^Щит/ }).click(); await shot('03-stat');
 await page.locator('.pr-why summary').click(); await shot('03a-why'); await page.locator('.pr-why summary').click();
 await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Показать место' }).first().click(); await shot('04-evidence');

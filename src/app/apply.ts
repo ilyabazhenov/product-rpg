@@ -1,5 +1,5 @@
 import type { Hero } from '../contract/state.ts';
-import { explain, join, trim, type Change, type Compared, type Said } from '../core/cause.ts';
+import { cut, explain, join, trim, type Change, type Compared, type Said } from '../core/cause.ts';
 import { accept } from '../core/change.ts';
 import { heroLevel, type HeroLevel } from '../core/levels.ts';
 import { STATS, type Answer, type Evidence, type Flaw, type Probe } from '../core/types.ts';
@@ -44,18 +44,20 @@ function why(...a: Parameters<typeof explain>): ReturnType<typeof explain> { try
 
 /** Единственное место, где пишется история уровней: выполнить изменение ответов и записать, что сдвинулось и почему. */
 export function track(hero: Hero, o: TrackOptions, change: () => void): { before: HeroLevel; after: HeroLevel } {
-  const opts = { unreleased: hero.unreleased };
   const was = { ...hero.answers };
-  const before = heroLevel(was, opts);
+  const before = heroLevel(was);
   change();
-  const after = heroLevel(hero.answers, opts);
+  const after = heroLevel(hero.answers);
   const at = new Date().toISOString();
   for (const stat of STATS) {
-    const [from, to] = [before.stats[stat].level, after.stats[stat].level];
-    if (from === to) continue;
-    const row: Change = { at, stat, from, to, note: o.note, ...why(stat, was, hero.answers, o.seen, o.said) };
     const i = hero.changes.findLastIndex((c) => c.stat === stat);
     const prev = hero.changes[i];
+    // Проверку убрали: прежний уровень считался вместе с ней, и видел человек его.
+    const gone = o.said === 'rules' ? cut(stat, was) : [];
+    const [from, to] = [gone.length > 0 && prev ? prev.to : before.stats[stat].level, after.stats[stat].level];
+    if (from === to) continue;
+    const row: Change = { at, stat, from, to, note: o.note, ...why(stat, was, hero.answers, o.seen, o.said) };
+    if (gone.length > 0) row.items = [...(row.items ?? []), ...gone];
     const joined = o.rejoin && prev?.note === NEW_RULES && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
     if (joined !== undefined) hero.changes.splice(i, 1);
     if (joined !== null) hero.changes.push(joined ?? row);
@@ -64,10 +66,11 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
   return { before, after };
 }
 
-/** Смысл проверок сменился. true — уровень сдвинулся. */
+/** Смысл проверок или их набор сменился. true — в истории новая запись. */
 export function trackRules(hero: Hero, change: () => void): boolean {
-  const { before, after } = track(hero, { note: NEW_RULES, said: 'rules' }, change);
-  return STATS.some((s) => before.stats[s].level !== after.stats[s].level);
+  const last = hero.changes.at(-1);
+  track(hero, { note: NEW_RULES, said: 'rules' }, change);
+  return hero.changes.at(-1) !== last;
 }
 
 /** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */

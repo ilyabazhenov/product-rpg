@@ -19,7 +19,7 @@ export const FINDS: { stat: Stat; check: string; text: Record<Lang, string>; at:
   { stat: 'sec', check: 'Б1', text: { en: 'The database key is sitting in the code', ru: 'Ключ от базы лежит прямо в коде' }, at: CRACKS.sec! },
   { stat: 'arm', check: 'Н6', text: { en: 'It closed mid-save, and the data was gone', ru: 'Сбой посреди записи — данные пропали' }, at: CRACKS.arm! },
   { stat: 'prt', check: 'П5', text: { en: 'A path from your own Mac is in the code', ru: 'В коде остался путь с вашего Mac' }, at: [70, 238] },
-  { stat: 'rel', check: 'Р3', text: { en: 'The new version can’t open old data', ru: 'Новая версия не открывает старые данные' }, at: CRACKS.rel! },
+  { stat: 'ai', check: 'М3', text: { en: 'The AI obeys orders hidden in someone’s text', ru: 'Чужой текст командует моделью' }, at: [10, 137] },
 ];
 const WORDS: Record<Lang, { made: string; green: string; through: (n: number) => string }> = {
   en: { made: 'A made-up hero', green: 'Tests are green.', through: (n) => `${n} bugs walked right past the tests.` },
@@ -30,7 +30,7 @@ const INK = '#1b1c1e';
 const PAPER = '#fdfdfc';
 const GOLD = '#f0ab3c';
 const DEEP = '#dc9628';
-const CRACKED: Look = { ...SHINY, levels: { ...SHINY.levels, sec: 2, arm: 5, rel: 3, prt: 5 }, wounds: FINDS.map((f) => f.stat) };
+const CRACKED: Look = { ...SHINY, levels: { ...SHINY.levels, sec: 2, arm: 5, prt: 5, ai: 4 }, wounds: FINDS.map((f) => f.stat) };
 const OWL: Look = { beast: 'owl', hue: 'violet', levels: { sec: 7, arm: 6, tst: 8, ui: 5, sp: 3, rel: 4, arc: 8, stk: 9, agt: 6, prt: 4, ai: 5, use: 4 }, wounds: ['sec'] };
 const MARK = readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8').trim();
 const mark = (size: number): string => MARK.replace(/width="1024" height="1024"/, `width="${size}" height="${size}"`);
@@ -135,7 +135,7 @@ const cell = (kind: string, w: number, h: number): string => `<i style="flex:non
 
 function task(lang: Lang, phone: boolean): string {
   const t = COPY[lang].quest;
-  const [w, h, gap] = phone ? [15, 16, 3] : [27, 18, 5];
+  const [w, h, gap] = phone ? [19, 16, 3] : [34, 18, 5];
   const rows = COPY[lang].gear.items.map((g) => `<span style="font-size:14px;line-height:1.3">${g.name}</span><span style="display:flex;gap:${gap}px">${[...GRID[g.stat]].map((c) => cell(c, w, h)).join('')}</span>`).join('');
   const legend = ([['y', 'yes'], ['a', 'almost'], ['n', 'no'], ['u', 'unknown'], ['w', 'wound']] as const).map(([c, k]) => `<span class="s" style="display:inline-flex;gap:6px;align-items:center">${cell(c, 18, 12)}${t.legend[k]}</span>`).join('');
   const grid = `<div style="background:${PAPER};border-radius:14px;padding:${phone ? '16px' : '18px 20px'}"><div style="display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:6px ${phone ? 8 : 14}px;align-items:center">${rows}</div><div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:14px">${legend}</div></div>`;

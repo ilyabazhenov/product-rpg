@@ -5,7 +5,7 @@ import { readText } from '../platform/files.ts';
 import { measured, plural, type Fact, type FactInput } from './types.ts';
 
 /** Проверки «ИИ»: у продукта без модели на все отвечает расчёт. */
-export const MODEL_CHECKS = ['М1', 'М2', 'М3', 'М4', 'М5', 'М6', 'М7', 'М8', 'М9', 'М10'] as const;
+export const MODEL_CHECKS = ['М1', 'М3', 'М4', 'М5', 'М6', 'М7', 'М8'] as const;
 
 /** Место, где продукт обращается к модели. `sure` — библиотека, адрес, запуск или файл модели; иначе только похожее слово. */
 export interface Place { file: string; line?: number; what: string; sure: boolean }

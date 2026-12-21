@@ -54,7 +54,7 @@ export function QuestScreen({ id }: { id: string }) {
   if (!q) return <><TopBar title={Q.title} under={hero} /><main className="pr-empty"><Proof mood="unknown" quiet action={<Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button>}><h2>{Q.none}</h2></Proof></main></>;
 
   const stat = checkById(q.plan.checks[0]!)!.stat;
-  const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks, { unreleased: hero.unreleased });
+  const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks);
   const left = hero.level.stats[stat].wounds.filter((w) => !q.plan.checks.includes(w));
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const repo = hero.sources.find((s) => s.kind === 'repo');

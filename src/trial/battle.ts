@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { isCode, isTest } from '../core/files.ts';
 import type { AttackIdea } from '../core/form.ts';
-import { inside } from '../platform/files.ts';
+import { exists, inside } from '../platform/files.ts';
 import { tryRun } from '../platform/process.ts';
 import { parseTests, type Parsed } from './parse.ts';
 import type { Package, Setup } from './setup.ts';
@@ -134,55 +134,18 @@ export class Battle {
   }
 }
 
-export interface Extra { share: number | null; covered: number; lines: number; note: string | null; command: string }
-
-/** Доля строк, которые выполняют тесты. */
-export async function coverage(a: Arena, limit: number, out: string): Promise<Extra | null> {
-  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-  let covered = 0;
-  let lines = 0;
-  if (own(a)) return { share: null, covered: 0, lines: 0, note: 'Команда тестов ваша: покрытие считаем только по команде самого проекта', command: a.command };
-  if (a.setup.swift) {
-    const at = /^cd (\S+) && /.exec(a.command)?.[1];
-    const dir = at ? join(a.dir, at) : a.dir;
-    const command = 'swift test --enable-code-coverage';
-    const r = await shell(a, command, dir, Math.max(LONG, limit));
-    const where = await shell(a, 'swift test --show-codecov-path', dir, 120_000);
-    const file = where.tail.split('\n').reverse().find((l) => l.trim().endsWith('.json'))?.trim();
-    const j = file ? JSON.parse(await readFile(file, 'utf8').catch(() => 'null')) as unknown : null;
-    const data = isObj(j) && Array.isArray(j.data) ? j.data[0] as unknown : null;
-    for (const f of isObj(data) && Array.isArray(data.files) ? data.files as unknown[] : []) {
-      if (!isObj(f) || typeof f.filename !== 'string' || /\/(\.build|Tests?|[\w.-]*Tests)\//.test(f.filename) || !isObj(f.summary) || !isObj(f.summary.lines)) continue;
-      covered += Number(f.summary.lines.covered); lines += Number(f.summary.lines.count);
-    }
-    return { share: lines ? (100 * covered) / lines : null, covered, lines, note: lines ? null : `Покрытие не посчиталось${r.code === 0 ? '' : ': тесты с ним не прошли'}`, command };
-  }
-  const ready = a.setup.packages.filter((p) => /\bvitest(\.mjs)?\s+run\s*$/.test(p.script));
-  if (ready.length === 0 || ready.length < a.setup.packages.length) return null;
-  for (const [i, p] of ready.entries()) {
-    const dir = join(a.dir, p.dir);
-    const to = `${out}-${i}`;
-    const src = (await inside(dir, 'src')) !== null;
-    const command = `${p.script} --coverage.enabled --coverage.provider=v8 ${quote(`--coverage.include=${src ? 'src/' : ''}**/*.{ts,tsx,js,jsx,mjs}`)} --coverage.reporter=json-summary --coverage.reportOnFailure --coverage.reportsDirectory=${quote(to)}`;
-    const r = await shell(a, command, dir, Math.max(LONG, limit));
-    const j = JSON.parse(await readFile(join(to, 'coverage-summary.json'), 'utf8').catch(() => 'null')) as unknown;
-    const l = isObj(j) && isObj(j.total) && isObj(j.total.lines) ? j.total.lines : null;
-    if (!l) return { share: null, covered: 0, lines: 0, command: 'vitest run --coverage', note: /coverage-v8|MISSING DEPENDENCY/i.test(r.tail) ? 'В проекте не установлено средство замера покрытия: @vitest/coverage-v8' : 'Покрытие не посчиталось' };
-    covered += Number(l.covered); lines += Number(l.total);
-  }
-  return { share: lines ? (100 * covered) / lines : null, covered, lines, note: null, command: 'vitest run --coverage' };
-}
-
 export interface Typed { /** null — проверить не вышло. */ ok: boolean | null; command: string; output: string }
 /** Проверка типов: команда проекта или компилятор. null — языка с проверкой типов в проекте нет. */
 export async function types(a: Arena, files: readonly string[]): Promise<Typed | null> {
   if (a.setup.swift) return { ok: true, command: a.command, output: 'Сборка Swift прошла: типы проверяет компилятор' };
   const packs = a.setup.packages.length ? a.setup.packages : [];
-  const todo = packs.flatMap((p) => {
-    const at = p.dir ? `${p.dir}/` : '';
-    if (p.types) return [{ dir: p.dir, command: `npm run ${p.types}` }];
-    return files.includes(`${at}tsconfig.json`) ? [{ dir: p.dir, command: 'npx --no-install tsc --noEmit' }] : [];
-  });
+  const todo: { dir: string; command: string }[] = [];
+  for (const p of packs) {
+    // tsconfig без компилятора бывает для редактора: проверкой типов проект не пользуется.
+    const own = async (): Promise<boolean> => files.includes(p.dir ? `${p.dir}/tsconfig.json` : 'tsconfig.json') && (await Promise.all([p.dir, ''].map((d) => exists(join(a.dir, d, 'node_modules/.bin/tsc'))))).some(Boolean);
+    if (p.types) todo.push({ dir: p.dir, command: `npm run ${p.types}` });
+    else if (await own()) todo.push({ dir: p.dir, command: 'npx --no-install tsc --noEmit' });
+  }
   if (todo.length === 0) {
     const built = /\bgo test\b/.test(a.command) ? 'Go' : /\bcargo test\b/.test(a.command) ? 'Rust' : null;
     if (built) return { ok: true, command: a.command, output: `Сборка ${built} прошла: типы проверяет компилятор` };

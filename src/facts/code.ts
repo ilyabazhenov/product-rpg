@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { readText } from '../platform/files.ts';
-import { isCode, isOwnCode, isTest, partOf } from '../core/files.ts';
-import { committed, looked, measured, plural, type Fact, type FactInput } from './types.ts';
+import { isCode, isOwnCode, isTest } from '../core/files.ts';
+import { committed, measured, plural, type Fact, type FactInput } from './types.ts';
 
 export interface Code { files: Map<string, string[]>; lines: number }
 
@@ -33,52 +33,6 @@ export function giants(code: Code): Fact | null {
   return {
     verdict: 'no', why: `${plural(big.length, 'файл', 'файла', 'файлов')} кода длиннее ${GIANT} строк, самый большой — ${big[0]![1].length}`,
     evidence: [measured('строк в файлах кода', big.slice(0, 8).map(([f, l]) => `${l.length} ${f}`).join('\n'))],
-  };
-}
-
-const WINDOW = 10;
-/** Доля повторов: строки, входящие в одинаковые куски от 10 строк подряд. */
-export function copies(code: Code): Fact | null {
-  if (code.lines < 200) return null;
-  const seen = new Map<string, { f: string; at: number[] }[]>();
-  for (const [f, l] of code.files) {
-    const kept = l.map((t, i) => [i, t.replace(/\s+/g, ' ').trim()] as const).filter(([, t]) => t.length > 3 && !/^(\/\/|\*|\/\*|#(?!include)|import |@)/.test(t));
-    for (let i = 0; i + WINDOW <= kept.length; i += 1) {
-      const part = kept.slice(i, i + WINDOW);
-      const key = part.map(([, t]) => t).join('\n');
-      const at = { f, at: part.map(([n]) => n) };
-      const was = seen.get(key);
-      if (was) was.push(at); else seen.set(key, [at]);
-    }
-  }
-  const twice = new Set<string>();
-  const by = new Map<string, number>();
-  for (const v of seen.values()) if (v.length > 1) for (const { f, at } of v) for (const n of at) {
-    const k = `${f}:${n}`;
-    if (!twice.has(k)) { twice.add(k); by.set(f, (by.get(f) ?? 0) + 1); }
-  }
-  const share = (100 * twice.size) / code.lines;
-  const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([f, n]) => `${n} ${f}`).join('\n');
-  return {
-    verdict: share < 3 ? 'yes' : 'no', why: `Повторов от ${WINDOW} строк подряд — ${share.toFixed(1).replace('.', ',')}% кода, предел 3%`,
-    evidence: [measured('поиск одинаковых кусков кода', `${twice.size} из ${code.lines} строк${top ? `\n${top}` : ''}`)],
-  };
-}
-
-export async function spread(x: FactInput): Promise<Fact | null> {
-  const own = x.files.filter(isOwnCode);
-  const parts = new Set(own.map(partOf));
-  if (own.length === 0) return null;
-  if (parts.size < 2) return { verdict: 'na', why: 'В программе одна часть', evidence: [looked('папки с кодом')] };
-  if (!x.repo) return { verdict: 'unknown', why: 'У проекта нет истории git', evidence: [] };
-  const t = await x.git.text(x.repo.dir, ['log', '--no-merges', '-50', '--name-only', '--format=%x00%h', x.repo.ref]);
-  if (t === null) return { verdict: 'unknown', why: 'Не удалось прочитать историю', evidence: [] };
-  const n = t.split('\0').filter((c) => c.trim()).map((c) => new Set(c.split('\n').slice(1).filter(isOwnCode).map(partOf)).size).filter((k) => k > 0).sort((a, b) => a - b);
-  if (n.length < 10) return { verdict: 'unknown', why: 'Слишком мало коммитов с кодом, чтобы судить', evidence: [] };
-  const m = n.length % 2 ? n[(n.length - 1) / 2]! : (n[n.length / 2 - 1]! + n[n.length / 2]!) / 2;
-  return {
-    verdict: m <= 3 ? 'yes' : 'no', why: `Обычный коммит трогает ${plural(Math.round(m), 'часть', 'части', 'частей')}, предел 3`,
-    evidence: [measured('git log -50 --name-only', `медиана ${m} по ${n.length} коммитам, частей в программе ${parts.size}`)],
   };
 }
 

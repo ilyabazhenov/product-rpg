@@ -190,7 +190,7 @@ describe('ничего не теряется', () => {
     const w = world('halt');
     const dir = project(w, 'demo', { ...APP, 'package.json': '{"type":"module","name":"demo","scripts":{"test":"sleep 30"}}' });
     const attacks = [{ id: 't0-1', title: 'Старый удар', file: 'src/sum.ts', before: 'a', after: 'b', outcome: 'blocked' as const, by: 'тест' }];
-    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: new Date().toISOString(), readers: ['claude'], trials: [{ id: 't0', at: new Date().toISOString(), bet: 5, command: 'npm test', attacks, tests: 2, flaky: [], broken: [], ms: 1, oneRunMs: 1, coverage: null, by: null, spares: [] }] })]);
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: new Date().toISOString(), readers: ['claude'], trials: [{ id: 't0', at: new Date().toISOString(), bet: 5, command: 'npm test', attacks, tests: 2, flaky: [], broken: [], ms: 1, oneRunMs: 1, by: null, spares: [] }] })]);
     const r = await start(w);
     await text(r, 'Демо').click();
     await button(r, 'Испытания').click();
@@ -283,7 +283,7 @@ describe('окно', () => {
     await text(r, 'Демо').click();
     await button(r, /^Меч/).click();
     const level = r.page.locator('.pr-stat-title strong');
-    expect(await level.innerText()).toBe('6');
+    expect(await level.innerText()).toBe('5');
     await button(r, 'Заполнить').focus();
     await keys.press('Enter');
     // Фокус уже в форме: дальше только клавиши.

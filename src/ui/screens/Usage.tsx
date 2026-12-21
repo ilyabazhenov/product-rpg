@@ -13,7 +13,7 @@ type Num = 'weeks' | 'active' | 'paid' | 'started' | 'returned';
 type Form = { [K in keyof Data]: Data[K] extends boolean ? boolean : string };
 const NUMS: readonly Num[] = ['weeks', 'active', 'paid', 'started', 'returned'];
 
-const toForm = (u: Data): Form => ({ ...u, ...(Object.fromEntries(NUMS.map((k) => [k, u[k] === null ? '' : String(u[k])])) as Record<Num, string>), at: u.at ?? isoDay(Date.now()), due: u.due ?? '' });
+const toForm = (u: Data): Form => ({ ...u, ...(Object.fromEntries(NUMS.map((k) => [k, u[k] === null ? '' : String(u[k])])) as Record<Num, string>), at: u.at ?? isoDay(Date.now()) });
 /** Пусто — «не знаю». Не число — NaN: о нём скажет проверка формы. */
 const num = (s: string): number | null => (s.trim() === '' ? null : /^\d+$/.test(s.replace(/\s/g, '')) ? Number(s.replace(/\s/g, '')) : NaN);
 /** Спрятанные поля не сохраняем: они отвечали бы за человека, который их не видит. */
@@ -21,13 +21,13 @@ function toData(f: Form): Data {
   const them = (s: string): number | null => (f.own ? null : num(s));
   const n = { weeks: f.own ? num(f.weeks) : null, active: them(f.active), paid: f.free ? null : them(f.paid), started: them(f.started), returned: them(f.returned) };
   const any = Object.values(n).some((x) => x !== null);
-  return { own: f.own, free: !f.own && f.free, ...n, at: any && f.at ? f.at : null, from: any ? f.from.trim() : '', goal: f.goal.trim(), due: f.due || null, result: f.result.trim() };
+  return { own: f.own, free: !f.own && f.free, ...n, at: any && f.at ? f.at : null, from: any ? f.from.trim() : '' };
 }
 
 function line(u: Data): string {
   const n = [
     u.own ? U.own : null, u.weeks === null ? null : U.weeksOf(u.weeks), u.active === null ? null : U.people(plural(u.active, 'человек', 'человека', 'человек')), u.paid === null ? null : U.payments(plural(u.paid, 'оплата', 'оплаты', 'оплат')),
-    u.free ? U.free : null, u.goal ? `${U.goal.toLowerCase()} — ${u.goal}` : null,
+    u.free ? U.free : null,
   ].filter((x): x is string => x !== null);
   const text = n.length > 0 ? n.join(', ') : U.little;
   return `${text[0]!.toUpperCase()}${text.slice(1)}. ${u.at ? U.saidAt(calendar(u.at)) : U.said}`;
@@ -61,9 +61,9 @@ function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
   const set = (p: Partial<Form>): void => setF((x) => ({ ...x, ...p }));
   const data = toData(f);
   const errors = usageErrors(data, Date.now());
-  const input = (k: Num | 'at' | 'due' | 'from' | 'goal' | 'result', label: string, hint?: string) => (
+  const input = (k: Num | 'at' | 'from', label: string, hint?: string) => (
     <Field label={label} {...(hint ? { hint } : {})} {...(tried && errors[k] ? { error: errors[k] } : {})}>
-      {({ id, describedBy, invalid }) => <TextInput id={id} aria-describedby={describedBy} invalid={invalid} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} {...(k === 'at' || k === 'due' ? { type: 'date' } : k === 'from' || k === 'goal' || k === 'result' ? { maxLength: USAGE_TEXT } : { inputMode: 'numeric' as const, maxLength: 13 })} />}
+      {({ id, describedBy, invalid }) => <TextInput id={id} aria-describedby={describedBy} invalid={invalid} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} {...(k === 'at' ? { type: 'date' } : k === 'from' ? { maxLength: USAGE_TEXT } : { inputMode: 'numeric' as const, maxLength: 13 })} />}
     </Field>
   );
   const save = async (): Promise<void> => {
@@ -71,7 +71,6 @@ function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
     if (Object.keys(errors).length > 0) { requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()); return; }
     if (await ask('saveUsage', hero.id, data)) onDone();
   };
-  const late = f.result !== '' || (f.due !== '' && f.due < isoDay(Date.now()));
   return (
     <form ref={form} noValidate onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
       <h3>{U.title}</h3>
@@ -85,8 +84,6 @@ function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
         </>
       )}
       <div className="pr-known-grid">{input('at', U.at)}{input('from', U.from, U.fromHint)}</div>
-      <div className="pr-known-grid">{input('goal', U.goal, U.goalHint)}{input('due', U.due)}</div>
-      {late && input('result', U.result)}
       <div className="pr-row"><Button size="sm" variant="primary" type="submit">{T.save}</Button><Button size="sm" variant="ghost" onClick={onDone}>{T.cancel}</Button></div>
     </form>
   );
