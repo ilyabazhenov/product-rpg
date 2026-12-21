@@ -32,6 +32,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       className={cls}
       aria-label={iconOnly ? label : rest['aria-label']}
+      aria-description={iconOnly ? undefined : tooltip}
       data-tip={tooltip}
       data-tip-align={tooltip ? tipAlign : undefined}
       data-tip-side={tooltip ? tipSide : undefined}

@@ -14,6 +14,7 @@ import { Figure, lookOf } from '../parts/Figure.tsx';
 import { Acts, Back } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
+import { Next } from './HeroCard.tsx';
 
 const Q = T.quest;
 /** Крупный план вещи на герое. */
@@ -29,7 +30,7 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
 }
 
 function Works({ works, value, onPick }: { works: Work[]; value: string | null; onPick: (p: string) => void }) {
-  if (works.length === 0) return <p className="pr-muted">{Q.noWork}</p>;
+  if (works.length === 0) return <div className="pr-muted"><p>{Q.sentText}</p><p>{Q.noWork}</p></div>;
   return (
     <div className="pr-runners" role="radiogroup" aria-label={Q.where}>
       {works.map((w) => <label key={w.path} className={`pr-runner ${w.path === value ? 'is-on' : ''}`}><input type="radio" name="work" checked={w.path === value} onChange={() => onPick(w.path)} /><span className="pr-runner-main"><b>{w.label}</b><small>{w.path}</small></span><span className="pr-runner-state">{w.committed ? Q.committed : Q.dirty}</span></label>)}
@@ -58,6 +59,9 @@ export function QuestScreen({ id }: { id: string }) {
   const stat = checkById(q.plan.checks[0]!)!.stat;
   const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks);
   const left = hero.level.stats[stat].wounds.filter((w) => !q.plan.checks.includes(w));
+  // Что дало задание: шаг пути, записанный этой проверкой.
+  const step = q.state === 'done' ? hero.path.findLast((s) => s.title === q.plan.title && s.at >= (q.openedAt ?? '')) : undefined;
+  const got = [step && step.from !== null && step.to !== null && step.from !== step.to ? Q.level(step.from, step.to) : '', q.plan.wound && !hero.level.stats[stat].wounds.some((c) => q.plan.checks.includes(c)) ? Q.healed : ''].filter(Boolean).join(' ');
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const repo = hero.sources.find((s) => s.kind === 'repo');
   const place = hero.works.find((w) => w.path === work)?.path ?? hero.works[0]?.path ?? null;
@@ -84,35 +88,38 @@ export function QuestScreen({ id }: { id: string }) {
 
   return (
     <main className="pr-form">
-      {q.state !== 'checking' && q.state !== 'done' && <Acts><Button variant="ghost" size="sm" onClick={() => void ask('dropQuest', id).then((r) => { if (r) { toast({ text: Q.dropped, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id).then((x) => { if (x) go({ at: 'quest', id }); }) } }); go(back(here)); } })}>{Q.drop}</Button></Acts>}
+      {q.state !== 'checking' && q.state !== 'done' && <Acts><Button variant="ghost" size="sm" tip={Q.dropTip} tipAlign="end" onClick={() => void ask('dropQuest', id).then((r) => { if (r) { toast({ text: Q.dropped, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id).then((x) => { if (x) go({ at: 'quest', id }); }) } }); go(back(here)); } })}>{Q.drop}</Button></Acts>}
       <Back />
       {job ? (
         <Proof mood="checking" action={<Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>}>
           <h3>{T.run[job.kind]}</h3><p role="status">{job.trial ? T.trial.phases[job.trial.phase] : job.stats.find((s) => s.state === 'running')?.step}</p><p className="tnum">{T.run.passed} {duration(now - Date.parse(job.startedAt))}</p><p className="pr-muted">{T.run.leave}</p>
         </Proof>
       ) : q.state === 'done' ? (
-        <Proof mood="proven" action={<><Button variant="primary" onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button><Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button></>}>
-          <h3>{Q.done}: {q.plan.title}</h3><p>{q.reason ?? (q.attackId ? T.hero.defended : Q.doneText)}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
+        <Proof mood="proven" action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
+          <h3>{q.plan.title}</h3><p>{q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
         </Proof>
       ) : q.state === 'failed' ? (
         <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3><p>{q.reason}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
       ) : q.reason ? <div className="pr-notice is-bad"><Icon name="alert" /><p>{q.reason}</p></div> : null}
 
       <section>
-        <Head title={q.plan.title} hint={q.plan.wound ? T.hero.wound : undefined} />
+        {q.state !== 'done' && <Head title={q.plan.title} hint={q.plan.wound ? T.hero.wound : undefined} />}
         <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => { const a = hero.answers[c]; const ok = a?.verdict === 'yes'; /* Закрыто с оговоркой: не проверено — не то же, что опасно. */ const open = q.state === 'done' && a?.verdict === 'unknown'; return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em>{T.stat.uncommitted}</em></span>}</span></li>; })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}
       </section>
 
+      {q.state === 'done' && !job && <Next hero={hero} />}
+
       {sent && !job && (
         <section>
           <Head title={hero.works.length ? Q.seen : Q.sent} hint={by && !other ? `${Q.who} ${modelName(by, state.runners)}` : undefined} />
-          {hero.works.length === 0 && <p className="pr-muted">{Q.sentText}</p>}
-          <Works works={hero.works} value={place} onPick={setWork} />
-          {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
-          {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
-          <div className="pr-row"><Button variant={hero.works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{hero.works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
+          <div className="pr-stack">
+            <Works works={hero.works} value={place} onPick={setWork} />
+            {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
+            {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
+            <div className="pr-row"><Button variant={hero.works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{hero.works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
+          </div>
         </section>
       )}
 

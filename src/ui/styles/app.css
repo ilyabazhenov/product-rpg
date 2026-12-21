@@ -46,7 +46,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pr-fatal { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 480px; overflow-wrap: anywhere; }
 .pr-foot small { flex: 1 1 200px; min-width: 0; }
-.pr-sub { display: flex; flex-direction: column; gap: 16px; margin: 12px 0; }
+.pr-sub { display: flex; flex-direction: column; gap: 16px; margin: 12px 0; } .pr-stack > .pr-sub { margin: 0; }
 
 /* Отряд. Верх пустой: там кнопки окна, за него же окно двигают. */
 .pr-rail { position: relative; z-index: 5; display: flex; flex-direction: column; align-items: center; flex: none; width: 84px; padding-bottom: 8px; background: var(--bg-0); border-right: 1px solid var(--border); }

@@ -12,11 +12,12 @@ import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
 import { checksOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
-import { BEASTS, HUES, STATS, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
+import { BEASTS, HUES, STATS, type Answer, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
 import { linesOf, weakFirst } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { dotsOf, dotText, draw, growthText } from '../src/ui/path.ts';
+import { aligned, parts } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
 
@@ -31,6 +32,31 @@ describe('адреса окна', () => {
   it('запросы принимаем только от своей страницы', () => {
     expect(isOwnPage('app://productrpg/index.html')).toBe(true);
     for (const u of ['https://productrpg/index.html', 'app://productrpg.evil/index.html', 'app://productrpg/other.html', '']) expect(isOwnPage(u)).toBe(false);
+  });
+});
+
+describe('доказательства', () => {
+  const flaw = { what: 'Запись удаляется без вопроса.', harm: true, file: 'a.ts', line: 3, quote: 'remove(x)' };
+  const said = { kind: 'quote' as const, file: 'b.ts', line: 1, quote: 'undo()', status: 'verified' as const };
+  const answer: Answer = {
+    id: 'И8', verdict: 'no', why: 'Нашлось исключение: Запись удаляется без вопроса.', at: '2026-12-20T10:00:00Z', checkVersion: 1, judge: { by: 'program' },
+    evidence: [{ kind: 'quote', file: 'a.ts', line: 3, quote: 'remove(x)', status: 'verified', note: flaw.what }, said], probe: { outcome: 'found', was: 'yes', places: [], flaws: [flaw] },
+  };
+  it('исключения отделены от остального', () => {
+    expect(parts(answer)).toEqual({ flaws: [answer.evidence[0]], rest: [said], listed: true });
+    // Своё объяснение ответа не прячем.
+    expect(parts({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);
+    // Не у каждого исключения есть место на экране: перечень остаётся.
+    expect(parts({ ...answer, probe: { ...answer.probe!, flaws: [flaw, { ...flaw, file: 'c.ts' }] } }).listed).toBe(false);
+    const { probe: _, ...plain } = answer;
+    expect(parts(plain)).toEqual({ flaws: [], rest: answer.evidence, listed: false });
+  });
+  it('отступы цитаты выровнены, слова не меняются', () => {
+    expect(aligned('let a = B()\n        a.x = 1\n        a.y = 2')).toBe('let a = B()\na.x = 1\na.y = 2');
+    expect(aligned('if a {\n            Button()\n                .small()')).toBe('if a {\n  Button()\n      .small()');
+    expect(aligned('if a {\n        go()\n    }')).toBe('if a {\n    go()\n}');
+    expect(aligned('    if a {\n        go()\n    }')).toBe('if a {\n    go()\n}');
+    expect(aligned('  one line ')).toBe('one line');
   });
 });
 

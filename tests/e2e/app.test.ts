@@ -79,6 +79,10 @@ describe('весь круг', () => {
     const after = (await state(r)).heroes[0]!.level.stats.ui;
     expect(after.wounds).toEqual([]);
     expect(after.level!).toBeGreaterThan(before.level!);
+    // Итог говорит, что изменилось, и сразу даёт следующее задание.
+    await text(r, /^Уровень героя: \d+ → \d+\. Ранение залечено\.$/).waitFor();
+    expect(await r.page.getByText('ранение', { exact: true }).count()).toBe(0);
+    await text(r, 'Следующее задание').waitFor();
     await button(r, 'К герою').click();
     await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Характеристики' }).waitFor();
 
@@ -184,7 +188,7 @@ describe('ничего не теряется', () => {
     // Скопировать — тоже начать: иначе сделанное нечем проверить.
     await button(r, 'Скопировать задание').click();
     await expect.poll(async () => (await quest()).state).toBe('sent');
-    await button(r, 'Отказаться').click();
+    await button(r, 'Убрать задание').click();
     // Открывали из заданий — туда и вернулись.
     await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Задания' }).waitFor();
     await button(r, 'Вернуть').click();

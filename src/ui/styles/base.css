@@ -39,6 +39,8 @@ button { -webkit-tap-highlight-color: transparent; }
   z-index: 50;
   transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
+/* Имя кнопки — только её надпись: подсказку читалка экрана берёт из описания. */
+button[data-tip]::after { content: attr(data-tip) / ''; }
 [data-tip-align='end']::after { left: auto; right: 0; transform: translate(0, -2px); }
 [data-tip-align='start']::after { left: 0; transform: translate(0, -2px); }
 [data-tip-side='top']::after { top: auto; bottom: calc(100% + 6px); }

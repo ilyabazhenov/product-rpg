@@ -68,8 +68,8 @@ function Doubts({ hero }: { hero: HeroView }) {
   );
 }
 
-/** Следующее задание: закреплено внизу, список над ним листается. */
-function Next({ hero }: { hero: HeroView }) {
+/** Следующее задание. На «Характеристиках» закреплено внизу, после засчитанного стоит под итогом. */
+export function Next({ hero }: { hero: HeroView }) {
   const { go } = useApp();
   const takeQuest = useTake();
   const q = questOf(hero);
@@ -77,7 +77,7 @@ function Next({ hero }: { hero: HeroView }) {
   if (!plan) return null;
   const gain = plan.gains.find((g) => g.to > g.from);
   const open = (): void => { if (!q) void takeQuest(hero, 'takeQuest', plan.key); else go({ at: 'quest', id: hero.id }); };
-  return <div className="pr-stick"><div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(STAT_NAMES[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div></div>;
+  return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(STAT_NAMES[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div>;
 }
 
 function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) {
@@ -147,7 +147,7 @@ export function HeroCard({ id, stat, tab = 'stats' }: { id: string; stat?: Stat;
           </>
         )}
       </div>
-      {stats && !stat && hero.canAssess && hero.level.level !== null && <Next hero={hero} />}
+      {stats && !stat && hero.canAssess && hero.level.level !== null && (questOf(hero) || hero.quests.length > 0) && <div className="pr-stick"><Next hero={hero} /></div>}
     </main>
   );
 }

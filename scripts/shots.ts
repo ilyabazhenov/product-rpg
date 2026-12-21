@@ -23,8 +23,15 @@ const make = (key: 'c' | 'a' | 'd' | 'b', id: string, more: Partial<Hero>): Hero
 const hunted = (a: Record<string, Answer>): Record<string, Answer> => {
   const places = ['src/main/ipc.ts: сообщения окна', 'src/main/link.ts: ссылка из браузера', 'src/server/socket/очень-длинное-имя-файла-для-проверки-переноса-строки.ts: местный сокет', 'src/import/zip.ts: архив'];
   const flaw = { what: 'Адрес справочника не назван пользователю', harm: false, file: 'src/sum.ts', line: 1, quote: 'export const sum' };
+  const spots = [
+    { what: 'Архив: пункт «Очистить» стирает все записи сразу, без вопроса и без отмены — вместе с подписями, которые вы вводили руками.', harm: true, file: 'src/sum.ts', line: 3, quote: '<MenuItem danger onSelect={clearArchive}>' },
+    { what: 'Настройки, раздел «Папки»: крестик у папки удаляет её вместе с записями, и вернуть их можно только из резервной копии, которую программа сама не делает.', harm: true, file: 'src/sum.ts', line: 9, quote: 'folders.remove(folder.id)' },
+  ];
+  const kept = ['if (note.deleted && note.canUndo) {\n                    show(tr("undo"), {\n                        onClick: restore,', 'const ask = dialog()\n        ask.kind = "warning"'];
   return {
-    ...a, Б4: { ...a['Б4']!, probe: { outcome: 'clean', was: 'yes', places, flaws: [] } },
+    ...a, Б7: { ...a['Б7']!, verdict: 'no', why: `Нашлись исключения: ${spots.map((f) => f.what.slice(0, -1)).join('; ')}.`, probe: { outcome: 'found', was: 'yes', places, flaws: spots },
+      evidence: [...spots.map((f) => ({ kind: 'quote' as const, file: f.file, line: f.line, quote: f.quote, status: 'verified' as const, note: f.what })), ...kept.map((quote, i) => ({ kind: 'quote' as const, file: 'src/sum.ts', line: 20 + i, quote, status: 'verified' as const }))] },
+    Б4: { ...a['Б4']!, probe: { outcome: 'clean', was: 'yes', places, flaws: [] } },
     Б5: { ...a['Б5']!, verdict: 'almost', why: 'Нашлось исключение: адрес справочника не назван пользователю.', evidence: [{ kind: 'quote', file: flaw.file, line: 1, quote: flaw.quote, status: 'verified', note: flaw.what }], probe: { outcome: 'found', was: 'yes', places, flaws: [flaw] } },
     Б3: { ...a['Б3']!, probe: { outcome: 'skipped', was: 'yes', places: [], flaws: [], note: 'модель не успела просмотреть всё' } },
   };
@@ -72,10 +79,21 @@ await page.locator('.pr-answer').first().click(); await page.getByRole('button',
 await page.locator('.pr-answer').first().click();
 for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: checkById(id)!.title }).click();
 await page.locator('.pr-hunt summary').first().click(); await page.locator('.pr-hunt').first().scrollIntoViewIfNeeded(); await shot('04a-hunt');
+for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: checkById(id)!.title }).click();
+const wounded = page.locator('.pr-answers > li').filter({ hasText: checkById('Б7')!.title });
+await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
+await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Взять задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
 for (const [n, t] of [['05-quests', 'Задания'], ['06-lessons', 'Уроки'], ['07-trials', 'Испытания']] as const) { await tab(t); await shot(n); }
 await page.getByRole('button', { name: 'Последний бой' }).click(); await shot('08-trial-result');
 await page.getByRole('button', { name: 'Новое испытание' }).click(); await page.waitForTimeout(600); await shot('09-bet');
 await tab('Характеристики'); await page.getByRole('button', { name: /^Прокачать/ }).click(); await shot('10-quest');
+// Задание в работе: сперва изменений нет, потом они появились в папке.
+await page.getByRole('button', { name: 'Скопировать задание' }).click(); await page.getByText('Изменений пока не видно').waitFor(); await shot('10a-quest-sent');
+writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), 'export const x = 1;\n'); await page.getByText('Вижу изменения').waitFor({ timeout: 30_000 }); await shot('10b-quest-seen');
+await page.getByRole('button', { name: 'Убрать задание' }).hover(); await page.waitForTimeout(500); await shot('10c-quest-drop-tip');
+await page.getByRole('button', { name: 'Другой моделью' }).click(); await page.locator('.pr-sub').scrollIntoViewIfNeeded(); await shot('10d-quest-other'); await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
+await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('10e-quest-done'); plan(w, {});
 await back(); await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');
 await page.getByRole('button', { name: 'Настроить героя' }).click(); await shot('12-tune');
 await open('Календарь'); await shot('13-stale');
