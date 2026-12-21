@@ -1,0 +1,7 @@
+#!/bin/sh
+# Живёт в .git/hooks (ставит `npm run hooks`), поэтому работает в любой ветке и рабочей копии.
+# Нет node или скрипта — коммита нет: непроверенное не пропускаем.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+leaks="$(dirname "$0")/../../scripts/leaks.ts"
+[ -f "$leaks" ] || { echo "Коммит остановлен: в основной папке нет scripts/leaks.ts. Вернись там на main, а эту ветку открой через git worktree." >&2; exit 1; }
+exec node "$leaks" --message "$1"

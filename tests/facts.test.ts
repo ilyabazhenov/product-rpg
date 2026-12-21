@@ -54,7 +54,7 @@ describe('секреты, которые раньше терялись', () => {
   it('ключ одной строкой, пароль в адресе базы и файл .env', async () => {
     for (const files of [
       { 'key.json.txt': `{"private_key":"${head}\\n${body.join('\\n')}\\n${tail}\\n"}\n` },
-      { 'src/db.ts': "const u = 'postgres://app:Zk8vQ2pLr9@db.prod.company.com/main';\n" },
+      { 'src/db.ts': "const u = 'postgres://app:Zk8vQ2pLr9@db.prod.company.com/main';\n" }, // leak-ok
       { '.env': 'DB_PASSWORD=Zk8vQ2pLr9\n' },
     ] as Record<string, string>[]) {
       const f = await one(files, 'Б1');
@@ -86,7 +86,7 @@ describe('секреты, которые раньше терялись', () => {
     expect((await one({ 'a.ts': "const u = 'postgres://postgres:postgres@localhost:5432/x'; const v = `https://${user}:${pass}@host.com`;\n", '.env.example': 'DB_PASSWORD=Zk8vQ2pLr9\n', '.env': 'PORT=3000\nAPI_TOKEN=${TOKEN}\n' }, 'Б1'))?.verdict).toBe('yes');
   });
   it('в тексте закрытый ключ скрывается целиком, обычный код остаётся', () => {
-    const hidden = hideSecrets(`до\n${head}\n${body.join('\n')}\n${tail}\nпосле DB_PASSWORD="Zk8vQ2pLr9" и ${KEY}`);
+    const hidden = hideSecrets(`до\n${head}\n${body.join('\n')}\n${tail}\nпосле DB_PASSWORD="Zk8vQ2pLr9" и ${KEY}`); // leak-ok
     expect(hidden).not.toMatch(/qR7zT2mKp9Xw|Zk8vQ2pLr9|END PRIVATE/);
     expect(hidden).toContain('до\n');
     expect(hidden).toContain('после DB_PASSWORD=');
