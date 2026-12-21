@@ -44,7 +44,7 @@ const strikes: Strike[] = [
 export const play: Play = {
   hero: {
     left: 'Looks finished.', right: 'Says who?',
-    lead: 'ProductRPG is a Mac app that checks what you built with Claude Code or Codex. It runs a hundred checks, asks for proof behind every “yes”, and names the one thing to fix first.',
+    lead: 'ProductRPG is a Mac app that checks the products you build. It runs a hundred checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
     cta: 'Build your hero', ctaNote: 'Ten questions, no sign-up. Your answers stay in the browser.',
     status: 'The app isn’t out yet', download: 'Download for Mac',
     lens: 'Proof’s lens', hintMouse: 'Move the lens over the hero', hintTouch: 'Drag the lens with your finger', found: (a, b) => `Cracks found: ${a}\u00a0of\u00a0${b}`, all: 'That’s all four. None of them show from the outside.',

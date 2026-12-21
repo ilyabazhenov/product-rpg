@@ -7,7 +7,7 @@ export const en: Copy = {
   skip: 'Skip to content',
   nav: { label: 'Sections', checks: 'The 100 checks', tests: 'Testing your tests', faq: 'Questions', home: 'ProductRPG home' },
   meta: {
-    home: { title: 'ProductRPG — proof-based checks for AI-built apps', description: 'A Mac app that audits what you built with Claude Code or Codex. It runs 100 checks, asks for proof behind every “yes”, and tells you what to fix first.' },
+    home: { title: 'ProductRPG — proof-based checks for AI-built apps', description: 'A Mac app that audits the products you build, with AI or without. It runs 100 checks, asks for proof behind every “yes”, and tells you what to fix first.' },
     checks: { title: 'Production readiness checklist for vibe-coded apps: 100 checks', description: 'A 100-point checklist for AI-built apps: security, reliability, tests, speed, release and five more areas. Dangerous items are marked, and each area says what counts as proof.' },
     tests: { title: 'Do AI-written tests catch bugs? Find out in 12 strikes', description: 'Green tests can check nothing at all. How to find out with mutation testing: 12 deliberate bugs, a code example and a ready-made task for Claude Code.' },
   },
@@ -56,7 +56,7 @@ export const en: Copy = {
   },
   end: { title: 'Levels are proven, not given.', rights: 'ProductRPG', proofAlt: 'Proof, a badger with a lens', updated: 'Updated', mail: 'Write to us' },
   checks: {
-    title: 'A hundred checks before you ship', lead: 'A production readiness checklist for apps built with Claude Code, Codex and other AI agents. ProductRPG sets its levels with the same list. Take it and go through it yourself: for every “yes”, ask yourself to show the proof.',
+    title: 'A hundred checks before you ship', lead: 'A production readiness checklist for any app, especially one built with AI. ProductRPG sets its levels with the same list. Take it and go through it yourself: for every “yes”, ask yourself to show the proof.',
     rulesTitle: 'How to score', rules: ['A “yes” with proof gives one level.', '“Almost” gives half: no more than three exceptions, each one named and none dangerous.', '“I don’t know” gives nothing, and it isn’t a “no”: check first, then fix.', 'A plan, a code comment or the words “all done” are not proof.'],
     danger: 'dangerous', only: 'Show only the dangerous ones', onlyNote: (n) => `${n} items where a “no” means a user could get hurt right now`, prove: 'What counts as proof', toc: 'Ten areas',
     how: {

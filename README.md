@@ -16,9 +16,9 @@
   <a href="docs/README.ru.md">Русский</a>
 </p>
 
-ProductRPG is a Mac app that shows your app as a hero, measures it with 100 checks, and names the one thing to fix first. It is made for apps built with Claude Code, Codex and other AI agents.
+ProductRPG is a Mac app that shows each of your products as a hero, measures it with 100 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
 
-This is an early version: you [run it from source](#try-it), and the interface is in Russian only.
+This is an early version: you [run it from source](#try-it), the interface is in Russian only, and the checks are ready for apps only.
 
 ## Ten areas, ten pieces of gear
 
