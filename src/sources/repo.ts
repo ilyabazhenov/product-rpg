@@ -29,6 +29,16 @@ export async function headOf(git: Git, r: Repo): Promise<{ hash: string; at: str
 export const isGit = async (git: Git, dir: string): Promise<boolean> => (await git.text(dir, ['rev-parse', '--git-dir'])) !== null;
 export const topLevel = async (git: Git, dir: string): Promise<string | null> => (await git.text(dir, ['rev-parse', '--show-toplevel']))?.trim() || null;
 
+/** Когда строки файла попали в историю: самая поздняя из них. `commit` null — файл на диске, незакоммиченное считается нынешним. */
+export async function lineTime(git: Git, r: Repo, commit: string | null, file: string, line: number, count: number): Promise<string | null> {
+  // Пути коммита идут от корня репозитория, а источник может быть папкой внутри него.
+  const dir = commit ? (await topLevel(git, r.dir)) ?? r.dir : r.dir;
+  const t = await git.text(dir, ['blame', '--no-textconv', '--no-ignore-revs-file', '--line-porcelain', '-L', `${line},+${Math.max(1, count)}`, ...(commit ? [commit] : []), '--', file]);
+  const times = [...(t ?? '').matchAll(/^committer-time (\d+)$/gm)].map((m) => Number(m[1]));
+  const last = new Date(Math.max(...times) * 1000);
+  return Number.isNaN(last.getTime()) ? null : last.toISOString();
+}
+
 /** owner/name из адреса GitHub. */
 export function githubName(url: string): string | null {
   const m = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/|github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i.exec(url.trim());

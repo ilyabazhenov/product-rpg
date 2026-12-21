@@ -7,6 +7,8 @@ export interface EvidenceReader {
   /** Дата коммита (ISO); null — такого нет. */
   commitDate(hash: string): Promise<string | null>;
   urlAnswers(url: string): Promise<boolean>;
+  /** Когда строки попали в историю (ISO); null — узнать нельзя. */
+  writtenAt(file: string, line: number, count: number): Promise<string | null>;
 }
 
 export interface Freshness { ui?: string; code?: string }
@@ -50,6 +52,15 @@ function datedNear(date: string, file: string, lines: readonly string[], line: n
 /** Дата из имени выписки чата: её ставит программа, а не модель. Чужих папок с таким именем в снимке нет. */
 const chatDate = (file: string): string | undefined => /(?:^|\/)productrpg-facts\/chats\/(\d{4}-\d{2}-\d{2})/.exec(file)?.[1];
 
+/** Время реплики, из которой цитата: в выписке оно стоит над каждой репликой, по UTC и без секунд. */
+function chatTime(day: string, lines: readonly string[], line: number): string | null {
+  for (let i = line - 1; i >= 0; i -= 1) {
+    const m = /^(?:Пользователь|Claude), (\d{2}:\d{2}):$/.exec(lines[i]!);
+    if (m) return `${day}T${m[1]}:59Z`;
+  }
+  return null;
+}
+
 const failed = (e: Evidence, note: string): Evidence => ({ ...e, status: 'failed', note });
 
 export async function verifyEvidence(e: Evidence, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Evidence> {
@@ -76,10 +87,21 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
 
   const need = check.after ? fresh[check.after] : undefined;
   if (need && (e.kind === 'record' || e.kind === 'measure')) {
-    const date = (e.file && chatDate(e.file)) ?? out.date;
+    const chat = e.file ? chatDate(e.file) : undefined;
+    const date = chat ?? out.date;
     if (!date || Number.isNaN(Date.parse(date))) return failed(out, 'У записи нет даты');
     out = { ...out, date };
-    if (date.slice(0, 10) < need.slice(0, 10)) return failed(out, `Запись старше последней правки (${need.slice(0, 10)})`);
+    // День чата считается по UTC, день в файле — по часам автора: с тем же днём и сравниваем правку.
+    const day = chat ? new Date(need).toISOString().slice(0, 10) : need.slice(0, 10);
+    if (date.slice(0, 10) < day) return failed(out, `Запись старше последней правки (${need.slice(0, 10)})`);
+    if (date.slice(0, 10) === day && e.file && out.line) {
+      const at = chat ? chatTime(chat, (await reader.lines(e.file)) ?? [], out.line) : await reader.writtenAt(e.file, out.line, (e.quote ?? '').split('\n').filter((l) => l.trim() !== '').length);
+      if (at && Date.parse(at) < Date.parse(need)) {
+        // Правку часто проверяют до коммита, поэтому разговор раньше него ещё не устарел. А запись, попавшая в историю раньше правки, — уже да.
+        if (chat) return { ...out, status: 'claimed', note: 'Разговор был до коммита последней правки' };
+        return failed(out, `Запись старше последней правки (${need.slice(0, 16).replace('T', ' ')})`);
+      }
+    }
   }
   return out;
 }
@@ -87,7 +109,7 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
 /** Ответ исполнителя до сверки. */
 export interface RawAnswer { id: string; verdict: Verdict; why: string; exceptions: string[]; evidence: Evidence[] }
 
-export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят; такой ответ переспрашивают. */ problem?: string }
+export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят; такой ответ переспрашивают. */ problem?: string; /** Почему программа поправила ответ: дописывается к объяснению. */ note?: string }
 
 /** Можно ли принять ответ: «да» без принятого доказательства не считается. */
 export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Judged> {
@@ -100,7 +122,12 @@ export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader
     return good.length > 0 ? { verdict: 'na', evidence } : { verdict: 'na', evidence, problem: evidence[0]?.note ?? 'Не показано, что условие «не подходит» выполнено' };
   }
   if (good.length === 0) return { verdict: raw.verdict, evidence, problem: evidence[0]?.note ?? 'Нет доказательства' };
-  if (raw.verdict === 'no') return { verdict: 'no', evidence };
+  if (raw.verdict === 'no') {
+    if (!check.measured || good.some((e) => e.kind === 'record' || e.kind === 'measure')) return { verdict: 'no', evidence };
+    if (good.every((e) => e.kind === 'searched')) return { verdict: 'unknown', evidence, note: 'Замера или записи о прогоне нет, поэтому «неизвестно», а не «нет».' };
+    return { verdict: 'no', evidence, problem: 'Для «нет» нужен замер или запись с плохим итогом; не проверяли или запись устарела — «неизвестно»' };
+  }
+  if (raw.verdict === 'almost' && check.strict && raw.exceptions.length > 0) return { verdict: 'no', evidence, note: 'В этой проверке хватает одного исключения, поэтому «нет», а не «почти».' };
   const accepts = check.accepts ?? [];
   if (accepts.length > 0 && !good.some((e) => accepts.includes(e.kind))) return { verdict: raw.verdict, evidence, problem: `Для «да» нужно другое доказательство: ${check.proof}` };
   if (raw.verdict === 'almost') {

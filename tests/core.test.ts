@@ -105,7 +105,8 @@ describe('наставник', () => {
 
 describe('доказательства', () => {
   const reader: EvidenceReader = {
-    lines: async (f) => (f === 'src/a.ts' ? ['const a = 1;', '', '  function save() {', '    write(a);', '  }', 'const a = 1;'] : f.startsWith('productrpg-facts/chats/') ? ['прошёл сценарий'] : null),
+    lines: async (f) => (f === 'src/a.ts' ? ['const a = 1;', '', '  function save() {', '    write(a);', '  }', 'const a = 1;'] : f.startsWith('productrpg-facts/chats/') ? ['Claude, 09:30:', 'прошёл сценарий', '', 'Пользователь, 10:05:', 'прошёл ещё раз'] : f === 'docs/runs.md' ? ['10.12.2026', 'прогон утром', 'прогон вечером'] : null),
+    writtenAt: async (f, line) => (f === 'docs/runs.md' ? (line === 2 ? '2026-12-10T08:00:00Z' : '2026-12-10T12:00:00Z') : null),
     commitDate: async (h) => (h === 'abcdef1' ? '2026-12-01T00:00:00Z' : null),
     urlAnswers: async (u) => u === 'https://ok.example/',
   };
@@ -139,7 +140,34 @@ describe('доказательства', () => {
   it('запись старше последней правки экранов не годится, дату чата ставит программа', async () => {
     const e = (f: string, date?: string) => [{ kind: 'record' as const, file: f, quote: 'прошёл сценарий', status: 'claimed' as const, ...(date ? { date } : {}) }];
     expect((await ask('yes', e('productrpg-facts/chats/2026-12-09-a.md', '2026-12-20'), checkById('И1')!)).problem).toContain('старше');
-    expect((await ask('yes', e('productrpg-facts/chats/2026-12-10-a.md'), checkById('И1')!)).problem).toBeUndefined();
+    expect((await ask('yes', e('productrpg-facts/chats/2026-12-11-a.md'), checkById('И1')!)).problem).toBeUndefined();
+  });
+  it('в день правки запись из более раннего коммита устарела, а разговор до коммита принимается с пометкой', async () => {
+    const e = (file: string, quote: string) => [{ kind: 'record' as const, file, quote, date: '2026-12-10', status: 'claimed' as const }];
+    const chat = 'productrpg-facts/chats/2026-12-10-a.md';
+    expect(await ask('yes', e(chat, 'прошёл сценарий'), checkById('И1')!)).toMatchObject({ verdict: 'yes', evidence: [{ status: 'claimed', note: expect.stringContaining('до коммита') as string }] });
+    expect(await ask('yes', e(chat, 'прошёл ещё раз'), checkById('И1')!)).toMatchObject({ verdict: 'yes', evidence: [{ status: 'verified' }] });
+    // Правка в час ночи по местному времени — это ещё вчера по UTC, как и в выписке.
+    const night = { ui: '2026-12-11T01:00:00+04:00' };
+    expect((await judge({ id: 'И1', verdict: 'yes', why: 'п', exceptions: [], evidence: e(chat, 'прошёл ещё раз') }, checkById('И1')!, reader, night)).problem).toBeUndefined();
+    expect((await ask('yes', e('docs/runs.md', 'прогон утром'), checkById('Н3')!)).problem).toContain('старше');
+    expect((await ask('yes', e('docs/runs.md', 'прогон вечером'), checkById('Н3')!)).verdict).toBe('yes');
+  });
+  it('не мерили — «неизвестно», плохой замер — «нет»', async () => {
+    const none = [{ kind: 'searched' as const, where: ['docs'], status: 'claimed' as const }];
+    const quote = { kind: 'quote' as const, file: 'src/a.ts', quote: 'const a = 1;', status: 'claimed' as const };
+    const c6 = checkById('С6')!;
+    expect(await ask('no', none, c6)).toMatchObject({ verdict: 'unknown', note: expect.stringContaining('Замера') as string });
+    expect((await ask('no', [...none, quote], c6)).problem).toContain('неизвестно');
+    expect(await ask('no', [{ kind: 'measure', command: 'ps', output: '900 МБ', status: 'claimed' }], c6)).toMatchObject({ verdict: 'no' });
+    // Остальным проверкам «искал и не нашёл» хватает.
+    expect((await ask('no', none)).verdict).toBe('no');
+  });
+  it('где хватает одного исключения, «почти» становится «нет»', async () => {
+    const ev = [{ kind: 'quote' as const, file: 'src/a.ts', quote: 'const a = 1;', status: 'claimed' as const }];
+    expect(await ask('almost', ev, checkById('А1')!, ['устарела одна фраза'])).toMatchObject({ verdict: 'no', note: expect.stringContaining('исключения') as string });
+    expect((await ask('almost', [{ kind: 'searched', where: ['docs'], status: 'claimed' }], checkById('Б6')!, ['не описан телефон'])).verdict).toBe('no');
+    expect((await ask('almost', ev, checkById('Н9')!, ['смена сети'])).verdict).toBe('almost');
   });
   it('«почти»: исключения названы, больше трёх — «нет»', async () => {
     const ev = [{ kind: 'quote' as const, file: 'src/a.ts', quote: 'const a = 1;', status: 'claimed' as const }];

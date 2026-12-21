@@ -18,6 +18,10 @@ export interface Check {
   accepts?: EvidenceKind[];
   /** Доказательство должно быть позже последней правки экранов или кода. */
   after?: 'ui' | 'code';
+  /** «Нет» — только по замеру или записи с плохим итогом: не мерили — «неизвестно». */
+  measured?: boolean;
+  /** Одного исключения хватает для «нет»: «почти» не бывает. */
+  strict?: boolean;
   wound?: boolean;
   transferable?: boolean;
   todo: string;

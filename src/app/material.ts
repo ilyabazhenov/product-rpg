@@ -12,7 +12,7 @@ import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 import { getJson, urlAnswers } from '../platform/net.ts';
 import type { Github } from '../sources/github.ts';
-import { headOf, isGit, snapshotCommit, snapshotFolder, workPrint, type Repo, type Snapshot } from '../sources/repo.ts';
+import { headOf, isGit, lineTime, snapshotCommit, snapshotFolder, workPrint, type Repo, type Snapshot } from '../sources/repo.ts';
 import type { PromptInput } from './prompts.ts';
 
 export interface Ground { git: Git; github: Github; dataDir: string }
@@ -24,6 +24,8 @@ export interface Part {
   repo: Repo | null;
   snap: Snapshot;
   head: string | null;
+  /** Снимок сделан с диска, а не из коммита. */
+  fromDisk: boolean;
   /** Есть незакоммиченное, и оно попало в снимок. */
   dirty: boolean;
 }
@@ -121,7 +123,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       const fromDisk = !repo.git || (work !== undefined && !work.ref);
       const snap = fromDisk ? await snapshotFolder(g.git, repo.dir, repo.git, to) : await snapshotCommit(g.git, repo, to);
       parts.push({
-        source, sub, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
+        source, sub, fromDisk, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
         dirty: fromDisk && repo.git && ((await workPrint(g.git, repo.dir)) ?? '') !== '',
       });
     }
@@ -165,6 +167,10 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
           if (t) return t;
         }
         return null;
+      },
+      async writtenAt(file, line, count) {
+        const p = parts.find((x) => x.repo && x.snap.files.some((f) => under(x.sub, f) === file));
+        return p ? lineTime(g.git, p.repo!, p.fromDisk ? null : p.head, p.sub ? file.slice(p.sub.length + 1) : file, line, count) : null;
       },
       // Адрес, которого в материале не было, не открываем: в него можно вписать чужое и так вынести наружу.
       urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u),

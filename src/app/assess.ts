@@ -84,7 +84,7 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
     if (!g) return { ...base, verdict: 'unknown', why: 'Исполнитель не дал ответа по форме', evidence: [] };
     const tail = g.raw.verdict === 'almost' && g.raw.exceptions.length ? ` Кроме: ${g.raw.exceptions.join('; ')}.` : '';
     if (g.judged.problem) return { ...base, verdict: 'unknown', why: `Доказательство не подтвердилось: ${g.judged.problem.toLowerCase()}. Исполнитель утверждал: ${g.raw.why}`, evidence: g.judged.evidence };
-    return { ...base, verdict: g.judged.verdict, why: g.raw.why + tail, evidence: g.judged.evidence };
+    return { ...base, verdict: g.judged.verdict, why: g.raw.why + tail + (g.judged.note ? ` ${g.judged.note}` : ''), evidence: g.judged.evidence };
   });
   return { answers, summary, unreleased, spent };
 }

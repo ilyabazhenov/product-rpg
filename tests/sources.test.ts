@@ -7,7 +7,7 @@ import { createPrograms } from '../src/platform/programs.ts';
 import { claudeProjects, isTemporary } from '../src/sources/claudeProjects.ts';
 import { detectType } from '../src/sources/detect.ts';
 import { createGithub, githubFailure, readArgs } from '../src/sources/github.ts';
-import { changedFiles, copyProject, dirtyFiles, githubName, headOf, isSecretFile, remoteOf, showFile, snapshotCommit, snapshotFolder, workPrint, worktrees } from '../src/sources/repo.ts';
+import { changedFiles, copyProject, dirtyFiles, githubName, headOf, isSecretFile, lineTime, remoteOf, showFile, snapshotCommit, snapshotFolder, workPrint, worktrees } from '../src/sources/repo.ts';
 import { commit, g, program, put, repo, tmp } from './helpers.ts';
 
 const git = createGit(createPrograms());
@@ -99,6 +99,37 @@ describe('снимок', () => {
     expect((await worktrees(git, d)).map((x) => x.branch)).toEqual(['main', 'fix']);
     expect(await changedFiles(git, { dir: d, git: true, ref: 'HEAD' }, a, b)).toEqual(['b.ts']);
     expect(await changedFiles(git, { dir: d, git: true, ref: 'HEAD' }, 'deadbeef', b)).toBeNull();
+  });
+});
+
+describe('время строк', () => {
+  it('берётся из коммита, где строка появилась; у незакоммиченной — нынешнее', async () => {
+    const d = repo({ 'docs/r.md': 'один\n' });
+    const day = (n: number): string => `2026-12-${n}T10:00:00Z`;
+    commit(d, { 'docs/r.md': 'раз\n' }, 'c', day(10));
+    const b = commit(d, { 'docs/r.md': 'раз\nдва\n' }, 'c', day(12));
+    commit(d, { 'docs/r.md': 'иначе\nдва\n' }, 'c', day(14));
+    const r = { dir: d, git: true, ref: 'HEAD' };
+    const at = async (...a: [string | null, string, number, number]): Promise<number> => Date.parse((await lineTime(git, r, ...a))!);
+    expect(await at(b, 'docs/r.md', 1, 1)).toBe(Date.parse(day(10)));
+    expect(await at(b, 'docs/r.md', 1, 2)).toBe(Date.parse(day(12)));
+    expect(Date.parse((await lineTime(git, { ...r, dir: join(d, 'docs') }, b, 'docs/r.md', 2, 1))!)).toBe(Date.parse(day(12)));
+    put(d, { 'docs/r.md': 'иначе\nдва\nтри\n' });
+    expect(await at(null, 'docs/r.md', 2, 1)).toBe(Date.parse(day(12)));
+    expect(await at(null, 'docs/r.md', 3, 1)).toBeGreaterThan(Date.now() - 60_000);
+    expect(await lineTime(git, r, b, 'нет.md', 1, 1)).toBeNull();
+  });
+  it('чужие программы из настроек проекта не запускаются', async () => {
+    const d = repo({ 'a.md': 'раз\n' });
+    const mark = join(tmp(), 'ran');
+    g(d, 'config', 'diff.evil.textconv', `touch ${mark}; cat`);
+    g(d, 'config', 'filter.evil.clean', `touch ${mark}; cat`);
+    g(d, 'config', 'blame.ignoreRevsFile', 'нет-такого');
+    put(d, { '.git/info/attributes': '*.md diff=evil filter=evil\n', 'a.md': 'раз\nдва\n' });
+    const r = { dir: d, git: true, ref: 'HEAD' };
+    expect(await lineTime(git, r, null, 'a.md', 2, 1)).not.toBeNull();
+    expect(await lineTime(git, r, g(d, 'rev-parse', 'HEAD'), 'a.md', 1, 1)).not.toBeNull();
+    expect(existsSync(mark)).toBe(false);
   });
 });
 

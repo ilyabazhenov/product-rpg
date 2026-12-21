@@ -9,7 +9,7 @@ const QUIET = [
   'log.showSignature=false', 'core.sshCommand=false', 'core.askPass=',
 ].flatMap((v) => ['-c', v]);
 /** Команды, которые прогоняют файлы через фильтры из настроек. */
-const FILTERED = new Set(['status', 'diff', 'checkout-index']);
+const FILTERED = new Set(['status', 'diff', 'checkout-index', 'blame']);
 
 export interface Git {
   (dir: string, args: readonly string[], opts?: RunOptions): Promise<RunResult>;
