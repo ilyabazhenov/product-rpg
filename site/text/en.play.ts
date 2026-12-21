@@ -43,7 +43,7 @@ const strikes: Strike[] = [
 
 export const play: Play = {
   hero: {
-    left: 'Looks finished.', right: 'Says who?',
+    left: 'AI says it’s done.', right: 'Let’s check.',
     lead: 'ProductRPG is a Mac app that checks the products you build. It runs a hundred checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
     cta: 'Build your hero', ctaNote: 'Ten questions, no sign-up. Your answers stay in the browser.',
     status: 'The app isn’t out yet', download: 'Download for Mac',

@@ -4,7 +4,7 @@
       <source media="(max-width: 1165px) and (prefers-reduced-motion: reduce)" srcset="docs/images/en/lens-phone.png 3x">
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/en/lens.png 2x">
       <source media="(max-width: 1165px)" srcset="docs/images/en/lens-phone.svg">
-      <img src="docs/images/en/lens.svg" alt="ProductRPG. Looks finished. Says who? A fox in armor looks flawless, but a lens moving over it finds four cracks: a database key in the code, data lost on closing, a path from the author’s Mac, and a new version that can’t open old data.">
+      <img src="docs/images/en/lens.svg" alt="ProductRPG. AI says it’s done. Let’s check. A fox in armor looks flawless, but a lens moving over it finds four cracks: a database key in the code, data lost on closing, a path from the author’s Mac, and a new version that can’t open old data.">
     </picture>
   </a>
 </p>

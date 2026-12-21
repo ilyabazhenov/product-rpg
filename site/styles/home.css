@@ -1,6 +1,6 @@
 /* Первый экран: сцена с героем и лупой. Русские слова длиннее, поэтому мельче */
 .stage { --say: clamp(40px, 6vw, 148px); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: 1fr auto auto; min-height: calc(100svh - 72px); background: var(--gold); column-gap: clamp(8px, 1.6vw, 28px); }
-:lang(ru) .stage { --say: clamp(38px, 5.3vw, 136px); }
+:lang(ru) .stage { --say: clamp(34px, 4.55vw, 136px); }
 .stage h1 { display: contents; font-size: var(--say); line-height: .92; }
 .say-l, .say-r { font-size: var(--say); font-weight: 800; letter-spacing: -.045em; line-height: .92; }
 .say-l { grid-area: 1 / 1; align-self: center; justify-self: end; text-align: right; padding-left: var(--pad); }

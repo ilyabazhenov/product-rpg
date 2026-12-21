@@ -4,7 +4,7 @@
       <source media="(max-width: 1165px) and (prefers-reduced-motion: reduce)" srcset="images/ru/lens-phone.png 3x">
       <source media="(prefers-reduced-motion: reduce)" srcset="images/ru/lens.png 2x">
       <source media="(max-width: 1165px)" srcset="images/ru/lens-phone.svg">
-      <img src="images/ru/lens.svg" alt="ProductRPG. Выглядит готовым. Кто сказал? Лиса в доспехах без изъянов, но лупа находит на ней четыре трещины: ключ от базы в коде, данные пропадают при сбое, путь с Mac автора, новая версия не открывает старые данные.">
+      <img src="images/ru/lens.svg" alt="ProductRPG. ИИ сказал «готово». Проверим? Лиса в доспехах без изъянов, но лупа находит на ней четыре трещины: ключ от базы в коде, данные пропадают при сбое, путь с Mac автора, новая версия не открывает старые данные.">
     </picture>
   </a>
 </p>

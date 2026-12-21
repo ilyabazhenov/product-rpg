@@ -36,7 +36,8 @@ const MARK = readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8').trim()
 const mark = (size: number): string => MARK.replace(/width="1024" height="1024"/, `width="${size}" height="${size}"`);
 const fig = (l: Look, id: string, css: string): string => `<svg viewBox="${VIEW}" overflow="visible" style="position:absolute;${css}">${draw(l, id)}</svg>`;
 const gearOf = (lang: Lang, stat: Stat): { gear: string; name: string } => COPY[lang].gear.items.find((g) => g.stat === stat)!;
-const headline = (lang: Lang): string[] => [...COPY[lang].hero.left.split(' '), COPY[lang].hero.right];
+/** Три строки: начало лозунга в две, конец отдельно. */
+const headline = (lang: Lang): string[] => { const { left, right } = COPY[lang].hero; const w = left.split(' '); const half = Math.ceil(w.length / 2); return [w.slice(0, half).join(' '), w.slice(half).join(' '), right]; };
 
 export const CSS = `*{box-sizing:border-box;margin:0;padding:0}html,body{background:transparent}body{font:400 17px/1.4 G;color:${INK}}
 .p{position:relative;border-radius:16px;overflow:hidden}h2{font-weight:800;letter-spacing:-.045em;line-height:.98}small,.s{font-size:14px;line-height:1.35}

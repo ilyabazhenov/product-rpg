@@ -16,7 +16,7 @@ for (const t of [ru, en]) {
 *{box-sizing:border-box;margin:0}body{width:1200px;height:630px;position:relative;overflow:hidden;font-family:G;color:#1b1c1e;background:linear-gradient(#f0ab3c 0 530px,#dc9628 530px);--figure-bg:#f0ab3c}
 h1{position:absolute;left:64px;top:150px;font-size:98px;line-height:.94;letter-spacing:-.045em;font-weight:800;width:640px}
 .k{position:absolute;right:36px;bottom:64px;width:490px}.l{position:absolute;left:64px;top:52px;display:flex;gap:14px;align-items:center;font-size:36px;font-weight:500;letter-spacing:-.02em}b{font-weight:800}</style>
-<div class="l">${mark}<span>Product<b>RPG</b></span></div><h1>${t.hero.left}<br>${t.hero.right}</h1><svg class="k" viewBox="${VIEW}" overflow="visible">${draw(TRUTH, 'og')}</svg>`);
+<div class="l">${mark}<span>Product<b>RPG</b></span></div><h1><span style="display:block;text-wrap:balance">${t.hero.left}</span>${t.hero.right}</h1><svg class="k" viewBox="${VIEW}" overflow="visible">${draw(TRUTH, 'og')}</svg>`);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `site/assets/og-${t.lang}.png` });
 }
