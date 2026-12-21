@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ловят ли тесты от ИИ ошибки: проверка за 12 ударов</title>
+<meta name="description" content="Зелёные тесты могут ничего не проверять. Как за один вечер узнать это мутационным тестированием: 12 намеренных ошибок, пример кода и готовое задание для Claude Code.">
+<link rel="canonical" href="https://ilyabazhenov.github.io/product-rpg/testy/">
+<link rel="alternate" hreflang="ru" href="https://ilyabazhenov.github.io/product-rpg/testy/">
+<link rel="alternate" hreflang="en" href="https://ilyabazhenov.github.io/product-rpg/en/tests/">
+<link rel="alternate" hreflang="x-default" href="https://ilyabazhenov.github.io/product-rpg/en/tests/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ProductRPG">
+<meta property="og:title" content="Ловят ли тесты от ИИ ошибки: проверка за 12 ударов">
+<meta property="og:description" content="Зелёные тесты могут ничего не проверять. Как за один вечер узнать это мутационным тестированием: 12 намеренных ошибок, пример кода и готовое задание для Claude Code.">
+<meta property="og:url" content="https://ilyabazhenov.github.io/product-rpg/testy/">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:image" content="https://ilyabazhenov.github.io/product-rpg/assets/og-ru.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Выглядит готовым. Кто сказал?">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f0ab3c">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="../assets/touch.png">
+<link rel="preload" href="../assets/golos-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../assets/golos-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../site.8e541258.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Тесты зелёные. А ошибку они заметят?","description":"Зелёные тесты могут ничего не проверять. Как за один вечер узнать это мутационным тестированием: 12 намеренных ошибок, пример кода и готовое задание для Claude Code.","url":"https://ilyabazhenov.github.io/product-rpg/testy/","inLanguage":"ru","dateModified":"2026-12-21","image":"https://ilyabazhenov.github.io/product-rpg/assets/og-ru.png","author":{"@type":"Organization","name":"ProductRPG","url":"https://ilyabazhenov.github.io/product-rpg/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ProductRPG","item":"https://ilyabazhenov.github.io/product-rpg/"},{"@type":"ListItem","position":2,"name":"Проверка тестов","item":"https://ilyabazhenov.github.io/product-rpg/testy/"}]}]}</script>
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body class="page-tests">
+<a class="skip" href="#main">К содержанию</a>
+<header class="top">
+  <a class="logo" href="../" aria-label="ProductRPG, на главную"><svg class="mark" viewBox="20 10 208 208" aria-hidden="true"><path fill-rule="evenodd" d="M66 214V112Q66 48 132 48Q208 48 208 108Q208 168 142 168H112V214ZM118 92H187Q190 101 187 110H118Z" fill="#1b1c1e"/><path d="M56 94Q34 58 68 33Q98 12 136 27Q86 32 65 82Z" fill="#1b1c1e"/></svg><span>Product<b>RPG</b></span></a>
+  <nav aria-label="Разделы">
+    <a href="../proverki/">Сто проверок</a>
+    <a href="../testy/" aria-current="page">Проверка тестов</a>
+    <a href="../#faq">Вопросы</a>
+  </nav>
+  <a class="lang" href="../en/tests/" hreflang="en" lang="en" aria-label="English">EN</a>
+</header>
+<main id="main">
+<section class="plain-top"><div class="wide"><h1>Тесты зелёные. А ошибку они заметят?</h1><p class="lead">Агент пишет тесты быстро, и они проходят. Это ещё не значит, что они что-то ловят. Проверить можно одним способом: сломать код нарочно.</p></div></section>
+<article class="read"><section><h2>Как выглядит тест, который ничего не ловит</h2><div>
+    <p>Функция считает цену со скидкой. Тест её вызывает, строка покрыта, отчёт показывает 100%.</p><pre><code>test('считает скидку', () =&gt; {
+  const price = withDiscount(1000, 20);
+  expect(price).toBeDefined();
+});</code></pre><p>Поменяйте в функции минус на плюс. Цена вырастет с 800 до 1200, а тест останется зелёным: он проверяет, что ответ есть, а не что ответ верный. Достаточно одной строки:</p><pre><code>expect(price).toBe(800);</code></pre>
+    
+    </div></section>
+<section><h2>Почему покрытие этого не покажет</h2><div>
+    <p>Покрытие говорит, какие строки выполнились. Проверил ли кто-нибудь результат, оно не знает. Авторы исследования MutGen пишут о наборах тестов, у которых покрытие 100%, а намеренных ошибок они замечают 4%.</p>
+    <p class="note"><a href="https://arxiv.org/abs/2506.02954" rel="noopener">MutGen, arXiv 2506.02954</a></p>
+    </div></section>
+<section><h2>Мутационное тестирование простыми словами</h2><div>
+    <p>В код вносят маленькую ошибку, её называют мутантом. Запускают тесты. Покраснели — удар отбит. Остались зелёными — вы нашли место, которое никто не охраняет.</p><p>Обычные инструменты, например Stryker для JavaScript или PIT для Java, перебирают сотни мутантов. Это точно, но долго, и многие мутанты ничего не значат для пользователя.</p>
+    
+    </div></section>
+<section><h2>Почему ударов двенадцать</h2><div>
+    <p>ProductRPG просит модель придумать ошибки, которые навредили бы пользователю: неверная сумма, чужая запись, потерянные данные. Двенадцать таких ударов проходят за один запуск и дают список, который можно прочитать целиком.</p><p>Перед боем тесты трижды запускаются на целом коде. Те, что падают через раз, в бою не участвуют. Ошибки, с которыми проект не собрался, заменяются другими. Всё происходит в копии.</p>
+    
+    </div></section>
+<section><h2>Сделайте сами сегодня</h2><div>
+    <p>Скопируйте задание в Claude Code или другой агент. Оно просит агента работать в отдельной копии проекта.</p>
+    
+    <div class="task" data-copy-box><p>Сделай отдельную копию проекта. В ней по очереди внеси 12 небольших ошибок в самые важные места: условие, расчёт, проверку входа. После каждой запусти тесты и верни код. Покажи таблицу: ошибка, файл, какой тест её заметил. Для незамеченных предложи тесты.</p><button type="button" class="btn" data-copy>Скопировать задание</button></div></div></section></article>
+<section class="next"><div class="wide"><svg class="face" viewBox="30 30 196 196" aria-hidden="true"><circle cx="62" cy="66" r="21" fill="#1b1c1e"/><circle cx="194" cy="66" r="21" fill="#1b1c1e"/><circle cx="62" cy="66" r="10" fill="#b4b1a8"/><circle cx="194" cy="66" r="10" fill="#b4b1a8"/><clipPath id="CB19x9"><path d="M128 44C150 44 170 50 184 64C204 84 206 112 196 138C186 162 160 180 150 200C144 212 137 218 128 218C119 218 112 212 106 200C96 180 70 162 60 138C50 112 52 84 72 64C86 50 106 44 128 44Z"/></clipPath><path d="M128 44C150 44 170 50 184 64C204 84 206 112 196 138C186 162 160 180 150 200C144 212 137 218 128 218C119 218 112 212 106 200C96 180 70 162 60 138C50 112 52 84 72 64C86 50 106 44 128 44Z" fill="#fdfdfc"/><g clip-path="url(#CB19x9)"><path d="M128 40H230V230H128Z" fill="#e6e4de"/><g stroke="#1b1c1e" stroke-width="3" fill="#1b1c1e"><path d="M106 47C92 50 80 56 72 64C62 74 56 86 54 100C56 122 66 138 82 148C96 156 104 168 110 182C114 160 116 140 114 112C113 88 110 66 106 47Z"/><path d="M106 47C92 50 80 56 72 64C62 74 56 86 54 100C56 122 66 138 82 148C96 156 104 168 110 182C114 160 116 140 114 112C113 88 110 66 106 47Z" transform="matrix(-1 0 0 1 256 0)"/></g></g><circle cx="88" cy="108" r="11" fill="#fdfdfc"/><circle cx="90" cy="108" r="6" fill="#1b1c1e"/><circle cx="166" cy="108" r="23" fill="#fdfdfc"/><circle cx="164" cy="108" r="10" fill="#1b1c1e"/><circle cx="160" cy="104" r="3.5" fill="#fdfdfc"/><circle cx="166" cy="108" r="24" fill="none" stroke="#e3962c" stroke-width="9"/><path d="M181 130Q188 146 182 164" fill="none" stroke="#e3962c" stroke-width="6" stroke-linecap="round"/><path d="M110 194Q128 184 146 194Q142 212 128 212Q114 212 110 194Z" fill="#1b1c1e"/></svg><div><h2>Сколько отобьют ваши?</h2><p class="lead">Сыграйте учебный бой на главной: двенадцать ударов и одна ставка.</p><a class="btn" href="../#trial">К бою</a></div></div></section>
+</main>
+<footer class="end">
+  <div class="end-text">
+    <p class="end-title">Уровень нельзя получить. Его можно доказать.</p>
+    <a class="btn" href="../#hero-builder">Собрать своего героя</a>
+  </div>
+  <div class="end-proof" data-eyes><svg class="face" viewBox="30 30 196 196" role="img" aria-label="Пруф, барсук с лупой"><circle cx="62" cy="66" r="21" fill="#1b1c1e"/><circle cx="194" cy="66" r="21" fill="#1b1c1e"/><circle cx="62" cy="66" r="10" fill="#b4b1a8"/><circle cx="194" cy="66" r="10" fill="#b4b1a8"/><clipPath id="CB20x10"><path d="M128 44C150 44 170 50 184 64C204 84 206 112 196 138C186 162 160 180 150 200C144 212 137 218 128 218C119 218 112 212 106 200C96 180 70 162 60 138C50 112 52 84 72 64C86 50 106 44 128 44Z"/></clipPath><path d="M128 44C150 44 170 50 184 64C204 84 206 112 196 138C186 162 160 180 150 200C144 212 137 218 128 218C119 218 112 212 106 200C96 180 70 162 60 138C50 112 52 84 72 64C86 50 106 44 128 44Z" fill="#fdfdfc"/><g clip-path="url(#CB20x10)"><path d="M128 40H230V230H128Z" fill="#e6e4de"/><g stroke="#1b1c1e" stroke-width="3" fill="#1b1c1e"><path d="M106 47C92 50 80 56 72 64C62 74 56 86 54 100C56 122 66 138 82 148C96 156 104 168 110 182C114 160 116 140 114 112C113 88 110 66 106 47Z"/><path d="M106 47C92 50 80 56 72 64C62 74 56 86 54 100C56 122 66 138 82 148C96 156 104 168 110 182C114 160 116 140 114 112C113 88 110 66 106 47Z" transform="matrix(-1 0 0 1 256 0)"/></g></g><path d="M76 112Q88 96 100 112" fill="none" stroke="#fdfdfc" stroke-width="6" stroke-linecap="round"/><circle cx="166" cy="108" r="23" fill="#fdfdfc"/><path d="M154 112Q166 96 178 112" fill="none" stroke="#1b1c1e" stroke-width="6" stroke-linecap="round"/><circle cx="166" cy="108" r="24" fill="none" stroke="#e3962c" stroke-width="9"/><path d="M181 130Q188 146 182 164" fill="none" stroke="#e3962c" stroke-width="6" stroke-linecap="round"/><path d="M110 194Q128 184 146 194Q142 212 128 212Q114 212 110 194Z" fill="#1b1c1e"/></svg></div>
+  <div class="end-line">
+    <span>ProductRPG</span>
+    <a href="../proverki/">Сто проверок</a>
+    <a href="../testy/">Проверка тестов</a>
+    
+    <a href="../en/tests/" hreflang="en" lang="en">English</a>
+    <span>Обновлено 21 декабря 2026 г.</span>
+  </div>
+</footer>
+<script type="module" src="../ru.92683fe3.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ilyabazhenov.github.io/product-rpg/sitemap.xml
