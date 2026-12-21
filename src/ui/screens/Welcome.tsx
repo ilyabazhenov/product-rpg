@@ -1,0 +1,37 @@
+import { useState } from 'react';
+import { useApp } from '../app.ts';
+import face from '../brand/proven.svg';
+import dark from '../brand/lockup-dark.svg';
+import light from '../brand/lockup-light.svg';
+import { Button } from '../kit/Button.tsx';
+import { Check } from '../parts/common.tsx';
+import { firstEffort, RunnerPicker } from '../parts/RunnerPicker.tsx';
+import { T } from '../texts.ts';
+
+const W = T.welcome;
+
+export const Lockup = () => (
+  <span className="pr-lockup"><img className="is-light" src={light} alt={T.app} height={40} /><img className="is-dark" src={dark} alt={T.app} height={40} /></span>
+);
+
+export function Welcome() {
+  const { state, ask } = useApp();
+  const [by, setBy] = useState<ReturnType<typeof firstEffort> | null>(null);
+  const [net, setNet] = useState(state.settings.net);
+  const now = by ?? firstEffort(state);
+  const ready = state.runners.some((r) => r.state === 'ready');
+  return (
+    <main className="pr-welcome">
+      <aside><Lockup /><img src={face} alt={T.proof.name} width={220} height={220} /><h1>{W.title}</h1><p>{W.text}</p><small>{T.motto}</small></aside>
+      <section className="pr-form">
+        <p className="pr-muted">{W.reads}</p>
+        <RunnerPicker key={state.runners.length} value={now} onChange={setBy} />
+        <Check checked={net} onChange={setNet} hint={W.netHint}>{W.net}</Check>
+        <div className="pr-foot">
+          <Button variant="primary" onClick={() => void ask('saveSettings', { welcomed: true, net, ...(now.model ? { last: now } : {}) })}>{W.start}</Button>
+          {!ready && state.runners.length > 0 && <small>{W.later}</small>}
+        </div>
+      </section>
+    </main>
+  );
+}

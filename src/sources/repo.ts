@@ -1,0 +1,220 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { FACTS_DIR } from '../core/evidence.ts';
+import { cloneDir, exists, removeDir, walk } from '../platform/files.ts';
+import type { Git } from '../platform/git.ts';
+
+/** Откуда берём историю: рабочая папка или своя копия без рабочих файлов. */
+export interface Repo { dir: string; git: boolean; ref: string }
+
+const SECRET = /(^|\/)(\.env(?![^/]*\.(example|sample|template|dist)$)(\.[^/]*)?|[^/]*\.(pem|p12|pfx|key|keystore|jks|mobileprovision)|id_(rsa|ed25519|ecdsa)|\.netrc|\.npmrc|credentials\.json)$/i;
+const HEAVY = /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|mp[34]|m4a|wav|flac|ogg|mov|avi|mkv|webm|zip|gz|tgz|bz2|xz|7z|rar|dmg|pkg|exe|msi|deb|rpm|jar|war|so|dylib|dll|a|o|node|onnx|gguf|bin|safetensors|mlmodelc?|woff2?|ttf|otf|eot|pdf|pptx?|docx?|xlsx?|key|sqlite3?|db|parquet)$/i;
+const SKIP_DIR = /^(node_modules|\.git|\.build|build|dist|out|release|DerivedData|Pods|\.venv|venv|target|\.next|coverage|__pycache__)$/;
+const BIG = 1_500_000;
+/** Без файла блокировки не узнать точных версий: его берём и большим. */
+const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|Package\.resolved)$/;
+const BIG_LOCK = 30_000_000;
+
+export const isSecretFile = (f: string): boolean => SECRET.test(f);
+export const isHeavyFile = (f: string): boolean => HEAVY.test(f);
+
+export interface Snapshot { dir: string; files: string[]; commit: string | null; /** Не показаны: секреты, картинки, большие файлы. */ left: string[]; date: string }
+
+export async function headOf(git: Git, r: Repo): Promise<{ hash: string; at: string } | null> {
+  const t = await git.text(r.dir, ['show', '-s', '--format=%H %cI', r.ref]);
+  const [hash, at] = (t ?? '').trim().split(' ');
+  return hash && at ? { hash, at } : null;
+}
+
+export const isGit = async (git: Git, dir: string): Promise<boolean> => (await git.text(dir, ['rev-parse', '--git-dir'])) !== null;
+export const topLevel = async (git: Git, dir: string): Promise<string | null> => (await git.text(dir, ['rev-parse', '--show-toplevel']))?.trim() || null;
+
+/** owner/name из адреса GitHub. */
+export function githubName(url: string): string | null {
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/|github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i.exec(url.trim());
+  return m && m[2] !== '.' && m[2] !== '..' ? `${m[1]}/${m[2]}` : null;
+}
+
+export async function remoteOf(git: Git, dir: string): Promise<string | null> {
+  const t = await git.text(dir, ['config', '--get-regexp', '^remote\\..*\\.url$']);
+  const lines = (t ?? '').split('\n').filter(Boolean).sort((a, b) => Number(b.startsWith('remote.origin.')) - Number(a.startsWith('remote.origin.')));
+  for (const l of lines) { const n = githubName(l.slice(l.indexOf(' ') + 1)); if (n) return n; }
+  return null;
+}
+
+interface Entry { mode: string; size: number; path: string }
+async function tree(git: Git, r: Repo): Promise<Entry[]> {
+  const t = await git.text(r.dir, ['ls-tree', '-r', '-l', '-z', '--full-tree', r.ref]);
+  return (t ?? '').split('\0').filter(Boolean).map((l) => {
+    const tab = l.indexOf('\t');
+    const [mode, , , size] = l.slice(0, tab).split(/\s+/);
+    return { mode: mode!, size: Number(size) || 0, path: l.slice(tab + 1) };
+  });
+}
+
+/** Папка с именем наших фактов в проекте — подделка: в снимок не берём на любой глубине. Диск Mac не различает регистр. */
+const safePath = (p: string): boolean => !p.startsWith('/') && !p.split('/').some((x) => x === '..' || x.toLowerCase() === FACTS_DIR);
+const wanted = (e: Entry): boolean => e.mode.startsWith('100') && safePath(e.path) && !isSecretFile(e.path) && !isHeavyFile(e.path) && e.size <= (LOCK.test(e.path) ? BIG_LOCK : BIG);
+
+/** Снимок коммита: файлы из истории, а не из рабочей папки. Ничего из проекта не запускается. */
+export async function snapshotCommit(git: Git, r: Repo, dest: string): Promise<Snapshot> {
+  const head = await headOf(git, r);
+  if (!head) throw new Error('В проекте ещё нет коммитов');
+  const all = await tree(git, r);
+  const take = all.filter(wanted).map((e) => e.path);
+  await mkdir(dest, { recursive: true });
+  await checkout(git, r.dir, head.hash, dest, take);
+  return { dir: dest, files: take, commit: head.hash, date: head.at, left: all.filter((e) => !wanted(e)).map((e) => e.path) };
+}
+
+/** Файлы папки без git: всё, кроме сборок и библиотек. */
+export const plainFiles = (dir: string): Promise<string[]> => walk(dir, (n, d) => (d ? SKIP_DIR.test(n) : false));
+
+/** Снимок рабочей папки: то, что не исключено из git. Без git — все файлы, кроме сборок. */
+export async function snapshotFolder(git: Git, dir: string, hasGit: boolean, dest: string): Promise<Snapshot> {
+  const listed = hasGit
+    ? ((await git.text(dir, ['ls-files', '-z', '-co', '--exclude-standard'])) ?? '').split('\0').filter(Boolean)
+    : await plainFiles(dir);
+  const files: string[] = [];
+  const left: string[] = [];
+  for (const f of [...new Set(listed)].filter(safePath)) {
+    const s = await lstat(join(dir, f)).catch(() => null);
+    if (!s?.isFile()) continue;
+    if (!wanted({ mode: '100644', size: s.size, path: f })) { left.push(f); continue; }
+    await mkdir(dirname(join(dest, f)), { recursive: true });
+    await copyFile(join(dir, f), join(dest, f));
+    files.push(f);
+  }
+  return { dir: dest, files, commit: null, left, date: new Date().toISOString() };
+}
+
+/** Выписать файлы коммита в папку: `only` — эти, иначе все. Индекс временный, проект не меняется. */
+async function checkout(git: Git, repoDir: string, hash: string, dest: string, only: readonly string[] | null): Promise<void> {
+  const gitDir = (await git.text(repoDir, ['rev-parse', '--absolute-git-dir']))?.trim();
+  const index = join(tmpdir(), `prpg-index-${randomUUID()}`);
+  const env = { GIT_INDEX_FILE: index };
+  const at = [`--git-dir=${gitDir ?? ''}`, `--work-tree=${dest}`];
+  try {
+    const a = await git(dest, [...at, 'read-tree', hash], { env });
+    const b = a.code !== 0 ? a : only
+      ? await git(dest, [...at, 'checkout-index', '-f', '-z', '--stdin'], { env, stdin: only.map((p) => `${p}\0`).join('') })
+      : await git(dest, [...at, 'checkout-index', '-f', '-a'], { env });
+    if (!gitDir || b.code !== 0) throw new Error('Не удалось сделать копию проекта');
+  } finally { await removeDir(index); }
+}
+
+/**
+ * Копия для испытания: последний коммит плюс то, что исключено из git (библиотеки, сборки).
+ * Незакоммиченное в неё не попадает. Сам проект только читается.
+ */
+export async function copyProject(git: Git, r: Repo, dest: string, signal?: AbortSignal): Promise<string[]> {
+  const head = r.git ? await headOf(git, r) : null;
+  if (r.git && !head) throw new Error('В проекте ещё нет коммитов');
+  if (r.git && (await git.text(r.dir, ['rev-parse', '--is-bare-repository']))?.trim() === 'true') {
+    await mkdir(dest, { recursive: true });
+    await checkout(git, r.dir, head!.hash, dest, null);
+    return (await tree(git, r)).map((e) => e.path);
+  }
+  await cloneDir(r.dir, dest, signal);
+  if (!head) return plainFiles(dest);
+  const files = (await tree(git, r)).map((e) => e.path).filter(safePath);
+  const known = new Set(files);
+  const split = (t: string | null): string[] => (t ?? '').split('\0').filter(Boolean).filter(safePath);
+  const prefix = (await git.text(r.dir, ['rev-parse', '--show-prefix']))?.trim() ?? '';
+  if (prefix) throw new Error('Источник — папка внутри репозитория. Укажите его корень');
+  const changed = [...split(await git.text(r.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', head.hash])), ...split(await git.text(r.dir, ['ls-files', '-z', '-o', '--exclude-standard']))];
+  await checkout(git, r.dir, head.hash, dest, changed.filter((f) => known.has(f)));
+  for (const f of changed) if (!known.has(f)) await removeDir(join(dest, f));
+  await cutOff(git, dest);
+  return files;
+}
+
+/** Хранилище в копии ведёт наружу: оно файл, ссылка, внутри есть ссылки или названа чужая рабочая папка. */
+async function isBorrowed(git: Git, dest: string, meta: string): Promise<boolean> {
+  if (!(await lstat(meta)).isDirectory()) return true;
+  for (const e of await readdir(meta, { withFileTypes: true })) if (e.isSymbolicLink() || e.name === 'commondir') return true;
+  return (await git(dest, ['config', '--includes', '--get', 'core.worktree'])).code !== 1;
+}
+
+/** `.git` файлом — рабочая копия чужого хранилища: команды в ней меняли бы настоящий проект. Адреса отправки тоже убираем. */
+async function cutOff(git: Git, dest: string): Promise<void> {
+  const meta = join(dest, '.git');
+  if (!(await exists(meta))) return;
+  if (await isBorrowed(git, dest, meta)) { await removeDir(meta); return; }
+  for (const n of ((await git.text(dest, ['remote'])) ?? '').split('\n').filter(Boolean)) await git(dest, ['remote', 'remove', n]);
+}
+
+/** Копия рабочей папки как есть, вместе с незакоммиченным: так проверяем сделанную работу. */
+export async function copyWork(git: Git, dir: string, dest: string, signal?: AbortSignal): Promise<void> {
+  await cloneDir(dir, dest, signal);
+  await cutOff(git, dest);
+}
+
+/** Отпечаток незакоммиченного: изменился — в папке работали. */
+export async function workPrint(git: Git, dir: string): Promise<string | null> {
+  const [status, diff] = await Promise.all([git.text(dir, ['status', '--porcelain=v1', '-z', '-uall']), git.text(dir, ['diff', 'HEAD', '--no-ext-diff', '--no-textconv', '--no-renames', '--stat=400'])]);
+  if (status === null) return null;
+  return status === '' ? '' : createHash('sha256').update(status + (diff ?? '')).digest('hex').slice(0, 16);
+}
+
+export interface Worktree { path: string; head: string; branch: string | null }
+export async function worktrees(git: Git, dir: string): Promise<Worktree[]> {
+  const t = await git.text(dir, ['worktree', 'list', '--porcelain']);
+  return (t ?? '').split('\n\n').flatMap((block) => {
+    const get = (k: string): string | undefined => block.split('\n').find((l) => l.startsWith(`${k} `))?.slice(k.length + 1);
+    const path = get('worktree');
+    const head = get('HEAD');
+    return path && head && !block.includes('\nprunable') ? [{ path, head, branch: get('branch')?.replace('refs/heads/', '') ?? null }] : [];
+  });
+}
+
+/** Файлы, изменившиеся между коммитами; null — сравнить нельзя. */
+export async function changedFiles(git: Git, r: Repo, from: string, to: string): Promise<string[] | null> {
+  const t = await git.text(r.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', from, to]);
+  return t === null ? null : t.split('\0').filter(Boolean);
+}
+
+/** Незакоммиченные файлы: изменённые и новые. */
+export async function dirtyFiles(git: Git, dir: string): Promise<string[]> {
+  const [a, b] = await Promise.all([git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', 'HEAD']), git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard'])]);
+  return [...new Set(`${a ?? ''}\0${b ?? ''}`.split('\0').filter(Boolean))];
+}
+
+export interface WorkFiles { base: string | null; files: Record<string, string | null> }
+const WORK_MAX = 400;
+/** Чем работа отличается от продукта: каждый файл и его содержимое. По ним узнаём её, когда она попадёт в историю. */
+export async function workFiles(git: Git, main: Repo, dir: string): Promise<WorkFiles> {
+  const head = (await headOf(git, main))?.hash ?? null;
+  if (!head) return { base: null, files: {} };
+  // Копия могла отстать от продукта: чужие новые файлы — не её работа.
+  const base = (await git.text(dir, ['merge-base', head, 'HEAD']))?.trim() || head;
+  const split = (t: string | null): string[] => (t ?? '').split('\0').filter((f) => f && !f.includes('\n'));
+  const names = [...new Set([...split(await git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', base])), ...split(await git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard']))])];
+  if (names.length > WORK_MAX) return { base, files: {} };
+  const here: string[] = [];
+  for (const f of names) if ((await lstat(join(dir, f)).catch(() => null))?.isFile()) here.push(f);
+  const hashes = here.length ? ((await git.text(dir, ['hash-object', '--no-filters', '--stdin-paths'], { stdin: here.map((f) => `${f}\n`).join('') })) ?? '').split('\n').filter(Boolean) : [];
+  if (hashes.length !== here.length) return { base, files: {} };
+  const known = new Map(here.map((f, i) => [f, hashes[i]!]));
+  return { base, files: Object.fromEntries(names.map((f) => [f, known.get(f) ?? null])) };
+}
+
+/** Попала ли работа в историю продукта: каждый её файл встретился в новых коммитах с тем же содержимым. */
+export async function landed(git: Git, main: Repo, w: WorkFiles): Promise<boolean> {
+  const files = Object.entries(w.files);
+  if (!w.base || files.length === 0) return false;
+  const t = await git.text(main.dir, ['rev-list', '--objects', `${w.base}..${main.ref}`]);
+  if (!t) return false;
+  const seen = new Set(t.split('\n'));
+  // Переименованный файл новым содержимым не считается, поэтому смотрим и на нынешнее дерево.
+  const tree = await git.text(main.dir, ['ls-tree', '-r', '--full-tree', '-z', main.ref]);
+  if (tree === null) return false;
+  const now = new Map(tree.split('\0').filter(Boolean).map((l) => [l.slice(l.indexOf('\t') + 1), l.slice(0, l.indexOf('\t')).split(' ')[2]!]));
+  return files.every(([f, h]) => (h === null ? !now.has(f) : seen.has(`${h} ${f}`) || now.get(f) === h));
+}
+
+export const contains = async (git: Git, r: Repo, hash: string): Promise<boolean> => (await git(r.dir, ['merge-base', '--is-ancestor', hash, r.ref])).code === 0;
+export const hasCommit = async (git: Git, dir: string, hash: string): Promise<boolean> => (await git(dir, ['cat-file', '-e', `${hash}^{commit}`])).code === 0;
+export const showFile = (git: Git, r: Repo, file: string): Promise<string | null> => git.text(r.dir, ['show', '--no-textconv', `${r.ref}:${file}`]);

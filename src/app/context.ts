@@ -1,0 +1,80 @@
+import type { Effort, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, TrialProgress, Work } from '../contract/state.ts';
+import type { RunnerId, Stat } from '../core/types.ts';
+import type { Programs } from '../platform/programs.ts';
+import type { Runner } from '../runners/types.ts';
+import type { Store } from '../store/store.ts';
+import type { Ground } from './material.ts';
+
+export interface Running { view: Job; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
+
+/** Общее для всех сценариев: данные героев, идущие работы и как сказать окну об изменении. */
+export interface Ctx extends Ground {
+  store: Store;
+  programs: Programs;
+  runners: Map<RunnerId, Runner>;
+  heroes: Map<string, Hero>;
+  settings: Settings;
+  runnerViews: RunnerView[];
+  jobs: Map<string, Running>;
+  sourceViews: Map<string, SourceView>;
+  works: Map<string, Work[]>;
+  /** Задание, которое заменили или бросили: его можно вернуть, пока приложение открыто. */
+  dropped: Map<string, Quest>;
+  /** Сообщить окну новое состояние. */
+  changed(): void;
+  save(hero: Hero): Promise<void>;
+}
+
+export function hero(c: Ctx, id: string): Hero {
+  const h = c.heroes.get(id);
+  if (!h) throw new Error('Такого героя уже нет');
+  return h;
+}
+
+export const busy = (c: Ctx, id: string): Running | undefined => [...c.jobs.values()].find((j) => j.view.heroId === id);
+
+export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | null, stats: readonly Stat[], job: (r: Running) => Promise<void>): Running {
+  const now = busy(c, heroId);
+  if (now) throw new Error(now.view.kind === 'download' ? 'Подождите, проект ещё загружается' : 'Этот герой сейчас занят: дождитесь конца или остановите');
+  const r: Running = {
+    stop: new AbortController(), over: Promise.resolve(),
+    view: {
+      id: `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, heroId, by, startedAt: new Date().toISOString(), stopping: false,
+      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null })), trial: null, done: null, note: null,
+    },
+  };
+  c.jobs.set(r.view.id, r);
+  c.changed();
+  r.over = job(r).catch((e: unknown) => { console.error(e); }).finally(() => { c.jobs.delete(r.view.id); c.changed(); });
+  return r;
+}
+
+export function progress(c: Ctx, r: Running, stat: Stat, patch: Partial<StatProgress>): void {
+  const s = r.view.stats.find((x) => x.stat === stat);
+  if (s) { Object.assign(s, patch); c.changed(); }
+}
+export function trialProgress(c: Ctx, r: Running, patch: Partial<TrialProgress>): void {
+  r.view.trial = { phase: 'copy', clean: 0, attacks: [], current: null, bet: 0, log: '', ...r.view.trial, ...patch };
+  c.changed();
+}
+
+/** Исполнитель по номеру: подключение могли удалить, а герой его помнит. */
+export function runnerOf(c: Ctx, id: RunnerId): Runner {
+  const r = c.runners.get(id);
+  if (!r) throw new Error('Это подключение удалено. Выберите, кто проверит теперь');
+  return r;
+}
+
+export const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Исполнитель готов и пользователь разрешил ему читать этот продукт. */
+export function allow(c: Ctx, h: Hero, by: Effort, agreed: boolean): void {
+  runnerOf(c, by.runner);
+  const v = c.runnerViews.find((r) => r.id === by.runner);
+  if (v && v.state !== 'ready' && v.state !== 'limit') throw new Error(v.note ?? `${v.name} не готов`);
+  if (h.readers.includes(by.runner)) return;
+  if (!agreed) throw new Error(`Нужно ваше согласие: код «${h.name}» прочитает ${v?.vendor ?? by.runner}`);
+  h.readers.push(by.runner);
+}
+
+export const folders = (h: Hero): Extract<Source, { kind: 'folder' }>[] => h.sources.filter((s) => s.kind === 'folder');

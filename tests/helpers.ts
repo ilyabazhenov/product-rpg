@@ -1,0 +1,30 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'prpg-test-')));
+export const put = (root: string, files: Record<string, string>): void => {
+  for (const [f, t] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), t); }
+};
+export const g = (dir: string, ...args: string[]): string =>
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+export const commit = (dir: string, files: Record<string, string>, msg = 'c', date?: string): string => {
+  put(dir, files);
+  g(dir, 'add', '-A');
+  if (date) process.env.GIT_COMMITTER_DATE = process.env.GIT_AUTHOR_DATE = date;
+  try { g(dir, 'commit', '-q', '--allow-empty', '-m', msg); } finally { delete process.env.GIT_COMMITTER_DATE; delete process.env.GIT_AUTHOR_DATE; }
+  return g(dir, 'rev-parse', 'HEAD');
+};
+export const repo = (files: Record<string, string> = { 'a.ts': 'const a = 1;\n' }): string => {
+  const d = tmp();
+  g(d, 'init', '-q', '-b', 'main');
+  commit(d, files);
+  return d;
+};
+/** Подставная программа: сценарий на sh. */
+export const program = (dir: string, name: string, body: string): void => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+  chmodSync(join(dir, name), 0o755);
+};

@@ -1,0 +1,297 @@
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Api } from '../contract/api.ts';
+import type { AppState, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
+import { isStale } from '../core/change.ts';
+import { checkById } from '../core/checks.ts';
+import { heroLevel } from '../core/levels.ts';
+import { quests } from '../core/quest.ts';
+import { isApi, STATS, type RunnerId, type Verdict } from '../core/types.ts';
+import { extraCommands } from '../trial/setup.ts';
+import { removeDir } from '../platform/files.ts';
+import { createGit } from '../platform/git.ts';
+import { killAll } from '../platform/process.ts';
+import { ignoredKeys, type Programs } from '../platform/programs.ts';
+import { createClaude } from '../runners/claude.ts';
+import { createCodex } from '../runners/codex.ts';
+import type { Runner } from '../runners/types.ts';
+import { createGithub, type Github } from '../sources/github.ts';
+import { Store } from '../store/store.ts';
+import { createApis, memoryKeys, type Keys } from './api.ts';
+import { busy, hero, message, type Ctx } from './context.ts';
+import { downloadTo, loadCopies } from './download.ts';
+import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
+import { repoDir } from './material.ts';
+import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
+import { startAssess } from './study.ts';
+import { bringBack, check, copyOut, drop, lessonsOf, noLessons, openAttack, start, take, takeAttack, takeLesson } from './tasks.ts';
+import { look } from './watch.ts';
+import { preview } from './where.ts';
+
+const VENDORS = { claude: { name: 'Claude Code', vendor: 'Anthropic' }, codex: { name: 'Codex', vendor: 'OpenAI' } };
+
+/** Запросы окна, исполненные не сразу: каждый метод может вернуть обещание. */
+export type AsyncApi = { [M in keyof Api]: (...a: Parameters<Api[M]>) => Promise<ReturnType<Api[M]>> };
+
+export interface EngineOptions {
+  dataDir: string;
+  programs: Programs;
+  onState: (s: AppState) => void;
+  /** Подмена для тестов. */
+  runners?: Partial<Record<RunnerId, Runner>>;
+  github?: Github;
+  /** Хранилище ключей; без него ключи живут до закрытия. */
+  keys?: Keys;
+}
+
+export interface Engine { api: AsyncApi; close(): Promise<void>; idle(): Promise<void> }
+
+function renew(h: Hero): void {
+  for (const [id, a] of Object.entries(h.answers)) {
+    const now = checkById(id);
+    // В прежних файлах под оспоренным ответом лежал неполный ответ программы.
+    if (a.before && !Array.isArray(a.before.evidence)) a.before = { ...a.before, id, why: a.before.why ?? '', evidence: [], judge: a.before.judge ?? { by: 'program' }, at: a.before.at ?? a.at, checkVersion: a.checkVersion };
+    if (!now) delete h.answers[id];
+    else if (a.checkVersion !== now.version) h.answers[id] = { id, verdict: 'unknown', why: 'Условия этой проверки изменились: нужна новая оценка', evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: now.version };
+  }
+}
+
+const VERDICTS: readonly Verdict[] = ['yes', 'almost', 'no', 'unknown', 'na'];
+
+export async function createEngine(o: EngineOptions): Promise<Engine> {
+  const store = new Store(o.dataDir);
+  const git = createGit(o.programs);
+  const github = o.github ?? createGithub(o.programs, git);
+  const list = await store.heroes();
+  let timer: NodeJS.Timeout | null = null;
+  let closed = false;
+  let runnersAt: string | null = null;
+  let gh: GithubView = { state: 'unknown', login: null, note: null };
+  let leftovers: AppState['leftovers'] = [];
+
+  const c: Ctx = {
+    store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(),
+    runners: new Map<RunnerId, Runner>([['claude', o.runners?.claude ?? createClaude(o.programs)], ['codex', o.runners?.codex ?? createCodex(o.programs)]]),
+    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), sourceViews: new Map(), works: new Map(), dropped: new Map(),
+    changed() {
+      if (closed || timer) return;
+      // Ход оценки меняется часто: окну хватает нескольких обновлений в секунду.
+      timer = setTimeout(() => { timer = null; if (!closed) o.onState(state()); }, 80);
+    },
+    async save(h) { if (c.heroes.get(h.id) === h) await store.saveHero(h); c.changed(); },
+  };
+
+  const apis = createApis(c, o.keys ?? memoryKeys());
+  apis.load();
+
+  // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
+  for (const h of list) renew(h);
+  // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
+  for (const h of list) if (h.quest?.state === 'checking') { h.quest.state = 'sent'; h.quest.reason = 'Проверку прервали: приложение закрыли'; }
+  await removeDir(join(o.dataDir, 'snapshots'));
+
+  function view(h: Hero): HeroView {
+    const { version: _, ...rest } = h;
+    const opts = { unreleased: h.unreleased };
+    const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
+    const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+    return {
+      ...rest, level: heroLevel(h.answers, opts), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
+      // Все пробитые места закрыты: «Научить тесты замечать поломку» решает только новое испытание.
+      quests: quests(h.type, h.answers, opts).filter((q) => q.key !== 'К6' || openAttack(h) !== undefined),
+      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), works: c.works.get(h.id) ?? [], canAssess: h.type === 'app',
+    };
+  }
+  const state = (): AppState => ({
+    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, jobs: [...c.jobs.values()].map((j) => j.view), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems,
+  });
+
+  async function refreshRunners(): Promise<void> {
+    o.programs.refresh();
+    // Кого узнали, того показываем сразу: медленное подключение не прячет остальных. Пока спрашивали, подключение могли добавить или удалить.
+    const show = (views: RunnerView[]): void => {
+      const all = new Map([...c.runnerViews, ...views].map((v) => [v.id, v]));
+      c.runnerViews = [...c.runners.keys()].flatMap((id) => all.get(id) ?? []);
+      c.changed();
+    };
+    const programs = Promise.all([...c.runners].flatMap(([id, r]) => (isApi(id) ? [] : [r.status().then((s): RunnerView => ({ ...s, ...VENDORS[id] }))]))).then(show);
+    const services = [...c.runners.keys()].filter(isApi).map(async (id) => {
+      const v = await apis.view(id).catch(() => null);
+      await programs;
+      if (v) show([v]);
+    });
+    const [g] = await Promise.all([github.status().catch(() => ({ state: 'offline' as const, login: null })), programs, ...services]);
+    gh = { ...g, note: g.state === 'missing' ? 'Установите gh (brew install gh) и войдите: gh auth login' : g.state === 'login' ? 'Выполните в терминале: gh auth login' : g.state === 'offline' ? 'Нет связи с GitHub' : null };
+    runnersAt = new Date().toISOString();
+    c.changed();
+  }
+
+  let looking: Promise<void> | null = null;
+  const refreshHeroes = (): Promise<void> => (looking ??= (async () => {
+    for (const h of [...c.heroes.values()]) if (!busy(c, h.id)) await look(c, h);
+    c.changed();
+  })().finally(() => { looking = null; }));
+
+  async function findLeftovers(): Promise<void> {
+    const dir = trialsDir(o.dataDir);
+    const out: AppState['leftovers'] = [];
+    for (const n of await readdir(dir).catch(() => [] as string[])) if (!c.jobs.has(n)) out.push({ path: join(dir, n), at: new Date((await stat(join(dir, n))).mtimeMs).toISOString() });
+    leftovers = out;
+  }
+
+  /** Удалённые герои, чьи работы и копии ещё убираются. */
+  const leaving = new Map<string, Promise<void>>();
+  const free = (h: Hero): void => { if (busy(c, h.id)) throw new Error('Этот герой сейчас занят: дождитесь конца или остановите'); };
+  /** Увидеть изменённые источники сразу, а не при следующем обходе. */
+  const seeNow = (h: Hero): void => { void look(c, h).then(() => c.changed()); };
+
+  const api: AsyncApi = {
+    state: async () => state(),
+    refreshRunners,
+    refreshHeroes,
+    async saveSettings(p) {
+      if (typeof p.welcomed === 'boolean') c.settings.welcomed = p.welcomed;
+      if (typeof p.net === 'boolean') c.settings.net = p.net;
+      if (p.last && c.runners.has(p.last.runner)) c.settings.last = { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) };
+      await store.saveSettings(c.settings);
+      c.changed();
+    },
+    apiModels: (url, key) => apis.models(url, key),
+    addApi: (d) => apis.add(d),
+    setApiKey: (id, key) => apis.setKey(id, key),
+    removeApi: (id) => apis.remove(id),
+    cancelApi: async () => apis.cancel(),
+    claudeProjects: () => fromClaude(c),
+    inspectFolder: (path) => fromFolder(c, path),
+    repos: () => fromGithub(c),
+    inspectRepo: (link) => fromLink(c, link),
+    async addHero(d) { const id = await add(c, d); seeNow(hero(c, id)); return id; },
+    async updateHero(id, p) {
+      const h = hero(c, id);
+      if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
+      if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
+      if (typeof p.mayTeach === 'boolean') h.mayTeach = p.mayTeach;
+      if (typeof p.chats === 'boolean') h.chats = p.chats;
+      if (typeof p.testCommand === 'string') h.testCommand = p.testCommand.trim().slice(0, 500) || null;
+      await c.save(h);
+    },
+    async addSource(id, s) { const h = hero(c, id); free(h); await addSource(c, h, s); seeNow(h); },
+    async removeSource(id, sourceId) {
+      const h = hero(c, id);
+      free(h);
+      if (!h.sources.some((s) => s.id === sourceId)) throw new Error('Такого источника у героя нет');
+      if (h.sources.length < 2) throw new Error('У героя должен остаться хотя бы один источник');
+      h.sources = h.sources.filter((s) => s.id !== sourceId);
+      await removeDir(repoDir(o.dataDir, h.id, sourceId));
+      await c.save(h);
+    },
+    async moveFolder(id, sourceId, path) {
+      const h = hero(c, id);
+      free(h);
+      const found = (await fromFolder(c, path)).source;
+      const was = h.sources.find((s) => s.id === sourceId);
+      // Другой продукт: согласие на чтение и на запуск тестов давали не ему.
+      if (!was || found.kind !== 'folder' || !found.remote || (was.kind === 'repo' ? was.repo : was.remote) !== found.remote) { h.readers = []; h.testCommand = null; h.testConsent = null; h.testInstall = null; }
+      h.sources = h.sources.map((s) => (s.id === sourceId && found.kind === 'folder' ? { ...found, id: s.id } : s));
+      await c.save(h);
+      seeNow(h);
+    },
+    async setBranch(id, sourceId, branch) {
+      const h = hero(c, id);
+      free(h);
+      const s = h.sources.find((x) => x.id === sourceId);
+      if (s?.kind !== 'repo') throw new Error('Ветку можно выбрать только у репозитория GitHub');
+      const name = branch.trim();
+      if (name && (await git.text(repoDir(o.dataDir, h.id, s.id), ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) === null) throw new Error(`Ветки «${name}» в репозитории нет`);
+      s.branch = name || null;
+      await c.save(h);
+      seeNow(h);
+    },
+    async removeHero(id) {
+      const h = hero(c, id);
+      const job = busy(c, id);
+      job?.stop.abort();
+      c.heroes.delete(id);
+      await store.removeHero(id);
+      c.changed();
+      // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
+      const clean = (async () => { await job?.over; for (const s of h.sources) await removeDir(repoDir(o.dataDir, id, s.id)); })();
+      leaving.set(id, clean);
+      if (!job) await clean;
+    },
+    async restoreHero(id) {
+      await leaving.get(id);
+      leaving.delete(id);
+      const h = await store.restoreHero(id);
+      if (!h) throw new Error('Вернуть героя не получилось: его файла нет');
+      for (const s of h.sources) if (s.kind === 'repo') s.fetchedAt = null;
+      c.heroes.set(id, h);
+      await c.save(h);
+      loadCopies(c, h);
+      seeNow(h);
+    },
+    async reload(id) { loadCopies(c, hero(c, id), true); },
+    async download(id, sourceId, parent) { downloadTo(c, hero(c, id), sourceId, parent); },
+    async assess(id, stats, by, agreed) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed); },
+    async resume(id, by) {
+      const h = hero(c, id);
+      if (!h.left) throw new Error('Продолжать нечего');
+      startAssess(c, h, h.left.stats, by ?? h.left.by, false);
+    },
+    async forgetLeft(id) { const h = hero(c, id); free(h); h.left = null; await c.save(h); },
+    async stop(jobId) { const j = c.jobs.get(jobId); if (j) { j.view.stopping = true; j.stop.abort(); c.changed(); } },
+    async dispute(id, check, verdict, why) {
+      const h = hero(c, id);
+      const a = h.answers[check];
+      if (!a || !VERDICTS.includes(verdict)) throw new Error('Этот ответ оспорить нельзя');
+      if (!why.trim()) throw new Error('Напишите, почему ответ другой');
+      const { before: own, ...rest } = a;
+      const before = own ?? rest;
+      h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before };
+      await c.save(h);
+    },
+    async undispute(id, check) {
+      const h = hero(c, id);
+      const before = h.answers[check]?.before;
+      if (!before) return;
+      h.answers[check] = before;
+      await c.save(h);
+    },
+    preview: (id, file, line) => preview(c, hero(c, id), file, line),
+    async seen(id) { const h = hero(c, id); if (h.scenes.length > 0) { h.scenes = []; await c.save(h); } },
+    takeQuest: (id, key) => take(c, hero(c, id), key),
+    takeLesson: (id, key) => takeLesson(c, hero(c, id), key),
+    takeAttack: (id, attackId) => takeAttack(c, hero(c, id), attackId),
+    async editQuest(id, text) { const h = hero(c, id); if (!h.quest) throw new Error('Задание не выбрано'); if (text !== h.quest.text) { h.quest.text = text.slice(0, 4900); h.quest.edited = true; } await c.save(h); },
+    startQuest: (id) => start(c, hero(c, id)),
+    copyQuest: (id) => copyOut(c, hero(c, id)),
+    dropQuest: (id) => drop(c, hero(c, id)),
+    bringBackQuest: (id) => bringBack(c, hero(c, id)),
+    async checkQuest(id, workPath, by, agreed) { const h = hero(c, id); await look(c, h); check(c, h, workPath, by, agreed); },
+    async trial(id, bet, tests, by, agreed) { startTrial(c, hero(c, id), bet, tests, by, agreed); },
+    async guessTests(id) {
+      const h = hero(c, id);
+      const t = await testsOf(c, h);
+      const ms = h.trials.filter((x) => x.oneRunMs > 0).at(-1)?.oneRunMs;
+      return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : 'У героя нет папки с кодом') };
+    },
+    async disputeAttack(id, attackId) { dispute(c, hero(c, id), attackId); },
+    async removeLeftovers() { for (const l of leftovers) await removeDir(l.path); await findLeftovers(); c.changed(); },
+  };
+
+  await findLeftovers();
+  void refreshRunners().catch((e: unknown) => console.error(message(e)));
+  void refreshHeroes();
+  const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.all(leaving.values()); await store.flush(); };
+  return {
+    api, idle,
+    async close() {
+      for (const j of c.jobs.values()) j.stop.abort();
+      apis.cancel();
+      closed = true;
+      killAll();
+      await Promise.race([idle(), new Promise((r) => setTimeout(r, 3_000))]);
+      await store.flush();
+    },
+  };
+}

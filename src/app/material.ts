@@ -1,0 +1,191 @@
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Hero, Source, Work } from '../contract/state.ts';
+import { checkById } from '../core/checks.ts';
+import type { EvidenceReader, Freshness } from '../core/evidence.ts';
+import { isOwnCode } from '../core/files.ts';
+import { QUEST_MARK } from '../core/quest.ts';
+import type { Evidence, Verdict } from '../core/types.ts';
+import { compute, type Fact, type Net } from '../facts/index.ts';
+import { prepare } from '../facts/prepared.ts';
+import { exists, inside, readText, removeDir } from '../platform/files.ts';
+import type { Git } from '../platform/git.ts';
+import { getJson, urlAnswers } from '../platform/net.ts';
+import type { Github } from '../sources/github.ts';
+import { headOf, isGit, snapshotCommit, snapshotFolder, workPrint, type Repo, type Snapshot } from '../sources/repo.ts';
+import type { PromptInput } from './prompts.ts';
+
+export interface Ground { git: Git; github: Github; dataDir: string }
+
+export interface Part {
+  source: Source;
+  /** Папка части внутри снимка: '' — сам снимок. */
+  sub: string;
+  repo: Repo | null;
+  snap: Snapshot;
+  head: string | null;
+  /** Есть незакоммиченное, и оно попало в снимок. */
+  dirty: boolean;
+}
+
+export interface Material {
+  dir: string;
+  parts: Part[];
+  reader: EvidenceReader;
+  fresh: Freshness;
+  prompt(run: string): PromptInput;
+  facts(ids: readonly string[]): Promise<Map<string, Fact | null>>;
+  /** Коммиты источников, по которым сделан снимок. */
+  heads: Record<string, string>;
+  dispose(): Promise<void>;
+}
+
+export const repoDir = (dataDir: string, heroId: string, sourceId: string): string => {
+  if (![heroId, sourceId].every((x) => /^[a-z0-9-]{1,40}$/i.test(x))) throw new Error('Неверный номер источника');
+  return join(dataDir, 'repos', `${heroId}-${sourceId}`);
+};
+
+const lastName = (s: Source): string => (s.kind === 'folder' ? s.path : s.repo).split('/').filter(Boolean).at(-1) ?? 'source';
+
+/** Имена папок частей: у одного источника части нет, у нескольких — по имени папки. */
+export function subdirs(sources: readonly Source[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const s of sources) {
+    let name = lastName(s).replace(/[^\p{L}\p{N}._-]/gu, '-');
+    for (let i = 2; used.has(name); i += 1) name = `${lastName(s)}-${i}`;
+    used.add(name);
+    out.set(s.id, sources.length > 1 ? name : '');
+  }
+  return out;
+}
+
+/** Где лежит история источника. */
+export async function repoOf(g: Ground, heroId: string, s: Source, at?: { path: string; ref?: string }): Promise<Repo> {
+  if (at) return { dir: at.path, git: await isGit(g.git, at.path), ref: at.ref ?? 'HEAD' };
+  if (s.kind === 'folder') return { dir: s.path, git: await isGit(g.git, s.path), ref: 'HEAD' };
+  return { dir: repoDir(g.dataDir, heroId, s.id), git: true, ref: s.branch ? `refs/heads/${s.branch}` : 'refs/prpg/head' };
+}
+
+const RANK: Record<Verdict, number> = { no: 0, unknown: 1, almost: 2, yes: 3, na: 4 };
+
+const under = (sub: string, f: string): string => (sub ? `${sub}/${f}` : f);
+const moved = (sub: string, e: Evidence): Evidence => (e.file && sub ? { ...e, file: under(sub, e.file) } : e);
+
+/** Работа, которую проверяем вместо последнего коммита: рабочая папка, рабочая копия или ветка. */
+export interface WorkPlace { sourceId: string; path: string; ref?: string }
+
+/** Где лежит работа: копия на диске или ветка в нашей копии репозитория. */
+export const workPlace = (dataDir: string, heroId: string, w: Work): WorkPlace =>
+  (w.kind === 'branch' ? { sourceId: w.sourceId, path: repoDir(dataDir, heroId, w.sourceId), ref: `refs/heads/${w.path.split('#')[1]!}` } : { sourceId: w.sourceId, path: w.path });
+
+export interface MaterialOptions { net: boolean; work?: WorkPlace; notes?: Record<string, string>; signal?: AbortSignal; now?: number }
+
+const bareUrl = (u: string): string => u.trim().replace(/[).,;:!?\]}>'"`*_]+$/, '').replace(/\/$/, '');
+async function urlsIn(dir: string, files: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const f of files) for (const m of ((await readText(join(dir, f))) ?? '').matchAll(/https:\/\/[^\s"'`<>\\]+/g)) {
+    out.add(bareUrl(m[0]));
+    // В Markdown адрес стоит в скобках, и за ними может идти текст.
+    out.add(bareUrl(m[0].split(/[)\]]/)[0]!));
+  }
+  return out;
+}
+
+/** Снимок всех источников героя с подготовленными фактами. Проект только читается. */
+export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise<Material> {
+  const base = join(g.dataDir, 'snapshots');
+  await mkdir(base, { recursive: true });
+  const dir = await mkdtemp(join(base, 's-'));
+  const now = o.now ?? Date.now();
+  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p) } : null;
+  const dispose = (): Promise<void> => removeDir(dir);
+  try {
+    const subs = subdirs(hero.sources);
+    const parts: Part[] = [];
+    for (const source of hero.sources) {
+      if (o.signal?.aborted) throw new Error('Остановлено');
+      const work = o.work?.sourceId === source.id ? o.work : undefined;
+      const repo = await repoOf(g, hero.id, source, work ? { path: work.path, ...(work.ref ? { ref: work.ref } : {}) } : undefined);
+      if (source.kind === 'folder' && !work && !(await exists(source.path))) throw new Error(`Папки ${source.path} больше нет. Укажите новую на карточке героя`);
+      const sub = subs.get(source.id)!;
+      const to = join(dir, sub);
+      const fromDisk = !repo.git || (work !== undefined && !work.ref);
+      const snap = fromDisk ? await snapshotFolder(g.git, repo.dir, repo.git, to) : await snapshotCommit(g.git, repo, to);
+      parts.push({
+        source, sub, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
+        dirty: fromDisk && repo.git && ((await workPrint(g.git, repo.dir)) ?? '') !== '',
+      });
+    }
+    if (parts.every((p) => p.snap.files.length === 0)) throw new Error('В проекте нет файлов, которые можно изучить');
+    const folders = hero.sources.flatMap((s) => (s.kind === 'folder' ? [s.path] : []));
+    const github = [...new Set(hero.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : [])))];
+    const input = (p: Part) => ({
+      git: g.git, repo: p.repo ? { dir: p.repo.dir, ref: p.repo.ref } : null, dir: p.snap.dir, files: p.snap.files, left: p.snap.left, net, now, ...(o.signal ? { signal: o.signal } : {}),
+    });
+    const names: string[] = [];
+    const fresh: Freshness = {};
+    const ready = await Promise.all(parts.map((p, i) => prepare(input(p), {
+      folder: p.source.kind === 'folder' ? p.source.path : null,
+      github: i === 0 ? github : [],
+      chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK } : null,
+      ...(i === 0 && o.notes ? { notes: o.notes } : {}),
+    })));
+    ready.forEach((r, i) => {
+      names.push(...r.files.map((f) => under(parts[i]!.sub, f)));
+      if (r.lastUi && (!fresh.ui || Date.parse(r.lastUi) > Date.parse(fresh.ui))) fresh.ui = r.lastUi;
+      if (r.lastCode && (!fresh.code || Date.parse(r.lastCode) > Date.parse(fresh.code))) fresh.code = r.lastCode;
+    });
+
+    let urls: Promise<Set<string>> | null = null;
+    const known = async (raw: string): Promise<boolean> => {
+      urls ??= urlsIn(dir, [...parts.flatMap((p) => p.snap.files.map((f) => under(p.sub, f))), ...names]);
+      const u = bareUrl(raw);
+      return (await urls).has(u) || github.some((n) => new RegExp(`^https://github\\.com/${n.replaceAll('.', '\\.')}(/releases(/latest)?)?$`, 'i').test(u));
+    };
+    const cache = new Map<string, Promise<readonly string[] | null>>();
+    const reader: EvidenceReader = {
+      lines(file) {
+        let p = cache.get(file);
+        if (!p) { p = inside(dir, file).then(async (f) => (f ? (await readText(f))?.split('\n') ?? null : null)); cache.set(file, p); }
+        return p;
+      },
+      async commitDate(hash) {
+        for (const p of parts) {
+          if (!p.repo) continue;
+          const t = (await g.git.text(p.repo.dir, ['show', '-s', '--format=%cI', `${hash}^{commit}`]))?.trim();
+          if (t) return t;
+        }
+        return null;
+      },
+      // Адрес, которого в материале не было, не открываем: в него можно вписать чужое и так вынести наружу.
+      urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u),
+    };
+
+    return {
+      dir, parts, reader, fresh, dispose,
+      heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
+      prompt: (run) => ({
+        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}),
+        parts: parts.map((p) => ({ name: lastName(p.source), dir: p.sub, note: p.snap.commit ? `коммит ${p.snap.commit.slice(0, 10)} от ${p.snap.date.slice(0, 10)}` : 'рабочая папка, вместе с незакоммиченным' })),
+      }),
+      async facts(ids) {
+        // Источник без кода (например, только выпуски) отвечает лишь за секреты: иначе он портил бы ответы о коде.
+        const withCode = parts.filter((p) => p.snap.files.some(isOwnCode));
+        const main = withCode.length > 0 ? withCode : parts;
+        const all = await Promise.all(parts.map((p) => compute(main.includes(p) ? ids : ids.filter((id) => id === 'Б1'), input(p))));
+        const out = new Map<string, Fact | null>();
+        for (const id of ids) {
+          const got = all.flatMap((m, i) => { const f = m.get(id); return f ? [{ f, sub: parts[i]!.sub }] : []; }).sort((a, b) => RANK[a.f.verdict] - RANK[b.f.verdict]);
+          const worst = got[0];
+          // Об одной из частей расчёт судить не может: его «да» за остальные её не заменит, нужен исполнитель.
+          if (worst?.f.verdict !== 'no' && all.some((m, i) => main.includes(parts[i]!) && m.get(id) === null)) { out.set(id, null); continue; }
+          // «Не подходит» от расчёта принимаем, только если оно есть в самой проверке.
+          if (worst?.f.verdict === 'na' && !checkById(id)?.na) { out.set(id, { ...worst.f, verdict: 'unknown' }); continue; }
+          out.set(id, worst ? { ...worst.f, evidence: worst.f.evidence.map((e) => moved(worst.sub, e)) } : null);
+        }
+        return out;
+      },
+    };
+  } catch (e) { await dispose(); throw e; }
+}

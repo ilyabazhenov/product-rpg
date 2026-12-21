@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Candidate, Source } from '../../contract/state.ts';
+import { ROLE_NAMES, STAT_NAMES, TYPE_NAMES } from '../../core/names.ts';
+import { BEASTS, HERO_TYPES, HUES, STATS, type Beast, type HeroType, type Hue } from '../../core/types.ts';
+import { messageOf, useApp } from '../app.ts';
+import { day, shortPath, size } from '../format.ts';
+import { Button } from '../kit/Button.tsx';
+import { Field, TextInput } from '../kit/Field.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { Chips, Head, Proof, TopBar } from '../parts/common.tsx';
+import { Figure, hueOf, sample } from '../parts/Figure.tsx';
+import { T } from '../texts.ts';
+
+const A = T.add;
+const SHOWN = 8;
+type Tab = 'mac' | 'github';
+
+const place = (s: Source): string => (s.kind === 'folder' ? shortPath(s.path) : s.repo);
+/** Две папки с одинаковыми концами пути — разные папки. */
+const keyOf = (s: Source): string => (s.kind === 'folder' ? s.path : s.repo.toLowerCase());
+const pick = <V,>(list: readonly V[], seed: string): V => list[[...seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length]!;
+
+function useList(load: () => Promise<Candidate[]>, on: boolean): { list: Candidate[] | null; error: string | null; again: () => void } {
+  const [list, setList] = useState<Candidate[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!on || (list && n === 0)) return;
+    let live = true;
+    setError(null);
+    load().then((l) => { if (live) setList(l); }, (e: unknown) => { if (live) { setError(messageOf(e)); setList([]); } });
+    return () => { live = false; };
+  }, [on, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { list, error, again: () => { setList(null); setN((x) => x + 1); } };
+}
+
+function Rows({ list, chosen, onPick }: { list: Candidate[]; chosen: string | null; onPick: (c: Candidate) => void }) {
+  return (
+    <ul className="pr-rows">
+      {list.map((c) => (
+        <li key={keyOf(c.source)}>
+          <button type="button" className={`pr-item ${chosen === keyOf(c.source) ? 'is-on' : ''}`} aria-pressed={chosen === keyOf(c.source)} onClick={() => onPick(c)}>
+            <Icon name={c.source.kind === 'folder' ? 'folder' : 'branch'} />
+            <span className="pr-item-main"><b>{c.name}</b><small>{c.source.kind === 'repo' ? [c.detail, c.source.closed ? A.closed : A.public].filter(Boolean).join(' · ') : TYPE_NAMES[c.type]}</small></span>
+            {c.at && <small>{day(c.at)}</small>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface Form { name: string; about: string; type: HeroType; typeBy: string | null; /** Тип ещё узнаём; выбранный руками не трогаем. */ typing: boolean; beast: Beast; hue: Hue; sources: Candidate[] }
+
+/** Начатая карточка переживает уход на другой экран. */
+let draft: Form | null = null;
+
+export function AddHero() {
+  const { state, go, ask, toast } = useApp();
+  const [tab, setTab] = useState<Tab>('mac');
+  const [all, setAll] = useState(false);
+  const [find, setFind] = useState('');
+  const [form, setForm] = useState<Form | null>(draft);
+  const [taken, setTaken] = useState<Candidate | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const added = useRef(false);
+  useEffect(() => { draft = added.current ? null : form; }, [form]);
+  const gh = state.github;
+  const mac = useList(() => window.prpg.call('claudeProjects'), tab === 'mac');
+  const repos = useList(() => window.prpg.call('repos'), tab === 'github' && gh.state === 'ready');
+  const now = tab === 'mac' ? mac : repos;
+  const list = useMemo(() => {
+    const q = find.trim().toLowerCase();
+    return (now.list ?? []).filter((c) => (tab === 'mac' ? c.heroId === null : c.heroId === null || q !== '') && (tab === 'mac' || !q || keyOf(c.source).includes(q)));
+  }, [now.list, find, tab]);
+  const isLink = /github\.com\/|^[\w.-]+\/[\w.-]+$/.test(find.trim());
+  const heroName = (id: string | null): string => state.heroes.find((h) => h.id === id)?.name ?? '';
+
+  const choose = (c: Candidate, typing = false): void => {
+    if (form?.sources[0] && keyOf(form.sources[0].source) === keyOf(c.source)) return;
+    if (c.heroId) { setTaken(c); setForm(null); return; }
+    setTaken(null);
+    const used = new Set(state.heroes.map((h) => h.hue));
+    const hues = HUES.filter((h) => !used.has(h));
+    setForm({ name: c.name, about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
+  };
+  const run = async (job: () => Promise<{ value: Candidate } | undefined>, then: (c: Candidate) => void): Promise<void> => { setBusy(true); const r = await job(); setBusy(false); if (r) then(r.value); };
+  const folder = async (then: (c: Candidate) => void): Promise<void> => { const path = await window.prpg.pickFolder(); if (path) await run(() => ask('inspectFolder', path), then); };
+  const more = (c: Candidate): void => {
+    if (c.heroId) { toast({ text: A.taken(heroName(c.heroId)), tone: 'danger' }); return; }
+    setLink(null);
+    setForm((f) => (f && !f.sources.some((s) => keyOf(s.source) === keyOf(c.source)) ? { ...f, sources: [...f.sources, c] } : f));
+  };
+  /** Из списка тип репозитория не виден: читаем его файлы после выбора. */
+  const pickRepo = (c: Candidate): void => {
+    const ours = keyOf(c.source);
+    if (form?.sources[0] && keyOf(form.sources[0].source) === ours) return;
+    const look = c.source.kind === 'repo' && !c.heroId;
+    choose(c, look);
+    if (!look || c.source.kind !== 'repo') return;
+    const found = (x: Partial<Form>): void => setForm((f) => (f?.typing && f.sources[0] && keyOf(f.sources[0].source) === ours ? { ...f, ...x, typing: false } : f));
+    window.prpg.call('inspectRepo', c.source.repo).then((x) => found({ type: x.type, typeBy: x.typeBy }), () => found({}));
+  };
+  const add = async (study: boolean): Promise<void> => {
+    if (!form) return;
+    setBusy(true);
+    const r = await ask('addHero', { name: form.name, about: form.about, type: form.type, beast: form.beast, hue: form.hue, sources: form.sources.map((s) => s.source) });
+    setBusy(false);
+    if (r) { added.current = true; draft = null; }
+    if (r) go(study ? { at: 'assess', id: r.value } : { at: 'hero', id: r.value });
+  };
+  const join = async (c: Candidate): Promise<void> => { if (await ask('addSource', c.heroId!, c.source)) { toast({ text: A.joined(heroName(c.heroId)), tone: 'success' }); go({ at: 'hero', id: c.heroId! }); } };
+  const chosen = form?.sources[0] ?? taken;
+  const owner = state.heroes.find((h) => h.id === taken?.heroId);
+  // Подключать есть что, только если папки у героя ещё нет: она заменит копию с GitHub.
+  const joins = taken?.source.kind === 'folder' && owner !== undefined && !owner.sources.some((s) => s.kind === 'folder');
+
+  return (
+    <>
+      <TopBar title={A.title} onBack={() => go({ at: 'armory' })} />
+      <main className="pr-add">
+        <section className="pr-add-list" aria-label={A.from}>
+          <div className="hx-seg pr-seg" role="group" aria-label={A.from}>
+            {(['mac', 'github'] as const).map((t) => <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? 'is-on' : ''} onClick={() => { setTab(t); setAll(false); setFind(''); }}>{A[t]}</button>)}
+          </div>
+          {tab === 'mac'
+            ? <Button icon="folder" onClick={() => void folder((c) => choose(c))}>{A.pick}</Button>
+            : <form className="pr-row" onSubmit={(e) => { e.preventDefault(); if (isLink) void run(() => ask('inspectRepo', find), (c) => choose(c)); }}>
+                <TextInput aria-label={A.find} placeholder={A.find} value={find} onChange={(e) => setFind(e.target.value)} />
+                {isLink && <Button type="submit" disabled={busy}>{A.addLink}</Button>}
+              </form>}
+          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note"><p>{gh.note ?? T.run.looking}</p><p>{A.linkOnly}</p><Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button></div>}
+          {(tab === 'mac' || gh.state === 'ready') && (
+            <>
+              <h2 className="pr-cap">{tab === 'mac' ? A.fromClaude : A.repos}</h2>
+              {now.list === null && <p className="pr-muted"><span className="hx-spin" /> {A.searching}</p>}
+              {now.error && <div className="pr-note"><p>{tab === 'mac' ? A.claudeFailed : now.error}</p><Button size="sm" icon="refresh" onClick={now.again}>{A.retry}</Button></div>}
+              {now.list !== null && !now.error && list.length === 0 && <p className="pr-muted">{tab === 'mac' ? A.noClaude : A.noRepos}</p>}
+              <Rows list={all ? list : list.slice(0, SHOWN)} chosen={chosen ? keyOf(chosen.source) : null} onPick={tab === 'mac' ? choose : pickRepo} />
+              <div className="pr-add-more">
+                {!all && list.length > SHOWN && <Button variant="ghost" size="sm" onClick={() => setAll(true)}>{A.showAll(list.length)}</Button>}
+                {tab === 'github' && gh.login && <small>{A.login(gh.login)}</small>}
+              </div>
+            </>
+          )}
+        </section>
+
+        {!form && (
+          <section className="pr-add-none">
+            {taken
+              ? <Proof mood="checking" quiet action={<>{joins && <Button variant="primary" onClick={() => void join(taken)}>{A.joinTo(heroName(taken.heroId))}</Button>}<Button variant={joins ? 'secondary' : 'primary'} onClick={() => go({ at: 'hero', id: taken.heroId! })}>{A.openHero}</Button></>}><h2>{taken.name}</h2><p>{A.taken(heroName(taken.heroId))}{joins ? `. ${A.joinText}` : ''}</p></Proof>
+              : <Proof mood="checking" quiet><h2>{busy ? A.looking : A.choose}</h2><p>{A.chooseText}</p></Proof>}
+          </section>
+        )}
+        {form && (
+          <>
+            <section className="pr-form">
+              <Field label={A.name}>{({ id }) => <TextInput id={id} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
+              <Field label={A.about} hint={A.aboutHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} value={form.about} maxLength={120} onChange={(e) => setForm({ ...form, about: e.target.value })} />}</Field>
+              <section>
+                <Head level={3} title={A.type} hint={form.typing ? A.typeLooking : form.typeBy ? A.typeBy(form.typeBy) : undefined} />
+                <Chips label={A.type} value={form.type} onPick={(type) => setForm({ ...form, type, typeBy: null, typing: false })} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
+              </section>
+              <section>
+                <Head level={3} title={A.sources} />
+                <div className="pr-box">
+                  {form.sources.map((s, i) => (
+                    <div key={keyOf(s.source)} className="pr-box-row">
+                      <Icon name={s.source.kind === 'folder' ? 'folder' : 'branch'} /><span className="pr-ellipsis">{place(s.source)}</span>
+                      <small>{s.source.kind === 'folder' ? A.code : [A.github, size(s.source.sizeKb)].join(', ')}</small>
+                      {i > 0 && <Button variant="ghost" size="sm" icon="x" label={A.remove} tipAlign="end" onClick={() => setForm({ ...form, sources: form.sources.filter((x) => x !== s) })} />}
+                    </div>
+                  ))}
+                  {link === null
+                    ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={busy} onClick={() => void folder(more)}>{A.folder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={busy} onClick={() => setLink('')}>{A.repo}</Button></div>
+                    : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); void run(() => ask('inspectRepo', link), more); }}>
+                        <TextInput autoFocus aria-label={A.linkLabel} placeholder="github.com/owner/name" value={link} onChange={(e) => setLink(e.target.value)} />
+                        <Button type="submit" disabled={busy || !link.trim()}>{A.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => setLink(null)} />
+                      </form>}
+                </div>
+              </section>
+              <section>
+                <Head level={3} title={A.grows} hint={form.type === 'app' ? A.growsHint : undefined} />
+                {form.type === 'app' ? <ul className="pr-tags" style={hueOf(form.hue)}>{STATS.map((s) => <li key={s}>{STAT_NAMES[s]}</li>)}</ul> : <p className="pr-muted">{T.noChecks}</p>}
+              </section>
+              <div className="pr-foot">
+                {form.type === 'app'
+                  ? <><Button variant="primary" disabled={busy || !form.name.trim()} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim()} onClick={() => void add(false)}>{A.addOnly}</Button></>
+                  : <Button variant="primary" disabled={busy || !form.name.trim()} onClick={() => void add(false)}>{A.add}</Button>}
+                <small>{form.sources.some((s) => s.source.kind === 'repo') ? A.noteRepo : A.note}</small>
+              </div>
+            </section>
+            <aside className="pr-look" style={hueOf(form.hue)} aria-label={A.look}>
+              <Figure look={sample(form.type, form.beast, form.hue)} />
+              <p><b>{ROLE_NAMES[form.type]}</b><small>{form.type === 'app' ? A.strength : T.noChecks}</small></p>
+              <div className="pr-hues" role="group" aria-label={A.color}>
+                {HUES.map((h) => <button key={h} type="button" style={hueOf(h)} aria-label={T.hues[h]} aria-pressed={form.hue === h} data-tip={T.hues[h]} data-tip-side="top" onClick={() => setForm({ ...form, hue: h })} />)}
+              </div>
+              <Button size="sm" icon="refresh" tip={T.beasts[form.beast]} tipSide="top" onClick={() => setForm({ ...form, beast: BEASTS[(BEASTS.indexOf(form.beast) + 1) % BEASTS.length]! })}>{A.beast}</Button>
+            </aside>
+          </>
+        )}
+      </main>
+    </>
+  );
+}

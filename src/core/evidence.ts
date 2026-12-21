@@ -1,0 +1,112 @@
+import type { Check, Evidence, Verdict } from './types.ts';
+
+/** Что программа умеет сверить сама. Реализация живёт снаружи ядра. */
+export interface EvidenceReader {
+  /** Строки файла внутри папок героя; null — файла нет или путь ведёт наружу. */
+  lines(file: string): Promise<readonly string[] | null>;
+  /** Дата коммита (ISO); null — такого нет. */
+  commitDate(hash: string): Promise<string | null>;
+  urlAnswers(url: string): Promise<boolean>;
+}
+
+export interface Freshness { ui?: string; code?: string }
+
+const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** Номер строки (с 1), где цитата стоит дословно; ближайший к названному. Пробелы не различаем. */
+export function findQuote(lines: readonly string[], quote: string, near = 1): number | null {
+  const want = quote.split('\n').map(squash).filter((l) => l !== '');
+  if (want.length === 0 || want.join('').length < 3) return null;
+  const have = lines.map(squash);
+  let best: number | null = null;
+  for (let i = 0; i < have.length; i += 1) {
+    let j = i;
+    let k = 0;
+    while (k < want.length && j < have.length) {
+      if (have[j] === '' && k > 0) { j += 1; continue; }
+      if (!have[j]!.includes(want[k]!)) break;
+      j += 1;
+      k += 1;
+    }
+    if (k === want.length && (best === null || Math.abs(i + 1 - near) < Math.abs(best - near))) best = i + 1;
+  }
+  return best;
+}
+
+/** Папка, которую в снимок кладёт программа: история, выпуски, выписки чатов. Своя папка проекта с таким именем удаляется. */
+export const FACTS_DIR = 'productrpg-facts';
+
+/** По скобке или точке с запятой ничего не видно: в цитате должно быть что сверять. */
+const MIN_QUOTE = 4;
+const meaning = (s: string): number => (s.match(/[\p{L}\p{N}]/gu) ?? []).length;
+
+/** Названа ли эта дата рядом с цитатой или в имени файла: иначе она со слов исполнителя. */
+function datedNear(date: string, file: string, lines: readonly string[], line: number): boolean {
+  const [y, m, d] = date.slice(0, 10).split('-');
+  const text = `${file}\n${lines.slice(Math.max(0, line - 60), line + 10).join('\n')}`;
+  return [`${y}-${m}-${d}`, `${d}.${m}.${y}`, `${Number(d)}.${Number(m)}.${y}`].some((x) => text.includes(x));
+}
+
+/** Дата из имени выписки чата: её ставит программа, а не модель. Чужих папок с таким именем в снимке нет. */
+const chatDate = (file: string): string | undefined => /(?:^|\/)productrpg-facts\/chats\/(\d{4}-\d{2}-\d{2})/.exec(file)?.[1];
+
+const failed = (e: Evidence, note: string): Evidence => ({ ...e, status: 'failed', note });
+
+export async function verifyEvidence(e: Evidence, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Evidence> {
+  let out: Evidence = { ...e, status: 'claimed' };
+  if (e.kind === 'quote' || e.kind === 'record') {
+    if (!e.file || !e.quote) return failed(e, 'Не названы файл и строка');
+    if (meaning(e.quote) < MIN_QUOTE) return failed(e, 'Цитата слишком короткая: по ней ничего не видно');
+    const lines = await reader.lines(e.file);
+    if (!lines) return failed(e, 'Такого файла в проекте нет');
+    const line = findQuote(lines, e.quote, e.line ?? 1);
+    if (line === null) return failed(e, 'В файле нет такой строки');
+    out = { ...out, line, status: 'verified' };
+    if (e.kind === 'record' && e.date && !chatDate(e.file) && !datedNear(e.date, e.file, lines, line)) out = { ...out, status: 'claimed', note: 'Дата со слов исполнителя' };
+  } else if (e.kind === 'commit') {
+    const date = e.commit && /^[0-9a-f]{7,40}$/i.test(e.commit) ? await reader.commitDate(e.commit) : null;
+    if (!date) return failed(e, 'Такого коммита в истории нет');
+    out = { ...out, date, status: 'verified' };
+  } else if (e.kind === 'url') {
+    if (!e.url || !(await reader.urlAnswers(e.url))) return failed(e, 'Адрес не отвечает');
+    out = { ...out, status: 'verified' };
+  } else if (e.kind === 'measure') {
+    if (!e.command || !e.output) return failed(e, 'Нет команды или её вывода');
+  } else if (!e.where || e.where.length === 0) return failed(e, 'Не сказано, где искали');
+
+  const need = check.after ? fresh[check.after] : undefined;
+  if (need && (e.kind === 'record' || e.kind === 'measure')) {
+    const date = (e.file && chatDate(e.file)) ?? out.date;
+    if (!date || Number.isNaN(Date.parse(date))) return failed(out, 'У записи нет даты');
+    out = { ...out, date };
+    if (date.slice(0, 10) < need.slice(0, 10)) return failed(out, `Запись старше последней правки (${need.slice(0, 10)})`);
+  }
+  return out;
+}
+
+/** Ответ исполнителя до сверки. */
+export interface RawAnswer { id: string; verdict: Verdict; why: string; exceptions: string[]; evidence: Evidence[] }
+
+export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят; такой ответ переспрашивают. */ problem?: string }
+
+/** Можно ли принять ответ: «да» без принятого доказательства не считается. */
+export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Judged> {
+  const evidence = await Promise.all(raw.evidence.slice(0, 8).map((e) => verifyEvidence(e, check, reader, fresh)));
+  if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence } : { verdict: 'unknown', evidence, problem: 'Не сказано, почему неизвестно' };
+  const good = evidence.filter((e) => e.status !== 'failed');
+  if (raw.verdict === 'na') {
+    if (!check.na) return { verdict: 'na', evidence, problem: 'Эта проверка подходит всем' };
+    if (!raw.why.trim()) return { verdict: 'na', evidence, problem: 'Не сказано, почему проверка не подходит' };
+    return good.length > 0 ? { verdict: 'na', evidence } : { verdict: 'na', evidence, problem: evidence[0]?.note ?? 'Не показано, что условие «не подходит» выполнено' };
+  }
+  if (good.length === 0) return { verdict: raw.verdict, evidence, problem: evidence[0]?.note ?? 'Нет доказательства' };
+  if (raw.verdict === 'no') return { verdict: 'no', evidence };
+  const accepts = check.accepts ?? [];
+  if (accepts.length > 0 && !good.some((e) => accepts.includes(e.kind))) return { verdict: raw.verdict, evidence, problem: `Для «да» нужно другое доказательство: ${check.proof}` };
+  if (raw.verdict === 'almost') {
+    const n = raw.exceptions.length;
+    if (n === 0) return { verdict: 'almost', evidence, problem: 'Не названы исключения' };
+    if (n > 3) return { verdict: 'no', evidence };
+  }
+  return { verdict: raw.verdict, evidence };
+}

@@ -1,0 +1,92 @@
+import type { ApiId, Stat, Verdict } from '../core/types.ts';
+import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source } from './state.ts';
+
+/** Запросы окна к сценариям. Ошибка приходит текстом для пользователя. */
+export interface Api {
+  state(): AppState;
+  refreshRunners(): void;
+  refreshHeroes(): void;
+  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'last'>>): void;
+
+  /** Модели сервиса по адресу и ключу; `models: null` — списка он не отдаёт. Ничего не сохраняет. */
+  apiModels(url: string, key: string): { url: string; models: { id: string; name: string }[] | null };
+  /** Подключить модель: сохраняем, только если она прочитала пробный файл. */
+  addApi(draft: { name: string; url: string; key: string; model: string }): ApiId;
+  setApiKey(id: ApiId, key: string): void;
+  removeApi(id: ApiId): void;
+  /** Прервать пробу. */
+  cancelApi(): void;
+
+  claudeProjects(): Candidate[];
+  inspectFolder(path: string): Candidate;
+  repos(): Candidate[];
+  inspectRepo(link: string): Candidate;
+
+  addHero(draft: Draft): string;
+  updateHero(id: string, patch: { name?: string; about?: string; mayTeach?: boolean; chats?: boolean; testCommand?: string }): void;
+  addSource(id: string, source: Source): void;
+  removeSource(id: string, sourceId: string): void;
+  moveFolder(id: string, sourceId: string, path: string): void;
+  setBranch(id: string, sourceId: string, branch: string): void;
+  /** Удаление с возвратом: `restoreHero` вернёт, пока приложение открыто. */
+  removeHero(id: string): void;
+  restoreHero(id: string): void;
+  /** Загрузить копии репозиториев, которых нет или которые не загрузились. */
+  reload(id: string): void;
+  download(id: string, sourceId: string, parent: string): void;
+
+  assess(id: string, stats: Stat[], by: Effort, allowReader: boolean): void;
+  resume(id: string, by: Effort | null): void;
+  forgetLeft(id: string): void;
+  stop(jobId: string): void;
+
+  dispute(id: string, check: string, verdict: Verdict, why: string): void;
+  undispute(id: string, check: string): void;
+  preview(id: string, file: string, line: number): FilePreview;
+  seen(id: string): void;
+
+  takeQuest(id: string, key: string): void;
+  takeLesson(id: string, key: string): void;
+  takeAttack(id: string, attackId: string): void;
+  editQuest(id: string, text: string): void;
+  /** Ссылка, открывающая чат; окно само открыть её не может. */
+  startQuest(id: string): string;
+  /** Текст задания, чтобы унести его в другую программу; задание считается начатым. */
+  copyQuest(id: string): string;
+  dropQuest(id: string): void;
+  /** Вернуть задание, которое бросили или заменили другим. */
+  bringBackQuest(id: string): void;
+  checkQuest(id: string, workPath: string | null, by: Effort | null, allowReader: boolean): void;
+
+  trial(id: string, bet: number, tests: { command: string; install: string | null }, by: Effort, allowReader: boolean): void;
+  guessTests(id: string): { command: string | null; install: string | null; seconds: number | null; why: string | null; /** Команда самого проекта. */ guess: string | null; /** Что ещё запустим: всегда и только вместе с командой проекта. */ extra: { always: string[]; own: string[] } };
+  disputeAttack(id: string, attackId: string): void;
+  removeLeftovers(): void;
+}
+
+export type Method = keyof Api;
+export type Args<M extends Method> = Parameters<Api[M]>;
+export type Result<M extends Method> = ReturnType<Api[M]>;
+
+/** Список закрыт: окно не может попросить ничего другого. */
+export const METHODS: readonly Method[] = [
+  'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute',
+  'preview', 'seen', 'takeQuest', 'takeLesson', 'takeAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers',
+];
+
+/** Что умеет само окно приложения, без сценариев. */
+export interface Shell {
+  pickFolder(): Promise<string | null>;
+  openChat(url: string): Promise<boolean>;
+  openWeb(url: string): Promise<void>;
+  reveal(path: string): Promise<void>;
+  copy(text: string): Promise<void>;
+  /** Поднять сценарии заново, когда данные не открылись. */
+  restart(): Promise<void>;
+}
+
+export interface Bridge extends Shell {
+  call<M extends Method>(method: M, ...args: Args<M>): Promise<Result<M>>;
+  onState(listener: (s: AppState) => void): () => void;
+}

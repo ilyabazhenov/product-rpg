@@ -1,0 +1,157 @@
+import { cpSync, existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { battleAnswer, cleanAnswers, typesAnswer } from '../src/app/fight.ts';
+import { createGit } from '../src/platform/git.ts';
+import { createPrograms } from '../src/platform/programs.ts';
+import { copyProject, copyWork } from '../src/sources/repo.ts';
+import { Battle, coverage, objection, runTests, summarize, types, type Arena, type TestRun } from '../src/trial/battle.ts';
+import { parseTests } from '../src/trial/parse.ts';
+import { guessTests } from '../src/trial/setup.ts';
+import { g, put, repo, tmp } from './helpers.ts';
+
+const programs = createPrograms();
+const git = createGit(programs);
+
+describe('разбор вывода тестов', () => {
+  it('vitest', () => {
+    const r = parseTests(' ✓ tests/a.test.ts (2 tests) 3ms\n FAIL  tests/b.test.ts > сумма > считает 12ms\n\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 3 passed (4)\n');
+    expect(r).toEqual({ failed: ['tests/b.test.ts > сумма > считает'], total: 4, broken: null });
+  });
+  it('swift: XCTest и Swift Testing', () => {
+    const t = "Test Case '-[AppTests.Sum testA]' passed (0.001 seconds).\n/x/Sum.swift:5: error: -[AppTests.Sum testB] : XCTAssertEqual failed\nTest Case '-[AppTests.Sum testB]' failed (0.2 seconds).\n✘ Test \"складывает\" recorded an issue at A.swift:3:1\n✘ Test run with 2 tests in 1 suite failed after 0.01 seconds with 1 issue.\n";
+    expect(parseTests(t)).toEqual({ failed: ['AppTests.Sum testB', 'складывает'], total: 4, broken: null });
+  });
+  it('swift не собрался', () => expect(parseTests('/x/A.swift:3:5: error: cannot find \'b\' in scope\nerror: fatalError\n').broken).toContain('cannot find'));
+  it('node --test, pytest, go, cargo, jest', () => {
+    expect(parseTests('✖ падает (1.2ms)\nℹ tests 3\n').failed).toEqual(['падает']);
+    expect(parseTests('not ok 2 - имя\n# tests 2\n')).toMatchObject({ failed: ['имя'], total: 2 });
+    expect(parseTests('FAILED tests/test_a.py::test_b - assert 1\n==== 1 failed, 2 passed in 0.10s ====\n')).toMatchObject({ failed: ['tests/test_a.py::test_b'], total: 3 });
+    expect(parseTests('--- PASS: TestA (0.00s)\n--- FAIL: TestB (0.00s)\n')).toMatchObject({ failed: ['TestB'], total: 2 });
+    expect(parseTests('test a::b ... FAILED\ntest result: FAILED. 2 passed; 1 failed; 0 ignored\n')).toMatchObject({ failed: ['a::b'], total: 3 });
+    expect(parseTests('  12 passing (30ms)\n  1 failing\n\n  1) Сумма\n       считает:\n     AssertionError: 1 == 2\n')).toMatchObject({ failed: ['Сумма › считает'], total: 13 });
+    expect(parseTests('(pass) a [0.1ms]\n(fail) сумма > считает [0.40ms]\n\n 1 pass\n 1 fail\nRan 2 tests across 1 file. [8.00ms]\n')).toMatchObject({ failed: ['сумма > считает'], total: 2 });
+    expect(parseTests('  ✔ a\n  ✘ [fail]: сумма\n  ─\n\n  1 test failed\n  1 test passed\n')).toMatchObject({ failed: ['сумма'], total: 2 });
+    expect(parseTests('  ● сумма › считает\n\nTests:       1 failed, 2 passed, 3 total\n')).toMatchObject({ failed: ['сумма › считает'], total: 3 });
+  });
+});
+
+const run = (failed: string[], code = failed.length ? 1 : 0, more: Partial<TestRun> = {}): TestRun => ({ failed, total: 5, broken: null, code, ms: 100, stopped: null, tail: '', ...more });
+describe('три чистых запуска', () => {
+  it('всегда падающий и падающий через раз различаются', () => expect(summarize([run(['a', 'b']), run(['a']), run(['a'])])).toMatchObject({ broken: ['a'], flaky: ['b'], refused: null, total: 5 }));
+  it('команды нет', () => expect(summarize([run([], 127, { total: null, broken: 'sh: foo: command not found' })]).refused).toContain('command not found'));
+  it('тестов не видно', () => expect(summarize([run([], 0, { total: null })]).refused).toContain('ни одного теста'));
+});
+
+describe('команда тестов', () => {
+  it('корень, вложенные пакеты, другие языки', async () => {
+    const one = tmp(); put(one, { 'package.json': '{"scripts":{"test":"vitest run"},"devDependencies":{"vitest":"3"}}', 'package-lock.json': '{}' });
+    expect(await guessTests(one, ['package.json', 'package-lock.json'])).toMatchObject({ command: 'npm test', install: 'npm ci' });
+    const many = tmp(); put(many, { 'package.json': '{}', 'd/a/package.json': '{"scripts":{"test":"vitest run"}}', 'd/b/package.json': '{"scripts":{"test":"vitest run"}}', 'node_modules/x': '' });
+    expect(await guessTests(many, ['package.json', 'd/a/package.json', 'd/b/package.json'])).toMatchObject({ command: '(cd d/a && npm test) && (cd d/b && npm test)', install: null });
+    expect(await guessTests(one, ['App/Package.swift'])).toMatchObject({ command: 'cd App && swift test', swift: true });
+    expect((await guessTests(one, ['README.md'])).why).toBe('Тестов в проекте не нашли');
+  });
+});
+
+describe('копия для испытания', () => {
+  it('последний коммит, библиотеки на месте, проект не тронут', async () => {
+    const d = repo({ 'a.ts': 'one\n', 'gone.ts': 'x\n', '.gitignore': 'node_modules\n' });
+    g(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git');
+    put(d, { 'a.ts': 'правка\n', 'new.ts': 'новый\n', 'node_modules/lib/i.js': 'lib' });
+    g(d, 'rm', '-q', '--cached', 'gone.ts');
+    const before = g(d, 'status', '--porcelain', '-uall');
+    const to = join(tmp(), 'копия');
+    await copyProject(git, { dir: d, git: true, ref: 'HEAD' }, to);
+    expect(readFileSync(join(to, 'a.ts'), 'utf8')).toBe('one\n');
+    expect([existsSync(join(to, 'new.ts')), existsSync(join(to, 'gone.ts')), existsSync(join(to, 'node_modules/lib/i.js'))]).toEqual([false, true, true]);
+    expect(g(to, 'remote')).toBe('');
+    expect(g(d, 'remote')).toBe('origin');
+    expect(g(d, 'status', '--porcelain', '-uall')).toBe(before);
+  });
+  it('хранилище по ссылкам из копии убирается, настоящее не меняется', async () => {
+    const d = repo();
+    g(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git');
+    for (const kind of ['whole', 'config', 'worktree']) {
+      const w = join(tmp(), kind);
+      cpSync(d, w, { recursive: true });
+      if (kind === 'whole') { rmSync(join(w, '.git'), { recursive: true }); symlinkSync(join(d, '.git'), join(w, '.git')); }
+      if (kind === 'config') { rmSync(join(w, '.git/config')); symlinkSync(join(d, '.git/config'), join(w, '.git/config')); }
+      if (kind === 'worktree') g(w, 'config', 'core.worktree', d);
+      const to = join(tmp(), 'c');
+      await copyWork(git, w, to);
+      expect([kind, existsSync(join(to, '.git')), g(d, 'remote')]).toEqual([kind, false, 'origin']);
+    }
+  });
+  it('у рабочей копии связь с настоящим хранилищем рвётся', async () => {
+    const d = repo();
+    const w = join(tmp(), 'w');
+    g(d, 'worktree', 'add', '-q', w);
+    const to = join(tmp(), 'c');
+    await copyProject(git, { dir: w, git: true, ref: 'HEAD' }, to);
+    expect(existsSync(join(to, '.git'))).toBe(false);
+    expect(existsSync(join(w, '.git'))).toBe(true);
+  });
+});
+
+describe('бой на настоящем vitest', () => {
+  it('отбито, пробито, не собралось, зависло', async () => {
+    const d = repo({
+      'package.json': '{"type":"module","scripts":{"test":"vitest run","typecheck":"tsc --noEmit -p ."}}', 'tsconfig.json': '{"compilerOptions":{"strict":true,"skipLibCheck":true,"types":[]}, "include":["src/sum.ts"]}',
+      '.gitignore': 'node_modules\n',
+      'src/sum.ts': 'export function sum(a: number, b: number): number {\n  return a + b;\n}\nexport const times = (n: number): number => {\n  let i = 0;\n  while (i < n) i += 1;\n  return i;\n};\nexport const quiet = (a: number): number => a * 2;\n',
+      'src/sum.test.ts': "import { expect, it } from 'vitest';\nimport { quiet, sum, times } from './sum.ts';\nit('складывает', () => expect(sum(2, 3)).toBe(5));\nit('считает', () => expect(times(3)).toBe(3));\nit('молчит', () => { quiet(1); });\n",
+    });
+    symlinkSync(resolve('node_modules'), join(d, 'node_modules'));
+    const files = ['package.json', 'tsconfig.json', 'src/sum.ts', 'src/sum.test.ts'];
+    const setup = await guessTests(d, files);
+    const a: Arena = { dir: d, env: await programs.env(), command: setup.command!, setup };
+    const clean = summarize([await runTests(a), await runTests(a)]);
+    expect(clean).toMatchObject({ total: 3, broken: [], flaky: [], refused: null });
+    const b = new Battle(a, clean);
+    const idea = (before: string, after: string) => ({ title: 't', file: 'src/sum.ts', before, after, hidden: false });
+    expect(await b.attack(idea('a + b', 'a - b'))).toMatchObject({ outcome: 'blocked', by: expect.stringContaining('складывает') as string });
+    expect(await b.attack(idea('a * 2', 'a * 3'))).toMatchObject({ outcome: 'missed', by: null });
+    expect(await b.attack(idea('a * 2;', 'a * ;'))).toMatchObject({ outcome: 'invalid', by: 'Программа не собралась' });
+    expect(g(d, 'status', '--porcelain')).toBe('');
+    expect(await objection(d, idea('a + b', 'a - b'), new Set(['src/sum.ts\na + b']))).toBe('Это место уже проверяли');
+    expect(await objection(d, idea('return', 'x'), new Set())).toBe('Место в файле не одно');
+    expect(await objection(d, { ...idea('a', 'b'), file: '../x.ts' }, new Set())).toBe('Такого файла в проекте нет');
+    expect(await objection(d, { ...idea('a', 'b'), file: 'src/sum.test.ts' }, new Set())).toBe('Это не код программы');
+    expect(await types(a, files)).toMatchObject({ ok: true });
+    expect(await coverage(a, 1000, join(tmp(), 'cov'))).toMatchObject({ share: null, note: expect.stringContaining('@vitest/coverage-v8') as string });
+  }, 120_000);
+
+  it('своя команда: других команд с тестами не запускаем; нет компилятора — «неизвестно»', async () => {
+    const d = repo({ 'package.json': '{"scripts":{"test":"vitest run","typecheck":"touch ran; no-such-compiler"}}', 'src/a.ts': 'export const a = 1;\n' });
+    const files = ['package.json', 'src/a.ts'];
+    const setup = await guessTests(d, files);
+    const a: Arena = { dir: d, env: await programs.env(), command: 'echo ok', setup };
+    expect(await coverage(a, 1000, join(tmp(), 'cov'))).toMatchObject({ share: null, note: expect.stringContaining('ваша') as string });
+    const b = new Battle(a, { total: 1, broken: [], flaky: [], ms: 10, refused: null, empty: false });
+    expect(await b.attack({ title: 't', file: 'src/a.ts', before: '1', after: '2', hidden: false })).toMatchObject({ outcome: 'missed' });
+    expect(typesAnswer(await types(a, files))).toMatchObject({ verdict: 'unknown' });
+    expect(typesAnswer(await types({ ...a, command: 'cargo test', setup: { ...setup, packages: [] } }, ['src/main.rs']))).toMatchObject({ verdict: 'yes' });
+    expect(typesAnswer(await types({ ...a, setup: { ...setup, packages: [] } }, ['a.py']))).toMatchObject({ verdict: 'na' });
+    expect(cleanAnswers('x', summarize([run([], 127, { total: null, broken: 'sh: x: command not found' })]), files)).toMatchObject([{ id: 'К1', verdict: 'unknown' }]);
+    // Команда прошла, тестов нет ни в выводе, ни среди файлов — «нет»; файлы тестов есть, а вывод непонятен — «неизвестно».
+    const quiet = summarize([run([], 0, { total: null })]);
+    expect(cleanAnswers('x', quiet, files)).toMatchObject([{ id: 'К1', verdict: 'no' }]);
+    expect(cleanAnswers('x', quiet, [...files, 'src/a.test.ts'])).toMatchObject([{ id: 'К1', verdict: 'unknown' }]);
+    expect(cleanAnswers('x', summarize([run([], 1, { total: null, tail: 'No test files found, exiting with code 1' })]), files)).toMatchObject([{ id: 'К1', verdict: 'no' }]);
+  });
+  it('спор не опускает итог боя', () => {
+    const at = (n: number, outcome: 'blocked' | 'missed' | 'disputed') => Array.from({ length: n }, (_, i) => ({ id: `${outcome}${i}`, title: 't', file: 'a.ts', before: '1', after: '2', outcome, by: null }));
+    expect(battleAnswer([...at(10, 'blocked'), ...at(2, 'missed')]).verdict).toBe('yes');
+    expect(battleAnswer([...at(10, 'blocked'), ...at(1, 'missed'), ...at(1, 'disputed')]).verdict).toBe('yes');
+    expect(battleAnswer([...at(9, 'blocked'), ...at(2, 'missed'), ...at(1, 'disputed')]).verdict).toBe('unknown');
+    expect(battleAnswer([...at(9, 'blocked'), ...at(3, 'missed')]).verdict).toBe('no');
+  });
+  it('остановка посреди запуска', async () => {
+    const d = repo();
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 200);
+    const a: Arena = { dir: d, env: await programs.env(), command: 'sleep 30', setup: { command: null, install: null, why: null, packages: [], swift: false }, signal: stop.signal };
+    expect((await runTests(a)).stopped).toBe('signal');
+  });
+});

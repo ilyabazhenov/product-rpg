@@ -1,0 +1,110 @@
+/* Base UI: buttons, file chips, menu, toasts, spinner. */
+.hx-icon { display: block; flex: none; }
+
+/* Spinner */
+.hx-spin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: hx-spin 0.8s linear infinite; flex: none; }
+@keyframes hx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hx-spin { border-style: dotted; border-right-color: currentColor; } }
+
+/* Button */
+.hx-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--control-md); padding: 0 14px; border: 1px solid transparent; border-radius: var(--radius-md);
+  font: 500 14px/1 var(--font-sans); white-space: nowrap; cursor: pointer; user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-instant) var(--ease-out);
+}
+.hx-btn:active:not(:disabled) { transform: scale(0.97); }
+.hx-btn--sm { height: var(--control-sm); padding: 0 10px; font-size: 14px; gap: 5px; }
+.hx-btn--lg { height: var(--control-lg); padding: 0 18px; font-size: 16px; border-radius: var(--radius-lg); }
+.hx-btn--icon { width: var(--control-md); padding: 0; }
+.hx-btn--sm.hx-btn--icon { width: var(--control-sm); }
+.hx-btn--lg.hx-btn--icon { width: var(--control-lg); }
+.hx-btn--primary { background: var(--primary); color: var(--on-primary); }
+.hx-btn--primary:hover { background: var(--primary-hover); }
+.hx-btn--secondary { background: var(--bg-1); border-color: var(--border-strong); color: var(--fg); }
+.hx-btn--secondary:hover { background: var(--bg-3); }
+.hx-btn--ghost { background: transparent; color: var(--fg-muted); }
+.hx-btn--ghost:hover { background: var(--bg-3); color: var(--fg); }
+.hx-btn--ghost[aria-expanded='true'] { background: var(--bg-3); color: var(--fg); }
+.hx-btn--danger { background: var(--bg-1); border-color: var(--border-strong); color: var(--danger); }
+.hx-btn--danger:hover { background: var(--danger-soft); }
+.hx-btn:disabled { opacity: 0.4; cursor: default; }
+/* A primary button with nothing to do yet is a plain grey tile, not a faded black one. */
+.hx-btn--primary:disabled { background: var(--bg-3); color: var(--fg-subtle); opacity: 1; }
+.hx-btn-label { overflow: hidden; text-overflow: ellipsis; }
+
+/* File type tones */
+.hx-ft--doc { background: var(--accent-soft); color: var(--accent); }
+.hx-ft--sheet { background: var(--success-soft); color: var(--success); }
+.hx-ft--pdf { background: var(--danger-soft); color: var(--danger); }
+.hx-ft--slides { background: var(--warning-soft); color: var(--warning); }
+.hx-ft--neutral { background: var(--bg-3); color: var(--fg-muted); }
+
+/* File chip */
+.hx-ft--image { background: var(--bg-3); color: var(--fg-muted); }
+a.hx-btn { text-decoration: none; }
+
+/* Menu */
+.hx-menu-root { position: relative; }
+.hx-menu { position: absolute; top: calc(100% + 4px); z-index: 40; min-width: 200px; padding: 4px; border-radius: var(--radius-lg); background: var(--bg-1); box-shadow: var(--shadow-pop); animation: hx-pop var(--dur-fast) var(--ease-out); }
+.hx-menu--end { right: 0; }
+.hx-menu--start { left: 0; }
+.hx-menu--up { top: auto; bottom: calc(100% + 4px); }
+.hx-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: none; color: var(--fg); font: 400 14px/1 var(--font-sans); text-align: left; cursor: pointer; }
+.hx-menu-item:hover, .hx-menu-item:focus-visible { background: var(--bg-3); outline: none; }
+.hx-menu-item.is-danger { color: var(--danger); }
+@keyframes hx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* Toasts: top-right, under the title bar, newest first */
+.hx-toasts { position: fixed; top: calc(var(--titlebar-height) + 8px); right: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 32px)); pointer-events: none; }
+.hx-toast { display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 14px; border-radius: var(--radius-lg); background: var(--bg-1); box-shadow: var(--shadow-pop); color: var(--fg); font: 400 14px/20px var(--font-sans); pointer-events: auto; animation: hx-toast-in var(--dur-base) var(--ease-out); }
+.hx-toast-icon { flex: none; }
+.hx-toast--success .hx-toast-icon { color: var(--success); }
+.hx-toast--danger .hx-toast-icon { color: var(--danger); }
+.hx-toast-text { flex: 1; min-width: 0; }
+.hx-toast-action { flex: none; height: var(--control-sm); padding: 0 10px; border: 0; border-radius: var(--radius-md); background: var(--bg-3); color: var(--fg); font: 600 14px/1 var(--font-sans); cursor: pointer; }
+.hx-toast-action:hover { background: var(--border); }
+.hx-toast-close { flex: none; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: var(--radius-md); background: none; color: var(--fg-subtle); cursor: pointer; }
+.hx-toast-close:hover { background: var(--bg-3); color: var(--fg); }
+@keyframes hx-toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+/* Segmented choice (role="radiogroup" of buttons) */
+.hx-seg { display: inline-flex; align-self: flex-start; padding: 2px; border-radius: var(--radius-md); background: var(--bg-3); }
+.hx-seg button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--fg-muted); font: 500 14px/1 var(--font-sans); cursor: pointer; }
+.hx-seg button:hover { color: var(--fg); }
+.hx-seg button.is-on { background: var(--seg-thumb); color: var(--fg); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px var(--border); }
+.hx-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* A long menu scrolls; labels stay on one line, counts at the right edge. */
+.hx-menu { max-height: min(480px, calc(100vh - 120px)); overflow-y: auto; overscroll-behavior: contain; }
+.hx-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-menu-hint { flex: none; color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hx-menu-item.has-divider { position: relative; margin-top: 9px; }
+.hx-menu-item.has-divider::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; height: 1px; background: var(--border); }
+/* While a menu is open the title strip takes clicks (see Menu.tsx). */
+.hx-menu-open .hx-topbar, .hx-menu-open .hx-sidebar-head { -webkit-app-region: no-drag; }
+
+/* The left edge of a side panel (letter, meeting): drag to change its width */
+.hx-panel-resizer { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 6; width: 8px; cursor: col-resize; touch-action: none; outline: none; -webkit-app-region: no-drag; }
+.hx-panel-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color var(--dur-fast) var(--ease-out); }
+.hx-panel-resizer:hover::after, .hx-panel-resizer.is-dragging::after { background: var(--border-strong); transition-delay: var(--dur-fast); }
+.hx-panel-resizer.is-dragging::after { transition-delay: 0s; }
+.hx-panel-resizer.is-right { left: auto; right: -4px; }
+.hx-panel-resizer:focus-visible::after { background: var(--focus); }
+/* A check for the current choice and a muted line under the items. */
+.hx-menu-check { flex: none; color: var(--fg); }
+.hx-menu-note { position: relative; max-width: 300px; margin: 9px 0 0; padding: 4px 10px 6px; color: var(--fg-subtle); font: 400 12px/16px var(--font-sans); }
+.hx-menu-note::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; height: 1px; background: var(--border); }
+/* A group title («Источники») and a status dot on an item's icon. */
+.hx-menu-heading { position: relative; margin-top: 9px; padding: 6px 10px 4px; color: var(--fg-subtle); font: 500 12px/16px var(--font-sans); }
+.hx-menu-heading::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; height: 1px; background: var(--border); }
+.hx-menu-ico { position: relative; display: inline-flex; flex: none; }
+.hx-menu-dot { position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-subtle); box-shadow: 0 0 0 2px var(--bg-1); }
+.hx-menu-item:hover .hx-menu-dot, .hx-menu-item:focus-visible .hx-menu-dot { box-shadow: 0 0 0 2px var(--bg-3); }
+.hx-menu-dot.is-ok { background: var(--success); }
+.hx-menu-dot.is-attn { background: var(--lamp); }
+.hx-menu-dot.is-bad { background: var(--danger); }
+.hx-menu-dot.is-wait { animation: hx-dot-pulse 1.4s ease-in-out infinite; }
+@keyframes hx-dot-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .hx-menu-dot.is-wait { animation: none; } }
+.hx-menu-hint.is-attn { color: var(--warning); }
+.hx-menu-hint.is-bad { color: var(--danger); }

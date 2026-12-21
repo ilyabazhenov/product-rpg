@@ -1,0 +1,216 @@
+import type { Gain, QuestPlan } from '../core/quest.ts';
+import type { HeroLevel } from '../core/levels.ts';
+import type { AttackIdea } from '../core/form.ts';
+import type { Answers, ApiId, Beast, HeroType, Hue, RunnerId, Stat, Verdict } from '../core/types.ts';
+
+export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
+export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null }
+export type Source = FolderSource | RepoSource;
+
+export interface Effort { runner: RunnerId; model: string; effort: string }
+
+export interface RunRecord {
+  id: string;
+  reason: 'assess' | 'recheck' | 'trial';
+  at: string;
+  ms: number;
+  by: Effort | null;
+  stats: Stat[];
+  input: number;
+  output: number;
+  usd: number | null;
+}
+
+export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string }
+
+/** Что произошло с вещью героя: показываем один раз. */
+export interface Scene { stat: Stat; from: number | null; to: number | null; healed: string[]; title: string }
+
+export type QuestState = 'open' | 'sent' | 'checking' | 'failed' | 'done';
+export interface Quest {
+  id: string;
+  plan: QuestPlan;
+  text: string;
+  /** Текст правил пользователь: сам он не пересобирается. */
+  edited?: boolean;
+  state: QuestState;
+  openedAt: string | null;
+  /** Последний коммит и отпечаток рабочей папки на момент открытия. */
+  base: Record<string, { head: string | null; print: string | null }>;
+  attackId?: string;
+  lesson?: { teacher: string; check: string };
+  /** Что не так после перепроверки. */
+  reason?: string;
+  /** Чем перепроверяли, если судья сменился. */
+  judgeChanged?: boolean;
+}
+
+export interface Work { label: string; path: string; sourceId: string; kind: 'folder' | 'worktree' | 'branch'; committed: boolean }
+
+export type AttackOutcome = 'blocked' | 'missed' | 'invalid' | 'disputed';
+export interface Attack {
+  id: string;
+  title: string;
+  file: string;
+  before: string;
+  after: string;
+  outcome: AttackOutcome;
+  /** Тест, который заметил, или причина, почему атака не считается. */
+  by: string | null;
+  defended?: boolean;
+}
+export interface Trial {
+  id: string;
+  at: string;
+  bet: number;
+  command: string;
+  attacks: Attack[];
+  tests: number;
+  flaky: string[];
+  broken: string[];
+  ms: number;
+  oneRunMs: number;
+  coverage: number | null;
+  by: Effort | null;
+  /** Запасные атаки: заменяют оспоренную. */
+  spares: AttackIdea[];
+  /** Боя не было: причина. */
+  refused?: string;
+}
+
+export interface Hero {
+  version: 1;
+  id: string;
+  name: string;
+  about: string;
+  type: HeroType;
+  beast: Beast;
+  hue: Hue;
+  sources: Source[];
+  createdAt: string;
+  answers: Answers;
+  summaries: Partial<Record<Stat, string>>;
+  unreleased: boolean;
+  assessedAt: string | null;
+  /** Коммит каждого источника на последней оценке характеристики. */
+  assessedHeads: Partial<Record<Stat, Record<string, string>>>;
+  runs: RunRecord[];
+  changes: Change[];
+  scenes: Scene[];
+  quest: Quest | null;
+  trials: Trial[];
+  mayTeach: boolean;
+  /** Кому пользователь разрешил читать код. */
+  readers: RunnerId[];
+  /** null — ещё не спрашивали. */
+  chats: boolean | null;
+  testCommand: string | null;
+  /** Команда, на запуск которой пользователь согласился. */
+  testConsent: string | null;
+  /** Установка библиотек в копии, если их там нет. */
+  testInstall: string | null;
+  /** Характеристики, которые осталось оценить после остановки. */
+  left: { stats: Stat[]; by: Effort; why: string; until: string | null } | null;
+}
+
+export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded';
+export interface SourceView { id: string; problem: SourceProblem | null; note: string | null; lastCommitAt: string | null; git: boolean; /** GitHub ушёл вперёд папки. */ behind: number }
+
+export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
+
+export interface HeroView extends Omit<Hero, 'version'> {
+  level: HeroLevel;
+  stale: boolean;
+  sourceViews: SourceView[];
+  quests: QuestPlan[];
+  lessons: LessonView[];
+  /** Почему нет уроков. */
+  noLessons: string | null;
+  works: Work[];
+  canAssess: boolean;
+}
+
+export type JobKind = 'assess' | 'recheck' | 'trial' | 'download';
+export interface StatProgress { stat: Stat; state: 'waiting' | 'running' | 'done' | 'failed'; step: string | null; note: string | null }
+export interface TrialProgress {
+  phase: 'copy' | 'install' | 'clean' | 'plan' | 'fight' | 'extras';
+  clean: number;
+  attacks: Attack[];
+  current: { title: string; file: string } | null;
+  bet: number;
+  log: string;
+}
+export interface Job {
+  id: string;
+  kind: JobKind;
+  heroId: string;
+  by: Effort | null;
+  startedAt: string;
+  stopping: boolean;
+  stats: StatProgress[];
+  trial: TrialProgress | null;
+  /** Доля готового, 0–1, для загрузки. */
+  done: number | null;
+  note: string | null;
+}
+
+export interface Settings {
+  version: 1;
+  welcomed: boolean;
+  last: Effort | null;
+  /** Ходить в сеть при оценке: osv.dev, npm, endoflife.date, адреса из файлов проекта, данные GitHub. */
+  net: boolean;
+  /** Модели по API. Удалённое остаётся здесь без ключа: по нему видно, кто читал код. */
+  apis: ApiLink[];
+}
+
+export interface ApiLink { id: ApiId; name: string; url: string; model: string; /** Подключено с ключом. */ key: boolean; removed?: boolean }
+
+export interface RunnerView {
+  id: RunnerId;
+  name: string;
+  vendor: string;
+  state: 'ready' | 'missing' | 'login' | 'old' | 'limit' | 'offline';
+  version: string | null;
+  pays: 'subscription' | 'key' | null;
+  note: string | null;
+  until: string | null;
+  models: { id: string; name: string; efforts: string[] }[];
+  /** Остальные модели: подсказкой при вводе имени. */
+  more?: string[];
+  freeModel: boolean;
+}
+
+export interface GithubView { state: 'unknown' | 'ready' | 'missing' | 'login' | 'offline'; login: string | null; note: string | null }
+
+export interface AppState {
+  ready: boolean;
+  heroes: HeroView[];
+  runners: RunnerView[];
+  runnersAt: string | null;
+  github: GithubView;
+  settings: Settings;
+  jobs: Job[];
+  /** Ключи в окружении, которыми мы не пользуемся. */
+  ignoredKeys: string[];
+  /** Забытые копии испытаний. */
+  leftovers: { path: string; at: string }[];
+  /** Герои, которых не удалось прочитать: файлы на месте, мы их не трогаем. */
+  problems: string[];
+}
+
+export interface Candidate {
+  source: Source;
+  name: string;
+  detail: string;
+  at: string | null;
+  type: HeroType;
+  typeBy: string | null;
+  /** Уже входит в героя. */
+  heroId: string | null;
+}
+
+export interface Draft { name: string; about: string; type: HeroType; beast: Beast; hue: Hue; sources: Source[] }
+
+export interface FilePreview { file: string; line: number; lines: string[]; from: number; path: string | null }
+export type { Gain, Verdict };

@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import { constants, type Dirent } from 'node:fs';
+import { copyFile, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
+import { tryRun } from './process.ts';
+
+export const exists = (p: string): Promise<boolean> => lstat(p).then(() => true, () => false);
+
+export const isDirectory = (p: string): Promise<boolean> => stat(p).then((s) => s.isDirectory(), () => false);
+
+/** Настоящий путь внутри папки (ссылки раскрыты); null — файла нет или он снаружи. */
+export async function inside(root: string, file: string): Promise<string | null> {
+  try {
+    const [r, f] = await Promise.all([realpath(root), realpath(join(root, file))]);
+    return f === r || f.startsWith(r + sep) ? f : null;
+  } catch { return null; }
+}
+
+/** Запись целиком или никак: новый файл рядом, прежний остаётся копией `.bak`. */
+export async function writeSafely(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  const h = await open(tmp, 'w', 0o600);
+  try {
+    await h.writeFile(text, 'utf8');
+    await h.sync();
+  } finally { await h.close(); }
+  try {
+    if (await exists(path)) await copyFile(path, `${path}.bak`);
+    await rename(tmp, path);
+  } catch (e) {
+    await unlink(tmp).catch(() => undefined);
+    throw e;
+  }
+}
+
+export async function readText(path: string, max = 4_000_000): Promise<string | null> {
+  try {
+    const s = await lstat(path);
+    if (!s.isFile() || s.size > max) return null;
+    return await readFile(path, 'utf8');
+  } catch { return null; }
+}
+
+export async function readJson(path: string): Promise<unknown> {
+  const t = await readText(path, 60_000_000);
+  if (t === null) return undefined;
+  try { return JSON.parse(t) as unknown; } catch { return undefined; }
+}
+
+/** Файлы папки (пути от неё), без ссылок и без названных папок. */
+export async function walk(root: string, skip: (name: string, dir: boolean) => boolean = () => false, limit = 60_000): Promise<string[]> {
+  const out: string[] = [];
+  const go = async (dir: string): Promise<void> => {
+    let list: Dirent[];
+    try { list = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      if (out.length >= limit) return;
+      if (skip(e.name, e.isDirectory())) continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory()) await go(p);
+      else if (e.isFile()) out.push(relative(root, p).split(sep).join('/'));
+    }
+  };
+  await go(root);
+  return out;
+}
+
+/** Копия папки: на APFS мгновенная и без места на диске, иначе обычная. */
+export async function cloneDir(from: string, to: string, signal?: AbortSignal): Promise<void> {
+  await mkdir(dirname(to), { recursive: true });
+  if (process.platform === 'darwin') {
+    const r = await tryRun('/bin/cp', ['-cRp', from, to], signal ? { signal } : {});
+    if (r.stopped) throw new Error('Копирование остановлено');
+    if (r.code === 0) return;
+    // Часть файлов могла не скопироваться (сокеты, права) — проверяем, что папка есть.
+    if (await exists(to)) return;
+  }
+  await cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+}
+
+export const removeDir = (p: string): Promise<void> => rm(p, { recursive: true, force: true, maxRetries: 3 });

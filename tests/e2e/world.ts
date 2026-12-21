@@ -1,0 +1,84 @@
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { checksFor } from '../../src/core/checks.ts';
+import { heroLevel } from '../../src/core/levels.ts';
+import type { Hero } from '../../src/contract/state.ts';
+import type { Answer, Stat, Verdict } from '../../src/core/types.ts';
+import { commit, g, program, put } from '../helpers.ts';
+
+export interface World { root: string; data: string; bin: string; config: string; projects: string }
+
+/** Отдельный мир: свои данные, свои программы, свой список проектов. Лежит в проекте: временные папки приложение продуктами не считает. */
+export function world(name: string): World {
+  const root = resolve('.e2e', name);
+  rmSync(root, { recursive: true, force: true });
+  const w: World = { root, data: join(root, 'data'), bin: join(root, 'bin'), config: join(root, 'claude'), projects: join(root, 'projects') };
+  for (const d of Object.values(w)) mkdirSync(d, { recursive: true });
+  copyFileSync('tests/e2e/fake-claude.mjs', join(w.bin, 'claude'));
+  chmodSync(join(w.bin, 'claude'), 0o755);
+  writeFileSync(join(w.bin, 'package.json'), '{"type":"module"}');
+  program(w.bin, 'codex', 'case "$1" in --version) echo "codex-cli 0.162.1";; login) echo "Not logged in" >&2; exit 1;; debug) echo \'{"models":[{"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]}]}\';; exec) echo "--ignore-user-config --ignore-rules --strict-config --output-schema --ephemeral";; esac');
+  program(w.bin, 'gh', 'echo "not logged in" >&2; exit 4');
+  return w;
+}
+
+export const plan = (w: World, p: object): void => writeFileSync(join(w.bin, 'plan.json'), JSON.stringify({ model: 'claude-opus-5-5', summary: 'Главное держится, но есть слабое место', file: 'src/sum.ts', line: 1, quote: 'export const sum', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } }, attacks: [], ...p }));
+
+export function project(w: World, name: string, files: Record<string, string>, opened = true): string {
+  const dir = join(w.projects, name);
+  mkdirSync(dir, { recursive: true });
+  g(dir, 'init', '-q', '-b', 'main');
+  commit(dir, files);
+  if (opened) put(w.config, { [`projects/${dir.replace(/[^\w]/g, '-')}/a.jsonl`]: `${JSON.stringify({ cwd: dir, type: 'user' })}\n` });
+  return dir;
+}
+
+export const hero = (id: string, more: Partial<Hero>): Hero => ({
+  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', beast: 'owl', hue: 'violet', sources: [], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: null,
+  assessedHeads: {}, runs: [], changes: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, left: null, ...more,
+});
+export function seed(w: World, heroes: Hero[], settings: object = { welcomed: true, net: false, last: { runner: 'claude', model: 'opus', effort: 'medium' } }): void {
+  for (const h of heroes) put(w.data, { [`heroes/${h.id}.json`]: JSON.stringify(h) });
+  put(w.data, { 'settings.json': JSON.stringify({ version: 1, welcomed: false, last: null, net: false, ...settings }) });
+}
+
+const RU: Record<string, Verdict> = { да: 'yes', почти: 'almost', нет: 'no', неизвестно: 'unknown', 'не подходит': 'na' };
+/** Ответы продуктов-образцов: вид карточек как у живых продуктов. */
+export function sample(key: 'c' | 'a' | 'd' | 'b'): Record<string, Answer> {
+  const all = JSON.parse(readFileSync('tests/fixtures/answers.json', 'utf8')) as Record<string, Record<string, string>>;
+  const at = new Date(Date.now() - 3_600_000).toISOString();
+  return Object.fromEntries(Object.entries(all[key]!).map(([id, v]): [string, Answer] => {
+    const c = checksFor('app').find((x) => x.id === id)!;
+    const verdict = RU[v]!;
+    return [id, {
+      id, verdict, why: verdict === 'yes' ? 'Выполнено: нашли в коде и в истории.' : verdict === 'unknown' ? 'Записи о живой проверке не нашлось.' : `${c.todo}: сейчас этого нет.`, at, checkVersion: 1, judge: { by: 'model', runner: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
+      evidence: verdict === 'unknown' ? [] : [{ kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum = (a: number, b: number): number => a + b;', status: 'verified' }],
+    }];
+  }));
+}
+export const levelOf = (h: Hero, stat: Stat): number | null => heroLevel(h.answers).stats[stat].level;
+
+export interface Running { app: ElectronApplication; page: Page; opened: () => Promise<string[]>; close: () => Promise<void> }
+export async function launch(w: World, o: { width?: number; height?: number; scheme?: 'light' | 'dark'; pick?: string } = {}): Promise<Running> {
+  const app = await _electron.launch({
+    executablePath: createRequire(import.meta.url)('electron') as unknown as string, args: ['.'],
+    env: { ...process.env as Record<string, string>, PRPG_DATA_DIR: w.data, PRPG_FAKE_BIN: w.bin, PRPG_HIDDEN: '1', CLAUDE_CONFIG_DIR: w.config },
+  });
+  const page = await app.firstWindow();
+  await page.emulateMedia({ colorScheme: o.scheme ?? 'light' });
+  // Наружу из теста ничего не открываем, выбор папки подменяем.
+  await app.evaluate(({ shell, dialog, app: a, BrowserWindow, nativeTheme }, v) => {
+    const list: string[] = [];
+    (globalThis as { opened?: string[] }).opened = list;
+    shell.openExternal = async (u: string) => { list.push(u); };
+    shell.showItemInFolder = (p: string) => { list.push(p); };
+    a.getApplicationNameForProtocol = () => 'Claude';
+    dialog.showOpenDialog = (async () => ({ canceled: !v.pick, filePaths: v.pick ? [v.pick] : [] })) as never;
+    nativeTheme.themeSource = v.scheme ?? 'light';
+    BrowserWindow.getAllWindows()[0]!.setContentSize(v.width ?? 1200, v.height ?? 820);
+  }, o);
+  await page.waitForSelector('main h1, .pr-top, main h2');
+  return { app, page, opened: () => app.evaluate(() => (globalThis as { opened?: string[] }).opened ?? []), close: () => app.close() };
+}

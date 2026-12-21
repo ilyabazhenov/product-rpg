@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release/
+.e2e/
+.DS_Store
+*.log
+.env
+.env.*

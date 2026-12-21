@@ -1,0 +1,119 @@
+import type { Hero, SourceView, Work } from '../contract/state.ts';
+import { exists } from '../platform/files.ts';
+import { contains, hasCommit, headOf, isGit, landed, workPrint, worktrees, type Repo } from '../sources/repo.ts';
+import { folders, message, type Ctx } from './context.ts';
+import { problemOf } from './download.ts';
+import { repoOf } from './material.ts';
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const name = (p: string): string => p.split('/').filter(Boolean).at(-1) ?? p;
+
+const remoteAsked = new Map<string, { at: number; behind: number }>();
+const REMOTE_MS = 5 * 60_000;
+
+/** На GitHub есть коммит, которого нет в папке. */
+async function behind(c: Ctx, repo: string, dir: string): Promise<number> {
+  const was = remoteAsked.get(repo);
+  if (was && Date.now() - was.at < REMOTE_MS) return was.behind;
+  remoteAsked.set(repo, { at: Date.now(), behind: was?.behind ?? 0 });
+  try {
+    const info = await c.github.repo(repo);
+    const list = await c.github.read(`repos/${info.name}/branches?per_page=100`);
+    const top = (Array.isArray(list) ? list : []).filter(isObj).find((b) => b.name === info.branch);
+    const sha = isObj(top?.commit) ? String(top.commit.sha) : null;
+    const n = sha && !(await hasCommit(c.git, dir, sha)) ? 1 : 0;
+    remoteAsked.set(repo, { at: Date.now(), behind: n });
+    return n;
+  } catch { return 0; }
+}
+
+export async function sourceView(c: Ctx, h: Hero, id: string): Promise<SourceView> {
+  const s = h.sources.find((x) => x.id === id)!;
+  const base: SourceView = { id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 };
+  if (s.kind === 'repo') {
+    const was = c.sourceViews.get(id);
+    const repo = await repoOf(c, h.id, s);
+    const head = (await exists(repo.dir)) ? await headOf(c.git, repo) : null;
+    if (!head) return was?.problem ? was : { ...base, problem: 'notLoaded', note: 'Загрузим перед оценкой' };
+    return { ...base, lastCommitAt: head.at, problem: was?.problem ?? null, note: was?.note ?? null };
+  }
+  if (!(await exists(s.path))) return { ...base, problem: 'moved', note: `Была здесь: ${s.path}` };
+  if (!(await isGit(c.git, s.path))) return { ...base, git: false };
+  const head = await headOf(c.git, { dir: s.path, git: true, ref: 'HEAD' });
+  if (!head) return { ...base, problem: 'empty', note: 'В проекте ещё нет коммитов' };
+  return { ...base, lastCommitAt: head.at, behind: s.remote && c.settings.net ? await behind(c, s.remote, s.path) : 0 };
+}
+
+export interface Place { head: string | null; print: string | null }
+const place = async (c: Ctx, dir: string): Promise<Place> => ({ head: (await headOf(c.git, { dir, git: true, ref: 'HEAD' }))?.hash ?? null, print: await workPrint(c.git, dir) });
+
+/** Где что лежало, когда задание открыли: по отличиям видно, где его сделали. */
+export async function remember(c: Ctx, h: Hero): Promise<Record<string, Place>> {
+  const out: Record<string, Place> = {};
+  for (const s of folders(h)) {
+    if (!(await exists(s.path))) continue;
+    out[s.path] = await place(c, s.path);
+    for (const w of await worktrees(c.git, s.path)) if (!out[w.path] && await exists(w.path)) out[w.path] = await place(c, w.path);
+  }
+  return out;
+}
+
+/** Копии проекта и ветки, где после открытия задания что-то изменилось. */
+export async function findWorks(c: Ctx, h: Hero): Promise<Work[]> {
+  const q = h.quest;
+  if (!q?.openedAt || (q.state !== 'sent' && q.state !== 'failed')) return [];
+  const since = Date.parse(q.openedAt);
+  const out: Work[] = [];
+  for (const s of folders(h)) {
+    if (!(await exists(s.path))) continue;
+    if (!(await isGit(c.git, s.path))) { out.push({ label: name(s.path), path: s.path, sourceId: s.id, kind: 'folder', committed: true }); continue; }
+    const others = (await worktrees(c.git, s.path)).filter((w) => w.path !== s.path);
+    for (const w of [{ path: s.path, branch: null as string | null }, ...others]) {
+      if (!(await exists(w.path))) continue;
+      const now = await place(c, w.path);
+      const was = q.base[w.path];
+      const at = (await headOf(c.git, { dir: w.path, git: true, ref: 'HEAD' }))?.at;
+      const touched = was ? now.head !== was.head || now.print !== was.print : (at !== undefined && Date.parse(at) > since) || (now.print ?? '') !== '';
+      if (touched) out.push({ label: w.path === s.path ? name(s.path) : `копия ${w.branch ?? name(w.path)}`, path: w.path, sourceId: s.id, kind: w.path === s.path ? 'folder' : 'worktree', committed: (now.print ?? '') === '' });
+    }
+  }
+  for (const s of h.sources) {
+    const repo = s.kind === 'repo' ? s.repo : s.remote;
+    if (!repo || !c.settings.net) continue;
+    const list = await c.github.read(`repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=10`).catch(() => null);
+    for (const p of (Array.isArray(list) ? list : []).filter(isObj)) {
+      const ref = isObj(p.head) && isObj(p.head.repo) && p.head.repo.full_name === repo ? String(p.head.ref) : null;
+      if (ref && Date.parse(String(p.updated_at)) > since) out.push({ label: `запрос №${String(p.number)} на GitHub: ${ref}`, path: `${repo}#${ref}`, sourceId: s.id, kind: 'branch', committed: true });
+    }
+  }
+  return out;
+}
+
+/** Работу закоммитили или влили: пометка «не закоммичено» снимается. */
+export async function settleWork(c: Ctx, h: Hero): Promise<boolean> {
+  let changed = false;
+  for (const a of Object.values(h.answers)) {
+    if (!a.uncommitted || !a.work) continue;
+    const s = h.sources.find((x) => x.id === a.work!.source);
+    if (!s || (s.kind === 'folder' && !(await exists(s.path)))) continue;
+    const repo: Repo = await repoOf(c, h.id, s);
+    const head = await headOf(c.git, repo);
+    if (!head) continue;
+    const w = a.work;
+    const done = (!w.dirty && w.head !== null && await contains(c.git, repo, w.head)) || await landed(c.git, repo, w);
+    if (done) { delete a.uncommitted; delete a.work; changed = true; }
+  }
+  return changed;
+}
+
+/** Обновить всё, что видно по папкам одного героя. */
+export async function look(c: Ctx, h: Hero): Promise<void> {
+  for (const s of h.sources) {
+    try { c.sourceViews.set(s.id, await sourceView(c, h, s.id)); } catch (e) {
+      c.sourceViews.set(s.id, { id: s.id, problem: problemOf(e), note: message(e), lastCommitAt: null, git: true, behind: 0 });
+    }
+  }
+  c.works.set(h.id, await findWorks(c, h).catch(() => []));
+  if (await settleWork(c, h).catch(() => false)) await c.save(h);
+}
+
