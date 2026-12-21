@@ -6,6 +6,7 @@ import { isStale, OUTDATED } from '../core/change.ts';
 import { checkById } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
 import { heroLevel } from '../core/levels.ts';
+import { growth, recent } from '../core/path.ts';
 import { questFor, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
@@ -120,7 +121,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
-      ...rest, level: heroLevel(h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
+      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
       // Все пробитые места закрыты: «Научить тесты замечать поломку» решает только новое испытание.
       quests: quests(h.type, h.answers).filter((q) => q.key !== 'К6' || openAttack(h) !== undefined),
       lessons: lessonsOf(c, h), noLessons: noLessons(c, h), works: c.works.get(h.id) ?? [], canAssess: h.type === 'app',

@@ -6,8 +6,8 @@ import { about, duration, jobOf, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Check, Head, Proof, TopBar, useNow } from '../parts/common.tsx';
-import { Figure, hueOf, lookOf } from '../parts/Figure.tsx';
+import { Check, Head, Proof, useNow } from '../parts/common.tsx';
+import { Acts, Back, useFrame, type Hit } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 import { scoreOf } from './Trials.tsx';
@@ -19,17 +19,6 @@ const counts = (a: Attack): boolean => a.outcome === 'blocked' || a.outcome === 
 function Pips({ attacks, live }: { attacks: Attack[]; live?: boolean }) {
   const list = attacks.filter(counts);
   return <div className="pr-pips" aria-hidden="true">{Array.from({ length: FIGHT }, (_, i) => <i key={i} className={list[i] ? (list[i].outcome === 'blocked' ? 'is-ok' : 'is-no') : live && i === list.length ? 'is-now' : ''} />)}</div>;
-}
-
-/** Сцена боя: стрела летит, пока идёт удар, и отскакивает или пробивает. */
-function Arena({ hero, hit, note }: { hero: HeroView; hit: 'fly' | 'ok' | 'no' | ''; note: string }) {
-  return (
-    <aside className={`pr-look pr-arena ${hit ? `is-${hit}` : ''}`} style={hueOf(hero.hue)}>
-      <div className="pr-arena-hero"><Figure look={lookOf(hero)} /></div>
-      <svg className="pr-arrow" viewBox="0 0 46 10" aria-hidden="true"><path d="M46 5H8M14 1L4 5l10 4Z" fill="currentColor" stroke="currentColor" strokeWidth="2" /></svg>
-      <p><b>{hero.name}</b><small>{note}</small></p>
-    </aside>
-  );
 }
 
 function Blow({ a, n }: { a: Attack; n: number }) {
@@ -57,7 +46,7 @@ function Live({ t, bet }: { t: TrialProgress; bet: number }) {
 }
 
 /** Пересмотр боя: те же удары, по одному. */
-function Replay({ trial, onHit, onEnd }: { trial: Trial; onHit: (h: 'fly' | 'ok' | 'no') => void; onEnd: () => void }) {
+function Replay({ trial, onHit, onEnd }: { trial: Trial; onHit: (h: Hit) => void; onEnd: () => void }) {
   const list = trial.attacks.filter(counts);
   const [i, setI] = useState(0);
   const [shown, setShown] = useState(false);
@@ -128,6 +117,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
     void ask('guessTests', hero.id).then((r) => { if (!live) return; setGuess(r?.value ?? { command: null, install: null, seconds: null, why: null, guess: null, extra: { always: [], own: [] } }); if (r?.value.command) setCommand((c) => c || r.value.command!); });
     return () => { live = false; };
   }, [hero.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const last = hero.trials.at(-1);
   const vendor = vendorOf(state, by.runner);
   const known = hero.readers.includes(by.runner);
   // Отдельные тесты запускаем только рядом с командой самого проекта.
@@ -136,7 +126,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   return (
     <>
       {note && <div className="pr-notice" role="status"><Icon name="info" /><p>{note}</p></div>}
-      <div><h2 className="pr-big">{R.betTitle}</h2><p className="pr-muted">{R.betText}</p></div>
+      <div><h2 className="pr-big">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(R.result(scoreOf(last).blocked, scoreOf(last).of).toLowerCase())}`}</p></div>
       <div className="pr-bets" role="group" aria-label={R.bet}>{Array.from({ length: FIGHT + 1 }, (_, n) => <button key={n} type="button" aria-pressed={bet === n} onClick={() => setBet(n)}>{n}</button>)}</div>
       <Field label={R.command} hint={guess === null ? R.guess : guess.command === null && !hero.testCommand ? guess.why ?? R.commandNone : R.commandHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} className="is-mono" value={command} maxLength={500} onChange={(e) => { setCommand(e.target.value); setRun(false); }} />}</Field>
       <Check checked={run} disabled={!command.trim()} onChange={setRun} hint={extra.length > 0 ? R.extra(extra.join(', ')) : undefined}>{R.consent}</Check>
@@ -156,7 +146,9 @@ export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
   const live = job?.kind === 'trial' ? job.trial : null;
   const last = hero.trials.at(-1);
   const [mode, setMode] = useState<'result' | 'bet' | 'replay'>(last && !fresh ? 'result' : 'bet');
-  const [hit, setHit] = useState<'fly' | 'ok' | 'no' | ''>('');
+  const { setHit } = useFrame();
+  // Ушли посреди удара — на сцене его больше нет.
+  useEffect(() => () => setHit(''), [setHit]);
   const now = useNow(live !== null);
   const seen = useRef(0);
   const n = live?.attacks.length ?? 0;
@@ -183,21 +175,14 @@ export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
     if (n > seen.current && a && counts(a)) setHit(a.outcome === 'blocked' ? 'ok' : 'no'); else if (live.current) setHit('fly');
     seen.current = n;
   }, [n, live?.current?.title]); // eslint-disable-line react-hooks/exhaustive-deps
-  const best = last && !last.refused ? R.result(scoreOf(last).blocked, scoreOf(last).of) : T.hero.notTried;
   return (
-    <>
-      <TopBar title={R.title} under={hero}>
-        {job && live && <><small className="tnum">{duration(now - Date.parse(job.startedAt))}</small><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></>}
-      </TopBar>
-      <main className="pr-two">
-        <Arena hero={hero} hit={live || mode === 'replay' ? hit : ''} note={best} />
-        <section className="pr-form">
-          {live ? <><Live t={live} bet={live.bet} /><div className="pr-foot"><small>{T.run.leave}</small></div></>
-            : job ? <Proof mood="checking"><p>{T.run[job.kind]}</p></Proof>
-            : mode === 'replay' && last ? <Replay trial={last} onHit={setHit} onEnd={() => { setHit(''); setMode('result'); }} />
-            : mode === 'result' && last ? <Outcome hero={hero} trial={last} onReplay={() => setMode('replay')} onAgain={() => { setNote(null); setMode('bet'); }} /> : <Bet hero={hero} note={note} />}
-        </section>
-      </main>
-    </>
+    <main className="pr-form">
+      {job && live && <Acts><small className="tnum">{duration(now - Date.parse(job.startedAt))}</small><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></Acts>}
+      <Back />
+      {live ? <><Live t={live} bet={live.bet} /><div className="pr-foot"><small>{T.run.leave}</small></div></>
+        : job ? <Proof mood="checking"><p>{T.run[job.kind]}</p></Proof>
+        : mode === 'replay' && last ? <Replay trial={last} onHit={setHit} onEnd={() => { setHit(''); setMode('result'); }} />
+        : mode === 'result' && last ? <Outcome hero={hero} trial={last} onReplay={() => setMode('replay')} onAgain={() => { setNote(null); setMode('bet'); }} /> : <Bet hero={hero} note={note} />}
+    </main>
   );
 }

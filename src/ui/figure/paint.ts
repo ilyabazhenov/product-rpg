@@ -1,6 +1,11 @@
 import type { Beast, Hue } from '../../core/types.ts';
 
-export const HUE: Record<Hue, string> = { blue: '#2f6fe0', violet: '#7a4fd6', pink: '#c8418a', red: '#d0453b', orange: '#c8651a', yellow: '#a07e00', green: '#2f8a4a', teal: '#13868a' };
+/** Свой цвет, тень и свет. Подобраны по одному: примесь чёрного и белого делала жёлтый болотным, а синий серым. */
+const PAINTS: Record<Hue, readonly [string, string, string]> = {
+  blue: ['#407aea', '#044d9c', '#b9d2ff'], violet: ['#8255df', '#482f97', '#d3c8fe'], pink: ['#d94393', '#8e2268', '#febad7'], red: ['#de463c', '#941f29', '#febfb6'],
+  orange: ['#e26b1b', '#9d3f13', '#fcc3a6'], yellow: ['#c79101', '#95580b', '#e6cea2'], green: ['#369e4e', '#266521', '#b4deb8'], teal: ['#04999c', '#05625f', '#aedbdc'],
+};
+export const HUE = Object.fromEntries(Object.entries(PAINTS).map(([hue, [own]]) => [hue, own])) as Record<Hue, string>;
 export const INK = '#1b1c1e';
 export const PAPER = '#fdfdfc';
 export const GOLD = '#e3962c';
@@ -10,7 +15,7 @@ export const mix = (a: string, b: string, k: number): string => { const y = rgb(
 
 /** Краски одного рисунка: цвет, тень, свет, бумага, чернила, золото. */
 export interface Paint { H: string; D: string; L: string; P: string; I: string; G: string }
-export const paint = (hue: Hue): Paint => ({ H: HUE[hue], D: mix(HUE[hue], INK, 0.38), L: mix(HUE[hue], PAPER, 0.55), P: PAPER, I: INK, G: GOLD });
+export const paint = (hue: Hue): Paint => { const [H, D, L] = PAINTS[hue]; return { H, D, L, P: PAPER, I: INK, G: GOLD }; };
 
 /** Голова зверя: контур, рисунок внутри контура и то, что торчит сзади (рога). */
 export function head(kind: Beast, c: Paint, asleep = false): { base: string; top: string; back: string } {

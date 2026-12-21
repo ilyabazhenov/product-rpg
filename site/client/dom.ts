@@ -23,7 +23,7 @@ export const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)'
 
 /** Рисунок собран только из наших чисел и постоянных. */
 export function redraw(svg: SVGElement, look: Look, id: string): void { svg.innerHTML = draw(look, id); }
-export const svgText = (look: Look, id: string, w: number, h: number, hole: string): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW}" width="${w}" height="${h}">${draw(look, id).replaceAll('var(--figure-bg)', hole)}</svg>`;
+export const svgText = (look: Look, id: string, w: number, h: number): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW}" width="${w}" height="${h}">${draw(look, id)}</svg>`;
 
 export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }

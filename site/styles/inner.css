@@ -14,7 +14,7 @@
 .only b { display: block; font-size: 19px; }
 .only input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--ink); }
 .group { display: grid; grid-template-columns: clamp(96px, 13vw, 190px) 1fr; gap: clamp(18px, 3vw, 44px); align-items: start; padding-top: clamp(48px, 6vw, 88px); scroll-margin-top: 0; }
-.group-pic { border-radius: 20px; overflow: hidden; background: var(--wall); --figure-bg: var(--wall); }
+.group-pic { border-radius: 20px; overflow: hidden; background: var(--wall); }
 .group h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; max-width: none; font-size: clamp(34px, 4.4vw, 64px); }
 .group h2 span { font-size: 18px; font-weight: 400; letter-spacing: 0; }
 .prove { margin: 14px 0 20px; max-width: 42em; }

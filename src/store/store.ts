@@ -3,13 +3,15 @@ import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import type { ApiLink, Hero, Settings } from '../contract/state.ts';
 import { savedChanges } from '../core/cause.ts';
+import { savedPath } from '../core/path.ts';
+import { BEASTS, HUES } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 
 export const FORMAT = 1;
 const ID = /^[a-z0-9-]{8,40}$/;
 
-const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'scenes' | 'quest' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
-  about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
+const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'path' | 'scenes' | 'quest' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
+  about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
@@ -25,7 +27,9 @@ function readHero(v: unknown, id: string): Hero | null {
   if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${String(v.name)} сохранён более новой версией ProductRPG`);
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string') return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
-  return { ...structuredClone(EMPTY), ...(v as unknown as Hero), usage: savedUsage(v.usage), changes: savedChanges(v.changes) };
+  const h: Hero = { ...structuredClone(EMPTY), ...(v as unknown as Hero), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  // Облик, которого мы не знаем, уронил бы рисунок.
+  return { ...h, beast: BEASTS.includes(h.beast) ? h.beast : BEASTS[0], hue: HUES.includes(h.hue) ? h.hue : HUES[0] };
 }
 
 /** Единственный, кто пишет данные героев. Записи одного файла идут друг за другом. */

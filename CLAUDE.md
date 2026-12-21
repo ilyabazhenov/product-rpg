@@ -9,6 +9,7 @@
 - `npm run e2e` — сборка и весь круг в настоящем окне, на подставных `claude`, `codex`, `gh` и сервисе с протоколом OpenAI.
 - `npx vitest run -c tests/live/vitest.config.ts` — папка-ловушка с настоящими `claude` и `codex` на подставной модели и бой на настоящем `swift test`. Запускай, если менялись `src/runners` или `src/trial`.
 - `npx vite-node scripts/shots.ts .e2e/shots dark 900 600` — снимки всех экранов (тема, ширина, высота). Перед этим `npm run build`. Нужны после правки интерфейса.
+- `npx vite-node scripts/shots-squad.ts .e2e/squad light 1200 820` — 14 героев: все звери и цвета, путь в четырёх видах, бой. `docs/images/hero.png` — снимок `41-00-owl.png` отсюда.
 - `npm run readme:art` — картинки README из `scripts/readme-look.ts` в `docs/images`, нужны Chrome и ImageMagick. Запускай, если об этом просит `tests/readme.test.ts`: тексты и рисунки берутся с сайта, и старые картинки с ними расходятся.
 - `npx vite-node scripts/vulns-live.ts` — настоящие osv.dev и endoflife.date, без моделей: в каждом языке уязвимый пакет находится, чистый — нет. Запускай, если менялись `src/facts/locks`, `vulns.ts` или `platforms.ts`.
 - `npm run app:mac` — приложение в `release/mac-arm64/ProductRPG.app`. Подписывает сертификатом того, кто собирает (`scripts/app-mac.ts`): с разовой подписью Связка ключей спрашивала бы пароль после каждой сборки. Имя и номер сертификата в репозиторий не пиши.

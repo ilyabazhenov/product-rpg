@@ -135,14 +135,15 @@ export function trim(list: readonly Change[]): Change[] {
 const VERDICTS: readonly unknown[] = Object.keys(POINTS);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isLevel = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10);
+/** Сменившаяся проверка из файла. */
+export const isItem = (x: unknown): x is ChangeItem => isObj(x) && typeof x.check === 'string' && x.check.length <= 10 && VERDICTS.includes(x.from) && VERDICTS.includes(x.to) && typeof x.cause === 'string';
 /** История из файла. Испорченная причина отбрасывается, сама запись остаётся. */
 export function savedChanges(v: unknown): Change[] {
   return (Array.isArray(v) ? v : []).flatMap((c: unknown): Change[] => {
     if (!isObj(c) || typeof c.at !== 'string' || typeof c.note !== 'string' || !(STATS as readonly unknown[]).includes(c.stat) || !isLevel(c.from) || !isLevel(c.to)) return [];
     const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note };
     const items = Array.isArray(c.items) ? c.items.slice(0, 20) : [];
-    const whole = (x: unknown): x is ChangeItem => isObj(x) && typeof x.check === 'string' && x.check.length <= 10 && VERDICTS.includes(x.from) && VERDICTS.includes(x.to) && typeof x.cause === 'string';
-    if (items.length === 0 || !items.every(whole)) return [row];
+    if (items.length === 0 || !items.every(isItem)) return [row];
     // Причину из более новой версии не знаем: точную назвать нельзя.
     row.items = items.map(({ check, from, to, cause }) => ({ check, from, to, cause: CAUSES.includes(cause) ? cause : 'unsure' }));
     if ((CODE as readonly unknown[]).includes(c.code)) row.code = c.code as CodeState;

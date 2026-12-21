@@ -52,6 +52,9 @@ function share(verdicts: readonly Verdict[]): number {
   return sum === verdicts.length ? 100 : Math.min(99, Math.round((sum * 100) / verdicts.length));
 }
 
+/** Сколько проверок в счёте уровня героя. */
+export const inCount = (answers: Answers): number => verdictsOf(STATS, answers).length;
+
 /**
  * Уровень героя считаем по самим проверкам, а не по уровням характеристик: каждая доказанная видна в числе.
  * Непроверенное ничего не даёт, поэтому первая оценка характеристики уровень не уронит.

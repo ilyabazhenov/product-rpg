@@ -6,7 +6,7 @@ import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { weakFirst } from '../lines.ts';
 import { Bar, Head, HeroInfo, Legend, Proof } from '../parts/common.tsx';
-import { Figure, hueOf, lookOf } from '../parts/Figure.tsx';
+import { Figure, hueOf, Land, lookOf } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
 
 const H = T.hero;
@@ -18,8 +18,9 @@ export function Solo({ hero }: { hero: HeroView }) {
   return (
     <section className="pr-solo" style={hueOf(hero.hue)} aria-label={hero.name}>
       <button type="button" className="pr-solo-hero" onClick={() => go({ at: 'hero', id: hero.id })}>
-        <span className="pr-solo-pic"><Figure look={lookOf(hero)} /></span>
+        <Land beast={hero.beast} />
         <span className="pr-solo-info"><HeroInfo hero={hero} /></span>
+        <span className="pr-solo-pic"><Figure look={lookOf(hero)} /></span>
       </button>
       <div className="pr-solo-side">
         {!hero.canAssess ? <Proof mood="unknown"><h3>{T.noChecks}</h3></Proof>

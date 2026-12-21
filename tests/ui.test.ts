@@ -1,16 +1,24 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
 import { aboutNote, barEnds, dataNote, day, duration, fullModel, levelText, plural, runnersNote, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
+import { HUE } from '../src/ui/figure/paint.ts';
+import { land, LAND_HUE } from '../src/ui/figure/scenes.ts';
 import type { AppState, GithubView, HeroView, Job, Quest, RunnerView, RunRecord, UpdateView } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
 import { checksOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
-import { BEASTS, STATS, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
+import type { PathItem, Step } from '../src/core/path.ts';
+import { BEASTS, HUES, STATS, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
 import { linesOf, weakFirst } from '../src/ui/lines.ts';
+import type { Place } from '../src/ui/app.ts';
+import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
+import { dotsOf, dotText, draw, growthText } from '../src/ui/path.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
+import { contrast, hex, oklch } from './color.ts';
 
 describe('адреса окна', () => {
   it('свои файлы открываются, наружу не выйти', () => {
@@ -114,6 +122,48 @@ describe('обычное время оценки', () => {
   });
 });
 
+describe('переходы', () => {
+  const id = 'a';
+  const walk = (...all: Place[]): Place => all.reduce(enter);
+  const stats: Place = { at: 'hero', id };
+  const trials: Place = { at: 'hero', id, tab: 'trials' };
+  it('вкладка есть у каждого экрана героя, кроме настроек', () => {
+    const of: [Place, string | null][] = [[stats, 'stats'], [{ at: 'hero', id, stat: 'sec' }, 'stats'], [trials, 'trials'], [{ at: 'assess', id }, 'stats'], [{ at: 'run', id }, 'stats'], [{ at: 'quest', id }, 'quests'], [{ at: 'trial', id }, 'trials'], [{ at: 'tune', id }, null], [{ at: 'armory' }, null], [{ at: 'add' }, null], [{ at: 'settings' }, null]];
+    for (const [p, tab] of of) expect([p.at, tabOf(p)]).toEqual([p.at, tab]);
+  });
+  it('испытания → бой → задание и обратно тем же путём', () => {
+    const quest = walk({ at: 'armory' }, stats, trials, { at: 'trial', id }, { at: 'quest', id });
+    expect(nameOf(back(quest))).toBe('Испытание');
+    expect(back(back(quest))).toEqual(trials);
+    expect(back(back(back(quest)))).toEqual({ at: 'armory' });
+  });
+  it('«назад» называет место: характеристика, вкладка, а без прошлого — вкладка экрана', () => {
+    const from = (p: Place): string => nameOf(back(enter(p, { at: 'quest', id })));
+    expect([from({ at: 'hero', id, stat: 'sec' }), from(stats), from({ at: 'hero', id, tab: 'lessons' }), from({ at: 'armory' }), from({ at: 'hero', id: 'b', stat: 'sec' })]).toEqual(['Безопасность', 'Все характеристики', 'Все уроки', 'Все задания', 'Все задания']);
+    expect([back({ at: 'hero', id, stat: 'sec' }), back(trials), back({ at: 'settings' }), back({ at: 'tune', id })]).toEqual([stats, { at: 'armory' }, { at: 'armory' }, { at: 'hero', id, tab: 'stats' }]);
+  });
+  it('ход оценки ведёт туда, откуда открыли форму; по кругу не ходим', () => {
+    const sec: Place = { at: 'hero', id, stat: 'sec' };
+    expect(back(walk(sec, { at: 'assess', id, stats: ['sec'] }, { at: 'run', id }))).toEqual(sec);
+    let p = walk(sec, { at: 'quest', id });
+    for (let i = 0; i < 20; i += 1) p = walk(p, { at: 'tune', id }, { at: 'assess', id }, { at: 'quest', id });
+    expect(p).toEqual({ at: 'quest', id, from: sec });
+  });
+  it('чего больше нет, заменяем: герой удалён, работа кончилась, задания нет; законченное остаётся', () => {
+    const s = (quest: string | null, kind?: Job['kind']): Pick<AppState, 'heroes' | 'jobs'> => ({ heroes: [{ id, quest: quest && { state: quest } }] as unknown as HeroView[], jobs: kind ? [{ heroId: id, kind }] as Job[] : [] });
+    expect(valid({ at: 'quest', id: 'b' }, s(null))).toEqual({ at: 'armory' });
+    expect(valid({ at: 'run', id, from: trials }, s(null))).toEqual(stats);
+    expect(valid({ at: 'quest', id }, s(null))).toEqual({ at: 'hero', id, tab: 'quests' });
+    for (const [p, st] of [[{ at: 'quest', id }, s('done')], [{ at: 'run', id }, s(null, 'assess')], [{ at: 'trial', id, fresh: true }, s(null)], [{ at: 'settings' }, s(null)]] as [Place, ReturnType<typeof s>][]) expect(valid(p, st)).toBe(p);
+    // Бой начат: вернёмся к итогу, а не к новой ставке.
+    expect(valid({ at: 'trial', id, fresh: true, from: trials }, s(null, 'trial'))).toEqual({ at: 'trial', id, from: trials });
+  });
+  it('из полосы — туда, где героя оставили; открытый возвращается к характеристикам', () => {
+    const left = new Map<string, Place>([['b', { at: 'quest', id: 'b' }]]);
+    expect([visit(trials, 'b', left), visit(trials, 'c', left), visit(trials, id, left), visit({ at: 'armory' }, 'b', left)]).toEqual([{ at: 'quest', id: 'b' }, { at: 'hero', id: 'c' }, stats, { at: 'quest', id: 'b' }]);
+  });
+});
+
 describe('рисунки', () => {
   it('у каждого зверя на месте все вещи, трещины и вид без оценки', () => {
     const levels = Object.fromEntries(STATS.map((s) => [s, 8]));
@@ -124,6 +174,46 @@ describe('рисунки', () => {
       expect(knight({ beast, hue: 'blue', levels: {}, wounds: [], mode: 'fog', id: 'x' })).not.toContain('data-crack');
       expect(outfit('bot', beast, 'blue', 'x')).not.toMatch(/undefined|NaN/);
       expect(svg).not.toMatch(/undefined|NaN/);
+    }
+  });
+  it('эмблема читается на белом круге у каждого цвета', () => {
+    for (const hue of HUES) for (const svg of [knight({ beast: 'owl', hue, levels: { arm: 8 }, id: 'x' }), outfit('web', 'owl', hue, 'x')]) {
+      const [, circle, line] = /<circle cx="120" cy="175" r="2\d" fill="(#\w+)"\/><path d="[^"]+"(?: transform="[^"]+")? stroke="(#\w+)"/.exec(svg)!;
+      expect([hue, contrast(hex(circle!), hex(line!)) >= 4.5]).toEqual([hue, true]);
+    }
+  });
+  it('дыры в знамени и плаще сквозные: фон за ними не закрашен', () => {
+    const torn = knight({ beast: 'owl', hue: 'blue', levels: { rel: 3, ui: 5 }, wounds: ['rel', 'ui'], id: 'x' });
+    expect(torn).not.toContain('var(');
+    expect(torn.match(/evenodd/g)).toHaveLength(2);
+  });
+});
+
+describe('места', () => {
+  const [light, auto, dark] = readFileSync('src/ui/styles/tokens.css', 'utf8').split(/@media \(prefers-color-scheme: dark\)|:root\[data-theme='dark'\]/).map((b) => Object.fromEntries([...b.matchAll(/(--[\w-]+): ([^;]+);/g)].map((m) => [m[1]!, m[2]!]))) as [Record<string, string>, Record<string, string>, Record<string, string>];
+  const TONES = ['sky', 'glow', 'far', 'mid', 'near'];
+
+  it('тёмная тема одна: по системе и по выбору', () => expect(auto).toEqual(dark));
+  it('на любом тоне читается текст и виден герой, а сам тон есть на экране', () => {
+    for (const [name, theme] of [['светлая', light], ['тёмная', dark]] as const) for (const hue of HUES) for (const tone of TONES) {
+      const c = oklch(...theme[`--tone-${tone}`]!.split(' ').map(Number) as [number, number], LAND_HUE[hue]);
+      expect([name, hue, tone, c.every((v) => v > -0.001 && v < 1.001)]).toEqual([name, hue, tone, true]);
+      expect(contrast(c, hex(theme['--fg']!)), `${name}, ${hue}, ${tone}: текст`).toBeGreaterThanOrEqual(4.5);
+      if (tone === 'sky' || tone === 'far') expect(contrast(c, hex(HUE[hue])), `${name}, ${hue}, ${tone}: герой`).toBeGreaterThanOrEqual(2);
+    }
+  });
+  it('зелёный прогресс читается на полу Оружейной', () => {
+    for (const theme of [light, dark]) {
+      const [a, b] = [hex(theme['--success']!), hex(theme['--fg']!)];
+      expect(contrast(a.map((v, i) => v * 0.85 + b[i]! * 0.15) as [number, number, number], hex(theme['--border']!))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('у каждого зверя своё место, краски — только тона', () => {
+    const all = BEASTS.map(land);
+    expect(new Set(all).size).toBe(BEASTS.length);
+    for (const svg of all) {
+      expect(svg).not.toMatch(/undefined|NaN|#/);
+      expect([...svg.matchAll(/var\(--([\w-]+)\)/g)].every((m) => [...TONES, 'lamplight'].includes(m[1]!))).toBe(true);
     }
   });
 });
@@ -190,5 +280,60 @@ describe('почему изменился уровень', () => {
   it('перестало подходить и стало подходить', () => {
     expect(whyTitle(change({ to: null, items: [item('data', 'yes', 'na')] }))).toBe('Было 6, теперь не подходит: появились новые данные');
     expect(whyTitle(change({ from: null, to: 5, items: [item('code', 'na', 'yes')] }))).toBe('Раньше не подходило, стало 5: изменился код');
+  });
+});
+
+describe('путь героя', () => {
+  const now = new Date(2026, 11, 21, 18).getTime();
+  const at = (days: number, hour = 0): string => new Date(now - days * 86_400_000 + hour * 3_600_000).toISOString();
+  const item = (check: string, own: boolean, up = true): PathItem => ({ check, from: up ? 'no' : 'yes', to: up ? 'yes' : 'no', cause: own ? 'code' : 'rules', ...(own ? { own: true } : {}) });
+  const step = (days: number, from: number | null, to: number, more: Partial<Step> = {}): Step => ({ at: at(days), from, to, note: 'Оценка', title: '', of: 73, items: [], ...more });
+  const frame = { left: 0, right: 300, top: 20, bottom: 120 };
+
+  it('один день — одна точка, а начало с ним не склеивается', () => {
+    const dots = dotsOf([step(0, null, 20, { at: at(0, -3) }), step(0, 20, 22, { at: at(0, -2), items: [item('Б1', true)] }), step(0, 22, 21, { at: at(0, -1), items: [item('Б2', false, false)] })], now);
+    expect(dots.map((d) => [d.from, d.to, d.own])).toEqual([[null, 20, false], [20, 21, true]]);
+    const drawn = draw(dots, frame, now).dots;
+    expect([drawn[0]!.x, drawn[1]!.x]).toEqual([0, 300]);
+    expect(drawn.every((d) => d.shown)).toBe(true);
+  });
+  it('старше трёх месяцев — только начало линии, без кружка', () => {
+    const dots = dotsOf([step(120, 5, 8), step(100, 8, 10), step(45, 10, 12, { items: [item('Б1', true)] })], now);
+    expect(dots.map((d) => [d.to, d.before])).toEqual([[10, true], [12, false]]);
+    const line = draw(dots, frame, now);
+    expect(line.dots.map((d) => [Math.round(d.x), d.shown])).toEqual([[0, false], [150, true]]);
+  });
+  it('200 шагов не сливаются: кружки не ближе 12 px, первый и последний видны', () => {
+    const path = [step(89, null, 1), ...Array.from({ length: 199 }, (_, i) => step(88 - (i * 88) / 198, i % 40, (i + 1) % 40, { items: [item('Б1', true)] }))];
+    const shown = draw(dotsOf(path, now), frame, now).dots.filter((d) => d.shown);
+    expect(shown.length).toBeGreaterThan(10);
+    expect([shown[0]!.x, shown.at(-1)!.x]).toEqual([0, 300]);
+    for (let i = 1; i < shown.length; i++) expect(shown[i]!.x - shown[i - 1]!.x).toBeGreaterThanOrEqual(12);
+  });
+  it('шаг не от работы — пунктир; маленький шаг не выглядит скачком', () => {
+    const line = draw(dotsOf([step(10, null, 23), step(5, 23, 24, { items: [item('Б1', false)] })], now), frame, now);
+    expect(line.dash).toMatch(/^M150 /);
+    expect(line.dots[0]!.y - line.dots[1]!.y).toBeCloseTo(10);
+    expect(JSON.stringify(line)).not.toMatch(/NaN|Infinity|null/);
+  });
+  it('подсказка называет работу и остальное по отдельности', () => {
+    const [first, mixed] = dotsOf([step(18, null, 17), step(8, 17, 20, { note: 'Задание', title: 'Записать откат', items: [item('Б1', true)] }), step(8, 20, 13, { at: at(8, 1), note: 'Новые условия', items: [item('И1', false, false)] })], now);
+    expect(dotText(first!, now)).toEqual({ title: '3 декабря: путь начался с 17', lines: [] });
+    expect(dotText(mixed!, now)).toEqual({ title: '13 декабря: 17 → 13', lines: ['Задание «Записать откат»: Безопасность', 'Условия проверки изменились: Интерфейс. В прогресс не входит'] });
+  });
+  it('первая оценка вместе с работой названа отдельно', () => {
+    const [dot] = dotsOf([step(1, 0, 18, { items: [item('И1', true)] })], now);
+    expect(dotText(dot!, now).lines).toEqual(['Ваша работа: Интерфейс', 'Часть оценили впервые. В прогресс не входит']);
+  });
+  it('шаги, записанные при ушедших вперёд часах, линию не ломают', () => {
+    const line = draw(dotsOf([step(-9, null, 20), step(-8, 20, 22), step(0, 22, 23)], now), frame, now);
+    expect(line.dots.every((d, i) => d.x >= (line.dots[i - 1]?.x ?? 0) && d.x <= 300)).toBe(true);
+    expect(JSON.stringify(line)).not.toMatch(/NaN|Infinity|null/);
+  });
+  it('строка под уровнем: прогресс, давно не проверяли, без роста, дата', () => {
+    const line = (sum: number, days: number, checked: number, more: Partial<HeroView> = {}, grewAt: string | null = null): string | undefined => growthText({ growth: { sum, days, grewAt }, assessedAt: at(checked), runs: [], trials: [], path: [step(days, null, 20)], ...more }, now)?.text;
+    expect([line(19, 30, 40), line(-3, 30, 0), line(3, 5, 0), line(2, 1, 0), line(4, 2, 0)]).toEqual(['+19 за месяц', '−3 за месяц', '+3 за 5 дней', '+2 за день', '+4 за 2 дня']);
+    expect([line(0, 30, 21), line(0, 30, 75), line(0, 25, 2), line(0, 30, 1, {}, at(9)), line(0, 3, 0), line(0, 25, 21, { trials: [{ at: at(1) }] as HeroView['trials'] })]).toEqual(['не проверяли 3 недели', 'не проверяли 2 месяца', 'без роста 3 недели', 'без роста 9 дней', 'проверен сегодня', 'без роста 3 недели']);
+    expect(growthText({ growth: { sum: 0, days: 1, grewAt: null }, assessedAt: null, runs: [], trials: [], path: [] }, now)).toBeNull();
   });
 });

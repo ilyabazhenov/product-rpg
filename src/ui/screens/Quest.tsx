@@ -5,11 +5,13 @@ import { STAT_NAMES } from '../../core/names.ts';
 import { levelAfter } from '../../core/levels.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, useAutosave, useHero } from '../app.ts';
+import { back } from '../places.ts';
 import { duration, jobOf, modelName } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Bar, Check, CopyButton, Head, Proof, TopBar, useNow } from '../parts/common.tsx';
-import { Face, Figure, hueOf, lookOf } from '../parts/Figure.tsx';
+import { Check, CopyButton, Head, Proof, useNow } from '../parts/common.tsx';
+import { Figure, lookOf } from '../parts/Figure.tsx';
+import { Acts, Back } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 
@@ -23,7 +25,7 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
   const look = lookOf(hero);
   const shown = after ? { ...look, mode: 'ok' as const, levels: { ...look.levels, [stat]: after.level }, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;
-  return <span className="pr-close"><Figure look={shown} crop={CLOSE[stat]} /><strong>{level ?? '?'}</strong><span>{after ? Q.after : Q.now}</span></span>;
+  return <span className="pr-close"><Figure look={shown} crop={CLOSE[stat]} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(STAT_NAMES[stat])}</small></span>;
 }
 
 function Works({ works, value, onPick }: { works: Work[]; value: string | null; onPick: (p: string) => void }) {
@@ -36,7 +38,7 @@ function Works({ works, value, onPick }: { works: Work[]; value: string | null; 
 }
 
 export function QuestScreen({ id }: { id: string }) {
-  const { state, go, ask, toast } = useApp();
+  const { state, place: here, go, ask, toast } = useApp();
   const hero = useHero(id)!;
   const q = hero.quest;
   const job = jobOf(state.jobs, id);
@@ -51,7 +53,7 @@ export function QuestScreen({ id }: { id: string }) {
   const keep = useAutosave(text, mayEdit ? q.text : text, (v) => void ask('editQuest', id, v));
   // Пока задание в работе, следим за папкой: изменения должны появиться сами.
   useEffect(() => { if (!sent) return; const look = (): void => { window.prpg.call('refreshHeroes').catch(() => undefined); }; look(); const t = setInterval(look, 8_000); return () => clearInterval(t); }, [sent]);
-  if (!q) return <><TopBar title={Q.title} under={hero} /><main className="pr-empty"><Proof mood="unknown" quiet action={<Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button>}><h2>{Q.none}</h2></Proof></main></>;
+  if (!q) return null;
 
   const stat = checkById(q.plan.checks[0]!)!.stat;
   const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks);
@@ -81,61 +83,51 @@ export function QuestScreen({ id }: { id: string }) {
   const download = async (): Promise<void> => { const parent = await window.prpg.pickFolder(); if (parent && repo && await ask('download', id, repo.id, parent)) go({ at: 'hero', id }); };
 
   return (
-    <>
-      <TopBar title={Q.title} under={hero}>
-        {q.state !== 'checking' && q.state !== 'done' && <Button variant="ghost" size="sm" onClick={() => void ask('dropQuest', id).then((r) => { if (r) { toast({ text: Q.dropped, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id).then((x) => { if (x) go({ at: 'quest', id }); }) } }); go({ at: 'hero', id }); } })}>{Q.drop}</Button>}
-      </TopBar>
-      <main className="pr-quest">
-        <aside style={hueOf(hero.hue)}>
-          <span className="pr-quest-hero"><Face hero={hero} size={36} /><span>{hero.name}</span></span>
-          <h2>{STAT_NAMES[stat]}</h2>
-          <div className="pr-closes"><Close hero={hero} stat={stat} after={null} />{to !== null && q.state !== 'done' && <><Icon name="chevronRight" size={24} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></>}</div>
-          <Bar hero={hero} stat={stat} size="lg" />
-          {q.attackId && <small>{Q.same}</small>}
-        </aside>
-        <section className="pr-form">
-          {job ? (
-            <Proof mood="checking" action={<Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>}>
-              <h3>{T.run[job.kind]}</h3><p role="status">{job.trial ? T.trial.phases[job.trial.phase] : job.stats.find((s) => s.state === 'running')?.step}</p><p className="tnum">{T.run.passed} {duration(now - Date.parse(job.startedAt))}</p><p className="pr-muted">{T.run.leave}</p>
-            </Proof>
-          ) : q.state === 'done' ? (
-            <Proof mood="proven" action={<><Button variant="primary" onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button><Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button></>}>
-              <h3>{Q.done}: {q.plan.title}</h3><p>{q.reason ?? (q.attackId ? T.hero.defended : Q.doneText)}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
-            </Proof>
-          ) : q.state === 'failed' ? (
-            <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3><p>{q.reason}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
-          ) : q.reason ? <div className="pr-notice is-bad"><Icon name="alert" /><p>{q.reason}</p></div> : null}
+    <main className="pr-form">
+      {q.state !== 'checking' && q.state !== 'done' && <Acts><Button variant="ghost" size="sm" onClick={() => void ask('dropQuest', id).then((r) => { if (r) { toast({ text: Q.dropped, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id).then((x) => { if (x) go({ at: 'quest', id }); }) } }); go(back(here)); } })}>{Q.drop}</Button></Acts>}
+      <Back />
+      {job ? (
+        <Proof mood="checking" action={<Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>}>
+          <h3>{T.run[job.kind]}</h3><p role="status">{job.trial ? T.trial.phases[job.trial.phase] : job.stats.find((s) => s.state === 'running')?.step}</p><p className="tnum">{T.run.passed} {duration(now - Date.parse(job.startedAt))}</p><p className="pr-muted">{T.run.leave}</p>
+        </Proof>
+      ) : q.state === 'done' ? (
+        <Proof mood="proven" action={<><Button variant="primary" onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button><Button onClick={() => go({ at: 'hero', id, tab: 'quests' })}>{T.hero.others}</Button></>}>
+          <h3>{Q.done}: {q.plan.title}</h3><p>{q.reason ?? (q.attackId ? T.hero.defended : Q.doneText)}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
+        </Proof>
+      ) : q.state === 'failed' ? (
+        <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3><p>{q.reason}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
+      ) : q.reason ? <div className="pr-notice is-bad"><Icon name="alert" /><p>{q.reason}</p></div> : null}
 
-          <section>
-            <Head title={q.plan.title} hint={q.plan.wound ? T.hero.wound : undefined} />
-            <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => { const a = hero.answers[c]; const ok = a?.verdict === 'yes'; /* Закрыто с оговоркой: не проверено — не то же, что опасно. */ const open = q.state === 'done' && a?.verdict === 'unknown'; return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em>{T.stat.uncommitted}</em></span>}</span></li>; })}</ul>
-          </section>
+      <section>
+        <Head title={q.plan.title} hint={q.plan.wound ? T.hero.wound : undefined} />
+        <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => { const a = hero.answers[c]; const ok = a?.verdict === 'yes'; /* Закрыто с оговоркой: не проверено — не то же, что опасно. */ const open = q.state === 'done' && a?.verdict === 'unknown'; return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em>{T.stat.uncommitted}</em></span>}</span></li>; })}</ul>
+        {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
+        {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}
+      </section>
 
-          {sent && !job && (
-            <section>
-              <Head title={hero.works.length ? Q.seen : Q.sent} hint={by && !other ? `${Q.who} ${modelName(by, state.runners)}` : undefined} />
-              {hero.works.length === 0 && <p className="pr-muted">{Q.sentText}</p>}
-              <Works works={hero.works} value={place} onPick={setWork} />
-              {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
-              {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
-              <div className="pr-row"><Button variant={hero.works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{hero.works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
-            </section>
-          )}
-
-          {q.state !== 'done' && !job && (
-            <section>
-              <Head title={Q.text} hint={Q.textHint} />
-              <textarea className="hx-input pr-quest-text" aria-label={Q.text} maxLength={4900} value={text} onChange={(e) => setText(e.target.value)} onBlur={keep} />
-            </section>
-          )}
-          {q.state !== 'done' && !job && (
-            <div className="pr-foot">
-              {folder ? <Button variant={sent && hero.works.length ? 'secondary' : 'primary'} onClick={() => void start()}>{sent ? Q.again : Q.start}</Button> : <Button variant="primary" icon="download" onClick={() => void download()}>{Q.download}</Button>}
-              <CopyButton get={copied} label={Q.copy} /><small>{folder ? Q.note : Q.noFolder}</small>
-            </div>
-          )}
+      {sent && !job && (
+        <section>
+          <Head title={hero.works.length ? Q.seen : Q.sent} hint={by && !other ? `${Q.who} ${modelName(by, state.runners)}` : undefined} />
+          {hero.works.length === 0 && <p className="pr-muted">{Q.sentText}</p>}
+          <Works works={hero.works} value={place} onPick={setWork} />
+          {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
+          {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
+          <div className="pr-row"><Button variant={hero.works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{hero.works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
         </section>
-      </main>
-    </>
+      )}
+
+      {q.state !== 'done' && !job && (
+        <section>
+          <Head title={Q.text} hint={Q.textHint} />
+          <textarea className="hx-input pr-quest-text" aria-label={Q.text} maxLength={4900} value={text} onChange={(e) => setText(e.target.value)} onBlur={keep} />
+        </section>
+      )}
+      {q.state !== 'done' && !job && (
+        <div className="pr-foot">
+          {folder ? <Button variant={sent && hero.works.length ? 'secondary' : 'primary'} onClick={() => void start()}>{sent ? Q.again : Q.start}</Button> : <Button variant="primary" icon="download" onClick={() => void download()}>{Q.download}</Button>}
+          <CopyButton get={copied} label={Q.copy} /><small>{folder ? Q.note : Q.noFolder}</small>
+        </div>
+      )}
+    </main>
   );
 }

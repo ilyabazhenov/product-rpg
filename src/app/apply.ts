@@ -1,7 +1,8 @@
 import type { Hero } from '../contract/state.ts';
-import { cut, explain, join, trim, type Change, type Compared, type Said } from '../core/cause.ts';
+import { cut, explain, join, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept } from '../core/change.ts';
-import { heroLevel, type HeroLevel } from '../core/levels.ts';
+import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
+import { glue, keep, marked, moving, type PathItem, type Step } from '../core/path.ts';
 import { STATS, type Answer, type Evidence, type Flaw, type Probe } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 
@@ -13,6 +14,11 @@ interface TrackOptions {
   said?: Said;
   /** Пересчёт без спроса: провал от смены условий показывать незачем. */
   rejoin?: boolean;
+  /** Номер запуска: его записи на пути героя — один шаг. */
+  run?: string;
+  /** Проверки, которые сменила работа: сделанное задание и бой по новому коду. */
+  mine?: ReadonlySet<string>;
+  title?: string;
 }
 
 export interface ApplyOptions extends TrackOptions {
@@ -36,11 +42,30 @@ export const safeAnswer = (a: Answer): Answer => ({ ...a, why: hideSecrets(a.why
 
 /** Запись о смене условий проверки: пересчёт сразу после неё сливается с ней. */
 const NEW_RULES = 'Новые условия';
+/** Ответы формы владельца. */
+export const FORM = 'С ваших слов';
+const START = 'Начало';
 /** Пересчёт позже этого — уже отдельная запись: падение успели увидеть. */
 const SOON = 5 * 60_000;
 
 /** Причина не считается, например из-за испорченного файла героя, — ответы всё равно должны записаться. */
 function why(...a: Parameters<typeof explain>): ReturnType<typeof explain> { try { return explain(...a); } catch { return {}; } }
+
+/** Шаг пути: уровень героя целиком. Начинается там, где человек видел его в прошлый раз. */
+function walk(hero: Hero, before: number | null, to: number | null, items: PathItem[], at: string, o: TrackOptions): void {
+  const step: Step = { at, from: null, to, note: o.note, title: hideSecrets(o.title ?? '').slice(0, 200), ...(o.run ? { run: o.run } : {}), of: Math.max(1, inCount(hero.answers)), items };
+  // Пути ещё нет: новые условия двинули уровень раньше, чем мы начали его записывать.
+  if (hero.path.length === 0 && (before === null || o.said === 'rules')) { if (to !== null) hero.path = [{ ...step, items: [] }]; return; }
+  if (hero.path.length === 0) hero.path = [{ at, from: null, to: before, note: START, title: '', of: step.of, items: [] }];
+  const last = hero.path.at(-1)!;
+  step.from = last.to;
+  if (step.from === to && items.length === 0) return;
+  const same = o.run !== undefined && last.run === o.run;
+  const soon = o.rejoin === true && last.note === NEW_RULES && Date.now() - Date.parse(last.at) < SOON;
+  if (!same && !soon) { hero.path = keep([...hero.path, step]); return; }
+  const one = glue(last, step, same && last.note === FORM ? step.note : last.note);
+  hero.path = [...hero.path.slice(0, -1), ...(one ? [one] : [])];
+}
 
 /** Единственное место, где пишется история уровней: выполнить изменение ответов и записать, что сдвинулось и почему. */
 export function track(hero: Hero, o: TrackOptions, change: () => void): { before: HeroLevel; after: HeroLevel } {
@@ -49,28 +74,33 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
   change();
   const after = heroLevel(hero.answers);
   const at = new Date().toISOString();
+  const moved: ChangeItem[] = [];
   for (const stat of STATS) {
     const i = hero.changes.findLastIndex((c) => c.stat === stat);
     const prev = hero.changes[i];
     // Проверку убрали: прежний уровень считался вместе с ней, и видел человек его.
     const gone = o.said === 'rules' ? cut(stat, was) : [];
     const [from, to] = [gone.length > 0 && prev ? prev.to : before.stats[stat].level, after.stats[stat].level];
+    const reason = why(stat, was, hero.answers, o.seen, o.said);
+    if (gone.length > 0) reason.items = [...(reason.items ?? []), ...gone];
+    // Уровень героя двигает и то, от чего целый уровень характеристики не сдвинулся.
+    moved.push(...(reason.items ?? []));
     if (from === to) continue;
-    const row: Change = { at, stat, from, to, note: o.note, ...why(stat, was, hero.answers, o.seen, o.said) };
-    if (gone.length > 0) row.items = [...(row.items ?? []), ...gone];
+    const row: Change = { at, stat, from, to, note: o.note, ...reason };
     const joined = o.rejoin && prev?.note === NEW_RULES && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
     if (joined !== undefined) hero.changes.splice(i, 1);
     if (joined !== null) hero.changes.push(joined ?? row);
   }
   hero.changes = trim(hero.changes);
+  walk(hero, before.level, after.level, moving(marked(moved, o.mine)), at, o);
   return { before, after };
 }
 
 /** Смысл проверок или их набор сменился. true — в истории новая запись. */
 export function trackRules(hero: Hero, change: () => void): boolean {
-  const last = hero.changes.at(-1);
+  const [last, step] = [hero.changes.at(-1), hero.path.at(-1)];
   track(hero, { note: NEW_RULES, said: 'rules' }, change);
-  return hero.changes.at(-1) !== last;
+  return hero.changes.at(-1) !== last || hero.path.at(-1) !== step;
 }
 
 /** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */

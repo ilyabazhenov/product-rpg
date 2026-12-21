@@ -15,9 +15,9 @@ import { allow, folders, hero, message, progress, startJob, type Ctx, type Runni
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
-import { answer, trialNotes } from './study.ts';
+import { answer, headsOf, trialNotes } from './study.ts';
 import { recount } from './usage.ts';
-import { remember } from './watch.ts';
+import { remember, worked } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
 
 const newQuest = (plan: QuestPlan, text: string): Quest => ({ id: `q-${Date.now().toString(36)}`, plan, text, state: 'open', openedAt: null, base: {} });
@@ -221,7 +221,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
       const mine = q.plan.checks.filter((id) => checkById(id)!.stat === stat);
       const runs = mine.filter((id) => { const k = checkById(id)!; return k.by === 'trial' && !k.reads; });
       const rest = mine.filter((id) => !runs.includes(id));
-      if (runs.length > 0) got.push(...await rerun(c, h, r, runs, work));
+      if (runs.length > 0) got.push(...(await rerun(c, h, r, runs, work)).map((a) => ({ ...a, base: headsOf(material) })));
       if (rest.length > 0) {
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
@@ -236,8 +236,9 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
     if (r.stop.signal.aborted) throw new Error('Остановлено');
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
-    apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true, seen });
-    recount(h);
+    const mine = new Set(await worked(c, q, work).catch(() => false) ? q.plan.checks : []);
+    apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true, seen, run: r.view.id, mine });
+    recount(h, Date.now(), true, r.view.id);
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
     const rest = q.plan.checks.map((id) => ({ a: ofProgram(h.answers[id]), was: q.gaps?.[id] ?? (ofProgram(before[id])?.verdict === 'no' ? ofProgram(before[id])!.gaps : undefined) })).filter(({ a }) => a && a.verdict !== 'yes' && a.verdict !== 'na');
     // Плохого больше нет, а непроверенным осталось то же, что и до задания: работа сделана, но уровня за это не даём.

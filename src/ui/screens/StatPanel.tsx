@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { FilePreview, HeroView } from '../../contract/state.ts';
 import { checksOf } from '../../core/checks.ts';
 import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
@@ -10,6 +10,7 @@ import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { WhyChanged } from '../parts/Change.tsx';
 import { Bar, Chips, Proof } from '../parts/common.tsx';
+import { Back } from '../parts/HeroFrame.tsx';
 import { T } from '../texts.ts';
 import { Usage } from './Usage.tsx';
 
@@ -121,7 +122,7 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
 }
 
 /** Проверки одной характеристики: сначала ранения. */
-export function StatPanel({ hero, stat, onBack }: { hero: HeroView; stat: Stat; onBack: () => void }) {
+export function StatPanel({ hero, stat, notices }: { hero: HeroView; stat: Stat; notices: ReactNode }) {
   const { go, state } = useApp();
   const [data, setData] = useState(0);
   const openData = (open: boolean): void => setData((n) => (open ? n + 1 : 0));
@@ -138,9 +139,10 @@ export function StatPanel({ hero, stat, onBack }: { hero: HeroView; stat: Stat; 
   return (
     <div className="pr-stat">
       <div className="pr-stat-head">
-        <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onBack}>{S.back}</Button>
-        {hero.canAssess && !busy && !fresh && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.retry}</Button>}
+        <Back />
+        {hero.canAssess && !busy && !fresh && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.check(STAT_NAMES[stat])}</Button>}
       </div>
+      {notices}
       <div className="pr-stat-title"><h2>{STAT_NAMES[stat]}</h2><small>{GEAR_NAMES[stat]}</small><strong>{levelText(level)}</strong></div>
       <Bar hero={hero} stat={stat} size="lg" />
       {moved?.items && moved.to === level.level && <WhyChanged key={moved.at} change={moved} />}

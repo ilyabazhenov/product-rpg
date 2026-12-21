@@ -42,6 +42,13 @@
   --pj-yellow: #a07e00;
   --pj-green: #2f8a4a;
   --pj-teal: #13868a;
+  /* Hero scenes: lightness and chroma for oklch(), the hue comes from the hero (figure/scenes.ts). Text on every tone ≥ 4.5:1, a hero on sky and far ≥ 2:1. */
+  --tone-sky: 0.948 0.024;
+  --tone-glow: 0.98 0.009;
+  --tone-far: 0.923 0.036;
+  --tone-mid: 0.885 0.052;
+  --tone-near: 0.83 0.07;
+  --lamplight: oklch(0.98 0.03 90);
   --cite-bg: #fff3bf;
   --cite-bg-strong: #ffeaa0;
   --scrim: rgba(27, 28, 30, 0.32);
@@ -133,6 +140,12 @@
     --pj-yellow: #e6c450;
     --pj-green: #63c985;
     --pj-teal: #52c7c4;
+    --tone-sky: 0.27 0.046;
+    --tone-glow: 0.36 0.061;
+    --tone-far: 0.315 0.053;
+    --tone-mid: 0.35 0.059;
+    --tone-near: 0.41 0.069;
+    --lamplight: oklch(0.8 0.1 85);
     --cite-bg: #332c12;
     --cite-bg-strong: #463c17;
     --scrim: rgba(0, 0, 0, 0.5);
@@ -184,6 +197,12 @@
   --pj-yellow: #e6c450;
   --pj-green: #63c985;
   --pj-teal: #52c7c4;
+  --tone-sky: 0.27 0.046;
+  --tone-glow: 0.36 0.061;
+  --tone-far: 0.315 0.053;
+  --tone-mid: 0.35 0.059;
+  --tone-near: 0.41 0.069;
+  --lamplight: oklch(0.8 0.1 85);
   --cite-bg: #332c12;
   --cite-bg-strong: #463c17;
   --scrim: rgba(0, 0, 0, 0.5);

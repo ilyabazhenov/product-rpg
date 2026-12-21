@@ -1,9 +1,11 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AppState } from '../contract/state.ts';
-import { AppContext, messageOf, type App, type Place, type ToastSpec } from './app.ts';
+import { AppContext, messageOf, useHero, type App, type Place, type ToastSpec } from './app.ts';
 import { Button } from './kit/Button.tsx';
-import { jobOf } from './format.ts';
+import { HeroFrame } from './parts/HeroFrame.tsx';
+import { Rail } from './parts/Rail.tsx';
+import { back as before, enter, inOrder, valid, visit } from './places.ts';
 import { Toasts, type Shown } from './parts/Toasts.tsx';
 import { UpdateAlone, UpdateRow, useUpdate } from './parts/Update.tsx';
 import { AddHero } from './screens/AddHero.tsx';
@@ -28,13 +30,18 @@ function Screen({ place, last }: { place: Place; last: string | null }) {
     case 'armory': return <Armory last={last} />;
     case 'add': return <AddHero />;
     case 'settings': return <SettingsScreen place={place} />;
-    case 'hero': return <HeroCard key={place.id} {...place} />;
-    case 'assess': return <Assess {...place} />;
-    case 'run': return <Run {...place} />;
-    case 'quest': return <QuestScreen {...place} />;
-    case 'trial': return <TrialScreen {...place} />;
-    case 'tune': return <Tune {...place} />;
+    // Ключ отделяет героев друг от друга: согласие, команда тестов и набранный текст живут в экранах и к другому герою не переходят.
+    default: return <HeroRoom key={place.id} place={place} />;
   }
+}
+
+function HeroRoom({ place }: { place: Extract<Place, { id: string }> }) {
+  const hero = useHero(place.id)!;
+  return (
+    <HeroFrame hero={hero} place={place}>
+      {place.at === 'hero' ? <HeroCard {...place} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
+    </HeroFrame>
+  );
 }
 
 class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
@@ -48,7 +55,7 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 
 function Root() {
   const [state, setState] = useState<AppState | null>(null);
-  const [place, setPlace] = useState<Place>({ at: 'armory' });
+  const [raw, setPlace] = useState<Place>({ at: 'armory' });
   const [last, setLast] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Shown[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -62,7 +69,11 @@ function Root() {
     const id = next.current++;
     setToasts((all) => [{ ...t, id }, ...all.filter((x) => x.text !== t.text)].slice(0, 3));
   }, []);
-  const go = useCallback((p: Place) => { if ('id' in p) setLast(p.id); setPlace(p); }, []);
+  const go = useCallback((p: Place) => { if ('id' in p) setLast(p.id); setPlace((now) => enter(now, p)); }, []);
+  const back = useCallback(() => setPlace(before), []);
+  /** Где оставили каждого героя. Помним, пока открыта программа. */
+  const left = useRef(new Map<string, Place>());
+  const toHero = useCallback((id: string) => { setLast(id); setPlace((now) => visit(now, id, left.current)); }, []);
   const ask = useCallback<App['ask']>(async (method, ...args) => {
     try {
       const value = await window.prpg.call(method, ...args);
@@ -84,43 +95,41 @@ function Root() {
     try { await window.prpg.restart(); setState(await window.prpg.call('state')); setFatal(null); } catch (e) { setFatal(messageOf(e)); }
   };
 
-  // Герой исчез или работа кончилась, пока экран открыт.
+  // Герой исчез или работа кончилась, пока экран открыт: новое место — уже в этом кадре, а запоминаем его следом.
+  const place = useMemo(() => (state ? valid(raw, state) : raw), [raw, state]);
+  useEffect(() => { if (place !== raw) setPlace((now) => (now === raw ? place : now)); }, [place, raw]);
+  useEffect(() => { if ('id' in place) left.current.set(place.id, place); }, [place]);
   const id = 'id' in place ? place.id : null;
   const stat = place.at === 'hero' ? place.stat : undefined;
+  const tab = place.at === 'hero' ? place.tab : undefined;
   const part = place.at === 'settings' ? place.part : undefined;
-  const alive = id === null || (state?.heroes.some((h) => h.id === id) ?? true);
-  const running = place.at === 'run' && state !== null && jobOf(state.jobs, place.id) !== undefined;
-  useEffect(() => {
-    if (!state) return;
-    if (!alive) setPlace({ at: 'armory' });
-    else if (place.at === 'run' && !running) setPlace({ at: 'hero', id: place.id });
-  }, [state, alive, running, place]);
-  useEffect(() => { for (const e of document.querySelectorAll('main, .pr-card-side, .pr-form')) e.scrollTo(0, 0); }, [place]);
+  useEffect(() => { for (const e of document.querySelectorAll('main, .pr-card-side')) e.scrollTo(0, 0); }, [place]);
   // Новый экран начинается с заголовка: иначе фокус теряется вместе с нажатой кнопкой.
-  useEffect(() => { if (document.activeElement === document.body || !document.activeElement) document.querySelector<HTMLElement>('.pr-top-title')?.focus({ preventScroll: true }); }, [place.at, id, stat, part]);
+  useEffect(() => { if (document.activeElement === document.body || !document.activeElement) document.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true }); }, [place.at, id, stat, tab, part]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const cmd = e.metaKey || e.ctrlKey;
       if (cmd && e.key === 'n') { e.preventDefault(); go({ at: 'add' }); return; }
       if (cmd && e.key === ',') { e.preventDefault(); if (place.at !== 'settings') go({ at: 'settings' }); return; }
+      const n = cmd && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) ? inOrder(state?.heroes ?? [])[Number(e.key) - 1] : undefined;
+      if (n) { e.preventDefault(); toHero(n.id); return; }
       const field = e.target instanceof HTMLElement && e.target.matches('input:not([type=checkbox]):not([type=radio]), textarea, select');
       if (e.key !== 'Escape' || e.defaultPrevented || field) return;
-      if (place.at === 'hero') go(place.stat ? { at: 'hero', id: place.id } : { at: 'armory' });
-      else if (id !== null) go({ at: 'hero', id }); else go({ at: 'armory' });
+      back();
     };
     if (!state?.settings.welcomed) return;
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [place, id, go, state?.settings.welcomed]);
+  }, [place, go, back, toHero, state?.heroes, state?.settings.welcomed]);
 
-  const app = useMemo<App | null>(() => (state ? { state, update, go, toast, ask } : null), [state, update, go, toast, ask]);
+  const app = useMemo<App | null>(() => (state ? { state, update, place, go, back, toast, ask } : null), [state, update, place, go, back, toast, ask]);
   return (
-    <div className={`pr-app ${navigator.userAgent.includes('Mac') ? 'is-mac' : ''}`}>
+    <div className="pr-app">
       {fatal !== null && !state ? (
         <main className="pr-empty" role="alert"><div className="pr-fatal"><h2>{T.fatal}</h2><p>{fatal}</p><p className="pr-muted">{T.fatalText}</p><Button variant="primary" disabled={fatal === ''} onClick={() => void restart()}>{fatal === '' ? T.restarting : T.reload}</Button>{update && update.phase !== 'source' && <UpdateRow view={update} />}</div></main>
       ) : !app ? <main className="pr-empty"><div className="pr-fatal"><p className="pr-muted" role="status"><span className="hx-spin" /> {T.loading}</p>{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
-        <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : alive && !(place.at === 'run' && !running) ? <Screen place={place} last={last} /> : null}</AppContext.Provider>
+        <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} last={last} /></div></>}</AppContext.Provider>
       )}
       <Toasts list={toasts} onClose={(x) => setToasts((all) => all.filter((t) => t.id !== x))} />
     </div>

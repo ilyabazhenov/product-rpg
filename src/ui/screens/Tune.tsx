@@ -5,7 +5,8 @@ import { day, jobOf, shortPath, size } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Check, Head, JobNote, problemText, TopBar } from '../parts/common.tsx';
+import { Check, Head, JobNote, problemText } from '../parts/common.tsx';
+import { Back } from '../parts/HeroFrame.tsx';
 import { vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 
@@ -57,27 +58,25 @@ export function Tune({ id }: { id: string }) {
     toast({ text: U.dropped(hero.name), tone: 'info', action: { label: T.undo, run: () => void ask('restoreHero', id) } });
   };
   return (
-    <>
-      <TopBar title={U.title} under={hero}><small>{U.saves}</small></TopBar>
-      <main className="pr-page">
-        {job && <JobNote job={job} />}
-        <Field label={U.name}>{({ id: f }) => <TextInput id={f} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) saveName(); else setName(hero.name); }} />}</Field>
-        <Field label={U.about}>{({ id: f }) => <TextInput id={f} maxLength={120} value={about} onChange={(e) => setAbout(e.target.value)} onBlur={saveAbout} />}</Field>
-        <section><Head title={U.sources} /><div className="pr-box">
-          {hero.sources.map((s) => <SourceRow key={s.id} hero={hero} source={s} busy={job !== undefined} />)}
-          {link === null ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined} onClick={() => void addFolder()}>{U.addFolder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined} onClick={() => setLink('')}>{U.addRepo}</Button></div>
-            : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); void addRepo(); }}><TextInput autoFocus aria-label={T.add.linkLabel} placeholder="github.com/owner/name" value={link} onChange={(e) => setLink(e.target.value)} /><Button type="submit" disabled={!link.trim()}>{T.add.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => setLink(null)} /></form>}
-        </div></section>
-        {hero.canAssess && (
-          <section className="pr-stack">
-            <Check checked={hero.mayTeach} onChange={(mayTeach) => patch({ mayTeach })} hint={U.teachHint}>{U.teach}</Check>
-            {hero.sources.some((s) => s.kind === 'folder') && <Check checked={hero.chats ?? false} onChange={(chats) => patch({ chats })} hint={U.chatsHint}>{U.chats}</Check>}
-            <p className="pr-muted">{U.readers}: {hero.readers.map((r) => vendorOf(state, r)).join(', ') || U.nobody}</p>
-            <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>
-          </section>
-        )}
-        <div className="pr-foot"><Button variant="danger" icon="trash" onClick={() => void drop()}>{U.drop}</Button><small>{U.dropText}</small></div>
-      </main>
-    </>
+    <main className="pr-page">
+      <div className="pr-back-row"><Back /><small>{U.saves}</small></div>
+      {job && <JobNote job={job} />}
+      <Field label={U.name}>{({ id: f }) => <TextInput id={f} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) saveName(); else setName(hero.name); }} />}</Field>
+      <Field label={U.about}>{({ id: f }) => <TextInput id={f} maxLength={120} value={about} onChange={(e) => setAbout(e.target.value)} onBlur={saveAbout} />}</Field>
+      <section><Head title={U.sources} /><div className="pr-box">
+        {hero.sources.map((s) => <SourceRow key={s.id} hero={hero} source={s} busy={job !== undefined} />)}
+        {link === null ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined} onClick={() => void addFolder()}>{U.addFolder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined} onClick={() => setLink('')}>{U.addRepo}</Button></div>
+          : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); void addRepo(); }}><TextInput autoFocus aria-label={T.add.linkLabel} placeholder="github.com/owner/name" value={link} onChange={(e) => setLink(e.target.value)} /><Button type="submit" disabled={!link.trim()}>{T.add.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => setLink(null)} /></form>}
+      </div></section>
+      {hero.canAssess && (
+        <section className="pr-stack">
+          <Check checked={hero.mayTeach} onChange={(mayTeach) => patch({ mayTeach })} hint={U.teachHint}>{U.teach}</Check>
+          {hero.sources.some((s) => s.kind === 'folder') && <Check checked={hero.chats ?? false} onChange={(chats) => patch({ chats })} hint={U.chatsHint}>{U.chats}</Check>}
+          <p className="pr-muted">{U.readers}: {hero.readers.map((r) => vendorOf(state, r)).join(', ') || U.nobody}</p>
+          <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>
+        </section>
+      )}
+      <div className="pr-foot"><Button variant="danger" icon="trash" onClick={() => void drop()}>{U.drop}</Button><small>{U.dropText}</small></div>
+    </main>
   );
 }

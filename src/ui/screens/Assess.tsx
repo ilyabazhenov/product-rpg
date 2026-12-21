@@ -6,24 +6,12 @@ import { useApp, useHero } from '../app.ts';
 import type { Job } from '../../contract/state.ts';
 import { about, day, duration, estimate, jobOf, modelName, plural, shortPath, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
-import { Check, Head, JobNote, Proof, TopBar, useNow } from '../parts/common.tsx';
-import { Figure, hueOf, lookOf } from '../parts/Figure.tsx';
+import { Check, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
+import { Acts, Back } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 
 const A = T.assess;
-
-function Side({ id }: { id: string }) {
-  const { state } = useApp();
-  const hero = useHero(id)!;
-  const run = hero.runs.filter((r) => r.by && r.reason === 'assess' && r.stats.length > 0).at(-1);
-  return (
-    <aside className="pr-look" style={hueOf(hero.hue)}>
-      <Figure look={lookOf(hero)} />
-      <p><b>{hero.name}</b><small>{run ? A.last(modelName(run.by!, state.runners), day(run.at)) : A.first}</small></p>
-    </aside>
-  );
-}
 
 export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
   const { state, go, ask } = useApp();
@@ -42,28 +30,27 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
     if (folder && chats !== hero.chats && !(await ask('updateHero', id, { chats }))) return;
     if (await ask('assess', id, [...want], { ...by, model: by.model.trim() }, agreed || known)) go({ at: 'run', id });
   };
+  const run = hero.runs.filter((r) => r.by && r.reason === 'assess' && r.stats.length > 0).at(-1);
   return (
-    <>
-      <TopBar title={A.title} under={hero} />
-      <main className="pr-three">
-        <Side id={id} />
-        <section className="pr-form">
-          {job && <JobNote job={job} {...(job.kind === 'assess' ? { onWatch: () => go({ at: 'run', id }) } : {})} />}
-          <RunnerPicker value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} />
-          {folder && <Check checked={chats} onChange={setChats} hint={A.chatsHint}>{A.chats}</Check>}
-          {!known && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor)}</Check>}
-          <div className="pr-foot">
-            <span data-tip={why ?? undefined} data-tip-side="top" data-tip-align="start"><Button variant="primary" disabled={why !== null} onClick={() => void start()}>{A.start}</Button></span>
-            <small>{why ?? A.agreed(vendor, isApi(by.runner))}</small>
-          </div>
-        </section>
-        <section className="pr-aside">
-          <Head title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length))) : undefined} />
-          {ASSESSED_STATS.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(ASSESSED_STATS.filter((x) => (x === s ? v : want.includes(x))))}>{STAT_NAMES[s]}</Check>)}
-          <p className="pr-muted">{A.tests}</p>
-        </section>
-      </main>
-    </>
+    <main className="pr-assess">
+      <section className="pr-form">
+        <Back />
+        {job && <JobNote job={job} {...(job.kind === 'assess' ? { onWatch: () => go({ at: 'run', id }) } : {})} />}
+        <RunnerPicker value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} />
+        {folder && <Check checked={chats} onChange={setChats} hint={A.chatsHint}>{A.chats}</Check>}
+        {!known && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor)}</Check>}
+      </section>
+      <section className="pr-aside">
+        <Head title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length))) : undefined} />
+        <div className="pr-aside-list">{ASSESSED_STATS.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(ASSESSED_STATS.filter((x) => (x === s ? v : want.includes(x))))}>{STAT_NAMES[s]}</Check>)}</div>
+        <p className="pr-muted">{A.tests}</p>
+        <p className="pr-muted">{run ? A.last(modelName(run.by!, state.runners), day(run.at)) : A.first}</p>
+      </section>
+      <div className="pr-foot">
+        <span data-tip={why ?? undefined} data-tip-side="top" data-tip-align="start"><Button variant="primary" disabled={why !== null} onClick={() => void start()}>{A.start}</Button></span>
+        <small>{why ?? A.agreed(vendor, isApi(by.runner))}</small>
+      </div>
+    </main>
   );
 }
 
@@ -98,13 +85,9 @@ export function Run({ id }: { id: string }) {
   const time = job.by && usual(state.heroes, job.by, job.stats.length);
   const begun = job.stats.some((s) => s.state !== 'waiting');
   return (
-    <>
-      <TopBar title={T.run[job.kind]} under={hero}>
-        <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>
-      </TopBar>
-      <main className="pr-two">
-        <Side id={id} />
-        <section className="pr-form">
+    <main className="pr-form">
+      <Acts><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></Acts>
+      <Back />
           <Proof mood="checking"><p>{T.run.progress(done, job.stats.length)}. {T.run.passed} {duration(passed)}{job.by ? `. ${modelName(job.by, state.runners)}${job.by.effort === 'default' ? '' : `, ${(T.efforts[job.by.effort] ?? job.by.effort).toLowerCase()}`}` : ''}</p></Proof>
           <RunBar job={job} time={time ? usualText(time, passed) : null} />
           {begun && job.note && <p className="pr-muted" role="status"><Note job={job} /></p>}
@@ -125,8 +108,6 @@ export function Run({ id }: { id: string }) {
             })}
           </ul>
           <div className="pr-foot"><small>{T.run.leave}</small></div>
-        </section>
-      </main>
-    </>
+    </main>
   );
 }

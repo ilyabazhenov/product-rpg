@@ -8,7 +8,7 @@ import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Chips, Head, Proof, TopBar } from '../parts/common.tsx';
-import { Figure, hueOf, sample } from '../parts/Figure.tsx';
+import { Figure, hueOf, Land, sample } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
 
 const A = T.add;
@@ -118,7 +118,7 @@ export function AddHero() {
 
   return (
     <>
-      <TopBar title={A.title} under="armory" />
+      <TopBar title={A.title} />
       <main className="pr-add">
         <section className="pr-add-list" aria-label={A.from}>
           <div className="hx-seg pr-seg" role="group" aria-label={A.from}>
@@ -192,7 +192,7 @@ export function AddHero() {
               </div>
             </section>
             <aside className="pr-look" style={hueOf(form.hue)} aria-label={A.look}>
-              <Figure look={sample(form.type, form.beast, form.hue)} />
+              <span className="pr-look-pic"><Land beast={form.beast} /><Figure look={sample(form.type, form.beast, form.hue)} /></span>
               <p><b>{ROLE_NAMES[form.type]}</b><small>{form.type === 'app' ? A.strength : T.noChecks}</small></p>
               <div className="pr-hues" role="group" aria-label={A.color}>
                 {HUES.map((h) => <button key={h} type="button" style={hueOf(h)} aria-label={T.hues[h]} aria-pressed={form.hue === h} data-tip={T.hues[h]} data-tip-side="top" onClick={() => setForm({ ...form, hue: h })} />)}

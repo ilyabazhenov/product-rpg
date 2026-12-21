@@ -6,7 +6,6 @@
   --gold: #f0ab3c; --gold-deep: #dc9628; --gold-pale: #f8d596;
   --ink: #1b1c1e; --ink-soft: #4c4e53; --paper: #fdfdfc; --shade: #ecebe7;
   --red: #c23a30; --teal: #0e5f63; --teal-deep: #0a4a4d; --violet: #7a4fd6;
-  --figure-bg: var(--wall, var(--gold));
   --pad: clamp(20px, 4.4vw, 64px);
   /* Поле блоков во всю ширину: на больших экранах держит их в одной колонке с .wide */
   --edge: max(var(--pad), calc(50vw - 720px + var(--pad)));

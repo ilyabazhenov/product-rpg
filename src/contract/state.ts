@@ -1,5 +1,6 @@
 import type { Gain, QuestPlan } from '../core/quest.ts';
 import type { Change } from '../core/cause.ts';
+import type { Growth, Step } from '../core/path.ts';
 import type { HeroLevel } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
@@ -105,6 +106,8 @@ export interface Hero {
   assessedHeads: Partial<Record<Stat, Record<string, string>>>;
   runs: RunRecord[];
   changes: Change[];
+  /** Уровень героя по датам. Окну отдаём последние месяцы. */
+  path: Step[];
   scenes: Scene[];
   quest: Quest | null;
   trials: Trial[];
@@ -130,6 +133,7 @@ export interface SourceView { id: string; problem: SourceProblem | null; note: s
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
 export interface HeroView extends Omit<Hero, 'version'> {
+  growth: Growth;
   level: HeroLevel;
   stale: boolean;
   sourceViews: SourceView[];

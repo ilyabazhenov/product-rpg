@@ -1018,6 +1018,23 @@ describe('испытание', () => {
     await e.idle();
     expect((await e.view(id)).trials[0]!.attacks[1]!.outcome).toBe('disputed');
   }, 120_000);
+  it('тесты починили — прогресс; на том же коммите прошли сами по себе — нет', async () => {
+    const flag = join(tmp(), 'ready');
+    const test = (x: string): string => `import { existsSync } from 'node:fs';\nimport { expect, it } from 'vitest';\nit('ждёт', () => expect(${x}).toBe(true));\n`;
+    for (const [own, before] of [[true, 'false'], [false, `existsSync(${JSON.stringify(flag)})`]] as const) {
+      const d = repo({ ...APP, 'src/sum.test.ts': test(before) });
+      symlinkSync(resolve('node_modules'), join(d, 'node_modules'));
+      const e = await engine(fake(no, { attacks: () => [] }));
+      const id = await e.api.addHero(draft(d));
+      const fight = async (): Promise<HeroView> => { await e.api.trial(id, 1, { command: 'npm test', install: null }, BY, true); await e.idle(); return e.view(id); };
+      expect((await fight()).answers['К1']).toMatchObject({ verdict: 'no', base: expect.any(Object) as object });
+      if (own) commit(d, { 'src/sum.test.ts': test('true') }); else writeFileSync(flag, '');
+      const h = await fight();
+      expect(h.answers['К1']!.verdict).toBe('yes');
+      expect(h.path.at(-1)!.items.find((x) => x.check === 'К1')!.own).toBe(own || undefined);
+      expect(h.growth.sum > 0).toBe(own);
+    }
+  }, 120_000);
   it('проверка типов, которая пишет файлы рядом с кодом, бою не мешает; сорвался бой — К1 всё равно отвечена', async () => {
     const files = { ...APP, 'package.json': APP['package.json'].replace('"vitest run"', '"vitest run","typecheck":"cp good.txt src/sum.js"'), 'good.txt': 'export const sum = (a, b) => a + b;\nexport const quiet = (a) => a * 2;\n', 'src/sum.test.ts': APP['src/sum.test.ts'].replace('./sum.ts', './sum') };
     for (const attacks of [() => [idea('a + b', 'a - b')], () => { throw new RunnerError('limit', 'Лимит исчерпан'); }]) {
@@ -1169,6 +1186,61 @@ describe('почему изменился уровень', () => {
     expect(last(two)).toMatchObject({ from: 1, to: 0, code: 'same', items: [{ check: 'И8', from: 'yes', to: 'no', cause: 'again' }] });
   });
 
+  it('путь героя: оценка — один шаг, задание без коммита — прогресс, откат его снимает; второй запуск ничего не дописывает', async () => {
+    let say: Say = no;
+    const f = fake((id, n) => say(id, n));
+    const e = await engine(f);
+    const d = repo(APP);
+    const id = await e.api.addHero(draft(d));
+    await e.api.assess(id, ['ui', 'sec', 'arc'], BY, true);
+    await e.idle();
+    const one = await e.view(id);
+    expect(one.path).toMatchObject([{ from: null, to: one.level.level, note: 'Оценка' }]);
+    expect(one.growth).toEqual({ sum: 0, days: 1, grewAt: null });
+    await e.api.takeQuest(id, 'И8');
+    await e.api.startQuest(id);
+    say = yes;
+    put(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 1;\n` });
+    await e.api.refreshHeroes();
+    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.idle();
+    const two = await e.view(id);
+    expect(two.path.at(-1)).toMatchObject({ from: one.level.level, to: two.level.level, note: 'Задание', title: two.quest!.plan.title, items: [{ check: 'И8', own: true }] });
+    expect(two.growth.sum).toBe(two.level.level! - one.level.level!);
+    expect(two.growth.sum).toBeGreaterThan(0);
+    // Ни путей, ни слов модели на пути нет.
+    expect(JSON.stringify(two.path)).not.toMatch(/sum\.ts|Есть И|export/);
+    put(d, { 'src/sum.ts': APP['src/sum.ts'] });
+    say = (x) => (x === 'И8' ? no(x) : yes(x));
+    const three = await study(e, id);
+    expect(three.answers['И8']!.verdict).toBe('no');
+    expect(three.growth.sum).toBe(0);
+    await e.close();
+    const again = await engine(fake(yes), e.dir);
+    expect((await again.view(id)).path).toEqual(three.path);
+  });
+
+  it('старый файл начинает путь с нынешнего уровня; испорченный шаг и неизвестный облик героя не прячут', async () => {
+    const e = await engine(fake(yes));
+    const id = await e.api.addHero(draft(repo(APP)));
+    const { level } = (await study(e, id)).level;
+    await e.close();
+    const file = join(e.dir, 'heroes', `${id}.json`);
+    const { path: _, ...old } = saved(e.dir, id);
+    writeFileSync(file, JSON.stringify(old));
+    const two = await engine(fake(yes), e.dir);
+    const start = (await two.view(id)).path;
+    expect(start).toMatchObject([{ from: null, to: level, items: [] }]);
+    await two.close();
+    expect(saved(e.dir, id).path).toEqual(start);
+    writeFileSync(file, JSON.stringify({ ...old, beast: 'дракон', hue: 7, path: [{ at: 'x' }, ...start] }));
+    const three = await engine(fake(yes), e.dir);
+    expect(await three.view(id)).toMatchObject({ path: start, beast: 'owl', hue: 'blue' });
+    await three.close();
+    writeFileSync(file, JSON.stringify({ ...old, path: 'не список' }));
+    expect((await (await engine(fake(yes), e.dir)).view(id)).path).toMatchObject([{ to: level }]);
+  });
+
   it('незакоммиченное, старый ответ и убранный источник: о коде молчим', async () => {
     let say: Say = no;
     const e = await engine(fake((id, n) => say(id, n)));
@@ -1300,7 +1372,7 @@ describe('почему изменился уровень', () => {
 
   it('одно задание сдвинуло две характеристики: у каждой своя запись, причина и свой код', () => {
     const a = (id: string, verdict: 'yes' | 'no'): Hero['answers'][string] => ({ id, verdict, why: '', evidence: [{ kind: 'quote', file: 'a.ts', status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: '', checkVersion: 1 });
-    const h = { answers: Object.fromEntries([...checksOf('sec'), ...checksOf('stk')].map((c) => [c.id, a(c.id, 'no')])), changes: [], scenes: [], unreleased: false } as unknown as Hero;
+    const h = { answers: Object.fromEntries([...checksOf('sec'), ...checksOf('stk')].map((c) => [c.id, a(c.id, 'no')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
     apply(h, [a('Б2', 'yes'), a('Т1', 'yes')], { scene: true, note: 'Задание', title: 'Обновить', quest: true, seen: new Map([['Б2', { changed: ['a.ts'], old: true }], ['Т1', { changed: [], old: true }]]) });
     expect(h.changes).toMatchObject([
       { stat: 'sec', from: 0, to: 1, code: 'touched', items: [{ check: 'Б2', cause: 'code' }] },
@@ -1344,7 +1416,7 @@ describe('почему изменился уровень', () => {
   it('форма не стирает запись о смене условий, поздний пересчёт с ней не склеивается', () => {
     const at = new Date().toISOString();
     const a = (id: string, why = ''): Hero['answers'][string] => ({ id, verdict: why ? 'unknown' : 'yes', why, evidence: [], judge: { by: 'program' }, at, checkVersion: 1 });
-    const make = (): Hero => ({ answers: Object.fromEntries(checksOf('use').filter((c) => c.by !== 'owner').map((c) => [c.id, a(c.id)])), usage: null, changes: [], scenes: [], unreleased: false }) as unknown as Hero;
+    const make = (): Hero => ({ answers: Object.fromEntries(checksOf('use').filter((c) => c.by !== 'owner').map((c) => [c.id, a(c.id)])), usage: null, changes: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
     const h = make();
     trackRules(h, () => { h.answers['Ц1'] = a('Ц1', OUTDATED); });
     const row = h.changes[0]!;
@@ -1421,7 +1493,7 @@ describe('почему изменился уровень', () => {
   it('пересчёт после смены условий: провала, которого человек не видел, в истории нет', () => {
     const at = new Date().toISOString();
     const a = (id: string, verdict: 'yes' | 'no' | 'unknown', why = ''): Hero['answers'][string] => ({ id, verdict, why, evidence: [], judge: { by: 'program' }, at, checkVersion: 2 });
-    const h = { answers: Object.fromEntries(checksOf('stk').map((c) => [c.id, a(c.id, 'yes')])), changes: [], scenes: [], unreleased: false } as unknown as Hero;
+    const h = { answers: Object.fromEntries(checksOf('stk').map((c) => [c.id, a(c.id, 'yes')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
     const outdated = (): void => { h.answers['Т2'] = a('Т2', 'unknown', OUTDATED); h.answers['Т3'] = a('Т3', 'unknown', OUTDATED); };
     trackRules(h, outdated);
     expect(h.changes).toMatchObject([{ from: 10, to: 6 }]);

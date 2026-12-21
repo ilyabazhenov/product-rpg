@@ -34,21 +34,22 @@ export function shield(x: number, y: number, k: number, level: number, c: Paint,
 
 function banner(level: number, c: Paint, m: Metal, torn: boolean): string {
   const pole = `<path d="M36 -18V286" stroke="${m[2]}" stroke-width="5" stroke-linecap="round"/><circle cx="36" cy="-22" r="6" fill="${level >= 6 ? c.G : m[1]}"/>`;
-  if (torn) return `${pole}<path d="M33 -12Q10 -22 -14 -12L-8 2L-20 12L-6 22L-14 36L4 30L8 46L20 34L33 42Z" fill="${c.H}"/><path d="M33 -12Q10 -22 -14 -12L-11 -3Q10 -11 33 -2Z" fill="${c.D}"/><path d="M8 8L16 14L10 22L2 16Z" fill="var(--figure-bg)"/>`;
+  if (torn) return `${pole}<path d="M33 -12Q10 -22 -14 -12L-8 2L-20 12L-6 22L-14 36L4 30L8 46L20 34L33 42ZM8 8L16 14L10 22L2 16Z" fill="${c.H}" fill-rule="evenodd"/><path d="M33 -12Q10 -22 -14 -12L-11 -3Q10 -11 33 -2Z" fill="${c.D}"/>`;
   const x = bannerLeft(level);
   const h = [0, 26, 30, 36, 44, 52, 60, 66, 72, 78, 84][level]!;
   const mid = n0((33 + x) / 2);
   return `${pole}<path d="M33 -10Q${mid} -20 ${x} -8V${h}L${mid} ${h - 12}L33 ${h}Z" fill="${c.H}"/><path d="M33 -10Q${mid} -20 ${x} -8V2Q${mid} -8 33 2Z" fill="${c.D}"/>${level >= 7 ? `<circle cx="${mid}" cy="${n0(h / 2 + 4)}" r="9" fill="${c.G}"/>` : ''}`;
 }
 
-function cape(level: number, c: Paint, torn: boolean): string {
+/** Дыры в знамени и прореха в плаще вырезаны насквозь: за ними видно место, где стоит герой. */
+function cape(level: number, c: Paint, torn: boolean, id: string): string {
   const y = [0, 206, 212, 220, 228, 236, 244, 252, 260, 266, 270][level]!;
   const w = 40 + level * 3.4;
   const hem = `${n0(120 - w - 12)} ${y}Q${n0(120 - w + 14)} ${y + 12} 120 ${y + 4}Q${n0(120 + w - 14)} ${y + 12} ${n0(120 + w + 12)} ${y}`;
-  return `<path d="M92 122Q${n0(120 - w)} 150 ${hem}Q${n0(120 + w)} 150 148 122Z" fill="${c.D}"/>`
+  const cloth = `<path d="M92 122Q${n0(120 - w)} 150 ${hem}Q${n0(120 + w)} 150 148 122Z" fill="${c.D}"/>`
     + (level >= 5 ? `<path d="M${hem}" fill="none" stroke="${c.G}" stroke-width="5" stroke-linecap="round"/>` : '')
-    + (level >= 7 ? [120 - w + 2, 120 - w + 20, 120 + w - 20, 120 + w - 2].map((x) => `<circle cx="${n0(x)}" cy="${y - 14}" r="3.2" fill="${c.G}"/>`).join('') : '')
-    + (torn ? `<path d="M${n0(120 - w - 16)} ${y + 14}L${n0(120 - w + 2)} ${y - 34}L${n0(120 - w + 10)} ${y - 8}L${n0(120 - w + 20)} ${y + 14}Z" fill="var(--figure-bg)"/>` : '');
+    + (level >= 7 ? [120 - w + 2, 120 - w + 20, 120 + w - 20, 120 + w - 2].map((x) => `<circle cx="${n0(x)}" cy="${y - 14}" r="3.2" fill="${c.G}"/>`).join('') : '');
+  return torn ? `<clipPath id="${id}c"><path clip-rule="evenodd" d="M-26 90H264V292H-26ZM${n0(120 - w - 16)} ${y + 14}L${n0(120 - w + 2)} ${y - 34}L${n0(120 - w + 10)} ${y - 8}L${n0(120 - w + 20)} ${y + 14}Z"/></clipPath><g clip-path="url(#${id}c)">${cloth}</g>` : cloth;
 }
 
 function boots(level: number, c: Paint, m: Metal, wound: boolean): string {
@@ -140,7 +141,7 @@ export function knight({ beast, hue, levels, wounds = [], mode = 'ok', id }: Kni
     ? `<path d="M108 218l9 7l-7 6l8 9h-12v-22Z" fill="${c.G}"/><path d="M132 218l-8 8l7 5l-6 9h9v-22Z" fill="${c.G}"/>`
     : `<rect x="${n1(120 - belt * 0.8)}" y="${n1(229 - belt * 0.75)}" width="${n1(belt * 1.6)}" height="${n1(belt * 1.5)}" rx="3" fill="${fog ? m[1] : c.G}"/>${lv('arc') >= 6 ? `<circle cx="120" cy="229" r="3" fill="${c.I}"/>` : ''}`);
   const emblem = fog ? `<text x="120" y="192" text-anchor="middle" font-weight="600" font-size="48" fill="${c.I}">?</text>`
-    : `<circle cx="120" cy="175" r="26" fill="${arm < 3 ? c.D : c.P}"/><path d="${EMBLEM[beast]}" stroke="${arm >= 3 ? c.H : c.P}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+    : `<circle cx="120" cy="175" r="26" fill="${arm < 3 ? c.D : c.P}"/><path d="${EMBLEM[beast]}" stroke="${arm >= 3 ? c.D : c.P}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
   const arms = `<path d="M84 142Q62 160 46 186" stroke="${c.D}" stroke-width="20" stroke-linecap="round" fill="none"/><circle cx="42" cy="190" r="11" fill="${c.H}"/><path d="M156 142Q176 158 182 182" stroke="${c.D}" stroke-width="20" stroke-linecap="round" fill="none"/>`;
   const sec = lv('sec', 1);
   const at = shieldPlace(sec);
@@ -149,7 +150,7 @@ export function knight({ beast, hue, levels, wounds = [], mode = 'ok', id }: Kni
     fog ? '' : part('rel', banner(lv('rel', 1), c, m, hurt('rel'))),
     fog || levels.ai === undefined || levels.ai === null ? '' : part('ai', lantern(lv('ai'), c, m, hurt('ai'))),
     fog || levels.use === undefined || levels.use === null ? '' : part('use', sword(lv('use'), c, m)),
-    part('ui', cape(lv('ui', 1), c, hurt('ui'))),
+    part('ui', cape(lv('ui', 1), c, hurt('ui'), id)),
     part('sp', boots(lv('sp'), c, m, hurt('sp'))),
     part('arm', armour), part('arc', strap), fog || levels.prt === undefined || levels.prt === null ? '' : part('prt', bag(lv('prt'), c, m, hurt('prt'))), part('arm', emblem + (hurt('arm') ? crack('M86 150L92 162L84 174L93 188L87 201', 7, 3) : '')),
     arms,

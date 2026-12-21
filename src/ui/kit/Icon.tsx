@@ -1,6 +1,7 @@
 /** Line icons: 16px grid, 1.5px stroke, round caps, colour from currentColor. */
 const PATHS = {
   plus: 'M8 3v10M3 8h10',
+  home: 'M2.75 13.5V6.25L8 2.5l5.25 3.75v7.25M6.25 13.5V9.75h3.5v3.75',
   check: 'M3 8.5l3 3 7-7',
   x: 'M4 4l8 8M12 4l-8 8',
   question: 'M5.5 5.75a2.5 2.5 0 1 1 3.4 2.33c-.55.22-.9.7-.9 1.29v.63M8 12.5h.01',

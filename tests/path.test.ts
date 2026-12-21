@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import type { Hero } from '../src/contract/state.ts';
+import { apply, track, trackRules } from '../src/app/apply.ts';
+import { recount } from '../src/app/usage.ts';
+import { checksOf } from '../src/core/checks.ts';
+import { heroLevel } from '../src/core/levels.ts';
+import { DAY, glue, growth, marked, recent, savedPath, type PathItem, type Step } from '../src/core/path.ts';
+import { ASSESSED_STATS } from '../src/core/checks.ts';
+import { EMPTY_USAGE } from '../src/core/usage.ts';
+import type { Compared } from '../src/core/cause.ts';
+import type { Answer, Verdict } from '../src/core/types.ts';
+
+const NOW = Date.now();
+const BY = { by: 'model', runner: 'claude', model: 'opus', effort: 'high' } as const;
+const reply = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id, verdict, why: '', evidence: [{ kind: 'quote', file: 'src/a.ts', line: 1, quote: 'x', status: 'verified' }], judge: BY, at: new Date().toISOString(), checkVersion: 1, ...more });
+const make = (more: Partial<Hero> = {}): Hero => ({ version: 1, id: 'hero-path', name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [], createdAt: new Date(NOW).toISOString(), answers: {}, summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more });
+const all = (stat: (typeof ASSESSED_STATS)[number], verdict: Verdict): Answer[] => checksOf(stat).filter((k) => k.by !== 'owner').map((k) => reply(k.id, verdict));
+const O = { scene: false, note: 'Оценка', title: '' };
+const seen = (ids: string[], changed: string[] | null): Map<string, Compared> => new Map(ids.map((id) => [id, { changed, old: true }]));
+const level = (h: Hero): number | null => heroLevel(h.answers).level;
+const sum = (h: Hero): number => growth(h.path, Date.now()).sum;
+/** Герой, у которого всё уже оценено. */
+const studied = (verdict: Verdict = 'no'): Hero => { const h = make(); for (const s of ASSESSED_STATS) apply(h, all(s, verdict), { ...O, run: 'r0' }); return h; };
+
+describe('путь героя', () => {
+  it('оценка по одной характеристике — один шаг от начала, форма посреди неё — свой', () => {
+    const h = make();
+    for (const s of ASSESSED_STATS.slice(0, 5)) { apply(h, all(s, 'yes'), { ...O, run: 'r1' }); recount(h, Date.now(), true, 'r1'); }
+    expect(h.path).toHaveLength(1);
+    expect(h.path[0]).toMatchObject({ from: null, to: level(h), note: 'Оценка', run: 'r1', items: [] });
+    h.usage = { ...EMPTY_USAGE, own: true } as unknown as Hero['usage'];
+    track(h, { note: 'С ваших слов', said: 'form' }, () => { h.answers['И1'] = reply('И1', 'no'); });
+    apply(h, all(ASSESSED_STATS[5]!, 'yes'), { ...O, run: 'r1' });
+    expect(h.path.map((s) => s.note)).toEqual(['Оценка', 'С ваших слов', 'Оценка']);
+    h.path.slice(1).forEach((s, i) => expect(s.from).toBe(h.path[i]!.to));
+    expect(h.path.at(-1)!.to).toBe(level(h));
+    // Первая проверка и слова владельца — не прогресс.
+    expect(sum(h)).toBeLessThanOrEqual(0);
+    expect(growth(h.path, Date.now()).grewAt).toBeNull();
+  });
+
+  it('правка кода засчитана, «неизвестно», которое прояснилось само, новые правила и чужое мнение — нет', () => {
+    const h = studied('no');
+    apply(h, [reply('И1', 'yes'), reply('И2', 'yes')], { ...O, run: 'r2', seen: seen(['И1', 'И2'], ['src/a.ts']) });
+    const up = level(h)! - h.path[0]!.to!;
+    expect([up > 0, sum(h)]).toEqual([true, up]);
+    expect(h.path.at(-1)!.items.every((x) => x.own)).toBe(true);
+
+    for (const [from, files, more] of [['unknown', ['src/a.ts'], {}], ['no', [], { judge: { ...BY, model: 'haiku' } }]] as const) {
+      const x = studied(from);
+      apply(x, [reply('И1', 'yes', more)], { ...O, run: 'r2', seen: seen(['И1'], [...files]) });
+      expect([level(x)! > x.path[0]!.to!, sum(x)]).toEqual([true, 0]);
+    }
+    const r = studied('yes');
+    trackRules(r, () => { r.answers['И1'] = reply('И1', 'unknown'); });
+    expect([r.path.at(-1)!.note, sum(r)]).toEqual(['Новые условия', 0]);
+  });
+
+  it('задание засчитано и на незакоммиченном коде, и после новых правил, и из «неизвестно»', () => {
+    for (const from of ['no', 'unknown'] as const) {
+      const h = studied(from);
+      apply(h, [reply('И1', 'yes', { base: null })], { ...O, note: 'Задание', title: 'Починить', quest: true, run: 'q1', seen: seen(['И1'], null), mine: new Set(['И1']) });
+      expect(h.path.at(-1)).toMatchObject({ note: 'Задание', title: 'Починить', items: [{ check: 'И1', own: true }] });
+      expect(sum(h)).toBe(level(h)! - h.path[0]!.to!);
+      expect(sum(h)).toBeGreaterThan(0);
+    }
+  });
+
+  it('секрет в названии на путь не попадает, длинное обрезается', () => {
+    const h = studied('no');
+    const key = `sk-ant-api03-${'a1B2c3D4'.repeat(12)}`; // leak-ok
+    apply(h, [reply('И1', 'yes')], { ...O, title: `Убрать ${key} ${'х'.repeat(400)}`, run: 'q1' });
+    expect(h.path.at(-1)!.title).not.toContain(key);
+    expect(h.path.at(-1)!.title.length).toBeLessThanOrEqual(200);
+  });
+
+  it('уровень характеристики не сдвинулся, а героя сдвинулся: шаг записан и при втором запуске не повторяется', () => {
+    let found = 0;
+    for (const s of ASSESSED_STATS) for (const k of checksOf(s)) {
+      const h = studied('yes');
+      const was = [heroLevel(h.answers).stats[s].level, level(h)];
+      const saved = trackRules(h, () => { h.answers[k.id] = reply(k.id, 'na'); h.answers['И1'] = reply('И1', 'almost'); });
+      const now = [heroLevel(h.answers).stats[s].level, level(h)];
+      if (was[1] === now[1]) continue;
+      found += 1;
+      expect([saved, h.path.at(-1)!.to, h.path.at(-1)!.items.length > 0]).toEqual([true, now[1], true]);
+      expect([trackRules(h, () => undefined), h.path.length]).toEqual([false, 2]);
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+
+  it('у старого героя путь начинается с нынешнего уровня; уровень сменился без нас — отдельный шаг', () => {
+    const h = make({ answers: Object.fromEntries(all('ui', 'yes').map((a) => [a.id, a])) });
+    expect(trackRules(h, () => undefined)).toBe(true);
+    expect(h.path).toEqual([{ at: expect.any(String) as string, from: null, to: level(h), note: 'Новые условия', title: '', of: expect.any(Number) as number, items: [] }]);
+    expect(trackRules(h, () => undefined)).toBe(false);
+    h.answers['И1'] = reply('И1', 'no');
+    expect(trackRules(h, () => undefined)).toBe(true);
+    expect(h.path.at(-1)).toMatchObject({ from: h.path[0]!.to, to: level(h), items: [] });
+    expect(sum(h)).toBe(0);
+    // Не изучен — пути нет.
+    const empty = make();
+    expect([trackRules(empty, () => undefined), empty.path]).toEqual([false, []]);
+  });
+
+  it('пересчёт сразу после новых правил: вернулось — шага не было', () => {
+    const h = studied('yes');
+    trackRules(h, () => { h.answers['И1'] = reply('И1', 'unknown'); });
+    expect(h.path).toHaveLength(2);
+    apply(h, [reply('И1', 'yes')], { ...O, note: 'Пересчёт', rejoin: true });
+    expect(h.path).toHaveLength(1);
+  });
+});
+
+const step = (days: number, from: number | null, to: number, items: PathItem[] = [], more: Partial<Step> = {}): Step => ({ at: new Date(NOW - days * DAY).toISOString(), from, to, note: 'Оценка', title: '', of: 50, items, ...more });
+const it1 = (check: string, from: Verdict, to: Verdict, own = false): PathItem => ({ check, from, to, cause: own ? 'code' : 'again', ...(own ? { own: true } : {}) });
+
+describe('прогресс за месяц', () => {
+  it('мигающая проверка считается один раз, упавшая — вычитается', () => {
+    const [up, down, back] = [it1('И1', 'no', 'yes', true), it1('И1', 'yes', 'no'), it1('И1', 'no', 'yes')];
+    const at = (...l: PathItem[]): number => growth([step(20, null, 20), ...l.map((x, i) => step(10 - i, x.to === 'yes' ? 20 : 22, x.to === 'yes' ? 22 : 20, [x]))], NOW).sum;
+    expect([at(up), at(up, down), at(up, down, back), at(up, down, up), at(up, down, back, down, back)]).toEqual([2, 0, 2, 2, 2]);
+    // Сломали то, что работало до нас, — минус; вернулось само — ноль.
+    expect([at(it1('И1', 'yes', 'no', true)), at(it1('И1', 'yes', 'no', true), back)]).toEqual([-2, 0]);
+  });
+  it('в чистом шаге число равно разнице на линии, в смешанном — вклад работы', () => {
+    expect(growth([step(5, null, 20), step(1, 20, 23, [it1('И1', 'no', 'yes', true)])], NOW).sum).toBe(3);
+    expect(growth([step(5, null, 20), step(1, 20, 24, [it1('И1', 'no', 'yes', true), it1('И2', 'no', 'yes')])], NOW).sum).toBe(2);
+  });
+  it('первая оценка характеристики в одном запуске с работой не засчитана', () => {
+    const h = make();
+    const [ui, ...rest] = ASSESSED_STATS;
+    apply(h, all(ui!, 'no'), { ...O, run: 'r0' });
+    const start = level(h)!;
+    apply(h, [reply('И1', 'yes')], { ...O, run: 'r1', seen: seen(['И1'], ['src/a.ts']) });
+    const own = level(h)! - start;
+    for (const s of rest) apply(h, all(s, 'yes'), { ...O, run: 'r1' });
+    expect(h.path).toHaveLength(2);
+    expect(level(h)! - start).toBeGreaterThan(50);
+    expect(Math.abs(sum(h) - own)).toBeLessThanOrEqual(1);
+  });
+  it('заработанное раньше месяца внутри него не снимается и не возвращается', () => {
+    const [up, down, back] = [it1('И1', 'no', 'yes', true), it1('И1', 'yes', 'no'), it1('И1', 'no', 'yes')];
+    expect(growth([step(60, null, 20), step(40, 20, 22, [up]), step(1, 22, 20, [down])], NOW).sum).toBe(0);
+    const again = growth([step(60, null, 20), step(40, 20, 22, [up]), step(35, 22, 20, [down]), step(1, 20, 22, [back])], NOW);
+    expect([again.sum, again.grewAt]).toEqual([0, new Date(NOW - 40 * DAY).toISOString()]);
+  });
+  it('проверка задания, которая стала хуже по мнению модели, — не работа', () => {
+    expect(marked([it1('И1', 'almost', 'no'), it1('И2', 'no', 'yes')], new Set(['И1', 'И2'])).map((x) => x.own)).toEqual([undefined, true]);
+  });
+  it('только последние 30 дней, у короткого пути — сколько он идёт', () => {
+    const up = it1('И1', 'no', 'yes', true);
+    const old = growth([step(60, null, 20), step(40, 20, 22, [up])], NOW);
+    expect([old.sum, old.days, old.grewAt]).toEqual([0, 30, new Date(NOW - 40 * DAY).toISOString()]);
+    expect(growth([step(5, null, 20), step(1, 20, 22, [up])], NOW)).toMatchObject({ sum: 2, days: 5 });
+    expect(growth([], NOW)).toEqual({ sum: 0, days: 1, grewAt: null });
+  });
+  it('окну — три месяца и точка до них', () => {
+    expect(recent([step(200, null, 1), step(120, 1, 2), step(80, 2, 3), step(1, 3, 4)], NOW).map((s) => s.to)).toEqual([2, 3, 4]);
+    expect(recent([step(200, null, 1), step(120, 1, 2)], NOW).map((s) => s.to)).toEqual([2]);
+    expect(recent([], NOW)).toEqual([]);
+  });
+  it('склейка: повторная проверка в том же деле — одна, вернувшаяся уходит', () => {
+    const one = glue(step(2, 10, 12, [it1('И1', 'no', 'yes', true)]), step(1, 12, 11, [it1('И1', 'yes', 'almost')]))!;
+    expect(one).toMatchObject({ from: 10, to: 11, items: [{ check: 'И1', from: 'no', to: 'almost', own: true }] });
+    expect(glue(step(2, 10, 12, [it1('И1', 'no', 'yes')]), step(1, 12, 10, [it1('И1', 'yes', 'no')]))).toBeNull();
+  });
+});
+
+describe('путь из файла', () => {
+  it('испорченный шаг отбрасывается, целый остаётся', () => {
+    const good = step(1, 10, 12, [it1('И1', 'no', 'yes', true)], { run: 'r' });
+    const bad = [null, 1, {}, { ...good, at: 'вчера' }, { ...good, to: 101 }, { ...good, to: '<b>' }, { ...good, of: 0 }, { ...good, title: 'х'.repeat(300) }, { ...good, items: [{ check: 'И1', from: 'no', to: 'maybe', cause: 'code' }] }];
+    expect(savedPath([...bad, good])).toEqual([good]);
+    expect(savedPath([{ ...good, extra: 1, items: [{ check: 'И1', from: 'no', to: 'yes', cause: 'новая', own: 'да', x: 1 }] }])).toEqual([{ ...good, items: [{ check: 'И1', from: 'no', to: 'yes', cause: 'unsure' }] }]);
+    expect([undefined, null, 'x', {}].map((x) => savedPath(x))).toEqual([[], [], [], []]);
+    // Часы сбились: путь не теряется, но в прогресс будущее не идёт.
+    const ahead = step(-20, 10, 12, [it1('И1', 'no', 'yes', true)]);
+    expect(savedPath([ahead])).toEqual([ahead]);
+    expect(growth([ahead], NOW)).toMatchObject({ sum: 0, days: 1 });
+    expect(savedPath(Array.from({ length: 300 }, () => good))).toHaveLength(200);
+  });
+});

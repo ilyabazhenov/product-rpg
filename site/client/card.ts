@@ -17,7 +17,7 @@ export async function picture(hero: Hero, stats: readonly Stat[], score: string,
     const h = 560;
     const w = Math.round(h * BOX.w / BOX.h);
     const img = new Image();
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText(lookOf(hero, stats, wounds), 'card', w, h, wall(hero.hue)))}`;
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText(lookOf(hero, stats, wounds), 'card', w, h))}`;
     await img.decode();
     c.drawImage(img, 40, 16, w, h);
     c.fillStyle = '#1b1c1e';

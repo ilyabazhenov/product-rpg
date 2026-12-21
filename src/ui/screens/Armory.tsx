@@ -41,8 +41,6 @@ export function Armory({ last }: { last: string | null }) {
       <TopBar title={A.title}>
         {update?.next && state.jobs.length === 0 && (update.phase === 'ready' || update.phase === 'installing')
           && <Button size="sm" disabled={update.phase === 'installing'} onClick={() => void window.prpg.installUpdate()}>{update.phase === 'ready' ? T.updates.to(update.next) : T.updates.installing(update.next)}</Button>}
-        <Button size="sm" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>
-        <Button variant="ghost" size="sm" icon="gear" label={A.settings} tipAlign="end" onClick={() => go({ at: 'settings' })} />
       </TopBar>
       <main className="pr-armory">
         {state.problems.length > 0 && <div className="pr-notice is-bad pr-unread"><Icon name="alert" /><p><b>{A.unread}.</b> {A.unreadText} {state.problems.join('. ')}</p></div>}

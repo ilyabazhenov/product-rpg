@@ -3,13 +3,15 @@ import type { HeroView } from '../../contract/state.ts';
 import { STATS, type Beast, type HeroType, type Hue, type Stat } from '../../core/types.ts';
 import { knight, type Levels, type Mode } from '../figure/knight.ts';
 import { outfit } from '../figure/outfits.ts';
+import { land, LAND_HUE, LAND_VIEW } from '../figure/scenes.ts';
 
 export const FULL = '-26 -34 290 326';
 const HEAD = '56 -4 128 136';
 
 interface Look { type: HeroType; beast: Beast; hue: Hue; levels: Levels; wounds: readonly Stat[]; mode: Mode }
 
-export const hueOf = (hue: Hue): CSSProperties => ({ '--hue': `var(--pj-${hue})` } as CSSProperties);
+/** Цвет героя для меток и пять тонов его места. */
+export const hueOf = (hue: Hue): CSSProperties => ({ '--hue': `var(--pj-${hue})`, ...Object.fromEntries(['sky', 'glow', 'far', 'mid', 'near'].map((t) => [`--${t}`, `oklch(var(--tone-${t}) ${LAND_HUE[hue]})`])) } as CSSProperties);
 
 export function levelsOf(h: HeroView): Levels {
   return Object.fromEntries(STATS.map((s) => [s, h.level.stats[s].level]));
@@ -34,6 +36,11 @@ export function Figure({ look, crop = FULL, className, style, onPart }: FigurePr
     />
   );
 }
+
+/** Место героя. Низ рисунка всегда виден, лишнее срезается сверху и по бокам. */
+export const Land = ({ beast }: { beast: Beast }) => (
+  <svg className="pr-land" viewBox={LAND_VIEW} preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: land(beast) }} />
+);
 
 export const Face = ({ hero, size = 40 }: { hero: HeroView; size?: number }) => (
   <span className="pr-face" style={{ ...hueOf(hero.hue), width: size, height: size }}><Figure look={lookOf(hero)} crop={HEAD} /></span>

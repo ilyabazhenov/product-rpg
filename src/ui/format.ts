@@ -16,6 +16,8 @@ export function barEnds(stat: Stat, l: StatLevel, answers: Answers): [number, nu
   return [l.level, wound, l.unknown ? end(sum + l.wounds.length + l.unknown) : wound];
 }
 
+export const big = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
+
 export function plural(n: number, one: string, few: string, many: string): string {
   const d = n % 10, h = n % 100;
   return `${n} ${d === 1 && h !== 11 ? one : d > 1 && d < 5 && (h < 12 || h > 14) ? few : many}`;
@@ -29,6 +31,11 @@ export function day(iso: string, now = Date.now()): string {
   if (days === 0) return 'сегодня';
   if (days === 1) return 'вчера';
   return t.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(t.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) }).replace(' г.', '');
+}
+/** Сколько уже длится: «8 дней», «3 недели», «2 месяца». */
+export function sinceText(ms: number): string {
+  const days = Math.floor(ms / DAY);
+  return days < 14 ? plural(days, 'день', 'дня', 'дней') : days < 60 ? plural(Math.floor(days / 7), 'неделю', 'недели', 'недель') : plural(Math.floor(days / 30), 'месяц', 'месяца', 'месяцев');
 }
 /** Когда вернётся лимит: «29 декабря, 20:08». */
 export const time = (iso: string): string => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });

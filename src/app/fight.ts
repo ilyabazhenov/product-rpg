@@ -10,7 +10,7 @@ import { isTest } from '../core/files.ts';
 import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
 import { cloneDir, exists, readText, removeDir } from '../platform/files.ts';
 import { RunnerError } from '../runners/types.ts';
-import { copyProject, copyWork, plainFiles } from '../sources/repo.ts';
+import { copyProject, copyWork, headOf, plainFiles } from '../sources/repo.ts';
 import { Battle, install, objection, runTests, summarize, types, type Arena, type Clean, type Typed } from '../trial/battle.ts';
 import { guessTests, type Setup } from '../trial/setup.ts';
 import { apply } from './apply.ts';
@@ -203,6 +203,21 @@ export function startTrial(c: Ctx, h: Hero, bet: number, tests: { command: strin
   startJob(c, 'trial', h.id, by, [], (r) => fight(c, h, bet, command, tests.install, by, r));
 }
 
+/** Коммиты, по которым идёт бой: незакоммиченное в нём не участвует. null — есть папка без git. */
+async function headsNow(c: Ctx, h: Hero): Promise<Record<string, string> | null> {
+  const list = await Promise.all(h.sources.map(async (s) => { const repo = await repoOf(c, h.id, s); return [s.id, repo.git ? (await headOf(c.git, repo).catch(() => null))?.hash : undefined] as const; }));
+  return list.every(([, x]) => x) ? Object.fromEntries(list) as Record<string, string> : null;
+}
+
+/** Проверки прошлого боя, если код с тех пор сменился: тот же код мог пройти испытание лучше и сам по себе. */
+function fresh(h: Hero, heads: Record<string, string> | null): Set<string> {
+  return new Set(checksOf('tst').filter((k) => k.by === 'trial' && !k.reads).map((k) => k.id).filter((id) => {
+    const was = ofProgram(h.answers[id]);
+    if (!was?.base || was.verdict === 'unknown' || !heads) return false;
+    return Object.keys({ ...was.base, ...heads }).some((s) => was.base![s] !== heads[s]);
+  }));
+}
+
 async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string | null, by: Effort, r: Running): Promise<void> {
   const started = Date.now();
   const trial: Trial = { id: r.view.id, at: new Date(started).toISOString(), bet, command, attacks: [], tests: 0, flaky: [], broken: [], ms: 0, oneRunMs: 0, by, spares: [] };
@@ -213,6 +228,8 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   let m: Material | null = null;
   const spent = meter();
   const answers: Answer[] = [];
+  /** По каким коммитам шёл бой; null — не узнали. */
+  let heads: Record<string, string> | null = null;
   let seen: Map<string, Compared> | undefined;
   // Чтение тестов идёт рядом: бой сорвался — оно уходит вместе с ним.
   const aside = new AbortController();
@@ -220,6 +237,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   trialProgress(c, r, { phase: 'copy', bet });
   try {
     await refreshCopies(c, h, r);
+    heads = await headsNow(c, h);
     f = await field(c, h, r, command, null);
     await prepareLibraries(c, r, f, libs);
     const clean = await cleanRuns(c, r, f, 3);
@@ -278,7 +296,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     if (!r.stop.signal.aborted) {
       trial.ms = Date.now() - started;
       // Итог боя попадает в уровень, только если бой был.
-      apply(h, answers, { scene: true, note: 'Испытание', title: 'Испытание', seen });
+      apply(h, answers.map((a) => (a.judge.by === 'trial' ? { ...a, base: heads } : a)), { scene: true, note: 'Испытание', title: 'Испытание', seen, run: r.view.id, mine: fresh(h, heads) });
       if (trial.refused) trial.refused = hideSecrets(trial.refused);
       h.trials = [...h.trials, trial].slice(-20);
     }
@@ -353,7 +371,8 @@ export function dispute(c: Ctx, h: Hero, attackId: string): void {
       t.attacks.push(toAttack(t, next, v));
       if (v.outcome !== 'invalid') break;
     }
-    apply(h, [battleAnswer(t.attacks)], { scene: false, note: 'Атаку оспорили', title: '', said: 'said' });
+    const { base } = h.answers['К6'] ?? {};
+    apply(h, [{ ...battleAnswer(t.attacks), ...(base === undefined ? {} : { base }) }], { scene: false, note: 'Атаку оспорили', title: '', said: 'said' });
     await c.save(h);
   });
 }

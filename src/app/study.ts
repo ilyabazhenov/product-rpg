@@ -167,9 +167,9 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       try {
         const a = await answer(c, h, stat, ids, x, material);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
-        apply(h, a.answers, { scene: false, note: 'Оценка', title: '', seen: a.seen });
+        apply(h, a.answers, { scene: false, note: 'Оценка', title: '', seen: a.seen, run: r.view.id });
         // Узнали, что версия не выходила, или форму сохранили посреди оценки.
-        recount(h);
+        recount(h, Date.now(), true, r.view.id);
         if (a.summary) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked) delete h.summaries[stat];
         h.assessedHeads[stat] = material.heads;
         h.assessedAt = new Date().toISOString();

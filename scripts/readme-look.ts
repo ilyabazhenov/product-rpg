@@ -76,10 +76,10 @@ export function banner(lang: Lang, kind: 'wide' | 'phone', fonts: string, still 
   const title = headline(lang).map((t, i) => `<text x="${b.x - b.size * 0.04}" y="${b.y + i * line}">${t}</text>`).join('');
   const top = phone ? 20 : 36;
   const made = phone ? `<text x="${b.x}" y="${b.floor - 14}" font-size="14">${WORDS[lang].made}</text>` : `<text x="${b.w - 24}" y="388" font-size="14" text-anchor="end">${WORDS[lang].made}</text>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}" font-family="G, system-ui, sans-serif" fill="${INK}"><style>${fonts}</style><clipPath id="r"><rect width="${b.w}" height="${b.h}" rx="16"/></clipPath><g clip-path="url(#r)" style="--figure-bg:${GOLD}"><rect width="${b.w}" height="${b.h}" fill="${GOLD}"/><rect y="${b.floor}" width="${b.w}" height="${b.h - b.floor}" fill="${DEEP}"/>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}" font-family="G, system-ui, sans-serif" fill="${INK}"><style>${fonts}</style><clipPath id="r"><rect width="${b.w}" height="${b.h}" rx="16"/></clipPath><g clip-path="url(#r)"><rect width="${b.w}" height="${b.h}" fill="${GOLD}"/><rect y="${b.floor}" width="${b.w}" height="${b.h - b.floor}" fill="${DEEP}"/>
 <g transform="translate(${b.x} ${top})">${mark(34)}</g><text x="${b.x + 43}" y="${top + 26}" font-size="24" font-weight="500" letter-spacing="-.5">Product<tspan font-weight="800">RPG</tspan></text>
 <g font-size="${b.size}" font-weight="800" letter-spacing="${-b.size * 0.045}">${title}</g>${caption}${made}
-<g transform="translate(${b.w - b.heroRight - 264 * k} ${b.h - b.heroBottom - 292 * k}) scale(${k})">${draw(SHINY, 'sh')}<clipPath id="ln"><circle r="42" cx="${cx}" cy="${cy}">${lens}</circle></clipPath><g clip-path="url(#ln)" style="--figure-bg:#f8d596"><rect x="-90" y="-90" width="460" height="480" fill="#f8d596"/>${draw(CRACKED, 'cr')}</g><circle r="42" cx="${cx}" cy="${cy}" fill="none" stroke="${INK}" stroke-width="6">${lens}</circle></g></g></svg>`;
+<g transform="translate(${b.w - b.heroRight - 264 * k} ${b.h - b.heroBottom - 292 * k}) scale(${k})">${draw(SHINY, 'sh')}<clipPath id="ln"><circle r="42" cx="${cx}" cy="${cy}">${lens}</circle></clipPath><g clip-path="url(#ln)"><rect x="-90" y="-90" width="460" height="480" fill="#f8d596"/>${draw(CRACKED, 'cr')}</g><circle r="42" cx="${cx}" cy="${cy}" fill="none" stroke="${INK}" stroke-width="6">${lens}</circle></g></g></svg>`;
 }
 
 /* ---------- снаряжение ---------- */
@@ -88,16 +88,15 @@ const CALLS: [Stat, number, number, number, 'left' | 'right'][] = [['rel', 8, 14
 const bar = (n: number, right = false): string => `<span style="display:flex;gap:2px;margin-top:5px;${right ? 'justify-content:flex-end' : ''}">${Array.from({ length: 10 }, (_, i) => `<i style="width:12px;height:6px;border-radius:2px;background:${i < n ? INK : 'rgba(27,28,30,.18)'}"></i>`).join('')}</span>`;
 
 function gear(lang: Lang, phone: boolean): string {
-  const bg = `--figure-bg:${wall('violet')}`;
   const made = `<small style="position:absolute;left:${phone ? 20 : 28}px;bottom:12px">${WORDS[lang].made}</small>`;
   const label = (stat: Stat, right: boolean): string => { const g = gearOf(lang, stat); return `<b style="font-size:19px;line-height:1.15;display:block">${g.gear}</b><span style="font-size:15px;line-height:1.3;display:block">${g.name}</span>${bar(OWL.levels[stat] ?? 0, right)}`; };
-  if (phone) return `<div class="p" style="background:linear-gradient(${wall('violet')} 0 276px,${floor('violet')} 276px 292px,${wall('violet')} 292px);${bg};padding:312px 20px 44px">${fig(OWL, 'gr', 'left:66px;top:22px;width:228px;height:260px')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px 16px">${CALLS.map(([s]) => `<div>${label(s, false)}</div>`).join('')}</div>${made}</div>`;
+  if (phone) return `<div class="p" style="background:linear-gradient(${wall('violet')} 0 276px,${floor('violet')} 276px 292px,${wall('violet')} 292px);padding:312px 20px 44px">${fig(OWL, 'gr', 'left:66px;top:22px;width:228px;height:260px')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px 16px">${CALLS.map(([s]) => `<div>${label(s, false)}</div>`).join('')}</div>${made}</div>`;
   const k = 450 / 326;
   const left = WIDE.canvas / 2 - 145 * k;
   // Прямая к рукавице прошла бы по фонарю.
   const around = (s: Stat): string => (s === 'tst' ? 'L212 284' : '');
   const lines = CALLS.map(([s, x, y, row, side]) => { const px = left + (x + 26) * k; const py = 34 + (y + 34) * k; const from = side === 'left' ? 190 : WIDE.canvas - 190; return `<path d="M${from} ${42 + row * 78}${around(s)}L${px} ${py}" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="1.5"/><circle cx="${px}" cy="${py}" r="4.5" fill="${PAPER}" stroke="${INK}" stroke-width="2.5"/>`; }).join('');
-  return `<div class="p" style="height:518px;background:linear-gradient(${wall('violet')} 0 470px,${floor('violet')} 470px);${bg}">${fig(OWL, 'gr', `left:${left}px;top:34px;height:450px;width:${290 * k}px`)}<svg width="${WIDE.canvas}" height="518" style="position:absolute;left:0;top:0">${lines}</svg>${CALLS.map(([s, , , row, side]) => `<div style="position:absolute;top:${22 + row * 78}px;${side}:28px;width:156px;text-align:${side}">${label(s, side === 'right')}</div>`).join('')}${made}</div>`;
+  return `<div class="p" style="height:518px;background:linear-gradient(${wall('violet')} 0 470px,${floor('violet')} 470px)">${fig(OWL, 'gr', `left:${left}px;top:34px;height:450px;width:${290 * k}px`)}<svg width="${WIDE.canvas}" height="518" style="position:absolute;left:0;top:0">${lines}</svg>${CALLS.map(([s, , , row, side]) => `<div style="position:absolute;top:${22 + row * 78}px;${side}:28px;width:156px;text-align:${side}">${label(s, side === 'right')}</div>`).join('')}${made}</div>`;
 }
 
 /* ---------- доказательства ---------- */
@@ -124,7 +123,7 @@ function strikes(lang: Lang, phone: boolean): string {
   const title = `<h2 style="font-size:${phone ? 38 : 48}px">${WORDS[lang].green}<br>${t.result(blocked, t.strikes.length)}</h2>`;
   const grid = `<div style="display:grid;grid-template-columns:repeat(6,${phone ? 42 : 52}px);gap:${phone ? '10px 13px' : '12px 16px'};margin:${phone ? '22px 0 18px' : '26px 0 20px'}">${t.strikes.map((s) => shield(s.by !== null, phone ? 42 : 52)).join('')}</div>`;
   const note = `<p style="font-size:18px;line-height:1.3">${WORDS[lang].through(t.strikes.length - blocked)}</p><small style="display:block;margin-top:6px;color:#cfe3e3">${t.demo}</small>`;
-  const box = `background:#0e5f63;color:${PAPER};--figure-bg:#0e5f63`;
+  const box = `background:#0e5f63;color:${PAPER}`;
   return phone ? `<div class="p" style="${box};padding:24px 20px 262px">${title}${grid}${note}${fig(FIGHTER, 'ft', 'left:82px;bottom:20px;width:196px;height:220px')}</div>`
     : `<div class="p" style="${box};height:400px"><div style="position:absolute;left:36px;top:36px;width:450px">${title}${grid}${note}</div>${fig(FIGHTER, 'ft', 'right:26px;bottom:26px;width:302px;height:340px')}</div>`;
 }
@@ -144,7 +143,7 @@ function task(lang: Lang, phone: boolean): string {
 }
 
 /** Картинка для ссылок в соцсетях, её загружают в настройках репозитория: 1280×640. */
-export const social = (): string => { const l = headline('en'); return `<div style="position:relative;width:1280px;height:640px;overflow:hidden;background:linear-gradient(${GOLD} 0 540px,${DEEP} 540px);--figure-bg:${GOLD}"><div style="position:absolute;left:72px;top:60px;display:flex;gap:14px;align-items:center;font-size:38px;font-weight:500;letter-spacing:-.02em">${mark(54)}<span>Product<b style="font-weight:800">RPG</b></span></div><h2 style="position:absolute;left:68px;top:170px;font-size:112px;line-height:.94">${l.join('<br>')}</h2>${fig(CRACKED, 'so', 'right:56px;bottom:64px;width:480px;height:540px')}<p style="position:absolute;right:56px;bottom:22px;font-size:22px">${WORDS.en.made}</p></div>`; };
+export const social = (): string => { const l = headline('en'); return `<div style="position:relative;width:1280px;height:640px;overflow:hidden;background:linear-gradient(${GOLD} 0 540px,${DEEP} 540px)"><div style="position:absolute;left:72px;top:60px;display:flex;gap:14px;align-items:center;font-size:38px;font-weight:500;letter-spacing:-.02em">${mark(54)}<span>Product<b style="font-weight:800">RPG</b></span></div><h2 style="position:absolute;left:68px;top:170px;font-size:112px;line-height:.94">${l.join('<br>')}</h2>${fig(CRACKED, 'so', 'right:56px;bottom:64px;width:480px;height:540px')}<p style="position:absolute;right:56px;bottom:22px;font-size:22px">${WORDS.en.made}</p></div>`; };
 
 export const pictures = (lang: Lang): Picture[] => [WIDE, PHONE].flatMap(({ canvas }) => { const phone = canvas === PHONE.canvas; const end = phone ? '-phone' : ''; return [{ name: `gear${end}`, canvas, html: gear(lang, phone) }, { name: `proof${end}`, canvas, html: proof(lang, phone) }, { name: `strikes${end}`, canvas, html: strikes(lang, phone) }, { name: `task${end}`, canvas, html: task(lang, phone) }]; });
 

@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { commit, g, put } from '../helpers.ts';
 import { checksOf } from '../../src/core/checks.ts';
+import { heroLevel } from '../../src/core/levels.ts';
+import type { Answers } from '../../src/core/types.ts';
 import { failed, hero, launch, plan, project, sample, seed, world, type Running, type World } from './world.ts';
 
 const APP = {
@@ -18,6 +20,7 @@ const start = async (w: World, o: Parameters<typeof launch>[1] = {}): Promise<Ru
 const button = (r: Running, name: string | RegExp, exact = true) => r.page.getByRole('button', { name, ...(typeof name === 'string' ? { exact } : {}) }).first();
 const text = (r: Running, t: string | RegExp) => r.page.getByText(t).first();
 const folder = (id: string, path: string) => [{ id: `src-${id}`, kind: 'folder' as const, path, remote: null }];
+const levelOf = (a: Answers): number => heroLevel(a).level!;
 const state = (r: Running) => r.page.evaluate(() => window.prpg.call('state'));
 
 describe('весь круг', () => {
@@ -77,7 +80,7 @@ describe('весь круг', () => {
     expect(after.wounds).toEqual([]);
     expect(after.level!).toBeGreaterThan(before.level!);
     await button(r, 'К герою').click();
-    await button(r, 'Характеристики').waitFor();
+    await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Характеристики' }).waitFor();
 
     await r.close();
     r = await start(w);
@@ -97,7 +100,7 @@ describe('весь круг', () => {
     await button(r, /Причина/).click();
     await button(r, /^Щит/).click();
     expect(await r.page.locator('.pr-why').count()).toBe(0);
-    await r.page.locator('.pr-stat-head').getByRole('button', { name: 'Проверить заново' }).click();
+    await button(r, 'Проверить: безопасность').click();
     await button(r, 'Начать оценку').click();
     await button(r, /^Щит/).click({ timeout: 60_000 });
     const why = r.page.locator('.pr-why');
@@ -170,8 +173,8 @@ describe('ничего не теряется', () => {
     expect(await field.inputValue()).toBe('Мой текст задания');
     expect((await quest()).id).toBe(first);
     await r.page.keyboard.press('Tab');
-    await button(r, 'Демо').click();
-    await button(r, 'Задания').click();
+    await r.page.keyboard.press('Escape');
+    await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Задания' }).waitFor();
     await rows.filter({ hasNotText: 'В работе' }).first().click();
     await text(r, 'Прошлое задание отложено').waitFor();
     expect((await quest()).id).not.toBe(first);
@@ -181,7 +184,9 @@ describe('ничего не теряется', () => {
     // Скопировать — тоже начать: иначе сделанное нечем проверить.
     await button(r, 'Скопировать задание').click();
     await expect.poll(async () => (await quest()).state).toBe('sent');
-    await button(r, 'Отказаться от задания').click();
+    await button(r, 'Отказаться').click();
+    // Открывали из заданий — туда и вернулись.
+    await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Задания' }).waitFor();
     await button(r, 'Вернуть').click();
     await expect.poll(async () => (await state(r)).heroes[0]!.quest?.id).toBe(first);
   });
@@ -281,7 +286,7 @@ describe('окно', () => {
     let r = await start(w, { width: 900, height: 600 });
     const keys = r.page.keyboard;
     await text(r, 'Демо').click();
-    await button(r, /^Меч/).click();
+    await button(r, /^Польза/).click();
     const level = r.page.locator('.pr-stat-title strong');
     expect(await level.innerText()).toBe('5');
     await button(r, 'Заполнить').focus();
@@ -303,7 +308,7 @@ describe('окно', () => {
     await r.close();
     r = await start(w, { width: 900, height: 600 });
     await text(r, 'Демо').click();
-    await button(r, /^Меч/).click();
+    await button(r, /^Польза/).click();
     await text(r, /^5 человек за 30 дней, 4 оплаты за 90 дней\. С ваших слов, на /).waitFor();
     await r.page.locator('.pr-answer').filter({ hasText: 'За продукт платят' }).click();
     expect(await button(r, 'Не согласен').count()).toBe(0);
@@ -322,7 +327,7 @@ describe('окно', () => {
     const w = world('keys');
     const dir = project(w, 'demo', APP);
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: new Date().toISOString() })]);
-    const r = await start(w, { width: 900, height: 600 });
+    const r = await start(w, { width: 1100, height: 600 });
     await text(r, 'Демо').click();
     const gear = r.page.locator('.pr-gear');
     expect(await gear.count()).toBe(12);
@@ -332,6 +337,15 @@ describe('окно', () => {
       expect(await gear.nth(i).getAttribute('aria-pressed')).toBe('true');
       await r.page.locator('.pr-stat-title h2').waitFor();
     }
+    // В узком окне подписей нет, те же характеристики стоят в списке.
+    await r.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(900, 600));
+    await expect.poll(() => gear.count()).toBe(0);
+    await button(r, 'Характеристики').click();
+    const stats = r.page.locator('.pr-stats button');
+    expect(await stats.count()).toBe(12);
+    await stats.last().focus();
+    await r.page.keyboard.press('Enter');
+    await r.page.locator('.pr-stat-title h2').waitFor();
     expect(await r.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(await r.page.evaluate(() => (window.prpg.call as unknown as (m: string) => Promise<unknown>)('constructor').then(() => 'ok', () => 'нет'))).toBe('нет');
     expect(await r.page.evaluate(() => fetch('https://example.com').then(() => 'ok', () => 'нет'))).toBe('нет');
@@ -343,9 +357,9 @@ describe('окно', () => {
   it('линии подписей: начинаются у слова и приходят на свою вещь в любом окне', async () => {
     const w = world('lines');
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString() })]);
-    const r = await start(w, { width: 900, height: 600 });
+    const r = await start(w, { width: 1100, height: 600 });
     await text(r, 'Демо').click();
-    for (const [width, height] of [[900, 600], [1600, 600], [1700, 1000]] as const) {
+    for (const [width, height] of [[1100, 600], [1600, 600], [1700, 1000]] as const) {
       await r.app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.setContentSize(v.width, v.height), { width, height });
       await r.page.waitForFunction((v) => window.innerWidth === v, width);
       await r.page.waitForTimeout(200);
@@ -367,6 +381,173 @@ describe('окно', () => {
     await r.close();
   });
 
+  it('имя стоит на одном месте на всех экранах героя, «назад» возвращает туда, откуда пришли', async () => {
+    const w = world('frame');
+    const attack = { id: 't0-1', title: 'Старый удар', file: 'src/sum.ts', before: 'a', after: 'b', outcome: 'missed' as const, by: null };
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString(), trials: [{ id: 't0', at: new Date().toISOString(), bet: 5, command: 'npm test', attacks: [attack], tests: 2, flaky: [], broken: [], ms: 1, oneRunMs: 1, by: null, spares: [] }] })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    const title = r.page.locator('h1');
+    const spot = await title.boundingBox();
+    const same = async (tab: string | null): Promise<void> => { expect([await title.count(), await title.innerText(), await title.boundingBox()]).toEqual([1, 'Демо', spot]); expect(await r.page.locator('.pr-tabs nav [aria-current]').allInnerTexts()).toEqual(tab ? [tab] : []); };
+    const back = r.page.locator('.pr-back');
+    await same('Характеристики');
+    await button(r, 'Проверить заново').click(); await same('Характеристики');
+    await button(r, 'Настроить героя').click(); await same(null);
+    expect(await back.innerText()).toBe('Новая оценка');
+    await back.click(); await r.page.keyboard.press('Escape');
+    await button(r, 'Испытания').click(); await same('Испытания');
+    await button(r, 'Последний бой').click(); await same('Испытания');
+    await button(r, 'Взять задание').click(); await r.page.getByLabel('Задание для Claude Code').waitFor(); await same('Задания');
+    expect(await back.innerText()).toBe('Испытание');
+    await r.page.keyboard.press('Escape'); await text(r, 'Старый удар').waitFor(); await same('Испытания');
+    expect(await back.innerText()).toBe('Все испытания');
+    await back.click(); await button(r, 'Новое испытание').waitFor(); expect(await back.count()).toBe(0);
+    await r.page.keyboard.press('Escape'); await r.page.locator('.pr-armory').waitFor();
+  });
+
+  it('путь: сделанное задание ставит новую точку, Esc закрывает сперва подсказку, в Оружейной виден прогресс за месяц', async () => {
+    const w = world('path');
+    const dir = project(w, 'demo', APP);
+    const at = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
+    const level = levelOf(sample('c'));
+    const step = (days: number, from: number | null, to: number, own = false) => ({ at: at(days), from, to, note: from === null ? 'Начало' : 'Оценка', title: '', of: 73, items: from === null ? [] : [{ check: 'Р1', from: 'no' as const, to: 'yes' as const, cause: own ? 'code' as const : 'rules' as const, ...(own ? { own: true as const } : {}) }] });
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: at(1), readers: ['claude'], path: [step(40, null, level - 5), step(35, level - 5, level - 2), step(3, level - 2, level)] })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    const line = r.page.getByRole('slider', { name: 'Путь героя' });
+    const dots = line.locator('circle');
+    await line.waitFor();
+    expect(await dots.count()).toBe(3);
+    expect(await line.locator('circle.is-rule').count()).toBe(2);
+    expect(await r.page.locator('.pr-plate-level small').innerText()).toMatch(/^без роста 5 недель$/);
+    await button(r, /^Прокачать/).click();
+    await button(r, 'Начать в Claude Code').click();
+    await text(r, 'Чат открыт').waitFor();
+    commit(dir, { 'src/undo.ts': 'export const undo = 1;\n' });
+    plan(w, { file: 'src/undo.ts', quote: 'export const undo', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
+    await button(r, 'Проверить работу').click({ timeout: 30_000 });
+    await text(r, 'Вижу. Засчитано').waitFor({ timeout: 60_000 });
+    await expect.poll(() => dots.count()).toBe(4);
+    const [was, now] = [level, (await state(r)).heroes[0]!.level.level!];
+    expect(now).toBeGreaterThan(was);
+
+    const tip = r.page.locator('.pr-path-tip');
+    await line.focus();
+    await r.page.keyboard.press('ArrowLeft');
+    expect(await tip.innerText()).toMatch(new RegExp(`^Сегодня: ${was} → ${now}\\s+Задание «.+»: Интерфейс`));
+    expect(await line.getAttribute('aria-valuetext')).toContain(`Сегодня: ${was} → ${now}. Задание «`);
+    await r.page.keyboard.press('ArrowLeft');
+    expect(await tip.innerText()).toMatch(/В прогресс не входит$/);
+    await r.page.keyboard.press('Escape');
+    expect(await tip.count()).toBe(0);
+    await line.waitFor();
+    await button(r, 'К герою').click();
+    await r.page.locator('.pr-tabs nav [aria-current=page]').waitFor();
+    await r.page.keyboard.press('Escape');
+    expect(await r.page.locator('.pr-growth').innerText()).toBe(`+${now - was} за месяц`);
+  });
+
+  it('путь не наезжает на героя и подписи в самых тесных окнах', async () => {
+    const w = world('tight');
+    const at = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
+    const level = levelOf(sample('c'));
+    const path = [{ at: at(20), from: null, to: 5, note: 'Начало', title: '', of: 73, items: [] }, { at: at(2), from: 5, to: level, note: 'Оценка', title: '', of: 73, items: [{ check: 'Р1', from: 'no' as const, to: 'yes' as const, cause: 'code' as const, own: true as const }] }];
+    seed(w, [hero('demo', { name: 'Путеводитель по самым дальним окрестностям большого города и области', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: at(0), path })]);
+    const r = await start(w, { width: 1600, height: 600 });
+    await r.page.locator('.pr-solo-hero').click();
+    const size = (width: number, height: number) => r.app.evaluate(({ BrowserWindow }, v) => { BrowserWindow.getAllWindows()[0]!.setContentSize(v.width, v.height); }, { width, height });
+    const gap = (what: string): Promise<number> => r.page.evaluate((q) => { const line = document.querySelector('.pr-path')!.getBoundingClientRect(); return Math.min(...[...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect().top)) - line.bottom; }, what);
+    for (const [width, height] of [[1600, 600], [1200, 600], [1920, 760], [1200, 820]] as const) {
+      await size(width, height);
+      await expect.poll(() => gap('.pr-gear, .pr-scene-figure [data-part]'), { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+    }
+    await size(900, 600);
+    await r.page.locator('.pr-callouts').waitFor({ state: 'detached' });
+    await expect.poll(() => gap('.pr-scene-figure [data-part]')).toBeGreaterThanOrEqual(0);
+  });
+
+  it('отряд: чужая работа видна отовсюду, герой открывается одним нажатием там, где его оставили', async () => {
+    const w = world('rail');
+    plan(w, {});
+    const at = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
+    const make = (id: string, name: string, days: number, more = {}) => hero(id, { name, sources: folder(id, project(w, id, APP)), answers: sample('c'), assessedAt: at(0), createdAt: at(days), readers: ['claude'], ...more });
+    // Порядок — по дню появления, а не по порядку в файле.
+    seed(w, [make('two', 'Второй', 2), make('one', 'Первый', 3), make('three', 'Третий', 1, { left: { stats: ['sec'], by: null, why: 'вы остановили', until: null } })]);
+    writeFileSync(join(w.bin, 'hold'), '');
+    const r = await start(w, { width: 900, height: 600 });
+    const item = r.page.locator('.pr-rail-item');
+    const names = (): Promise<string[]> => item.evaluateAll((all) => all.map((x) => x.getAttribute('aria-label')!.split('. ')[0]!));
+    await item.nth(3).waitFor();
+    expect(await names()).toEqual(['Оружейная', 'Первый', 'Второй', 'Третий', 'Добавить продукт', 'Настройки']);
+    expect(await r.page.locator('.pr-rail-dot').count()).toBe(1);
+    await item.nth(1).click(); await button(r, 'Проверить заново').click(); await button(r, 'Начать оценку').click();
+    await text(r, 'Сейчас посмотрю').waitFor();
+    await item.nth(2).click();
+    await r.page.locator('h1').filter({ hasText: 'Второй' }).waitFor();
+    expect(await item.nth(1).locator('.pr-rail-arc').count()).toBe(1);
+    expect(await item.nth(1).getAttribute('aria-label')).toMatch(/^Первый\. \d+ из 100\. Идёт оценка: 0 из 11 готово$/);
+    await button(r, 'Уроки').click();
+    await r.page.keyboard.press('Meta+1');
+    await text(r, 'Сейчас посмотрю').waitFor();
+    await r.page.keyboard.press('Meta+2');
+    await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Уроки' }).waitFor();
+    // Повторное нажатие на открытого — к характеристикам.
+    await item.nth(2).click();
+    await r.page.locator('.pr-stats').waitFor();
+    // Для Tab полоса — одна остановка, внутри ходят стрелки; подсказка есть только пока нужна.
+    expect(await r.page.locator('.pr-rail [tabindex="0"]').count()).toBe(1);
+    await item.nth(2).focus();
+    await r.page.keyboard.press('ArrowDown');
+    const tip = r.page.locator('.pr-rail-tip');
+    expect(await tip.innerText()).toContain('Оценка не закончена');
+    await r.page.keyboard.press('Tab');
+    expect(await r.page.evaluate(() => document.activeElement!.closest('.pr-rail'))).toBeNull();
+    expect(await tip.count()).toBe(0);
+    rmSync(join(w.bin, 'hold'));
+    await expect.poll(async () => (await state(r)).jobs.length, { timeout: 60_000 }).toBe(0);
+    // Оценка кончилась без нас: хода уже нет, открываются характеристики.
+    await item.nth(1).click();
+    await r.page.locator('.pr-stats').waitFor();
+    expect(await item.nth(1).locator('.pr-rail-arc').count()).toBe(0);
+  });
+
+  it('согласие, команда тестов и набранное имя не переходят от героя к герою', async () => {
+    const w = world('apart');
+    const at = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
+    const make = (id: string, name: string, days: number, testCommand: string) => hero(id, { name, testCommand, sources: folder(id, project(w, id, APP)), answers: sample('c'), assessedAt: at(0), createdAt: at(days) });
+    seed(w, [make('one', 'Первый', 2, 'npm run one'), make('two', 'Второй', 1, 'npm run two')]);
+    const r = await start(w);
+    const bet = async (key: string): Promise<void> => { await r.page.keyboard.press(key); await button(r, 'Испытания').click(); await button(r, 'Испытать').click(); };
+    const boxes = r.page.locator('.pr-form .pr-check input');
+    const command = r.page.getByLabel('Команда тестов');
+    await bet('Meta+2'); await command.waitFor();
+    await bet('Meta+1');
+    expect(await command.inputValue()).toBe('npm run one');
+    await button(r, '7').click();
+    for (const b of await boxes.all()) await b.check();
+    expect(await boxes.count()).toBeGreaterThan(1);
+    await r.page.keyboard.press('Meta+2');
+    await r.page.locator('h1').filter({ hasText: 'Второй' }).waitFor();
+    expect(await command.inputValue()).toBe('npm run two');
+    expect(await boxes.evaluateAll((all) => all.map((b) => (b as HTMLInputElement).checked))).toEqual((await boxes.all()).map(() => false));
+    expect(await r.page.locator('.pr-bets [aria-pressed=true]').count()).toBe(0);
+    expect(await button(r, 'Начать испытание').isDisabled()).toBe(true);
+
+    await r.page.keyboard.press('Meta+1');
+    await button(r, 'Настроить героя').click();
+    const name = r.page.getByLabel('Название');
+    await name.fill('Переименован');
+    await r.page.keyboard.press('Meta+2');
+    await r.page.locator('h1').filter({ hasText: 'Второй' }).waitFor();
+    await button(r, 'Настроить героя').click();
+    expect(await name.inputValue()).toBe('Второй');
+    await expect.poll(async () => (await state(r)).heroes.map((h) => h.name).sort()).toEqual(['Второй', 'Переименован']);
+    // Полсекунды автосохранения прошли: второй остался собой.
+    await r.page.waitForTimeout(800);
+    expect((await state(r)).heroes.find((h) => h.id.includes('two'))!.name).toBe('Второй');
+  });
+
   it('один герой в Оружейной: видны характеристики и три задания, со вторым — ряд героев', async () => {
     const w = world('solo');
     const one = hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: { ...sample('c'), П5: { ...sample('c')['И8']!, id: 'П5', verdict: 'no', checkVersion: 1 } }, assessedAt: new Date().toISOString() });
@@ -383,7 +564,6 @@ describe('окно', () => {
     await stats.first().focus();
     await r.page.keyboard.press('Enter');
     expect(await r.page.locator('.pr-stat-title h2').innerText()).toBe(name);
-    await button(r, 'Демо').click();
     await button(r, 'Оружейная').click();
     await button(r, /^Все задания/).click();
     await r.page.locator('.pr-quests li').nth(3).waitFor();

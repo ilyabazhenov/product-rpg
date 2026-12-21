@@ -1,9 +1,8 @@
 import { headline, type Change } from '../core/cause.ts';
-import { day, plural } from './format.ts';
+import { big, day, plural } from './format.ts';
 import { T } from './texts.ts';
 
 const W = T.why;
-const big = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 /** «проверка стала строже и изменился код». */
 const reason = (c: Change): string => { const h = headline(c); return h.wait ? W.wait : [...new Set(h.causes.map((x) => W.main[x]))].join(W.and); };
 

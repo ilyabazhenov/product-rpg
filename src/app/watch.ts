@@ -1,4 +1,4 @@
-import type { Hero, SourceView, Work } from '../contract/state.ts';
+import type { Hero, Quest, SourceView, Work } from '../contract/state.ts';
 import { exists } from '../platform/files.ts';
 import { contains, hasCommit, headOf, isGit, landed, workPrint, worktrees, type Repo } from '../sources/repo.ts';
 import { folders, message, type Ctx } from './context.ts';
@@ -56,6 +56,14 @@ export async function remember(c: Ctx, h: Hero): Promise<Record<string, Place>> 
     for (const w of await worktrees(c.git, s.path)) if (!out[w.path] && await exists(w.path)) out[w.path] = await place(c, w.path);
   }
   return out;
+}
+
+/** Менялся ли код с начала задания. Папку без git сравнить не с чем: верим тому, что задание сделали. */
+export async function worked(c: Ctx, q: Quest, w: Work | null): Promise<boolean> {
+  if (!w) return false;
+  if (w.kind === 'branch' || !(await isGit(c.git, w.path))) return true;
+  const [was, now] = [q.base[w.path], await place(c, w.path)];
+  return !was || now.head !== was.head || now.print !== was.print;
 }
 
 /** Копии проекта и ветки, где после открытия задания что-то изменилось. */

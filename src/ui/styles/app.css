@@ -1,7 +1,7 @@
 /* Общие детали ProductRPG: полоса сверху, рисунок героя, деления, подписи, плашки. */
-:root { --brand: #f0ab3c; --tint: 18%; --tint-deep: 32%; --boot-dim: 1; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --tint: 30%; --tint-deep: 42%; --boot-dim: 0.5; } }
-:root[data-theme='dark'] { --tint: 30%; --tint-deep: 42%; --boot-dim: 0.5; }
+:root { --brand: #f0ab3c; --tint: 18%; --boot-dim: 1; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --tint: 30%; --boot-dim: 0.5; } }
+:root[data-theme='dark'] { --tint: 30%; --boot-dim: 0.5; }
 
 h1, h2, h3, p, ul { margin: 0; }
 ul { padding: 0; list-style: none; }
@@ -18,20 +18,12 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-tip-side='top']::after { top: auto; bottom: calc(100% + 6px); }
 
 .pr-app { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.pr-app:has(> .pr-rail) { flex-direction: row; }
 .pr-app main { flex: 1; min-height: 0; }
-.pr-top { display: flex; align-items: center; gap: 8px; flex: none; height: var(--titlebar-height); padding: 0 16px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
-/* Кнопки окна кончаются на 80px. Отступ вдвое больше промежутка между ними, иначе заголовок читается четвёртой кнопкой. */
-.is-mac .pr-top { padding-left: 100px; }
+.pr-room { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.pr-top { display: flex; align-items: center; gap: 8px; flex: none; height: var(--titlebar-height); padding: 0 16px 0 24px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
 .pr-top button, .pr-top a { -webkit-app-region: no-drag; }
 .pr-top-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px/24px var(--font-sans); }
-/* Путь: тесно — сжимается имя героя, а не название экрана. */
-.pr-crumbs { min-width: 0; }
-.pr-crumbs ol { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.pr-crumbs li { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; }
-.pr-crumbs li.is-hero { flex: 0 1 auto; min-width: 64px; } .pr-crumbs li:last-child { flex: 0 1 auto; padding-left: 8px; } .pr-crumbs li.is-hero + li { flex: none; }
-.pr-crumbs li:first-child .hx-btn { margin-left: -8px; }
-.pr-crumbs .hx-btn { flex: 0 1 auto; min-width: 0; padding: 0 8px; font: 400 16px/24px var(--font-sans); }
-.pr-crumbs .hx-icon { flex: none; color: var(--fg-muted); }
 .pr-top-side { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 
 .pr-muted { color: var(--fg-muted); }
@@ -50,26 +42,48 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-empty { display: grid; place-items: center; padding: 24px; }
 .pr-foot { position: sticky; bottom: calc(-1 * var(--foot-gap, 0px)); z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: auto; margin-bottom: calc(-1 * var(--foot-gap, 0px)); padding: 12px 0 max(12px, var(--foot-gap, 0px)); background: var(--bg-1); }
 .pr-form { --foot-gap: 24px; } .pr-page .pr-foot { position: static; }
-.pr-top-title:focus { outline: none; }
+[data-title]:focus { outline: none; }
 .pr-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pr-fatal { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 480px; overflow-wrap: anywhere; }
 .pr-foot small { flex: 1 1 200px; min-width: 0; }
 .pr-sub { display: flex; flex-direction: column; gap: 16px; margin: 12px 0; }
 
+/* Отряд. Верх пустой: там кнопки окна, за него же окно двигают. */
+.pr-rail { position: relative; z-index: 5; display: flex; flex-direction: column; align-items: center; flex: none; width: 84px; padding-bottom: 8px; background: var(--bg-0); border-right: 1px solid var(--border); }
+.pr-rail-top { flex: none; align-self: stretch; height: 48px; -webkit-app-region: drag; }
+.pr-rail-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: none; width: 68px; height: 68px; padding: 0; border: 0; border-radius: var(--radius-lg); background: none; color: var(--fg-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; }
+.pr-rail-item:hover { background: var(--bg-3); color: var(--fg); } .pr-rail-item[aria-current] { background: var(--side-active); color: var(--fg); } .pr-rail-item:focus-visible { outline-offset: -2px; }
+/* Круг того же размера, что портреты под ним. */
+.pr-rail-item.is-home { height: 52px; } .is-home .pr-rail-pic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--bg-3); } .pr-rail-item.is-home:is(:hover, [aria-current]) .pr-rail-pic { background: var(--border-strong); } .pr-rail-item.is-small { height: 40px; }
+@property --fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* Край списка тает там, где есть ещё герои. Всё поместилось — прокрутки нет, и края ровные. */
+.pr-rail-list { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 4px; align-self: stretch; min-height: 0; padding: 4px 0; overflow-y: auto; scrollbar-width: none; scroll-padding: 28px; mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-end)), transparent); animation: pr-fade linear; animation-timeline: scroll(self); }
+@keyframes pr-fade { 0% { --fade-top: 0px; --fade-end: 28px; } 8% { --fade-top: 28px; } 92% { --fade-end: 28px; } 100% { --fade-top: 28px; --fade-end: 0px; } }
+.pr-rail-pic { position: relative; display: block; } .pr-rail-arc { position: absolute; inset: -4px; width: 44px; height: 44px; transform: rotate(-90deg); } .pr-rail-arc.is-turning { animation: hx-spin 1.4s linear infinite; }
+.pr-rail-dot { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border: 2px solid var(--bg-0); border-radius: 50%; background: var(--lamp); } .is-small .pr-rail-dot { top: -4px; right: -4px; }
+.pr-rail-tip { position: absolute; left: 80px; z-index: 9; max-width: 320px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--tooltip-bg); color: var(--tooltip-fg); box-shadow: var(--shadow-pop); font: 400 12px/16px var(--font-sans); white-space: nowrap; pointer-events: none; transform: translateY(-50%); animation: pr-tip var(--dur-fast) var(--tooltip-delay) var(--ease-out) backwards; }
+.pr-rail-tip.is-now { animation-delay: 0ms; } .pr-rail-tip b { display: block; overflow: hidden; font: 600 14px/20px var(--font-sans); text-overflow: ellipsis; }
+@keyframes pr-tip { from { opacity: 0; } }
+
 /* Герой */
-.pr-figure { display: block; width: 100%; height: auto; overflow: visible; --figure-bg: color-mix(in srgb, var(--hue, var(--bg-3)) var(--tint), var(--bg-1)); }
+.pr-figure { display: block; width: 100%; height: auto; overflow: visible; }
 .pr-figure.is-fog { filter: brightness(var(--boot-dim)); }
 .pr-figure text { font-family: var(--font-sans); }
 .pr-figure.is-live [data-part] { cursor: pointer; }
 .pr-figure [data-part] { transition: filter var(--dur-fast) var(--ease-out); }
 .pr-figure.is-live [data-part]:hover { filter: brightness(1.12); }
-.pr-face { display: block; flex: none; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--hue) var(--tint), var(--bg-1)); }
+.pr-face { display: block; flex: none; border-radius: 50%; overflow: hidden; background: var(--sky); }
 .pr-face .pr-figure { height: 100%; padding-top: 2px; }
-.pr-look { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 16px; min-height: 0; padding: 16px 16px 24px; overflow: hidden; background: color-mix(in srgb, var(--hue) var(--tint), var(--bg-1)); text-align: center; }
-.pr-look > .pr-figure { flex: 0 1 auto; min-height: 0; max-width: 268px; }
+.pr-look { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 16px; min-height: 0; padding: 0 16px 24px; overflow: hidden; background: var(--near); text-align: center; }
+/* Земля места продолжается под рисунком: там имя и цвета. */
+.pr-look-pic { position: relative; display: flex; flex: 1; align-items: flex-end; justify-content: center; align-self: stretch; min-height: 120px; margin: 0 -16px; } .pr-look-pic .pr-figure { position: relative; max-width: 268px; height: min(100%, 300px); }
 .pr-look p { display: flex; flex-direction: column; }
 .pr-look b { font: 600 16px/24px var(--font-sans); overflow-wrap: anywhere; }
 .pr-look small { color: var(--fg); }
+
+/* Место героя: лежит под всем, что на сцене. */
+.pr-land { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* Десять делений */
 .pr-bar { display: flex; gap: 3px; width: 100%; }

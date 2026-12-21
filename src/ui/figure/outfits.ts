@@ -39,7 +39,7 @@ export function outfit(type: Outfit, beast: Beast, hue: Hue, id: string): string
   o.push(`<clipPath id="${id}b"><path d="${body}"/></clipPath><path d="${body}" fill="${type === 'doc' ? mix(H, PAPER, 0.78) : H}"/><g clip-path="url(#${id}b)">${inside[type]}<path d="M134 100H210V290H120Q146 190 134 100Z" fill="${INK}" opacity="0.12"/></g>`);
   if (type !== 'lib') o.push(`<path d="${robe ? 'M72 218Q120 234 168 218V228Q120 244 72 228Z' : 'M82 224Q120 236 157 224V233Q120 245 84 233Z'}" fill="${type === 'bot' ? DARK : I}"/><rect x="112" y="222" width="16" height="15" rx="3" fill="${G}"/>`);
   const y = type === 'lib' ? 178 : 175;
-  o.push(`<circle cx="120" cy="${y}" r="${type === 'lib' ? 21 : 24}" fill="${P}"/><path d="${EMBLEM[type]}" transform="translate(120 ${y}) scale(${type === 'lib' ? 0.8 : 0.92}) translate(-120 -175)" stroke="${H}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`);
+  o.push(`<circle cx="120" cy="${y}" r="${type === 'lib' ? 21 : 24}" fill="${P}"/><path d="${EMBLEM[type]}" transform="translate(120 ${y}) scale(${type === 'lib' ? 0.8 : 0.92}) translate(-120 -175)" stroke="${D}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`);
 
   const pole = (top: number): string => `<path d="M38 ${top}V286" stroke="${type === 'web' ? M3 : DARK}" stroke-width="6" stroke-linecap="round"/>`;
   const left: Record<Outfit, string> = {

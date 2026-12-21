@@ -110,7 +110,7 @@ export function SettingsScreen({ place }: { place: Extract<Place, { at: 'setting
   const again = <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={() => { setBusy(true); void ask('refreshRunners').finally(() => setBusy(false)); }}>{S.refresh}</Button>;
   return (
     <>
-      <TopBar title={S.title} under="armory" />
+      <TopBar title={S.title} />
       <main className="pr-set">
         <nav className="pr-set-nav" aria-label={S.parts}>
           {PARTS.map(({ id, icon, note }) => {

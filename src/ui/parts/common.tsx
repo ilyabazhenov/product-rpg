@@ -9,26 +9,13 @@ import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { barEnds } from '../format.ts';
+import { growthText } from '../path.ts';
 import { T } from '../texts.ts';
 
-/** Верхняя полоса: за неё же двигают окно. `under` — чем открыт экран: Оружейной или героем, из этого складывается путь. */
-export function TopBar({ title, under, children }: { title: string; under?: 'armory' | HeroView; children?: ReactNode }) {
-  const { go } = useApp();
-  const hero = under === 'armory' ? undefined : under;
-  const heading = <h1 className="pr-top-title" tabIndex={-1} title={title} aria-current={under && 'page'}>{title}</h1>;
-  return (
-    <header className="pr-top">
-      {under ? (
-        <nav className="pr-crumbs" aria-label={T.path}><ol>
-          <li><Button variant="ghost" size="sm" onClick={() => go({ at: 'armory' })}>{T.armory.title}</Button><Icon name="chevronRight" size={12} /></li>
-          {hero && <li className="is-hero"><Button variant="ghost" size="sm" title={hero.name} onClick={() => go({ at: 'hero', id: hero.id })}>{hero.name}</Button><Icon name="chevronRight" size={12} /></li>}
-          <li>{heading}</li>
-        </ol></nav>
-      ) : heading}
-      <div className="pr-top-side">{children}</div>
-    </header>
-  );
-}
+/** Верхняя полоса экранов без героя: за неё же двигают окно. */
+export const TopBar = ({ title, children }: { title: string; children?: ReactNode }) => (
+  <header className="pr-top"><h1 className="pr-top-title" tabIndex={-1} data-title title={title}>{title}</h1><div className="pr-top-side">{children}</div></header>
+);
 
 const FACES = { checking, proven, wound, unknown };
 /** Реплика Пруфа. Рядом всегда точный ответ обычными словами. */
@@ -68,10 +55,12 @@ function gaps({ unknown, awaitTrial }: HeroView['level']): string[] {
 export function HeroInfo({ hero }: { hero: HeroView }) {
   const A = T.armory;
   const { level } = hero.level;
+  const growth = growthText(hero);
   return (
     <>
       <b>{hero.name}</b>
       <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? A.stale : A.level}</small></span>
+      {growth && <small className={`pr-growth is-${growth.kind}`}>{growth.text}</small>}
       {(level === null ? [hero.canAssess ? A.study : T.noChecks] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
     </>
   );
