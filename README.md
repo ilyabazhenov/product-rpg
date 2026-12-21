@@ -7,7 +7,7 @@
 
 <p align="center"><b>Levels are proven, not given.</b><br><a href="README.ru.md">Русский</a></p>
 
-ProductRPG is a Mac app that shows each of your products as a hero, measures it with 100 checks, and names the one thing to fix first. It is made for apps built with Claude Code, Codex and other AI agents.
+ProductRPG is a Mac app that shows each of your products as a hero, measures it with 100 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
 
 ![A hero and its ten areas](docs/images/hero.png)
 
