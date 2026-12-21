@@ -1,5 +1,6 @@
 import type { Attack, Effort, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
 import { checkById } from '../core/checks.ts';
+import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
 import { QUEST_MARK, quests, questFor, questText, type LessonSource, type QuestPlan } from '../core/quest.ts';
@@ -216,6 +217,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
     const source = h.sources.find((s) => s.id === work?.sourceId);
     const left = apart && part && source ? { source: source.id, path: work.path, head: part.head, dirty: part.dirty, ...(work.kind === 'branch' ? { base: null, files: {} } : await workFiles(c.git, await repoOf(c, h.id, source), work.path)) } : null;
     const got: Answer[] = [];
+    const seen = new Map<string, Compared>();
     for (const stat of stats) {
       const mine = q.plan.checks.filter((id) => checkById(id)!.stat === stat);
       const runs = mine.filter((id) => { const k = checkById(id)!; return k.by === 'trial' && !k.reads; });
@@ -228,13 +230,14 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
         const a = await answer(c, h, stat, rest, x, material, true);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         got.push(...a.answers);
+        for (const [id, s] of a.seen) seen.set(id, s);
       }
       progress(c, r, stat, { state: 'done', step: null });
     }
     if (r.stop.signal.aborted) throw new Error('Остановлено');
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
-    apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true });
+    apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true, seen });
     recount(h);
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
     const rest = q.plan.checks.map((id) => ({ a: ofProgram(h.answers[id]), was: q.gaps?.[id] ?? (ofProgram(before[id])?.verdict === 'no' ? ofProgram(before[id])!.gaps : undefined) })).filter(({ a }) => a && a.verdict !== 'yes' && a.verdict !== 'na');

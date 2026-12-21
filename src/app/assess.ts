@@ -119,8 +119,8 @@ export function factAnswer(id: string, f: Fact): Answer {
  * Найденное исключение спору не подлежит: второе мнение исключений не ищет и вернуло бы прежнее «да».
  * Оспоренный ответ сравниваем не с мнением пользователя, а с прежним ответом программы.
  */
-export async function merge(before: Answers, next: readonly Answer[], changed: readonly string[] | null, second: (ids: string[]) => Promise<Answer[]>): Promise<Answer[]> {
-  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !(a.verdict === 'unknown' && a.why.endsWith(NO_CHATS)) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed));
+export async function merge(before: Answers, next: readonly Answer[], changed: (id: string) => readonly string[] | null, second: (ids: string[]) => Promise<Answer[]>): Promise<Answer[]> {
+  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !(a.verdict === 'unknown' && a.why.endsWith(NO_CHATS)) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed(a.id)));
   const opinions = new Map<string, Answer>();
   if (doubt.length > 0) for (const a of await second(doubt.map((d) => d.id))) opinions.set(a.id, a);
   return next.map((a) => (doubt.includes(a) ? settle(ofProgram(before[a.id])!, a, opinions.get(a.id)?.verdict ?? null) : a));

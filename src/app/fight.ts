@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Attack, Effort, Hero, Trial, Work } from '../contract/state.ts';
 import { hideSecrets } from '../facts/secrets.ts';
+import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { checkById, checksOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
@@ -207,6 +208,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   let m: Material | null = null;
   const spent = meter();
   const answers: Answer[] = [];
+  let seen: Map<string, Compared> | undefined;
   // Чтение тестов идёт рядом: бой сорвался — оно уходит вместе с ним.
   const aside = new AbortController();
   let reading: ReturnType<typeof read> | null = null;
@@ -257,6 +259,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     answers.push(coverageAnswer(cov));
     const done = await reading;
     answers.push(...done.answers);
+    seen = done.seen;
   } catch (e) {
     if (r.stop.signal.aborted) { answers.length = 0; return; }
     trial.refused = message(e);
@@ -267,7 +270,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     if (!r.stop.signal.aborted) {
       trial.ms = Date.now() - started;
       // Итог боя попадает в уровень, только если бой был.
-      apply(h, answers, { scene: true, note: 'Испытание', title: 'Испытание' });
+      apply(h, answers, { scene: true, note: 'Испытание', title: 'Испытание', seen });
       if (trial.refused) trial.refused = hideSecrets(trial.refused);
       h.trials = [...h.trials, trial].slice(-20);
     }
@@ -279,15 +282,15 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
 }
 
 /** Проверки, где ответ даёт чтение тестов, а не запуск. Сбой чтения бой не отменяет. */
-async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answers: Answer[]; error: string | null }> {
+async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answers: Answer[]; seen: Map<string, Compared>; error: string | null }> {
   try {
     const tst = await answer(c, h, 'tst', checksOf('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
     const arc = await answer(c, h, 'arc', ['А2'], x, m);
     if (tst.summary) h.summaries.tst = hideSecrets(tst.summary);
-    return { answers: [...tst.answers, ...arc.answers], error: null };
+    return { answers: [...tst.answers, ...arc.answers], seen: new Map([...tst.seen, ...arc.seen]), error: null };
   } catch (e) {
-    if (e instanceof RunnerError && e.kind === 'stopped') return { answers: [], error: null };
-    return { answers: [], error: isFinal(e) ? e.message : message(e) };
+    if (e instanceof RunnerError && e.kind === 'stopped') return { answers: [], seen: new Map(), error: null };
+    return { answers: [], seen: new Map(), error: isFinal(e) ? e.message : message(e) };
   }
 }
 
@@ -346,7 +349,7 @@ export function dispute(c: Ctx, h: Hero, attackId: string): void {
       t.attacks.push(toAttack(t, next, v));
       if (v.outcome !== 'invalid') break;
     }
-    apply(h, [battleAnswer(t.attacks)], { scene: false, note: 'Атаку оспорили', title: '' });
+    apply(h, [battleAnswer(t.attacks)], { scene: false, note: 'Атаку оспорили', title: '', said: 'said' });
     await c.save(h);
   });
 }

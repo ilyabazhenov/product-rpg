@@ -38,10 +38,13 @@ const rowsOf = (quote: string): string[] => quote.split('\n').map((l) => l.repla
  * Одно место: строки пересекаются и цитаты о том же. Длину цитаты модель каждый раз берёт чуть другую, а два действия в одной строке — разные места.
  * Со спрятанным секретом слова не сравнить: хватает строк.
  */
-function same(a: Flaw, b: Flaw): boolean {
+export function same(a: Flaw, b: Flaw): boolean {
+  return a.line! < b.line! + rowsOf(b.quote).length && b.line! < a.line! + rowsOf(a.quote).length && sameText(a, b);
+}
+/** То же место, когда строки могли сдвинуться: сравниваем файл и слова. */
+export function sameText(a: Flaw, b: Flaw): boolean {
   const [x, y] = [rowsOf(a.quote), rowsOf(b.quote)];
-  if (a.file !== b.file || a.line! >= b.line! + y.length || b.line! >= a.line! + x.length) return false;
-  return MASK.test(a.quote) || MASK.test(b.quote) || x.some((p) => y.some((q) => p.includes(q) || q.includes(p)));
+  return a.file === b.file && (MASK.test(a.quote) || MASK.test(b.quote) || x.some((p) => y.some((q) => p.includes(q) || q.includes(p))));
 }
 /** Добавить находку; то же место второй раз не считаем, но опасность, названную хоть раз, помним. */
 function put(list: Flaw[], f: Flaw): void {

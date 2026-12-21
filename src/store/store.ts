@@ -2,6 +2,7 @@ import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import type { ApiLink, Hero, Settings } from '../contract/state.ts';
+import { savedChanges } from '../core/cause.ts';
 import { savedUsage } from '../core/usage.ts';
 
 export const FORMAT = 1;
@@ -24,7 +25,7 @@ function readHero(v: unknown, id: string): Hero | null {
   if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${String(v.name)} сохранён более новой версией ProductRPG`);
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string') return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
-  return { ...structuredClone(EMPTY), ...(v as unknown as Hero), usage: savedUsage(v.usage) };
+  return { ...structuredClone(EMPTY), ...(v as unknown as Hero), usage: savedUsage(v.usage), changes: savedChanges(v.changes) };
 }
 
 /** Единственный, кто пишет данные героев. Записи одного файла идут друг за другом. */

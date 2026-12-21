@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { isOwnCode } from '../core/files.ts';
-import { LOCK_LIMIT } from '../core/locks.ts';
+import { isLockFile, LOCK_LIMIT } from '../core/locks.ts';
 import { readText } from '../platform/files.ts';
 import { dart } from './locks/dart.ts';
+import { isDockerfile } from './locks/docker.ts';
 import { dotnet } from './locks/dotnet.ts';
 import { elixir } from './locks/elixir.ts';
 import { go } from './locks/go.ts';
@@ -30,6 +31,8 @@ const READERS: readonly Reader[] = [python, go, rust, ruby, php, jvm, dotnet, da
 const ASIDE = /(^|\/)(node_modules|vendor|third_party|examples?|samples?|fixtures?|testdata|tests?|__tests__|e2e|docs?|bench(marks?)?|tools?|scripts?|\.build|Pods|\.venv|venv)\//i;
 export const isAside = (f: string): boolean => ASIDE.test(f);
 const MANIFEST = /^(package\.json|Package\.swift|pyproject\.toml|setup\.(py|cfg)|Pipfile|[\w.-]*requirements[\w.-]*\.txt|go\.mod|Cargo\.toml|Gemfile|gems\.rb|composer\.json|build\.gradle(\.kts)?|pom\.xml|[\w.-]+\.(cs|fs|vb)proj|pubspec\.yaml|mix\.exs|Podfile|conanfile\.(txt|py)|vcpkg\.json|environment\.ya?ml|build\.sbt)$/i;
+/** Файл, по которому считаются библиотеки и версия платформы: список, блокировка, образ, закреплённая версия. */
+export const isLibraryFile = (f: string): boolean => isLockFile(f) || MANIFEST.test(baseOf(f)) || isDockerfile(f) || /^(\.(python|ruby|node)-version|\.nvmrc|\.tool-versions|global\.json|go\.(sum|work)|libs\.versions\.toml|project\.(yml|pbxproj)|Podfile\.lock|conan\.lock|bun\.lockb|pip\.(conf|ini)|[\w.-]+\.gradle(\.kts)?|[\w.-]+\.(gemspec|podspec))$/i.test(baseOf(f));
 
 const LANG: Record<string, string> = { py: 'Python', go: 'Go', rs: 'Rust', rb: 'Ruby', php: 'PHP', java: 'Java', kt: 'Kotlin', cs: 'C#', dart: 'Dart', ex: 'Elixir', exs: 'Elixir', scala: 'Scala', c: 'C и C++', cc: 'C и C++', cpp: 'C и C++', h: 'C и C++', hpp: 'C и C++' };
 const C = 'C и C++';

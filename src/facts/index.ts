@@ -15,6 +15,8 @@ export { MODEL_CHECKS } from './models.ts';
 export type { Fact, FactInput, Net } from './types.ts';
 
 /** Проверки, на которые отвечает расчёт. */
+/** Проверки о библиотеках: программа отвечает на них по спискам и блокировкам, исполнитель не нужен. */
+export const LIBRARY_CHECKS = ['Б2', 'Т1', 'Т2', 'Т3', 'Т4', 'Т8'] as const;
 export const COMPUTED = ['Б1', 'Б2', 'А3', 'А5', 'А6', 'А9', 'Т1', 'Т2', 'Т3', 'Т4', 'Т8', 'К7', 'Г1', 'Г4', 'Г5', 'Г2', 'Г3', 'Г9', 'П5', ...MODEL_CHECKS] as const;
 /** Проверки исполнителя, на которые без файла правил отвечает расчёт: «нет». */
 export const NEED_RULES: readonly string[] = ['Г1', 'Г4', 'Г5'];

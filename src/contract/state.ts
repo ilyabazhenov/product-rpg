@@ -1,4 +1,5 @@
 import type { Gain, QuestPlan } from '../core/quest.ts';
+import type { Change } from '../core/cause.ts';
 import type { HeroLevel } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
@@ -28,7 +29,7 @@ export interface RunRecord {
   cached?: number | null;
 }
 
-export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string }
+export type { Change };
 
 /** Что произошло с вещью героя: показываем один раз. */
 export interface Scene { stat: Stat; from: number | null; to: number | null; healed: string[]; title: string }

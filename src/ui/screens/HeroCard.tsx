@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HeroView, Scene } from '../../contract/state.ts';
+import { SHOWN } from '../../core/cause.ts';
 import { checkById, checksOf } from '../../core/checks.ts';
 import { unassessed } from '../../core/levels.ts';
 import { STAT_NAMES, TYPE_NAMES } from '../../core/names.ts';
@@ -13,6 +14,7 @@ import { Callouts } from '../parts/Callouts.tsx';
 import { Bar, Gain, JobNote, Legend, Proof, TopBar, problemText } from '../parts/common.tsx';
 import { Figure, hueOf, levelsOf, lookOf, woundsOf } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
+import { whyLine } from '../why.ts';
 import { Lessons } from './Lessons.tsx';
 import { StatPanel } from './StatPanel.tsx';
 import { Trials } from './Trials.tsx';
@@ -162,7 +164,7 @@ export function HeroCard({ id, stat, tab = 'stats' }: { id: string; stat?: Stat;
               {tab === 'quests' && <Quests hero={hero} />}
               {tab === 'lessons' && <Lessons hero={hero} />}
               {tab === 'trials' && <Trials hero={hero} />}
-              {tab === 'stats' && hero.changes.length > 0 && <details className="pr-history"><summary>{H.history}</summary><ul>{hero.changes.slice(-12).reverse().map((c, i) => <li key={i}><small>{day(c.at)}</small><span>{STAT_NAMES[c.stat]} {H.changed(String(c.from ?? '?'), String(c.to ?? '–'))}</span><small>{c.note}</small></li>)}</ul></details>}
+              {tab === 'stats' && hero.changes.length > 0 && <details className="pr-history"><summary>{H.history}</summary><ul>{hero.changes.slice(-SHOWN).reverse().map((c, i) => <li key={i}><small>{day(c.at)}</small><span>{STAT_NAMES[c.stat]} {H.changed(String(c.from ?? (c.items ? '–' : '?')), String(c.to ?? '–'))}{(c.from !== null || c.items) && <small>{whyLine(c)}</small>}</span><small>{c.note}</small></li>)}</ul></details>}
             </>
           )}
         </section>

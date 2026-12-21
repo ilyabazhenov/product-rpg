@@ -5,8 +5,10 @@ import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import type { AppState, GithubView, HeroView, Job, Quest, RunnerView, RunRecord, UpdateView } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
-import { BEASTS, STATS, type Stat } from '../src/core/types.ts';
+import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
+import { BEASTS, STATS, type Stat, type Verdict } from '../src/core/types.ts';
 import { linesOf, weakFirst } from '../src/ui/lines.ts';
+import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 
 describe('адреса окна', () => {
   it('свои файлы открываются, наружу не выйти', () => {
@@ -143,4 +145,28 @@ describe('Оружейная', () => {
     expect(rest(taken('b')).take).toBe('a');
   });
   it('сделанное задание местом не занимает', () => expect(linesOf(view({ quests: [task('a')], quest: taken('b', { state: 'done' }) }), []).map((l) => l.take)).toEqual(['a']));
+});
+
+describe('почему изменился уровень', () => {
+  const item = (cause: Cause, from: Verdict = 'yes', to: Verdict = 'no'): ChangeItem => ({ check: 'Б3', from, to, cause });
+  const change = (more: Partial<Change>): Change => ({ at: new Date().toISOString(), stat: 'sec', from: 6, to: 3, note: 'Оценка', ...more });
+  it('заголовок, дата и код', () => {
+    const c = change({ code: 'same', items: [item('search'), item('search'), item('strict', 'almost'), item('split', 'almost', 'unknown')] });
+    expect(whyTitle(c)).toBe('Было 6, стало 3: проверка стала строже');
+    expect(whyUnder(c)).toBe('Сегодня. Код с прошлой проверки не менялся');
+    expect(whyLine(c)).toBe('Проверка стала строже: 3 ответа из 4. Код с прошлой проверки не менялся');
+    expect(whyUnder(change({ items: [item('unsure')] }))).toBe('Сегодня');
+  });
+  it('две причины, одна на всех, ожидание и старая запись', () => {
+    expect(whyLine(change({ items: [item('code'), item('again')] }))).toBe('Изменился код и модель ответила иначе: 2 ответа');
+    expect(whyLine(change({ code: 'touched', items: [item('code')] }))).toBe('Изменился код: 1 ответ');
+    expect(whyLine(change({ code: 'touched', items: [item('missed')] }))).toBe('Нашлось то, что раньше пропустили: 1 ответ. Связанный код менялся');
+    expect(whyLine(change({ items: [item('trial')] }))).toBe('Показало испытание: 1 ответ');
+    expect(whyTitle(change({ items: [item('rules', 'yes', 'unknown')] }))).toBe('Было 6, стало 3: условия проверки изменились, нужна новая оценка');
+    expect(whyLine(change({}))).toBe('Причину тогда не записывали');
+  });
+  it('перестало подходить и стало подходить', () => {
+    expect(whyTitle(change({ to: null, items: [item('data', 'yes', 'na')] }))).toBe('Было 6, теперь не подходит: появились новые данные');
+    expect(whyTitle(change({ from: null, to: 5, items: [item('code', 'na', 'yes')] }))).toBe('Раньше не подходило, стало 5: изменился код');
+  });
 });

@@ -8,6 +8,7 @@ import { day, judgeName, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
+import { WhyChanged } from '../parts/Change.tsx';
 import { Bar, Chips, Proof } from '../parts/common.tsx';
 import { T } from '../texts.ts';
 import { Usage } from './Usage.tsx';
@@ -127,6 +128,7 @@ export function StatPanel({ hero, stat, onBack }: { hero: HeroView; stat: Stat; 
   const level = hero.level.stats[stat];
   const fresh = level.level === null && !level.na;
   const tests = stat === 'tst';
+  const moved = hero.changes.findLast((c) => c.stat === stat);
   const busy = state.jobs.some((j) => j.heroId === hero.id);
   const again = (): void => go(tests ? { at: 'trial', id: hero.id, fresh: true } : { at: 'assess', id: hero.id, stats: [stat] });
   const checks = checksOf(stat);
@@ -141,6 +143,7 @@ export function StatPanel({ hero, stat, onBack }: { hero: HeroView; stat: Stat; 
       </div>
       <div className="pr-stat-title"><h2>{STAT_NAMES[stat]}</h2><small>{GEAR_NAMES[stat]}</small><strong>{levelText(level)}</strong></div>
       <Bar hero={hero} stat={stat} size="lg" />
+      {moved?.items && moved.to === level.level && <WhyChanged key={moved.at} change={moved} />}
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
       {stat === 'use' && hero.canAssess && <Usage hero={hero} open={data} onOpen={openData} />}
       {fresh

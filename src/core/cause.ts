@@ -1,0 +1,145 @@
+import { checksOf } from './checks.ts';
+import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
+import { FACTS_DIR } from './evidence.ts';
+import { POINTS, statLevel } from './levels.ts';
+import { sameText } from './refute.ts';
+import { STATS, type Answer, type Answers, type Check, type Stat, type Verdict } from './types.ts';
+
+/** Почему сменился ответ. Имена остаются в файлах героев: старое не переиспользуем. */
+export const CAUSES = ['said', 'form', 'proved', 'rules', 'strict', 'trial', 'split', 'lost', 'code', 'search', 'missed', 'learned', 'data', 'judge', 'unsure', 'again'] as const;
+export type Cause = (typeof CAUSES)[number];
+export type Group = 'you' | 'rules' | 'trial' | 'code' | 'model' | 'data' | 'unsure';
+const GROUP: Record<Cause, Group> = {
+  said: 'you', form: 'you', proved: 'data', rules: 'rules', strict: 'rules', search: 'rules', trial: 'trial', code: 'code',
+  split: 'model', missed: 'model', judge: 'model', again: 'model', lost: 'data', learned: 'data', data: 'data', unsure: 'unsure',
+};
+
+export const CODE = ['same', 'apart', 'touched'] as const;
+/** Код с прошлого ответа: не менялся, менялся в стороне, менялся в связанных файлах. */
+export type CodeState = (typeof CODE)[number];
+
+/** Причины, которые знает сам сценарий: искать их не нужно. */
+export type Said = 'said' | 'form' | 'rules';
+export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: Cause }
+/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. */
+export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[] }
+
+/** Чем нынешний код отличается от того, по которому дан прежний ответ. */
+export interface Compared { /** null — сравнить нельзя. */ changed: readonly string[] | null; /** Найденное сейчас исключение было и в прежнем коде. */ old: boolean; /** Правка задела файлы, по которым считает программа. Нет — неизвестно, по каким. */ near?: boolean }
+const NOTHING: Compared = { changed: null, old: true };
+
+/** Место ответа для сравнения «стало ниже»; «не подходит» ни с чем не сравниваем. */
+const lower = (a: Verdict, b: Verdict): boolean => a !== 'na' && b !== 'na' && POINTS[a] < POINTS[b];
+const isCode = (f: string | undefined): boolean => f !== undefined && !f.includes(FACTS_DIR);
+/** Файлы ответа. Расчёт называет их и в тексте замера: «4000 src/big.ts». */
+const placesOf = (a: Answer): string[] => [...filesOf(a), ...(a.judge.by === 'program' ? a.evidence.flatMap((e) => e.output?.split(/\s+/) ?? []) : [])];
+const touches = (list: readonly (Answer | undefined)[], c: Compared): boolean => c.changed !== null && c.changed.length > 0 && (c.near === true || list.some((a) => a !== undefined && placesOf(a).some((f) => c.changed!.includes(f))));
+/** Известно, на каких файлах держится ответ: только тогда о правке можно сказать, что она в стороне. */
+const placed = (list: readonly (Answer | undefined)[], c: Compared): boolean => c.changed !== null && (c.changed.length === 0 || c.near !== undefined || list.some((a) => a?.evidence.some((e) => isCode(e.file))));
+
+/** Причина ищется по ответам программы: слово пользователя лежит поверх них. */
+export function causeOf(was: Answer | undefined, now: Answer | undefined, check: Pick<Check, 'strict'>, seen: Compared = NOTHING): Cause {
+  const [p, n] = [ofProgram(was), ofProgram(now)];
+  if (!n) return 'lost';
+  if (n.why === OUTDATED || p?.why === OUTDATED || (p && p.checkVersion !== n.checkVersion)) return 'rules';
+  if (p && was?.judge.by === 'user' && p.verdict === n.verdict) return 'proved';
+  if (n.judge.by === 'trial') return 'trial';
+  if (check.strict && p?.verdict === 'almost' && n.verdict === 'no') return 'strict';
+  if (n.verdict === 'unknown') return n.second === SPLIT ? 'split' : 'lost';
+  const flaws = n.probe?.outcome === 'found' ? n.probe.flaws : [];
+  if (p && flaws.length > 0 && lower(n.verdict, n.probe!.was) && lower(n.verdict, p.verdict)) {
+    if (!seen.old) return 'code';
+    if (!p.probe || p.probe.outcome === 'skipped') return 'search';
+    // Прежнего кода не видно: пропустили исключение тогда или его добавили потом, не узнать.
+    if (seen.changed === null) return 'unsure';
+    // То же исключение, но теперь названо опасным: ничего нового не нашли.
+    return flaws.some((f) => !p.probe!.flaws.some((x) => sameText(x, f))) ? 'missed' : 'again';
+  }
+  const fresh = !p || p.verdict === 'unknown';
+  if (p && touches([p, n], seen)) return 'code';
+  if (fresh) return 'learned';
+  if (n.judge.by === 'program') return placed([p, n], seen) ? 'data' : 'unsure';
+  if (p.judge.by === 'model' && n.judge.by === 'model' && p.judge.model !== n.judge.model) return 'judge';
+  // Подготовленных данных, адресов и коммитов в сравнении кода нет: сменились они или мнение, не узнать.
+  if (seen.changed === null || ![...p.evidence, ...n.evidence].some((e) => isCode(e.file))) return 'unsure';
+  return 'again';
+}
+
+const verdictOf = (a: Answer | undefined): Verdict => a?.verdict ?? 'unknown';
+
+/** Какие ответы характеристики сменились и почему. `said` — причину уже знает сценарий: так решил пользователь или сменились условия. */
+export function explain(stat: Stat, before: Answers, after: Answers, seen: ReadonlyMap<string, Compared> = new Map(), said?: Said): Pick<Change, 'code' | 'items'> {
+  const first = statLevel(stat, before);
+  if (first.level === null && !first.na) return {};
+  const moved = checksOf(stat).filter((c) => verdictOf(before[c.id]) !== verdictOf(after[c.id]));
+  if (moved.length === 0) return {};
+  const items = moved.map((c): ChangeItem => ({ check: c.id, from: verdictOf(before[c.id]), to: verdictOf(after[c.id]), cause: said ?? causeOf(before[c.id], after[c.id], c, seen.get(c.id)) }));
+  const all = moved.map((c) => seen.get(c.id) ?? NOTHING);
+  // Хоть один ответ сравнить не с чем — о коде молчим.
+  if (said || all.some((x) => x.changed === null)) return { items };
+  const pairs = moved.map((c, i) => [[ofProgram(before[c.id]), ofProgram(after[c.id])], all[i]!] as const);
+  if (pairs.some(([a, s]) => touches(a, s))) return { items, code: 'touched' };
+  if (!pairs.every(([a, s]) => placed(a, s))) return { items };
+  return { items, code: all.some((x) => x.changed!.length > 0) ? 'apart' : 'same' };
+}
+
+export interface Headline { /** Главная причина группы: по ней выбирается фраза. */ causes: Cause[]; /** Ждёт новой оценки. */ wait: boolean; /** Сколько сменившихся ответов относится к этим группам. */ count: number; total: number }
+
+/** Что сильнее всего двигало уровень в сторону изменения. Второе называем, если оно весит не меньше половины первого. */
+export function headline(c: Pick<Change, 'from' | 'to' | 'items'>): Headline {
+  const items = c.items ?? [];
+  const level = (c.from ?? c.to ?? 0) / 10;
+  const way = c.from === null || c.to === null ? 0 : Math.sign(c.to - c.from);
+  // Вклад с точностью до общего множителя. «Не подходит» убирает проверку из счёта: сравниваем её с уровнем остальных.
+  const pull = (x: ChangeItem): number => { const d = x.to === 'na' ? level - POINTS[x.from] : x.from === 'na' ? POINTS[x.to] - level : POINTS[x.to] - POINTS[x.from]; return way === 0 ? 1 : d * way; };
+  const sums = new Map<Group, { sum: number; best: ChangeItem; top: number }>();
+  for (const x of items) {
+    const d = pull(x);
+    if (d <= 0) continue;
+    const g = sums.get(GROUP[x.cause]);
+    if (!g) sums.set(GROUP[x.cause], { sum: d, best: x, top: d });
+    else { g.sum += d; if (d > g.top) { g.best = x; g.top = d; } }
+  }
+  const list = [...sums].sort((a, b) => b[1].sum - a[1].sum);
+  const main = list.filter(([, g], i) => i < 2 && g.sum * 2 >= list[0]![1].sum);
+  const groups = main.map(([g]) => g);
+  const first = main[0]?.[1].best;
+  return { causes: main.length > 0 ? main.map(([, g]) => g.best.cause) : ['unsure'], wait: first?.cause === 'rules' && first.to === 'unknown', count: items.filter((x) => groups.includes(GROUP[x.cause])).length, total: items.length };
+}
+
+/** Соединить смену условий и пересчёт сразу после неё: провала между ними человек не видел. null — уровень вернулся. */
+export function join(was: Change, now: Change): Change | null {
+  if (was.from === now.to) return null;
+  const items = new Map((was.items ?? []).map((x) => [x.check, x]));
+  for (const x of now.items ?? []) { const old = items.get(x.check); items.set(x.check, old ? { ...old, to: x.to } : x); }
+  return { ...now, from: was.from, items: [...items.values()].filter((x) => x.from !== x.to) };
+}
+
+/** Экран показывает столько последних записей; причины остальных не храним. */
+export const SHOWN = 12;
+export function trim(list: readonly Change[]): Change[] {
+  const last = new Map(list.map((c, i) => [c.stat, i]));
+  return list.map((c, i) => {
+    if (i >= list.length - SHOWN || last.get(c.stat) === i) return c;
+    const { items: _, code: __, ...rest } = c;
+    return rest;
+  }).slice(-200);
+}
+
+const VERDICTS: readonly unknown[] = Object.keys(POINTS);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isLevel = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10);
+/** История из файла. Испорченная причина отбрасывается, сама запись остаётся. */
+export function savedChanges(v: unknown): Change[] {
+  return (Array.isArray(v) ? v : []).flatMap((c: unknown): Change[] => {
+    if (!isObj(c) || typeof c.at !== 'string' || typeof c.note !== 'string' || !(STATS as readonly unknown[]).includes(c.stat) || !isLevel(c.from) || !isLevel(c.to)) return [];
+    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note };
+    const items = Array.isArray(c.items) ? c.items.slice(0, 20) : [];
+    const whole = (x: unknown): x is ChangeItem => isObj(x) && typeof x.check === 'string' && x.check.length <= 10 && VERDICTS.includes(x.from) && VERDICTS.includes(x.to) && typeof x.cause === 'string';
+    if (items.length === 0 || !items.every(whole)) return [row];
+    // Причину из более новой версии не знаем: точную назвать нельзя.
+    row.items = items.map(({ check, from, to, cause }) => ({ check, from, to, cause: CAUSES.includes(cause) ? cause : 'unsure' }));
+    if ((CODE as readonly unknown[]).includes(c.code)) row.code = c.code as CodeState;
+    return [row];
+  });
+}

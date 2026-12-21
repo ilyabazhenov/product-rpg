@@ -1,13 +1,23 @@
 import type { Hero } from '../contract/state.ts';
+import { explain, join, trim, type Change, type Compared, type Said } from '../core/cause.ts';
 import { accept } from '../core/change.ts';
-import { heroLevel } from '../core/levels.ts';
+import { heroLevel, type HeroLevel } from '../core/levels.ts';
 import { STATS, type Answer, type Evidence, type Flaw, type Probe } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 
-export interface ApplyOptions {
+interface TrackOptions {
+  note: string;
+  /** Чем код отличается от того, по которому даны прежние ответы. */
+  seen?: ReadonlyMap<string, Compared>;
+  /** Причину знает сценарий: искать не нужно. */
+  said?: Said;
+  /** Пересчёт без спроса: провал от смены условий показывать незачем. */
+  rejoin?: boolean;
+}
+
+export interface ApplyOptions extends TrackOptions {
   /** Показать на герое, как вещь изменилась. */
   scene: boolean;
-  note: string;
   title: string;
   /** Проверяли сделанное задание: ответ может заменить мнение пользователя. */
   quest?: boolean;
@@ -24,20 +34,52 @@ const safeProbe = (p: Probe): Probe => ({
 /** В данные героя, в задание и в ссылку чата секрет не попадает: только его вид. */
 export const safeAnswer = (a: Answer): Answer => ({ ...a, why: hideSecrets(a.why), evidence: a.evidence.map(safeEvidence), ...(a.probe ? { probe: safeProbe(a.probe) } : {}), ...(a.known ? { known: a.known.map(safeFlaw) } : {}) });
 
-/** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */
-export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): void {
+/** Запись о смене условий проверки: пересчёт сразу после неё сливается с ней. */
+const NEW_RULES = 'Новые условия';
+/** Пересчёт позже этого — уже отдельная запись: падение успели увидеть. */
+const SOON = 5 * 60_000;
+
+/** Причина не считается, например из-за испорченного файла героя, — ответы всё равно должны записаться. */
+function why(...a: Parameters<typeof explain>): ReturnType<typeof explain> { try { return explain(...a); } catch { return {}; } }
+
+/** Единственное место, где пишется история уровней: выполнить изменение ответов и записать, что сдвинулось и почему. */
+export function track(hero: Hero, o: TrackOptions, change: () => void): { before: HeroLevel; after: HeroLevel } {
   const opts = { unreleased: hero.unreleased };
-  const before = heroLevel(hero.answers, opts);
-  for (const id of o.gone ?? []) { const was = hero.answers[id]?.before; if (was) hero.answers[id] = was; else delete hero.answers[id]; }
-  for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], safeAnswer(a), o.quest);
+  const was = { ...hero.answers };
+  const before = heroLevel(was, opts);
+  change();
   const after = heroLevel(hero.answers, opts);
   const at = new Date().toISOString();
   for (const stat of STATS) {
+    const [from, to] = [before.stats[stat].level, after.stats[stat].level];
+    if (from === to) continue;
+    const row: Change = { at, stat, from, to, note: o.note, ...why(stat, was, hero.answers, o.seen, o.said) };
+    const i = hero.changes.findLastIndex((c) => c.stat === stat);
+    const prev = hero.changes[i];
+    const joined = o.rejoin && prev?.note === NEW_RULES && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
+    if (joined !== undefined) hero.changes.splice(i, 1);
+    if (joined !== null) hero.changes.push(joined ?? row);
+  }
+  hero.changes = trim(hero.changes);
+  return { before, after };
+}
+
+/** Смысл проверок сменился. true — уровень сдвинулся. */
+export function trackRules(hero: Hero, change: () => void): boolean {
+  const { before, after } = track(hero, { note: NEW_RULES, said: 'rules' }, change);
+  return STATS.some((s) => before.stats[s].level !== after.stats[s].level);
+}
+
+/** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */
+export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): void {
+  const { before, after } = track(hero, o, () => {
+    for (const id of o.gone ?? []) { const was = hero.answers[id]?.before; if (was) hero.answers[id] = was; else delete hero.answers[id]; }
+    for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], safeAnswer(a), o.quest);
+  });
+  for (const stat of STATS) {
     const [b, n] = [before.stats[stat], after.stats[stat]];
     const healed = b.wounds.filter((w) => !n.wounds.includes(w) && hero.answers[w]?.verdict !== 'unknown');
-    if (b.level !== n.level) hero.changes.push({ at, stat, from: b.level, to: n.level, note: o.note });
     if (o.scene && ((n.level ?? 0) > (b.level ?? 0) || healed.length > 0)) hero.scenes.push({ stat, from: b.level, to: n.level, healed, title: o.title });
   }
-  hero.changes = hero.changes.slice(-200);
   hero.scenes = hero.scenes.slice(-9);
 }

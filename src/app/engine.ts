@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Api } from '../contract/api.ts';
 import type { AppState, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
-import { isStale } from '../core/change.ts';
+import { isStale, OUTDATED } from '../core/change.ts';
 import { checkById } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
 import { heroLevel } from '../core/levels.ts';
@@ -19,6 +19,7 @@ import { createCodex } from '../runners/codex.ts';
 import type { Runner } from '../runners/types.ts';
 import { createGithub, type Github } from '../sources/github.ts';
 import { Store } from '../store/store.ts';
+import { track, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
 import { busy, hero, message, type Ctx } from './context.ts';
 import { downloadTo, loadCopies } from './download.ts';
@@ -27,7 +28,7 @@ import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, lessonsOf, noLessons, openAttack, start, take, takeAttack, takeLesson } from './tasks.ts';
-import { createRefresher, OUTDATED } from './refresh.ts';
+import { createRefresher } from './refresh.ts';
 import { recount, setUsage } from './usage.ts';
 import { look } from './watch.ts';
 import { preview } from './where.ts';
@@ -68,7 +69,7 @@ function renew(h: Hero): void {
 /** Ответ по прежним условиям проверки устарел. */
 function current(a: Answer, version: number): Answer {
   if (a.checkVersion === version) return a;
-  const stale: Answer = { id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version };
+  const stale: Answer = { ...(a.base === undefined ? {} : { base: a.base }), id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version };
   // Слово пользователя остаётся за ним: устарел только ответ программы под ним.
   return a.judge.by === 'user' ? { ...a, checkVersion: version, before: stale } : stale;
 }
@@ -102,7 +103,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   apis.load();
 
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
-  for (const h of list) renew(h);
+  for (const h of list) if (trackRules(h, () => renew(h))) void store.saveHero(h).catch((e: unknown) => console.error(message(e)));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
   for (const h of list) if (h.quest?.state === 'checking') { h.quest.state = 'sent'; h.quest.reason = 'Проверку прервали: приложение закрыли'; }
   await removeDir(join(o.dataDir, 'snapshots'));
@@ -268,14 +269,14 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       if (!why.trim()) throw new Error('Напишите, почему ответ другой');
       const { before: own, ...rest } = a;
       const before = own ?? rest;
-      h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before };
+      track(h, { note: 'Ваш ответ', said: 'said' }, () => { h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before }; });
       await c.save(h);
     },
     async undispute(id, check) {
       const h = hero(c, id);
       const { before, judge } = h.answers[check] ?? {};
       if (!before || judge?.by !== 'user') return;
-      h.answers[check] = before;
+      track(h, { note: 'Ваш ответ', said: 'said' }, () => { h.answers[check] = before; });
       await c.save(h);
     },
     async saveUsage(id, usage) { const h = hero(c, id); setUsage(h, usage); await c.save(h); },

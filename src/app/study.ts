@@ -1,13 +1,15 @@
 import type { Effort, Hero, Trial } from '../contract/state.ts';
 import { checkById, checksOf, withModel } from '../core/checks.ts';
+import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
-import { stillThere } from '../core/refute.ts';
+import { same, stillThere } from '../core/refute.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
-import { MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
+import { LIBRARY_CHECKS, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
+import { isLibraryFile } from '../facts/packages.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE } from '../runners/types.ts';
-import { changedFiles, dirtyFiles } from '../sources/repo.ts';
+import { changedFiles, dirtyFiles, showFile } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { askChecks, factAnswer, isFinal, merge, meter, pool, type AskContext } from './assess.ts';
 import { allow, message, progress, runnerOf, startJob, stepped, type Ctx, type Running } from './context.ts';
@@ -16,20 +18,55 @@ import { gather, type Material } from './material.ts';
 import { refute } from './refute.ts';
 import { recount } from './usage.ts';
 
-/** Файлы, изменившиеся с прошлой оценки характеристики; null — узнать нельзя. */
-export async function changedSince(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, m: Material): Promise<string[] | null> {
-  const was = h.assessedHeads[stat];
-  if (!was) return null;
+/** Коммиты, по которым дан прежний ответ программы; null — неизвестны. */
+function baseOf(h: Hero, stat: Stat, a: Answer | undefined): Record<string, string> | null {
+  if (!a) return null;
+  if (a.base !== undefined) return a.base;
+  if (a.uncommitted) return null;
+  // Старый ответ: коммит помнит только характеристика, а её обновляла одна оценка. Ответ задания и испытания дан по другому коду.
+  const at = Date.parse(a.at);
+  const later = h.runs.some((r) => r.reason !== 'assess' && at >= Date.parse(r.at) && at <= Date.parse(r.at) + r.ms + 5_000);
+  return later ? null : h.assessedHeads[stat] ?? null;
+}
+
+const HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+/** Файлы, которыми снимок отличается от этих коммитов; null — узнать нельзя. */
+async function changedSince(c: Pick<Ctx, 'git'>, base: Record<string, string> | null, m: Material): Promise<string[] | null> {
+  if (!base || Object.keys(base).length !== m.parts.length) return null;
   const out: string[] = [];
   for (const p of m.parts) {
-    const from = was[p.source.id];
-    if (!p.repo || !p.head || !from) return null;
+    const from = base[p.source.id];
+    // Значение из файла героя уходит в команду git.
+    if (!p.repo || !p.head || typeof from !== 'string' || !HASH.test(from)) return null;
     const list = from === p.head ? [] : await changedFiles(c.git, p.repo, from, p.head);
     if (!list) return null;
     for (const f of [...list, ...(p.dirty ? await dirtyFiles(c.git, p.repo.dir) : [])]) out.push(p.sub ? `${p.sub}/${f}` : f);
   }
   return out;
 }
+
+/** Было ли найденное исключение уже в прежнем коде: правка рядом с давней дырой её не создала. */
+async function wasThere(c: Pick<Ctx, 'git'>, base: Record<string, string>, m: Material, f: Flaw): Promise<boolean> {
+  const p = m.parts.find((x) => !x.sub || f.file.startsWith(`${x.sub}/`));
+  if (!p?.repo) return false;
+  const text = await showFile(c.git, { ...p.repo, ref: base[p.source.id]! }, p.sub ? f.file.slice(p.sub.length + 1) : f.file);
+  return text !== null && stillThere(text.split('\n'), f) !== null;
+}
+
+/** Сравнение с прежним кодом для каждой проверки: ответы одной характеристики бывают даны по разным коммитам. */
+async function compare(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: readonly string[], m: Material): Promise<Map<string, Compared & { base: Record<string, string> | null }>> {
+  const known = new Map<string, Promise<string[] | null>>();
+  return new Map(await Promise.all(ids.map(async (id) => {
+    const base = baseOf(h, stat, ofProgram(h.answers[id]));
+    const key = JSON.stringify(base);
+    if (!known.has(key)) known.set(key, changedSince(c, base, m));
+    const changed = await known.get(key)!;
+    return [id, { base, changed, old: true, ...(changed && (LIBRARY_CHECKS as readonly string[]).includes(id) ? { near: changed.some(isLibraryFile) } : {}) }] as const;
+  })));
+}
+
+/** По каким коммитам даны новые ответы. */
+export const headsOf = (m: Material): Record<string, string> | null => (m.parts.every((p) => p.repo && p.head && !p.dirty) ? m.heads : null);
 
 /** Что приложение узнало испытанием: исполнителю, чтобы он не гадал о тестах. */
 export function trialNotes(h: Hero, now?: Trial): Record<string, string> {
@@ -59,19 +96,24 @@ async function located(a: Answer | undefined, m: Material): Promise<Flaw[]> {
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
 const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS];
 
+export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared> }
+
 /** Ответы на проверки: что можно, считает программа, остальное читает исполнитель. «Да» пробует опровергнуть новый запуск, спорное идёт на второе мнение. */
-export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<{ answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean }> {
+export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<Studied> {
   // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
   const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => checkById(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
   const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)).map((k) => k.id));
   const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k.id, f)] : []; });
   const ask = checks.filter((k) => !facts.get(k.id));
-  if (ask.length === 0) return { answers: await merge(h.answers, own, null, async () => []), summary: '', unreleased: null, asked: false };
+  const seen = await compare(c, h, stat, checks.map((k) => k.id), m);
+  const heads = headsOf(m);
+  const stamped = (list: readonly Answer[]): Answer[] => list.map((a) => ({ ...a, base: heads }));
+  if (ask.length === 0) return { answers: stamped(own), summary: '', unreleased: null, asked: false, seen };
   if (!x) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
   const r = await askChecks(x, stat, ask);
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
   const tried = await refute(x, r.answers, { named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
-  const answers = await merge(h.answers, [...own, ...tried], await changedSince(c, h, stat, m), async (doubt) => {
+  const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
     (x.onNote ?? x.onStep)?.('второе мнение');
     try {
       return (await askChecks(x, stat, ask.filter((k) => doubt.includes(k.id)))).answers;
@@ -83,7 +125,14 @@ export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: read
   });
   // Три разных ответа дают «неизвестно»: находку при этом не забываем.
   const kept = answers.map((a) => (a.verdict === 'unknown' && !a.probe?.flaws.length && prior.get(a.id)?.length ? { ...a, known: prior.get(a.id)! } : a));
-  return { answers: kept, summary: r.summary, unreleased: r.unreleased, asked: true };
+  for (const a of kept) {
+    const s = seen.get(a.id);
+    // Известное раньше не в счёт: ответ понизило то, чего прежний ответ не знал, и прежде всего опасное.
+    const fresh = a.probe?.flaws.filter((f) => !prior.get(a.id)?.some((x) => same(x, f))) ?? [];
+    const flaws = fresh.some((f) => f.harm) ? fresh.filter((f) => f.harm) : fresh;
+    if (s?.base && s.changed && flaws.length > 0) s.old = (await Promise.all(flaws.map(async (f) => !s.changed!.includes(f.file) || wasThere(c, s.base!, m, f)))).some(Boolean);
+  }
+  return { answers: stamped(kept), summary: r.summary, unreleased: r.unreleased, asked: true, seen };
 }
 
 export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean): void {
@@ -119,7 +168,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       try {
         const a = await answer(c, h, stat, ids, x, material);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
-        apply(h, a.answers, { scene: false, note: 'Оценка', title: '' });
+        apply(h, a.answers, { scene: false, note: 'Оценка', title: '', seen: a.seen });
         // Узнали, что версия не выходила, или форму сохранили посреди оценки.
         recount(h);
         if (a.summary) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked) delete h.summaries[stat];

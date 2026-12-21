@@ -11,7 +11,7 @@ export interface StatLevel {
   wounds: string[];
 }
 
-const POINTS: Record<Verdict, number> = { yes: 1, almost: 0.5, no: 0, unknown: 0, na: 0 };
+export const POINTS: Record<Verdict, number> = { yes: 1, almost: 0.5, no: 0, unknown: 0, na: 0 };
 
 export interface LevelOptions {
   /** Нынешняя версия ещё не выходила: проверки релиза ранением не считаются. */

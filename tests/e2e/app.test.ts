@@ -85,6 +85,38 @@ describe('весь круг', () => {
     expect((await state(r)).heroes[0]!.level.stats.ui.level).toBe(after.level);
   });
 
+  it('уровень упал без правок кода: причина под уровнем и в истории, раскрывается с клавиатуры', async () => {
+    const w = world('why');
+    const dir = project(w, 'why', APP);
+    const heads = { 'src-why': g(dir, 'rev-parse', 'HEAD') };
+    const at = new Date(Date.now() - 86_400_000).toISOString();
+    const answers = Object.fromEntries(checksOf('sec').map((c) => [c.id, { id: c.id, verdict: 'yes' as const, why: 'Найдено в коде', evidence: [{ kind: 'quote' as const, file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' as const }], judge: { by: 'model' as const, runner: 'claude' as const, model: 'claude-opus-5-5', effort: 'medium' }, at, checkVersion: c.version, base: heads }]));
+    seed(w, [hero('why', { name: 'Причина', answers, assessedAt: at, assessedHeads: { sec: heads }, readers: ['claude'], sources: folder('why', dir) }), hero('other', { name: 'Второй' })]);
+    plan(w, { answers: { '*': { verdict: 'да', why: 'Найдено в коде' } }, hunt: { Б3: { outcome: 'нашёл', flaws: [{ what: 'Ключ лежит открыто', harm: 'опасно', file: 'src/sum.ts', line: 2, quote: 'export const quiet' }] } } });
+    const r = await start(w);
+    await button(r, /Причина/).click();
+    await button(r, /^Щит/).click();
+    expect(await r.page.locator('.pr-why').count()).toBe(0);
+    await r.page.locator('.pr-stat-head').getByRole('button', { name: 'Проверить заново' }).click();
+    await button(r, 'Начать оценку').click();
+    await button(r, /^Щит/).click({ timeout: 60_000 });
+    const why = r.page.locator('.pr-why');
+    await why.waitFor({ timeout: 60_000 });
+    const row = (await state(r)).heroes.find((h) => h.name === 'Причина')!.changes.at(-1)!;
+    expect(row).toMatchObject({ stat: 'sec', from: 10, code: 'same' });
+    expect(row.items).toContainEqual({ check: 'Б3', from: 'yes', to: 'no', cause: 'search' });
+    expect(await why.locator('summary').innerText()).toContain(`Было 10, стало ${row.to}: `);
+    expect(await why.locator('summary').innerText()).toContain('Код с прошлой проверки не менялся');
+    const line = why.getByText('Впервые искали исключения и нашли');
+    expect(await line.isVisible()).toBe(false);
+    await why.locator('summary').focus();
+    await r.page.keyboard.press('Enter');
+    await line.waitFor();
+    await r.page.keyboard.press('Escape');
+    await r.page.locator('.pr-history summary').click();
+    expect(await r.page.locator('.pr-history li').first().innerText()).toContain('Код с прошлой проверки не менялся');
+  });
+
   it('испытание: ставка, бой, пробитая атака становится заданием', async () => {
     const w = world('trial');
     // Своя настройка: иначе vitest найдёт нашу, этажом выше.

@@ -1,21 +1,19 @@
 import type { Hero } from '../contract/state.ts';
-import { ofProgram } from '../core/change.ts';
+import { OUTDATED, ofProgram } from '../core/change.ts';
 import type { Answer } from '../core/types.ts';
+import { LIBRARY_CHECKS } from '../facts/index.ts';
 import { apply } from './apply.ts';
 import { factAnswer } from './assess.ts';
 import { busy, type Ctx } from './context.ts';
 import { gather } from './material.ts';
+import { headsOf } from './study.ts';
 import { recount } from './usage.ts';
 
-/** Причина у ответа по прежним условиям проверки. По ней же узнаём, что ответ пора пересчитать. */
-export const OUTDATED = 'Условия этой проверки изменились: нужна новая оценка';
-/** Проверки о библиотеках: на них отвечает расчёт, исполнитель не нужен. */
-const FREE = ['Б2', 'Т1', 'Т2', 'Т3', 'Т4', 'Т8'] as const;
 /** Сеть не ответила: когда спросить снова. */
 const AGAIN = 10 * 60_000;
 
 const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && own.why === OUTDATED; };
-const waits = (h: Hero): boolean => FREE.some((id) => outdated(h.answers[id]));
+const waits = (h: Hero): boolean => LIBRARY_CHECKS.some((id) => outdated(h.answers[id]));
 
 export interface Refresher { run(): Promise<void>; stop(): Promise<void> }
 
@@ -30,15 +28,15 @@ export function createRefresher(c: Ctx): Refresher {
   const allowed = (): boolean => c.settings.net && c.settings.welcomed && c.jobs.size === 0 && !stopped.signal.aborted;
 
   async function one(h: Hero): Promise<void> {
-    const ids = FREE.filter((id) => h.answers[id]);
+    const ids = LIBRARY_CHECKS.filter((id) => h.answers[id]);
     const m = await gather(c, h, { net: true, bare: true, signal: stopped.signal });
     try {
       const facts = await m.facts(ids);
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
       if (!allowed() || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
-      const got = ids.flatMap((id) => { const f = facts.get(id); return f && !f.offline && (outdated(h.answers[id]) || id === 'Т1') ? [factAnswer(id, f)] : []; });
+      const got = ids.flatMap((id) => { const f = facts.get(id); return f && !f.offline && (outdated(h.answers[id]) || id === 'Т1') ? [{ ...factAnswer(id, f), base: headsOf(m) }] : []; });
       if (got.length === 0) return;
-      apply(h, got, { scene: false, note: 'Пересчёт', title: '' });
+      apply(h, got, { scene: false, note: 'Пересчёт', title: '', rejoin: true });
       recount(h);
       await c.save(h);
     } finally { await m.dispose(); }
