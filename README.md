@@ -1,28 +1,76 @@
 <p align="center">
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/">
+    <picture>
+      <source media="(max-width: 1165px) and (prefers-reduced-motion: reduce)" srcset="docs/images/en/lens-phone.png 3x">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/en/lens.png 2x">
+      <source media="(max-width: 1165px)" srcset="docs/images/en/lens-phone.svg">
+      <img src="docs/images/en/lens.svg" alt="ProductRPG. Looks finished. Says who? A fox in armor looks flawless, but a lens moving over it finds four cracks: a database key in the code, data lost on closing, a path from the author’s Mac, and a new version that can’t open old data.">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/">Website</a> ·
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/#hero-builder">Build your hero in ten questions</a> ·
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 100 checks</a> ·
+  <a href="docs/README.ru.md">Русский</a>
+</p>
+
+ProductRPG is a Mac app that shows your app as a hero, measures it with 100 checks, and names the one thing to fix first. It is made for apps built with Claude Code, Codex and other AI agents.
+
+This is an early version: you [run it from source](#try-it), and the interface is in Russian only.
+
+## Ten areas, ten pieces of gear
+
+Each area has ten checks. The gear grows with the level, and a dangerous gap shows up as a crack.
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logos/lockup-dark.svg">
-    <img src="docs/brand/logos/lockup-light.svg" alt="ProductRPG" width="360">
+    <source media="(max-width: 1165px)" srcset="docs/images/en/gear-phone.png 3x">
+    <source srcset="docs/images/en/gear.png 2x">
+    <img src="docs/images/en/gear.png" alt="An owl in armor. Banner: release. Gauntlets: tests. Cape: interface. Satchel: portability. Boots: speed. Companion: agents. Pauldrons: stack. Armor: reliability. Shield: security, cracked. Belt: architecture.">
   </picture>
 </p>
 
-<p align="center"><b>Levels are proven, not given.</b><br><a href="README.ru.md">Русский</a></p>
+## Evidence behind every “yes”
 
-ProductRPG is a Mac app that shows each of your products as a hero, measures it with 100 checks, and names the one thing to fix first. It is made for apps built with Claude Code, Codex and other AI agents.
+A model reads the project and answers the checks, but the program sets the level. It opens the file itself and looks for the line the model quoted. It also checks that commits exist and links respond. Two kinds of evidence can’t be checked this way, measurements and searches, so the app marks them as the model’s word. If the model gives no evidence at all, its “yes” doesn’t count.
 
-![A hero and its ten areas](docs/images/hero.png)
+<p align="center">
+  <picture>
+    <source media="(max-width: 1165px)" srcset="docs/images/en/proof-phone.png 3x">
+    <source srcset="docs/images/en/proof.png 2x">
+    <img src="docs/images/en/proof.png" alt="Three made-up answers. The quoted line is in the file: counted. The line is not there: rejected. Nothing was measured: not checked.">
+  </picture>
+</p>
 
-## How it works
+## Twelve strikes
 
-- **Proof behind every “yes”.** A model reads the project and answers the checks. The program then opens the file itself and looks for the line the model pointed to. No proof means “not checked”, never “yes”.
-- **The program sets the level.** The model only answers. The scoring rules are in [docs/checks-app.md](docs/checks-app.md) (in Russian).
-- **Twelve strikes.** The app puts twelve deliberate bugs into a separate copy of your project and shows which ones your tests notice.
-- **One task at a time.** The task opens in Claude Code, the fixing happens there, and a fresh run checks the result.
+Passing tests don’t prove that they would notice a bug. So the app puts twelve deliberate bugs into a separate copy of your project and shows which ones your tests catch.
 
-## Status
+<p align="center">
+  <picture>
+    <source media="(max-width: 1165px)" srcset="docs/images/en/strikes-phone.png 3x">
+    <source srcset="docs/images/en/strikes.png 2x">
+    <img src="docs/images/en/strikes.png" alt="A practice fight with a made-up product: the tests are green, but they block only 7 of 12 strikes.">
+  </picture>
+</p>
 
-This is an early version, 0.1.0, and there is no ready-made download yet. The interface is in Russian only. The checks cover apps: you can add websites, extensions, bots and libraries, but there are no checks for them yet.
+## One task at a time
 
-## Run from source
+Out of a hundred answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 1165px)" srcset="docs/images/en/task-phone.png 3x">
+    <source srcset="docs/images/en/task.png 2x">
+    <img src="docs/images/en/task.png" alt="A sample card: a hundred cells, one of them red. Next task: remove secrets from the code and history, security 4 to 5.">
+  </picture>
+</p>
+
+## Try it
+
+Version 0.1.0 has no ready-made download yet. The checks cover apps: you can add websites, extensions, bots and libraries, but there are no checks for them yet. An assessment takes about half an hour and uses the limits of your own subscription or API key.
 
 You need:
 
@@ -32,38 +80,50 @@ You need:
 - optionally `gh`, signed in, to read repositories from GitHub.
 
 ```bash
+git clone https://github.com/ilyabazhenov/product-rpg.git
+cd product-rpg
 npm ci
 npm start
 ```
 
-To build `release/mac-arm64/ProductRPG.app`:
+To build `release/mac-arm64/ProductRPG.app`, run `npm run app:mac`.
 
-```bash
-npm run app:mac
-```
+The hero screen in the app, with a sample product:
 
-An assessment takes about half an hour and uses the limits of your own subscription or API key.
+![The hero screen: an owl in armor on the left, ten areas with their levels on the right, the next task below](docs/images/hero.png)
 
 ## Your code and data
 
 - Your project is never changed. The app reads a snapshot, and the strikes land in a copy.
-- The code is read only by the checker you choose, after you agree to it for each service separately.
+- The code goes only to the checker you choose, after you agree to it for each service separately. If the model runs on your Mac, the code stays there.
 - ProductRPG has no server. Heroes and answers stay on your Mac, and API keys are stored encrypted.
-- If version checks are on, library names and versions go to osv.dev and npm, and addresses found in your project are opened to see whether they respond.
+
+<details>
+<summary>What goes over the network</summary>
+
+- The checker gets your code: Anthropic for Claude Code, OpenAI for Codex, or the service whose API you connected.
+- Version checks are on by default and can be turned off in the settings. Library names and versions go to osv.dev and npm. The app also opens endoflife.date, GitHub, and addresses found in your project.
+- If you add a repository from GitHub, the app reads it through `gh`.
 - Your tests run only with your consent. They may use the network and your home folder themselves.
 
-## Development
+</details>
+
+<details>
+<summary>Development</summary>
 
 | Command | What it does |
 |---|---|
 | `npm run check` | Types, linter, tests |
 | `npm run e2e` | Builds the app and goes through the whole loop in a real window, with stand-in `claude`, `codex` and `gh` |
 | `npm run site` | Builds the website into `site/dist` |
+| `npm run readme:art` | Redraws the pictures on this page; needs Google Chrome and ImageMagick |
 
-Electron is downloaded on the first `npm start`, so run it once before `npm run e2e`. Keep the folder outside `/tmp`: the app doesn't treat temporary folders as products, so one test fails there. The layers and project rules are described in [CLAUDE.md](CLAUDE.md) (in Russian). Before sending a change, read [CONTRIBUTING.md](CONTRIBUTING.md).
+Electron is downloaded on the first `npm start`, so run it once before `npm run e2e`. Keep the folder outside `/tmp`: the app doesn’t treat temporary folders as products, so one test fails there. The layers and project rules are described in [CLAUDE.md](CLAUDE.md), and the scoring rules in [docs/checks-app.md](docs/checks-app.md) (both in Russian). Before sending a change, read [CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
+</details>
 
 ## License
 
-[FSL-1.1-MIT](LICENSE.md), © 2026 Ilya Bazhenov. You can read, change, build and use the code, including at work. You can't offer it to others as a commercial product or service that competes with ProductRPG. Each version becomes available under the MIT license two years after its release.
+[FSL-1.1-MIT](LICENSE.md), © 2026 Ilya Bazhenov. You can read, change, build and use the code, including at work. You can’t offer it to others as a commercial product or service that competes with ProductRPG. Each version becomes available under the MIT license two years after its release.
 
 The ProductRPG name, the logo and the Proof character are not covered by the code license, now or after the change to MIT. If you publish your own version, give it a different name and artwork.

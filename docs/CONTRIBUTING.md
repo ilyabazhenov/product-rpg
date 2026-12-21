@@ -2,7 +2,7 @@
 
 Открывайте issue и pull request на русском или английском. Before a large change, open an issue first.
 
-Run `npm run check` before sending a change, and `npm run e2e` if you changed `src`. The project rules are in [CLAUDE.md](CLAUDE.md).
+Run `npm run check` before sending a change, and `npm run e2e` if you changed `src`. The project rules are in [CLAUDE.md](../CLAUDE.md).
 
 ## Rights to your contribution
 

@@ -14,10 +14,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
-    "e2e": "npm run build && vitest run -c vitest.e2e.config.ts",
+    "e2e": "npm run build && vitest run -c tests/e2e/vitest.config.ts",
     "check": "npm run typecheck && npm run lint && npm run test",
     "site": "vite-node scripts/site.ts",
     "site:og": "vite-node scripts/site-og.ts",
+    "readme:art": "vite-node scripts/readme-art.ts",
     "app:mac": "npm run check && npm run build && electron-builder --mac --dir --publish never"
   },
   "build": {

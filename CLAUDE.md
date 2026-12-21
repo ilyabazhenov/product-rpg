@@ -6,8 +6,9 @@
 
 - `npm run check` — типы, линтер, тесты. Запускай после каждой правки.
 - `npm run e2e` — сборка и весь круг в настоящем окне, на подставных `claude`, `codex`, `gh` и сервисе с протоколом OpenAI.
-- `npx vitest run -c vitest.live.config.ts` — папка-ловушка с настоящими `claude` и `codex` на подставной модели и бой на настоящем `swift test`. Запускай, если менялись `src/runners` или `src/trial`.
+- `npx vitest run -c tests/live/vitest.config.ts` — папка-ловушка с настоящими `claude` и `codex` на подставной модели и бой на настоящем `swift test`. Запускай, если менялись `src/runners` или `src/trial`.
 - `npx vite-node scripts/shots.ts .e2e/shots dark 900 600` — снимки всех экранов (тема, ширина, высота). Перед этим `npm run build`. Нужны после правки интерфейса.
+- `npm run readme:art` — картинки README из `scripts/readme-look.ts` в `docs/images`, нужны Chrome и ImageMagick. Запускай, если об этом просит `tests/readme.test.ts`: тексты и рисунки берутся с сайта, и старые картинки с ними расходятся.
 - `npm run app:mac` — приложение в `release/mac-arm64/ProductRPG.app`.
 
 ## Слои
