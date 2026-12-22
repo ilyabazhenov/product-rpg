@@ -71,8 +71,16 @@ export function shippedKeys(text: string, file: string): string[] {
   return out;
 }
 /** Текст без секретов: вместо значения — его вид. Закрытый ключ убираем целиком, а не только заголовок. */
-export const hideSecrets = (t: string): string =>
-  KINDS.reduce((s, [name, re]) => s.replace(re, `[${name} скрыт]`), t.replace(JWT, (m, p: string) => (isService(p) ? `[${SERVICE} скрыт]` : m)).replace(BLOCK, (m) => (/[A-Za-z0-9+/=]{40,}/.test(m) ? `[${KEY} скрыт]` : m))).replace(NAMED, '$1[скрыто]');
+const hideKinds = (t: string): string =>
+  KINDS.reduce((s, [name, re]) => s.replace(re, `[${name} скрыт]`), t.replace(JWT, (m, p: string) => (isService(p) ? `[${SERVICE} скрыт]` : m)).replace(BLOCK, (m) => (/[A-Za-z0-9+/=]{40,}/.test(m) ? `[${KEY} скрыт]` : m)));
+export const hideSecrets = (t: string): string => hideKinds(t).replace(NAMED, '$1[скрыто]');
+/** Скрыто, но секрет ли это, программа не знает: решает исполнитель. */
+export const MAYBE = 'похоже на пароль';
+/** То же для слайдов и документов: там «Secretary: 8-800…» и «max_tokens = 100000» — обычные слова, и стирать их нельзя. */
+export const hideInWords = (t: string): string => hideKinds(t).replace(NAMED, (m, head: string, v: string) => {
+  const name = /^[A-Za-z0-9_]+/.exec(head)?.[0] ?? '';
+  return SECRET_NAME.test(name) && /[A-Za-z]/.test(v) && /\d/.test(v) && !DUMMY.test(v) ? `${head}[скрыто]` : m;
+});
 
 const CALM = /(^|\/)(docs?|examples?|mocks?|samples?|fixtures?|testdata)\//i;
 

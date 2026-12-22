@@ -128,7 +128,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
       <Check checked={run} disabled={!command.trim()} onChange={setRun} hint={extra.length > 0 ? R.extra(extra.join(', ')) : undefined}>{R.consent}</Check>
       {guess?.install && <Check checked={libs} onChange={setLibs}>{R.install(guess.install)}</Check>}
       <RunnerPicker value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} title={R.who} />
-      {!known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendor)}</Check>}
+      {!known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendor, false)}</Check>}
       <div className="pr-foot"><Button variant="primary" disabled={why !== null} onClick={() => void ask('trial', hero.id, bet!, { command, install: guess?.install && libs ? guess.install : null }, by, agreed || known)}>{R.start}</Button>
         <small>{why ?? (guess?.seconds ? R.time(duration(guess.seconds * 1000), about(guess.seconds * 1000 * 18 + 4 * 60_000)) : R.timeUnknown)}</small></div>
     </>

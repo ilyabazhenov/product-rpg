@@ -1,7 +1,8 @@
-import { checkById, checksOf } from './checks.ts';
+import { weightOf, type Kit } from './checks.ts';
 import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
 import { FACTS_DIR } from './evidence.ts';
-import { POINTS, statLevel, weightOf } from './levels.ts';
+import { POINTS, statLevel } from './levels.ts';
+import { STAT_LETTERS } from './names.ts';
 import { sameText } from './refute.ts';
 import { STATS, type Answer, type Answers, type Check, type Stat, type Verdict } from './types.ts';
 
@@ -68,10 +69,10 @@ export function causeOf(was: Answer | undefined, now: Answer | undefined, check:
 const verdictOf = (a: Answer | undefined): Verdict => a?.verdict ?? 'unknown';
 
 /** Какие ответы характеристики сменились и почему. `said` — причину уже знает сценарий: так решил пользователь или сменились условия. */
-export function explain(stat: Stat, before: Answers, after: Answers, seen: ReadonlyMap<string, Compared> = new Map(), said?: Said): Pick<Change, 'code' | 'items'> {
-  const first = statLevel(stat, before);
+export function explain(kit: Kit, stat: Stat, before: Answers, after: Answers, seen: ReadonlyMap<string, Compared> = new Map(), said?: Said): Pick<Change, 'code' | 'items'> {
+  const first = statLevel(kit, stat, before);
   if (first.level === null && !first.na) return {};
-  const moved = checksOf(stat).filter((c) => verdictOf(before[c.id]) !== verdictOf(after[c.id]));
+  const moved = kit.of(stat).filter((c) => verdictOf(before[c.id]) !== verdictOf(after[c.id]));
   if (moved.length === 0) return {};
   const items = moved.map((c): ChangeItem => ({ check: c.id, from: verdictOf(before[c.id]), to: verdictOf(after[c.id]), cause: said ?? causeOf(before[c.id], after[c.id], c, seen.get(c.id)) }));
   const all = moved.map((c) => seen.get(c.id) ?? NOTHING);
@@ -84,9 +85,8 @@ export function explain(stat: Stat, before: Answers, after: Answers, seen: Reado
 }
 
 /** Ответы на проверки, которых больше нет: из счёта они ушли. Характеристику узнаём по букве номера. */
-export function cut(stat: Stat, before: Answers): ChangeItem[] {
-  const letter = checksOf(stat)[0]!.id[0]!;
-  return Object.entries(before).filter(([id, a]) => id.startsWith(letter) && !checkById(id) && a.verdict !== 'na').map(([check, a]) => ({ check, from: a.verdict, to: 'na', cause: 'cut' }));
+export function cut(kit: Kit, stat: Stat, before: Answers): ChangeItem[] {
+  return Object.entries(before).filter(([id, a]) => id.startsWith(STAT_LETTERS[stat]) && !kit.get(id) && a.verdict !== 'na').map(([check, a]) => ({ check, from: a.verdict, to: 'na', cause: 'cut' }));
 }
 
 export interface Headline { /** Главная причина группы: по ней выбирается фраза. */ causes: Cause[]; /** Ждёт новой оценки. */ wait: boolean; /** Сколько сменившихся ответов относится к этим группам. */ count: number; total: number }

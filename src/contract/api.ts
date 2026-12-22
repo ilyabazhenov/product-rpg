@@ -1,4 +1,4 @@
-import type { ApiId, Stat, Verdict } from '../core/types.ts';
+import type { ApiId, HeroType, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
 import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView, WaitKind } from './state.ts';
 
@@ -34,7 +34,7 @@ export interface Api {
   inspectRepo(link: string, kind?: 'repo' | 'type'): Candidate;
 
   addHero(draft: Draft): string;
-  updateHero(id: string, patch: { name?: string; about?: string; mayTeach?: boolean; chats?: boolean; testCommand?: string }): void;
+  updateHero(id: string, patch: { name?: string; /** Только пока героя не изучали: ответы одного типа другому не подходят. */ type?: HeroType; about?: string; mayTeach?: boolean; chats?: boolean; testCommand?: string }): void;
   addSource(id: string, source: Source): void;
   removeSource(id: string, sourceId: string): void;
   moveFolder(id: string, sourceId: string, path: string): void;

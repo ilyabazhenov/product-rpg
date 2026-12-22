@@ -1,5 +1,6 @@
 import type { Hero } from '../contract/state.ts';
 import { OUTDATED, ofProgram } from '../core/change.ts';
+import { kitOf } from '../core/checks.ts';
 import type { Answer } from '../core/types.ts';
 import { OFFLINE, RECOUNTED, UNREAD } from '../facts/index.ts';
 import { apply } from './apply.ts';
@@ -35,14 +36,14 @@ export function createRefresher(c: Ctx): Refresher {
   async function one(h: Hero, signal: AbortSignal): Promise<void> {
     // Т1 меняется и без новых условий: сроки поддержки идут. Историю ради остальных лишний раз не читаем.
     const net = c.settings.net;
-    const ids = able().filter((id) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
+    const checks = able().flatMap((id) => kitOf(h.type).get(id) ?? []).filter(({ id }) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
     const m = await gather(c, h, { net, bare: true, signal });
     try {
-      const facts = await m.facts(ids);
+      const facts = await m.facts(checks);
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
       if (!allowed(signal) || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
-      for (const id of ids) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
-      const got = ids.flatMap((id) => { const f = facts.get(id); return f && !f.offline && (outdated(h.answers[id]) || id === 'Т1') ? [{ ...factAnswer(id, f), base: headsOf(m) }] : []; });
+      for (const { id } of checks) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
+      const got = checks.flatMap((k) => { const f = facts.get(k.id); return f && !f.offline && (outdated(h.answers[k.id]) || k.id === 'Т1') ? [{ ...factAnswer(k, f), base: headsOf(m) }] : []; });
       if (got.length === 0) return;
       apply(h, got, { scene: false, note: 'Пересчёт', title: '', rejoin: true });
       recount(h);

@@ -2,35 +2,36 @@ import { describe, expect, it } from 'vitest';
 import type { Hero } from '../src/contract/state.ts';
 import { apply, track, trackRules } from '../src/app/apply.ts';
 import { recount } from '../src/app/usage.ts';
-import { checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { heroLevel } from '../src/core/levels.ts';
 import { DAY, glue, growth, marked, recent, savedPath, type PathItem, type Step } from '../src/core/path.ts';
-import { ASSESSED_STATS } from '../src/core/checks.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
 import { savedChanges, type Compared } from '../src/core/cause.ts';
 import type { Answer, Verdict } from '../src/core/types.ts';
+
+const KIT = kitOf('app');
 
 const NOW = Date.now();
 const BY = { by: 'model', runner: 'claude', model: 'opus', effort: 'high' } as const;
 const reply = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id, verdict, why: '', evidence: [{ kind: 'quote', file: 'src/a.ts', line: 1, quote: 'x', status: 'verified' }], judge: BY, at: new Date().toISOString(), checkVersion: 1, ...more });
 const make = (more: Partial<Hero> = {}): Hero => ({ version: 1, id: 'hero-path', name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [], createdAt: new Date(NOW).toISOString(), answers: {}, summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more });
-const all = (stat: (typeof ASSESSED_STATS)[number], verdict: Verdict): Answer[] => checksOf(stat).filter((k) => k.by !== 'owner').map((k) => reply(k.id, verdict));
+const all = (stat: (typeof KIT.assessed)[number], verdict: Verdict): Answer[] => KIT.of(stat).filter((k) => k.by !== 'owner').map((k) => reply(k.id, verdict));
 const O = { scene: false, note: 'Оценка', title: '' };
 const seen = (ids: string[], changed: string[] | null): Map<string, Compared> => new Map(ids.map((id) => [id, { changed, old: true }]));
-const level = (h: Hero): number | null => heroLevel(h.answers).level;
+const level = (h: Hero): number | null => heroLevel(KIT, h.answers).level;
 const sum = (h: Hero): number => growth(h.path, Date.now()).sum;
 /** Герой, у которого всё уже оценено. */
-const studied = (verdict: Verdict = 'no'): Hero => { const h = make(); for (const s of ASSESSED_STATS) apply(h, all(s, verdict), { ...O, run: 'r0' }); return h; };
+const studied = (verdict: Verdict = 'no'): Hero => { const h = make(); for (const s of KIT.assessed) apply(h, all(s, verdict), { ...O, run: 'r0' }); return h; };
 
 describe('путь героя', () => {
   it('оценка по одной характеристике — один шаг от начала, форма посреди неё — свой', () => {
     const h = make();
-    for (const s of ASSESSED_STATS.slice(0, 5)) { apply(h, all(s, 'yes'), { ...O, run: 'r1' }); recount(h, Date.now(), true, 'r1'); }
+    for (const s of KIT.assessed.slice(0, 5)) { apply(h, all(s, 'yes'), { ...O, run: 'r1' }); recount(h, Date.now(), true, 'r1'); }
     expect(h.path).toHaveLength(1);
     expect(h.path[0]).toMatchObject({ from: null, to: level(h), note: 'Оценка', run: 'r1', items: [] });
     h.usage = { ...EMPTY_USAGE, own: true } as unknown as Hero['usage'];
     track(h, { note: 'С ваших слов', said: 'form' }, () => { h.answers['И1'] = reply('И1', 'no'); });
-    apply(h, all(ASSESSED_STATS[5]!, 'yes'), { ...O, run: 'r1' });
+    apply(h, all(KIT.assessed[5]!, 'yes'), { ...O, run: 'r1' });
     expect(h.path.map((s) => s.note)).toEqual(['Оценка', 'С ваших слов', 'Оценка']);
     h.path.slice(1).forEach((s, i) => expect(s.from).toBe(h.path[i]!.to));
     expect(h.path.at(-1)!.to).toBe(level(h));
@@ -76,11 +77,11 @@ describe('путь героя', () => {
 
   it('уровень характеристики не сдвинулся, а героя сдвинулся: шаг записан и при втором запуске не повторяется', () => {
     let found = 0;
-    for (const s of ASSESSED_STATS) for (const k of checksOf(s)) {
+    for (const s of KIT.assessed) for (const k of KIT.of(s)) {
       const h = studied('yes');
-      const was = [heroLevel(h.answers).stats[s].level, level(h)];
+      const was = [heroLevel(KIT, h.answers).stats[s].level, level(h)];
       const saved = trackRules(h, () => { h.answers[k.id] = reply(k.id, 'na'); h.answers['И1'] = reply('И1', 'almost'); });
-      const now = [heroLevel(h.answers).stats[s].level, level(h)];
+      const now = [heroLevel(KIT, h.answers).stats[s].level, level(h)];
       if (was[1] === now[1]) continue;
       found += 1;
       expect([saved, h.path.at(-1)!.to, h.path.at(-1)!.items.length > 0]).toEqual([true, now[1], true]);
@@ -129,7 +130,7 @@ describe('прогресс за месяц', () => {
   });
   it('первая оценка характеристики в одном запуске с работой не засчитана', () => {
     const h = make();
-    const [ui, ...rest] = ASSESSED_STATS;
+    const [ui, ...rest] = KIT.assessed;
     apply(h, all(ui!, 'no'), { ...O, run: 'r0' });
     const start = level(h)!;
     apply(h, [reply('И1', 'yes')], { ...O, run: 'r1', seen: seen(['И1'], ['src/a.ts']) });
@@ -191,7 +192,7 @@ describe('путь из файла', () => {
   it('сменился только вес: одна запись «новые условия», прогресса нет, второй запуск её не повторяет', () => {
     const h = studied('no');
     apply(h, [reply('К4', 'yes')], { ...O, run: 'r2' });
-    const real = heroLevel(h.answers).stats.tst.level!;
+    const real = heroLevel(KIT, h.answers).stats.tst.level!;
     // Уровень, который показывала прежняя версия с другими весами.
     h.changes.push({ at: new Date(NOW).toISOString(), stat: 'tst', from: 0, to: real - 1, note: 'Оценка' });
     h.path.push({ at: new Date(NOW).toISOString(), from: level(h), to: level(h)! - 1, note: 'Оценка', title: '', of: 1, items: [] });

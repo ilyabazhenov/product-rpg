@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { socketPath } from '../src/app/agents.ts';
 import { createEngine, type Engine } from '../src/app/engine.ts';
 import type { Attack, Hero, Quest, Trial } from '../src/contract/state.ts';
-import { checksFor } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import type { Answer, Verdict } from '../src/core/types.ts';
 import { TOOLS } from '../src/mcp/tools.ts';
 import { serveLines } from '../src/platform/socket.ts';
@@ -14,6 +14,8 @@ import { createPrograms } from '../src/platform/programs.ts';
 import type { Runner } from '../src/runners/types.ts';
 import { GithubError, type Github } from '../src/sources/github.ts';
 import { g, put, repo, tmp } from './helpers.ts';
+
+const KIT = kitOf('app');
 
 const programs = createPrograms();
 let asked = 0;
@@ -23,7 +25,7 @@ const github: Github = { status: async () => ({ state: 'missing', login: null })
 
 const AT = '2026-12-20T10:00:00.000Z';
 const ans = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Record<string, Answer> => ({
-  [id]: { id, verdict, why: `Причина ${id}`, evidence: [{ kind: 'quote', file: 'src/a.ts', line: 3, quote: `код ${id}`, status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: AT, checkVersion: checksFor('app').find((c) => c.id === id)!.version, ...more },
+  [id]: { id, verdict, why: `Причина ${id}`, evidence: [{ kind: 'quote', file: 'src/a.ts', line: 3, quote: `код ${id}`, status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: AT, checkVersion: (KIT.get(id) ?? kitOf('doc').get(id))!.version, ...more },
 });
 const idOf = (name: string): string => `hero-${Buffer.from(name).toString('hex').slice(0, 30)}`;
 const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
@@ -325,7 +327,7 @@ describe('что получает агент', () => {
   });
   it('всё засчитано, кроме формы владельца, — для агента это 100', async () => {
     const d = repo();
-    const e = await start([make('Раз', d, { answers: Object.assign({}, ...checksFor('app').filter((c) => c.by !== 'owner').map((c) => ans(c.id, 'yes'))) as Record<string, Answer> })]);
+    const e = await start([make('Раз', d, { answers: Object.assign({}, ...KIT.checks.filter((c) => c.by !== 'owner').map((c) => ans(c.id, 'yes'))) as Record<string, Answer> })]);
     expect((await (await user(e.sock, d)).tool('get_hero')).text).toContain('уровень 100 из 100, проверок без ответа: 0');
   });
   it('чужой герой не выдаёт себя путём: ни в словах агента, ни в тексте своего героя', async () => {
@@ -342,7 +344,7 @@ describe('что получает агент', () => {
   });
   it('большой ответ — страницами, вместе они дают всё', async () => {
     const d = repo();
-    const ids = checksFor('app').filter((c) => c.by !== 'owner').map((c) => c.id);
+    const ids = KIT.checks.filter((c) => c.by !== 'owner').map((c) => c.id);
     const e = await start([make('Раз', d, { answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: `Причина ${id} ${'длинно '.repeat(150)}` }))) as Record<string, Answer> })]);
     const u = await user(e.sock, d);
     const first = (await u.tool('get_hero')).text;
@@ -358,7 +360,18 @@ describe('что получает агент', () => {
     const e = await start([make('Новый', a, { assessedAt: null }), make('Книга', b, { type: 'doc', assessedAt: null })]);
     expect((await (await user(e.sock, a)).tool('get_hero')).text).toContain('ещё не изучен');
     expect((await (await user(e.sock, a)).tool('list_tasks')).text).toContain('оценку запускает человек');
-    expect((await (await user(e.sock, b)).tool('get_hero')).text).toContain('пока не оценивает');
+    expect((await (await user(e.sock, b)).tool('get_hero')).text).toContain('ещё не изучен');
+  });
+  it('у исследования свои имена характеристик, «Польза» видна: формы владельца у него нет', async () => {
+    const d = repo();
+    const ids = kitOf('doc').checks.map((c) => c.id);
+    const e = await start([make('Книга', d, { type: 'doc', answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: `Причина ${id}` }))) as Record<string, Answer> })]);
+    const u = await user(e.sock, d);
+    const all = (await u.tool('get_hero')).text;
+    for (const x of ['Изложение 0', 'Достоверность 0', 'Польза 0', 'Причина Ц70']) expect(all).toContain(x);
+    const one = (await u.tool('get_hero', { stat: 'Достоверность' })).text;
+    expect([one.includes('Причина Н70'), one.includes('Причина А70')]).toEqual([true, false]);
+    expect(await u.tool('get_hero', { stat: 'Тесты' })).toMatchObject({ bad: true, text: expect.stringContaining('нет характеристики «Тесты»') as string });
   });
 });
 

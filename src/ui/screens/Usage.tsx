@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HeroView } from '../../contract/state.ts';
+import { kitOf } from '../../core/checks.ts';
 import { EMPTY_USAGE, USAGE_TEXT, usageErrors, type Usage as Data } from '../../core/usage.ts';
 import { useApp } from '../app.ts';
 import { calendar, isoDay, plural } from '../format.ts';
@@ -47,7 +48,7 @@ export function Usage({ hero, open, onOpen }: { hero: HeroView; /** 0 — свё
   return (
     <section ref={box} className={`pr-known ${open ? '' : 'is-closed'}`} aria-label={U.title}>
       {open ? <Edit hero={hero} onDone={() => onOpen(false)} /> : (
-        <><div><h3>{U.title}</h3><p className="pr-muted">{hero.usage ? line(hero.usage) : U.invite}{hero.usage && fresh ? ` ${U.waits}` : ''}</p></div><Button size="sm" onClick={() => onOpen(true)}>{hero.usage ? U.edit : U.fill}</Button></>
+        <><div><h3>{U.title}</h3><p className="pr-muted">{hero.usage ? line(hero.usage) : U.invite(kitOf(hero.type).get('Ц9') !== undefined)}{hero.usage && fresh ? ` ${U.waits}` : ''}</p></div><Button size="sm" onClick={() => onOpen(true)}>{hero.usage ? U.edit : U.fill}</Button></>
       )}
     </section>
   );
@@ -59,6 +60,9 @@ function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const set = (p: Partial<Form>): void => setF((x) => ({ ...x, ...p }));
+  /** Спрашиваем только то, на что у продукта есть проверка: библиотекой не платят, а возвратов у неё не видно. */
+  const kit = kitOf(hero.type);
+  const [pays, back] = [kit.get('Ц9') !== undefined, kit.get('Ц5') !== undefined];
   const data = toData(f);
   const errors = usageErrors(data, Date.now());
   const input = (k: Num | 'at' | 'from', label: string, hint?: string) => (
@@ -76,14 +80,14 @@ function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
       <h3>{U.title}</h3>
       <p className="pr-muted">{U.about}</p>
       <Check checked={f.own} onChange={(own) => set({ own })} hint={U.ownHint}>{U.ownLabel}</Check>
-      {f.own ? input('weeks', U.weeks, U.weeksHint) : (
+      {f.own ? back && input('weeks', U.weeks, U.weeksHint) : (
         <>
-          <div className="pr-known-grid">{input('active', U.active, U.activeHint)}{!f.free && input('paid', U.paid, U.paidHint)}</div>
-          <div className="pr-known-grid">{input('started', U.started)}{input('returned', U.returned)}</div>
-          <Check checked={f.free} onChange={(free) => set({ free })}>{U.freeLabel}</Check>
+          <div className="pr-known-grid">{input('active', U.active, U.activeHint)}{pays && !f.free && input('paid', U.paid, U.paidHint)}</div>
+          {back && <div className="pr-known-grid">{input('started', U.started)}{input('returned', U.returned)}</div>}
+          {pays && <Check checked={f.free} onChange={(free) => set({ free })}>{U.freeLabel}</Check>}
         </>
       )}
-      <div className="pr-known-grid">{input('at', U.at)}{input('from', U.from, U.fromHint)}</div>
+      {(!f.own || back) && <div className="pr-known-grid">{input('at', U.at)}{input('from', U.from, U.fromHint)}</div>}
       <div className="pr-row"><Button size="sm" variant="primary" type="submit">{T.save}</Button><Button size="sm" variant="ghost" onClick={onDone}>{T.cancel}</Button></div>
     </form>
   );

@@ -20,7 +20,7 @@ ProductRPG is a Mac app that shows each of your products as a hero, measures it 
 
 **[Download for Mac](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg)** · Apple silicon, macOS 12 or later
 
-This is an early version: the interface is in Russian only, and the checks are ready for apps only.
+This is an early version: the interface is in Russian only.
 
 ## Twelve areas, twelve pieces of gear
 
@@ -76,7 +76,7 @@ An agent can also ask by itself. Turn on access in Settings → Агенты (Ag
 
 [Download ProductRPG.dmg](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg), open it and drag the app to Applications. It is signed and notarized by Apple, and it updates itself.
 
-The checks cover apps: you can add websites, extensions, bots and libraries, but there are no checks for them yet. An assessment takes about half an hour and uses the limits of your own subscription or API key.
+Apps, websites, extensions, bots, libraries, slide decks and research each have their own set of checks. For slides and documents the app reads `.pptx`, `.docx` and text, but not PDF, Keynote or pictures. An assessment takes about half an hour and uses the limits of your own subscription or API key.
 
 You need:
 

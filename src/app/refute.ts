@@ -1,14 +1,15 @@
-import { checkById } from '../core/checks.ts';
 import { FormError, readProbes, REFUTE_SCHEMA } from '../core/form.ts';
 import { combine, huntable, weigh, type Weighed } from '../core/refute.ts';
-import type { Answer, Flaw } from '../core/types.ts';
+import type { Answer, Check, Flaw } from '../core/types.ts';
 import { RunnerError } from '../runners/types.ts';
 import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
-import { REFUTE_SYSTEM, refutePrompt } from './prompts.ts';
+import { refutePrompt, refuteSystemOf } from './prompts.ts';
 
 export const HUNTING = 'ищет исключения';
 
 export interface RefuteOptions {
+  /** Проверки, на которые отвечали, с условиями этого типа продукта. */
+  checks: ReadonlyMap<string, Check>;
   /** Исключения, которые назвал первый ответ. */
   named: ReadonlyMap<string, readonly string[]>;
   /** Исключения, найденные в прошлый раз. */
@@ -21,16 +22,16 @@ export interface RefuteOptions {
 export async function refute(c: AskContext, answers: readonly Answer[], o: RefuteOptions): Promise<Answer[]> {
   const { runner, by, material, signal } = c;
   const done = new Map<string, Weighed>();
-  let left = answers.filter((a) => huntable(a, checkById(a.id)!));
-  const weighOne = (a: Answer, raw: Parameters<typeof weigh>[3], failure = ''): Promise<Weighed> => weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, checkById(a.id)!, material.reader, failure);
+  let left = answers.filter((a) => huntable(a, o.checks.get(a.id)!));
+  const weighOne = (a: Answer, raw: Parameters<typeof weigh>[3], failure = ''): Promise<Weighed> => weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, o.checks.get(a.id)!, material.reader, failure);
   for (let attempt = 0; attempt < 2 && left.length > 0; attempt += 1) {
     const run = runId();
     c.onNote?.(HUNTING);
     let failure = 'ответ был не по форме';
     try {
       const reply = await runner.ask({
-        dir: material.dir, system: REFUTE_SYSTEM, schema: REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
-        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: checkById(a.id)!, answer: a, named: [...(o.named.get(a.id) ?? []), ...(done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`)], prior: o.prior(a.id), problem: done.get(a.id)?.problem ?? null }))),
+        dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
+        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: [...(o.named.get(a.id) ?? []), ...(done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`)], prior: o.prior(a.id), problem: done.get(a.id)?.problem ?? null }))),
         // Путь файла стёр бы слова о том, что идёт поиск.
         ...(c.onStep ? { onStep: () => c.onStep!(HUNTING) } : {}),
       });

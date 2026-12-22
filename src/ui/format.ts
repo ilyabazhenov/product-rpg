@@ -1,15 +1,15 @@
 import type { AppState, Effort, HeroView, Job, RunnerView, UpdateView } from '../contract/state.ts';
-import { checksOf } from '../core/checks.ts';
+import { kitOf } from '../core/checks.ts';
 import { POINTS, type StatLevel } from '../core/levels.ts';
-import type { Answer, Answers, Judge, Stat } from '../core/types.ts';
+import type { Answer, Judge, Stat } from '../core/types.ts';
 import { T } from './texts.ts';
 
 const DAY = 86_400_000;
 
 /** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Каждая проверка занимает долю по своему весу. */
-export function barEnds(stat: Stat, l: StatLevel, answers: Answers): [number, number, number] {
+export function barEnds(h: Pick<HeroView, 'type' | 'answers'>, stat: Stat, l: StatLevel): [number, number, number] {
   if (l.level === null) return [0, 0, l.na ? 0 : 10];
-  const votes = checksOf(stat).map((c) => ({ id: c.id, w: c.weight, v: answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
+  const votes = kitOf(h.type).of(stat).map((c) => ({ id: c.id, w: c.weight, v: h.answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
   const weigh = (f: (x: (typeof votes)[number]) => number): number => votes.reduce((a, x) => a + f(x), 0);
   const all = weigh((x) => x.w);
   const end = (n: number): number => Math.round((n * 10) / all);

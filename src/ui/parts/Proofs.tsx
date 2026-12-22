@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FilePreview, HeroView } from '../../contract/state.ts';
+import { placeName } from '../../core/files.ts';
 import type { Evidence } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import { Button } from '../kit/Button.tsx';
@@ -24,7 +25,7 @@ export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: Evide
       {list.map((e, i) => (
         <li key={i}>
           {flaws && <p>{e.note}</p>}
-          {e.file && <p className="pr-proof-at"><code>{e.file}{e.line ? `:${e.line}` : ''}</code>{!e.file.includes('productrpg-facts') && <Button variant="ghost" size="sm" onClick={() => void show(e, i)} aria-expanded={file?.at === i}>{file?.at === i ? S.hide : S.showFile}</Button>}</p>}
+          {e.file && <p className="pr-proof-at"><code>{placeName({ ...e, file: e.file })}</code>{!e.file.includes('productrpg-facts') && <Button variant="ghost" size="sm" onClick={() => void show(e, i)} aria-expanded={file?.at === i}>{file?.at === i ? S.hide : S.showFile}</Button>}</p>}
           {e.commit && <p><Icon name="branch" size={14} /> <code>{e.commit.slice(0, 10)}</code></p>}
           {e.url && <p className="pr-proof-at"><code>{e.url}</code>{e.url.startsWith('https://') && <Button variant="ghost" size="sm" icon="external" onClick={() => void window.prpg.openWeb(e.url!)}>{S.site}</Button>}</p>}
           {e.quote && file?.at !== i && <pre>{aligned(e.quote)}</pre>}

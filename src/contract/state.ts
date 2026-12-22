@@ -1,7 +1,7 @@
 import type { Gain, QuestPlan } from '../core/quest.ts';
 import type { Change } from '../core/cause.ts';
 import type { Growth, Step } from '../core/path.ts';
-import type { HeroLevel } from '../core/levels.ts';
+import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
 import type { Answers, ApiId, Beast, HeroType, Hue, RunnerId, Stat, Verdict } from '../core/types.ts';
@@ -146,13 +146,16 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   tasks: TaskView[];
   growth: Growth;
   level: HeroLevel;
+  /** Готовность для себя, для своих и для всех; у неизученного пусто. */
+  ready: Readiness[];
   stale: boolean;
   sourceViews: SourceView[];
   quests: QuestPlan[];
   lessons: LessonView[];
   /** Почему нет уроков. */
   noLessons: string | null;
-  canAssess: boolean;
+  /** Ответов ещё нет: тип можно сменить. */
+  canRetype: boolean;
 }
 
 export type JobKind = 'assess' | 'recheck' | 'trial' | 'download';

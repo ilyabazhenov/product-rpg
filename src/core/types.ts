@@ -4,10 +4,16 @@ export type Stat = (typeof STATS)[number];
 export type Verdict = 'yes' | 'almost' | 'no' | 'unknown' | 'na';
 export type EvidenceKind = 'quote' | 'commit' | 'measure' | 'record' | 'url' | 'searched';
 
+/** Для кого продукт: пользуюсь сам, знаю каждого, возьмёт любой. Каждая ступень включает предыдущую. */
+export const STAGES = ['me', 'circle', 'all'] as const;
+export type Stage = (typeof STAGES)[number];
+
 /** Проверка в данных (`checks/`). `by` — кто отвечает: расчёт программы, модель, испытание или форма владельца. */
 export interface Check {
   id: string;
   stat: Stat;
+  /** С какой ступени она нужна. */
+  from: Stage;
   version: number;
   /** Сколько проверка весит в уровне и в порядке заданий: 3 — вред людям, данным или деньгам, 2 — заметно пользователю, 1 — удобство разработки. */
   weight: 1 | 2 | 3;
@@ -40,6 +46,8 @@ export interface Evidence {
   file?: string;
   line?: number;
   quote?: string;
+  /** Слайд или раздел, если строка из текста, который программа достала из файла. */
+  place?: string;
   commit?: string;
   command?: string;
   output?: string;
@@ -52,7 +60,7 @@ export interface Evidence {
 }
 
 /** Место, где условие проверки нарушено. Цитату сверила программа. */
-export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string }
+export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string; place?: string }
 
 /** Поиск исключений после «да» и «почти». */
 export interface Probe {

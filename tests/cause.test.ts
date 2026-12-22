@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { causeOf, explain, headline, join, savedChanges, SHOWN, trim, type Change, type ChangeItem, type Compared } from '../src/core/cause.ts';
 import { OUTDATED, SPLIT } from '../src/core/change.ts';
-import { checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { Answer, Answers, Judge, Probe, Verdict } from '../src/core/types.ts';
+
+const KIT = kitOf('app');
 
 const model: Judge = { by: 'model', runner: 'claude', model: 'm1', effort: 'high' };
 const program: Judge = { by: 'program' };
@@ -54,7 +56,7 @@ describe('причина нового ответа', () => {
   });
 });
 
-const ids = checksOf('sec').map((c) => c.id);
+const ids = KIT.of('sec').map((c) => c.id);
 const sec = (list: Verdict[], more: Record<string, Partial<Answer>> = {}): Answers => Object.fromEntries(ids.map((id, i) => [id, a(list[i]!, { id, ...more[id] })]));
 const seen = (one: Compared): Map<string, Compared> => new Map(ids.map((id) => [id, one]));
 const WAS: Verdict[] = ['yes', 'yes', 'yes', 'yes', 'almost', 'no', 'almost', 'almost'];
@@ -63,8 +65,8 @@ const NOW: Verdict[] = ['yes', 'yes', 'no', 'no', 'almost', 'no', 'unknown', 'no
 describe('изменение характеристики', () => {
   it('код не менялся, а уровень упал с 6 до 3: проверка стала строже', () => {
     const [was, now] = [sec(WAS), sec(NOW, { Б3: probe('found', 'yes', ['q']), Б4: probe('found', 'yes', ['w']), Б8: { second: SPLIT } })];
-    expect([statLevel('sec', was).level, statLevel('sec', now).level]).toEqual([6, 3]);
-    const x = explain('sec', was, now, seen(same));
+    expect([statLevel(KIT, 'sec', was).level, statLevel(KIT, 'sec', now).level]).toEqual([6, 3]);
+    const x = explain(KIT, 'sec', was, now, seen(same));
     expect(x.code).toBe('same');
     expect(x.items!.map((i) => [i.check, i.cause])).toEqual([['Б3', 'search'], ['Б4', 'search'], ['Б8', 'split'], ['Б9', 'strict']]);
     expect(headline({ from: 6, to: 3, ...x })).toEqual({ causes: ['search'], wait: false, count: 3, total: 4 });
@@ -72,25 +74,25 @@ describe('изменение характеристики', () => {
 
   it('о коде говорим, только когда сравнили все сменившиеся ответы', () => {
     const [was, now] = [sec(WAS), sec(NOW)];
-    expect(explain('sec', was, now, seen({ changed: ['z.ts'], old: true })).code).toBe('apart');
-    expect(explain('sec', was, now, seen(near)).code).toBe('touched');
-    expect(explain('sec', was, now, new Map([...seen(same), ['Б8', { changed: null, old: true }]])).code).toBeUndefined();
-    expect(explain('sec', was, now, seen(same), 'said')).toEqual({ items: expect.arrayContaining([{ check: 'Б3', from: 'yes', to: 'no', cause: 'said' }]) as ChangeItem[] });
+    expect(explain(KIT, 'sec', was, now, seen({ changed: ['z.ts'], old: true })).code).toBe('apart');
+    expect(explain(KIT, 'sec', was, now, seen(near)).code).toBe('touched');
+    expect(explain(KIT, 'sec', was, now, new Map([...seen(same), ['Б8', { changed: null, old: true }]])).code).toBeUndefined();
+    expect(explain(KIT, 'sec', was, now, seen(same), 'said')).toEqual({ items: expect.arrayContaining([{ check: 'Б3', from: 'yes', to: 'no', cause: 'said' }]) as ChangeItem[] });
   });
 
   it('на каких файлах держится расчёт, неизвестно — «не в этих местах» не говорим', () => {
     const [was, now] = [{ ...sec(WAS), Б2: { ...sized('yes', 'x 1'), id: 'Б2' } }, { ...sec(WAS), Б2: { ...sized('no', 'x 1'), id: 'Б2' } }];
-    const by = (one: Compared): unknown => explain('sec', was, now, new Map([['Б2', one]])).code;
+    const by = (one: Compared): unknown => explain(KIT, 'sec', was, now, new Map([['Б2', one]])).code;
     expect([by({ changed: ['z.ts'], old: true }), by({ changed: ['z.ts'], old: true, near: false }), by({ changed: ['go.sum'], old: true, near: true }), by(same)]).toEqual([undefined, 'apart', 'touched', 'same']);
   });
 
   it('первая оценка причины не требует, «не подходит» — требует', () => {
-    expect(explain('sec', {}, sec(NOW))).toEqual({});
+    expect(explain(KIT, 'sec', {}, sec(NOW))).toEqual({});
     const none = sec(ids.map(() => 'na' as const));
-    const gone = explain('sec', sec(NOW), none, seen(same));
+    const gone = explain(KIT, 'sec', sec(NOW), none, seen(same));
     expect(gone.items).toHaveLength(ids.length);
     expect(headline({ from: 3, to: null, ...gone }).count).toBeGreaterThan(0);
-    expect(explain('sec', none, sec(NOW), seen(same)).items).toHaveLength(ids.length);
+    expect(explain(KIT, 'sec', none, sec(NOW), seen(same)).items).toHaveLength(ids.length);
   });
 
   const item = (cause: ChangeItem['cause'], from: Verdict, to: Verdict): ChangeItem => ({ check: 'Б1', from, to, cause });

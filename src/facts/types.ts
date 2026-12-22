@@ -16,6 +16,8 @@ export interface Net {
   json(url: string, body?: unknown): Promise<unknown>;
   /** Чтение GitHub; null — доступа нет. */
   github(path: string): Promise<unknown>;
+  /** Открывается ли адрес из документа. Нет — программа ссылок не открывает. */
+  link?(url: string): Promise<'ok' | 'gone' | 'nohost' | 'unsure'>;
 }
 
 export interface FactInput {

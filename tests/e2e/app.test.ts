@@ -3,10 +3,12 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, wri
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { asar, commit, g, put } from '../helpers.ts';
-import { checkById, checksOf } from '../../src/core/checks.ts';
+import { kitOf } from '../../src/core/checks.ts';
 import { heroLevel } from '../../src/core/levels.ts';
 import type { Answers } from '../../src/core/types.ts';
 import { failed, hero, launch, plan, project, sample, seed, world, type Running, type World } from './world.ts';
+
+const KIT = kitOf('app');
 
 const APP = {
   'package.json': '{"type":"module","name":"demo","productName":"Демо","main":"main.js","devDependencies":{"electron":"^43.0.0"},"scripts":{"test":"vitest run"}}',
@@ -20,7 +22,7 @@ const start = async (w: World, o: Parameters<typeof launch>[1] = {}): Promise<Ru
 const button = (r: Running, name: string | RegExp, exact = true) => r.page.getByRole('button', { name, ...(typeof name === 'string' ? { exact } : {}) }).first();
 const text = (r: Running, t: string | RegExp) => r.page.getByText(t).first();
 const folder = (id: string, path: string) => [{ id: `src-${id}`, kind: 'folder' as const, path, remote: null }];
-const levelOf = (a: Answers): number => heroLevel(a).level!;
+const levelOf = (a: Answers): number => heroLevel(KIT, a).level!;
 const state = (r: Running) => r.page.evaluate(() => window.prpg.call('state'));
 
 describe('весь круг', () => {
@@ -95,7 +97,7 @@ describe('весь круг', () => {
   it('готовая сборка с app.asar читается и внутри Electron: ключ в ней найден, чистая — «да»; недочитанную пробуем снова', async () => {
     const w = world('asar');
     const old = (why: string, checkVersion: number): Answers => ({ Б1: { id: 'Б1', verdict: 'unknown', why, evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion } });
-    const now = checksOf('sec').find((c) => c.id === 'Б1')!.version;
+    const now = KIT.of('sec').find((c) => c.id === 'Б1')!.version;
     const key = ['sk', 'ant', 'q7Rk2vLp9TzXw4Nc8BmHs3JdFg6YuEaV1oPi5C'].join('-');
     const build = (name: string, code: string): string => {
       const dir = project(w, name, APP);
@@ -118,7 +120,7 @@ describe('весь круг', () => {
     const dir = project(w, 'why', APP);
     const heads = { 'src-why': g(dir, 'rev-parse', 'HEAD') };
     const at = new Date(Date.now() - 86_400_000).toISOString();
-    const answers = Object.fromEntries(checksOf('sec').map((c) => [c.id, { id: c.id, verdict: 'yes' as const, why: 'Найдено в коде', evidence: [{ kind: 'quote' as const, file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' as const }], judge: { by: 'model' as const, runner: 'claude' as const, model: 'claude-opus-5-5', effort: 'medium' }, at, checkVersion: c.version, base: heads }]));
+    const answers = Object.fromEntries(KIT.of('sec').map((c) => [c.id, { id: c.id, verdict: 'yes' as const, why: 'Найдено в коде', evidence: [{ kind: 'quote' as const, file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' as const }], judge: { by: 'model' as const, runner: 'claude' as const, model: 'claude-opus-5-5', effort: 'medium' }, at, checkVersion: c.version, base: heads }]));
     seed(w, [hero('why', { name: 'Причина', answers, assessedAt: at, assessedHeads: { sec: heads }, readers: ['claude'], sources: folder('why', dir) }), hero('other', { name: 'Второй' })]);
     plan(w, { answers: { '*': { verdict: 'да', why: 'Найдено в коде' } }, hunt: { Б3: { outcome: 'нашёл', flaws: [{ what: 'Ключ лежит открыто', harm: 'опасно', file: 'src/sum.ts', line: 2, quote: 'export const quiet' }] } } });
     const r = await start(w);
@@ -134,7 +136,7 @@ describe('весь круг', () => {
     expect(row).toMatchObject({ stat: 'sec', from: 10, code: 'same' });
     expect(row.items).toContainEqual({ check: 'Б3', from: 'yes', to: 'no', cause: 'search' });
     expect(await why.locator('summary').innerText()).toContain(`Было 10, стало ${row.to}: `);
-    expect(await why.locator('summary').innerText()).toContain('Код с прошлой проверки не менялся');
+    expect(await why.locator('summary').innerText()).toContain('Файлы с прошлой проверки не менялись');
     const line = why.getByText('Впервые искали исключения и нашли');
     expect(await line.isVisible()).toBe(false);
     await why.locator('summary').focus();
@@ -143,7 +145,7 @@ describe('весь круг', () => {
     await r.page.keyboard.press('Escape');
     await r.page.locator('.pr-history summary').click();
     // Список раскрывается плавно: текст появляется не в тот же кадр.
-    await expect.poll(() => r.page.locator('.pr-history li').first().innerText()).toContain('Код с прошлой проверки не менялся');
+    await expect.poll(() => r.page.locator('.pr-history li').first().innerText()).toContain('Файлы с прошлой проверки не менялись');
   });
 
   it('испытание: ставка, бой, пробитая атака становится заданием', async () => {
@@ -240,7 +242,7 @@ describe('ничего не теряется', () => {
     const w = world('typing');
     const dir = project(w, 'demo', APP);
     const answers = sample('c');
-    const lesson = { id: 'q-lesson', plan: { key: 'И8', checks: ['И8'], title: checkById('И8')!.todo, why: 'Нет', wound: false, gains: [] }, text: 'Урок', state: 'sent' as const, openedAt: new Date().toISOString(), base: {}, lesson: { teacher: 'hero-x', check: 'И8' } };
+    const lesson = { id: 'q-lesson', plan: { key: 'И8', checks: ['И8'], title: KIT.get('И8')!.todo, why: 'Нет', wound: false, gains: [] }, text: 'Урок', state: 'sent' as const, openedAt: new Date().toISOString(), base: {}, lesson: { teacher: 'hero-x', check: 'И8' } };
     const { lesson: _, ...plain } = lesson;
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers, assessedAt: new Date().toISOString(), readers: ['claude'], tasks: [lesson, { ...plain, id: 'q-plain' }] })]);
     const r = await start(w);
@@ -409,7 +411,7 @@ describe('окно', () => {
   it('«Польза»: форма с клавиатуры, ошибка у поля, новый уровень, числа переживают перезапуск', async () => {
     const w = world('usage');
     const like = sample('c')['И8']!;
-    const answers = { ...sample('c'), ...Object.fromEntries(checksOf('use').filter((c) => c.by === 'model').map((c) => [c.id, { ...like, id: c.id, verdict: 'yes' as const, checkVersion: c.version }])) };
+    const answers = { ...sample('c'), ...Object.fromEntries(KIT.of('use').filter((c) => c.by === 'model').map((c) => [c.id, { ...like, id: c.id, verdict: 'yes' as const, checkVersion: c.version }])) };
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers, assessedAt: new Date().toISOString() })]);
     let r = await start(w, { width: 900, height: 600 });
     const keys = r.page.keyboard;
@@ -469,7 +471,7 @@ describe('окно', () => {
     await r.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(900, 600));
     await expect.poll(() => gear.count()).toBe(0);
     await button(r, 'Характеристики').click();
-    const stats = r.page.locator('.pr-stats button');
+    const stats = r.page.locator('.pr-stats:not(.pr-ready) button');
     expect(await stats.count()).toBe(12);
     await stats.last().focus();
     await r.page.keyboard.press('Enter');
@@ -480,6 +482,29 @@ describe('окно', () => {
     expect(await r.page.evaluate(() => window.prpg.openChat('https://example.com').catch(() => false))).toBe(false);
     expect(await r.page.evaluate(() => typeof (globalThis as { require?: unknown }).require)).toBe('undefined');
     expect(await r.opened()).toEqual([]);
+  });
+
+  it('готовность: строка открывает задания своей ступени, «назад» из задания возвращает к ней', async () => {
+    const w = world('ready');
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString() })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    const rows = r.page.locator('.pr-ready button');
+    expect(await rows.count()).toBe(3);
+    expect(await rows.nth(2).locator('strong').innerText()).toBe(await r.page.locator('.pr-rail-item[aria-current] .tnum').innerText());
+    await rows.first().click();
+    const chip = (n: string) => r.page.locator('.pr-whom').getByRole('button', { name: n });
+    expect(await chip('Для себя').getAttribute('aria-pressed')).toBe('true');
+    const tasks = r.page.locator('.pr-quests button');
+    const mine = await tasks.count();
+    await tasks.first().click();
+    await r.page.locator('.pr-back').click();
+    expect(await chip('Для себя').getAttribute('aria-pressed')).toBe('true');
+    await chip('Для всех').click();
+    expect(mine).toBeGreaterThan(0);
+    expect(await tasks.count()).toBeGreaterThan(mine);
+    await r.page.locator('.pr-notice').filter({ hasText: 'Ещё не проверено' }).getByRole('button').click();
+    await button(r, 'Начать оценку').waitFor();
   });
 
   it('линии подписей: начинаются у слова и приходят на свою вещь в любом окне', async () => {
@@ -622,7 +647,7 @@ describe('окно', () => {
     await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Уроки' }).waitFor();
     // Повторное нажатие на открытого — к характеристикам.
     await item.nth(2).click();
-    await r.page.locator('.pr-stats').waitFor();
+    await r.page.locator('.pr-stats:not(.pr-ready)').waitFor();
     // Для Tab полоса — одна остановка, внутри ходят стрелки; подсказка есть только пока нужна.
     expect(await r.page.locator('.pr-rail [tabindex="0"]').count()).toBe(1);
     await item.nth(2).focus();
@@ -636,7 +661,7 @@ describe('окно', () => {
     await expect.poll(async () => (await state(r)).jobs.length, { timeout: 60_000 }).toBe(0);
     // Оценка кончилась без нас: хода уже нет, открываются характеристики.
     await item.nth(1).click();
-    await r.page.locator('.pr-stats').waitFor();
+    await r.page.locator('.pr-stats:not(.pr-ready)').waitFor();
     expect(await item.nth(1).locator('.pr-rail-arc').count()).toBe(0);
   });
 

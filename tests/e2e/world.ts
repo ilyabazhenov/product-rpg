@@ -2,11 +2,13 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
-import { checksFor } from '../../src/core/checks.ts';
+import { kitOf } from '../../src/core/checks.ts';
 import { heroLevel } from '../../src/core/levels.ts';
 import type { Hero } from '../../src/contract/state.ts';
 import type { Answer, Stat, Verdict } from '../../src/core/types.ts';
 import { commit, g, program, put } from '../helpers.ts';
+
+const KIT = kitOf('app');
 
 export interface World { root: string; data: string; bin: string; config: string; projects: string }
 
@@ -37,7 +39,7 @@ export function world(name: string): World {
 
 export const plan = (w: World, p: object): void => writeFileSync(join(w.bin, 'plan.json'), JSON.stringify({ model: 'claude-opus-5-5', summary: 'Главное держится, но есть слабое место', file: 'src/sum.ts', line: 1, quote: 'export const sum', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } }, attacks: [], ...p }));
 
-export function project(w: World, name: string, files: Record<string, string>, opened = true): string {
+export function project(w: World, name: string, files: Record<string, string | Buffer>, opened = true): string {
   const dir = join(w.projects, name);
   mkdirSync(dir, { recursive: true });
   g(dir, 'init', '-q', '-b', 'main');
@@ -61,7 +63,7 @@ export function sample(key: 'c' | 'a' | 'd' | 'b'): Record<string, Answer> {
   const all = JSON.parse(readFileSync('tests/fixtures/answers.json', 'utf8')) as Record<string, Record<string, string>>;
   const at = new Date(Date.now() - 3_600_000).toISOString();
   return Object.fromEntries(Object.entries(all[key]!).map(([id, v]): [string, Answer] => {
-    const c = checksFor('app').find((x) => x.id === id)!;
+    const c = KIT.checks.find((x) => x.id === id)!;
     const verdict = RU[v]!;
     return [id, {
       id, verdict, why: verdict === 'yes' ? 'Выполнено: нашли в коде и в истории.' : verdict === 'unknown' ? 'Записи о живой проверке не нашлось.' : `${c.todo}: сейчас этого нет.`, at, checkVersion: c.version, judge: { by: 'model', runner: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
@@ -69,7 +71,7 @@ export function sample(key: 'c' | 'a' | 'd' | 'b'): Record<string, Answer> {
     }];
   }));
 }
-export const levelOf = (h: Hero, stat: Stat): number | null => heroLevel(h.answers).stats[stat].level;
+export const levelOf = (h: Hero, stat: Stat): number | null => heroLevel(KIT, h.answers).stats[stat].level;
 
 export interface Running { app: ElectronApplication; page: Page; opened: () => Promise<string[]>; close: () => Promise<void> }
 export async function launch(w: World, o: { width?: number; height?: number; scheme?: 'light' | 'dark'; pick?: string; env?: Record<string, string> } = {}): Promise<Running> {

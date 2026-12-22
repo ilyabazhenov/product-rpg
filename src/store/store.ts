@@ -5,10 +5,12 @@ import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/sta
 import { savedChanges } from '../core/cause.ts';
 import { savedPath } from '../core/path.ts';
 import { about } from '../core/quest.ts';
-import { BEASTS, HUES } from '../core/types.ts';
+import { BEASTS, HERO_TYPES, HUES, type HeroType } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 
-export const FORMAT = 1;
+/** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
+export const FORMAT = 2;
+const formatOf = (h: Hero): number => (h.type !== 'app' && Object.keys(h.answers).length > 0 ? 2 : 1);
 const ID = /^[a-z0-9-]{8,40}$/;
 
 const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'path' | 'scenes' | 'tasks' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
@@ -49,10 +51,10 @@ export class NewerFormat extends Error {}
 function readHero(v: unknown, id: string): Hero | null {
   if (!isObj(v) || v.id !== id || !Array.isArray(v.sources) || !isObj(v.answers)) return null;
   if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${String(v.name)} сохранён более новой версией ProductRPG`);
-  if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string') return null;
+  if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
-  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
   // Облик, которого мы не знаем, уронил бы рисунок.
   return { ...h, beast: BEASTS.includes(h.beast) ? h.beast : BEASTS[0], hue: HUES.includes(h.hue) ? h.hue : HUES[0] };
 }
@@ -94,7 +96,7 @@ export class Store {
   }
 
   saveHero(hero: Hero): Promise<void> {
-    const text = JSON.stringify(hero, null, 1);
+    const text = JSON.stringify({ ...hero, version: formatOf(hero) }, null, 1);
     return this.inLine(() => writeSafely(this.file(hero.id), text));
   }
 

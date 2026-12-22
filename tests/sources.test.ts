@@ -176,6 +176,8 @@ describe('тип продукта', () => {
     ['app', { 'package.json': '{"devDependencies":{"electron":"1"}}' }],
     ['app', { 'App.xcodeproj/project.pbxproj': '' }],
     ['ext', { 'manifest.json': '{"manifest_version":3}', 'package.json': '{"dependencies":{"react-dom":"1"}}' }],
+    ['ext', { 'package.json': '{"engines":{"vscode":"^1.90.0"},"devDependencies":{"react-dom":"1"}}' }],
+    ['app', { 'package.json': '{"devDependencies":{"electron":"1"}}', 'packages/vscode/package.json': '{"engines":{"vscode":"^1.90.0"}}' }],
     ['bot', { 'requirements.txt': 'aiogram==3' }],
     ['web', { 'package.json': '{"dependencies":{"next":"1"}}' }],
     ['lib', { 'package.json': '{"main":"a.js"}', 'a.js': '', 'b.js': '', 'c.js': '' }],

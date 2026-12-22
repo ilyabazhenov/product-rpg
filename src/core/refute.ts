@@ -98,7 +98,7 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
   for (const f of raw && raw.outcome !== 'clean' ? raw.flaws : []) {
     const e = await proven(f, check, reader);
     if (typeof e === 'string') refused ??= e;
-    else put(flaws, { ...f, line: e.line! });
+    else put(flaws, { ...f, line: e.line!, ...(e.place ? { place: e.place } : {}) });
   }
   const fresh = [...flaws];
   // Прежнее исключение само не проходит: его снимает исчезнувшая строка или названное исправление.
@@ -130,7 +130,7 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
     const verdict: Verdict = check.strict || flaws.some((f) => f.harm) || total > FEW ? 'no' : 'almost';
     const list = flaws.slice(0, 5).map((f) => bare(f.what)).join('; ');
     const why = verdict === was && flaws.length < named ? first.why : `${flaws.length === 1 ? 'Нашлось исключение' : 'Нашлись исключения'}: ${list}${flaws.length > 5 ? ` и ещё ${flaws.length - 5}` : ''}.`;
-    const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what })), ...first.evidence.filter((e) => e.status !== 'failed')];
+    const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what, ...(f.place ? { place: f.place } : {}) })), ...first.evidence.filter((e) => e.status !== 'failed')];
     return {
       ...rest,
       answer: { ...first, verdict, why, evidence: evidence.slice(0, EVIDENCE), probe: { outcome: 'found', was, places, flaws: flaws.slice(0, FLAWS), ...(searched ? {} : { note: raw ? 'модель не закончила просмотр' : failure || 'поиск не удался' }) } },

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HeroView, Source } from '../../contract/state.ts';
+import { TYPE_NAMES } from '../../core/names.ts';
+import { hasTests } from '../../core/checks.ts';
+import { HERO_TYPES } from '../../core/types.ts';
 import { useApp, useAutosave, useHero } from '../app.ts';
 import { day, jobOf, shortPath, size } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Check, Head, JobNote, problemText } from '../parts/common.tsx';
+import { Check, Chips, Head, JobNote, problemText } from '../parts/common.tsx';
 import { tilde } from '../format.ts';
 import { Back } from '../parts/HeroFrame.tsx';
 import { vendorOf } from '../parts/RunnerPicker.tsx';
@@ -85,20 +88,19 @@ export function Tune({ id }: { id: string }) {
       {job && <JobNote job={job} />}
       <Field label={U.name}>{({ id: f }) => <TextInput id={f} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) saveName(); else setName(hero.name); }} />}</Field>
       <Field label={U.about}>{({ id: f }) => <TextInput id={f} maxLength={120} value={about} onChange={(e) => setAbout(e.target.value)} onBlur={saveAbout} />}</Field>
+      {hero.canRetype && <section><Head level={3} title={U.type} hint={U.typeHint} /><Chips label={U.type} value={hero.type} onPick={(type) => { if (!job) patch({ type }); }} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} /></section>}
       <section><Head level={3} title={U.sources} /><div className="pr-box">
         {hero.sources.map((s) => <SourceRow key={s.id} hero={hero} source={s} busy={job !== undefined || look !== null} />)}
         {link === null ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined || look !== null} onClick={() => void addFolder()}>{U.addFolder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined || look !== null} onClick={() => setLink('')}>{U.addRepo}</Button></div>
           : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); if (!look) void addRepo(); }}><TextInput autoFocus aria-label={T.add.linkLabel} placeholder="github.com/owner/name" value={link} onChange={(e) => setLink(e.target.value)} /><Button type="submit" disabled={!link.trim() || look !== null || job !== undefined}>{T.add.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => { cancelWait('repo'); setLink(null); }} /></form>}
         {look && <div className="pr-box-row"><WaitLine kind={look} /></div>}
       </div></section>
-      {hero.canAssess && (
-        <section className="pr-stack">
+      <section className="pr-stack">
           <Check checked={hero.mayTeach} onChange={(mayTeach) => patch({ mayTeach })} hint={U.teachHint}>{U.teach}</Check>
           {hero.sources.some((s) => s.kind === 'folder') && <Check checked={hero.chats ?? false} onChange={(chats) => patch({ chats })} hint={U.chatsHint}>{U.chats}</Check>}
           <p className="pr-muted">{U.readers}: {hero.readers.map((r) => vendorOf(state, r)).join(', ') || U.nobody}</p>
-          <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>
-        </section>
-      )}
+          {hasTests(hero.type) && <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>}
+      </section>
       <div className="pr-danger"><Button variant="danger" icon="trash" onClick={() => void drop()}>{U.drop}</Button><small>{U.dropText}</small></div>
     </main>
   );
