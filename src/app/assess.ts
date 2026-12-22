@@ -40,9 +40,11 @@ export function meter(): Meter {
         try {
           const reply = await r.ask(a);
           add(a.kind ?? 'answer', reply.usage, reply.ms, reply.opening);
+          if (reply.fix) add('fix', reply.fix.usage, reply.fix.ms, undefined);
           return reply;
         } catch (e) {
-          if (e instanceof RunnerError && e.usage) add(a.kind ?? 'answer', e.usage, Date.now() - started, e.opening);
+          if (e instanceof RunnerError && e.usage) add(a.kind ?? 'answer', e.usage, Date.now() - started - (e.fix?.ms ?? 0), e.opening);
+          if (e instanceof RunnerError && e.fix) add('fix', e.fix.usage, e.fix.ms, undefined);
           throw e;
         }
       },

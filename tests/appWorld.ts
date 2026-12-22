@@ -28,7 +28,7 @@ export const no = (id: string): Record<string, unknown> => ({ id, verdict: 'не
 export const clean = (id: string): Record<string, unknown> => ({ id, outcome: 'не нашёл', places: [{ file: 'src/sum.ts', what: 'сложение' }], flaws: [], fixed: [], why: 'Просмотрел' });
 export const flaw = (id: string, harm = 'опасно', quote = 'export const quiet'): Record<string, unknown> => ({ ...clean(id), outcome: 'нашёл', flaws: [{ what: `Не защищено ${id}`, harm, file: 'src/sum.ts', line: 2, quote }] });
 /** Подставной исполнитель: отвечает по списку проверок из вопроса. */
-export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void } = {}): Fake {
+export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void; /** Продолжает разговор, как исполнитель по API: что ответит на замечание к поиску. */ fix?: (note: string, run: string) => unknown } = {}): Fake {
   const seen = new Map<string, number>();
   const asks: Asked = [];
   const hunts: Asked = [];
@@ -45,7 +45,9 @@ export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void
       const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
       if (hunt) {
         more.failHunt?.(hunts.length);
-        return reply({ run, checks: ids.map((id) => ({ ...clean(id), ...more.hunt?.(id, hunts.length) })) });
+        const first = reply({ run, checks: ids.map((id) => ({ ...clean(id), ...more.hunt?.(id, hunts.length) })) });
+        const note = more.fix && a.review ? await a.review(first.json) : null;
+        return note === null ? first : { ...first, json: more.fix!(note, run), fix: { usage: { input: 3, output: 2, usd: null, turns: 1, cached: 1 }, ms: 1 } };
       }
       if (ids.length === 0) return reply({ run, attacks: more.attacks?.() ?? [] });
       more.fail?.(ids, asks.length);

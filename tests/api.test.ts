@@ -212,6 +212,54 @@ describe('модель по API', () => {
     await expect(api(never.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'format' });
     expect(never.chats().length).toBeLessThan(6);
   });
+  it('замечание к ответу: исправляет в том же разговоре, второй раз не сверяем, расход отдельно', async () => {
+    const read: Say = { calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }] };
+    // В одном ходе два ответа и чтение: ответ получает каждый вызов.
+    const s = await service((n) => (n === 1 ? read : n === 2 ? { calls: [...answer('рано').calls!, ...read.calls!, ...answer('ещё').calls!] } : n === 3 ? read : answer('исправлено')));
+    const asked: unknown[] = [];
+    const review = async (v: unknown): Promise<string> => { asked.push(v); return 'ИСПРАВЬ'; };
+    expect(await api(s.url).ask({ ...ask(join(box(), 'hero')), review })).toMatchObject({ json: { ok: 'исправлено' }, usage: { input: 200, turns: 2 }, fix: { usage: { input: 200, turns: 2 } } });
+    expect(asked).toEqual([{ ok: 'рано' }]);
+    const last = s.chats().at(-1)!;
+    expect(last.body!.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['в', 'ИСПРАВЬ']);
+    expect(results(last).map((r) => (r.includes('МОЖНО-ЧИТАТЬ') ? 'файл' : r.split('.')[0]))).toEqual(['файл', 'Ответ сверен и пока не принят', 'файл', 'Ответ сверен и пока не принят', 'файл']);
+    // Ответ текстом получает замечание обычным сообщением; принятый с первого раза расхода на исправление не имеет.
+    const said = await service((n) => ({ text: `{"ok":"${n}"}` }));
+    expect((await api(said.url).ask({ ...ask(tmp()), review })).json).toEqual({ ok: '2' });
+    expect(said.chats()[1]!.body!.messages.at(-1)).toMatchObject({ role: 'user', content: 'ИСПРАВЬ' });
+    expect(await api(said.url).ask({ ...ask(tmp()), review: async () => null })).not.toHaveProperty('fix');
+  });
+  it('замечание после «время вышло»: читать снова можно, но не бесконечно; сбой не теряет расход', async () => {
+    const review = async (): Promise<string> => 'ИСПРАВЬ';
+    const late = (s: Seen): boolean => String(s.body!.messages.at(-1)!.content).includes('Время на чтение вышло');
+    const noted = (s: Seen): boolean => s.body!.messages.some((m) => m.content === 'ИСПРАВЬ');
+    let fixes = 0;
+    const s = await service((_n, x) => { const fixing = noted(x); if (late(x)) return answer(fixing ? 'исправлено' : 'рано'); if (fixing) fixes += 1; return { calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }] }; });
+    expect((await api(s.url, { turns: 3 }).ask({ ...ask(join(box(), 'hero')), review })).json).toEqual({ ok: 'исправлено' });
+    expect(fixes).toBe(15);
+    expect(results(s.chats().at(-1)!).at(-1)).toContain('МОЖНО-ЧИТАТЬ');
+    const bad = await service((n) => (n === 1 ? answer('рано') : n === 2 ? { calls: [{ name: 'list_files', args: {} }] } : { status: 401, error: { message: 'no' } }));
+    await expect(api(bad.url).ask({ ...ask(tmp()), review })).rejects.toMatchObject({ kind: 'login', usage: { input: 100, turns: 1 }, fix: { usage: { input: 100, turns: 1 } } });
+    const never = await service((n) => (n === 1 ? answer('рано') : { text: 'не знаю' }));
+    await expect(api(never.url).ask({ ...ask(tmp()), review })).rejects.toMatchObject({ kind: 'format', usage: { turns: 1 }, fix: { usage: { turns: 4 } } });
+    const stop = new AbortController();
+    const hung = await service((n) => { if (n === 1) return answer('рано'); stop.abort(); return { hang: true }; });
+    await expect(api(hung.url).ask({ ...ask(tmp()), review, signal: stop.signal })).rejects.toMatchObject({ kind: 'stopped', usage: { turns: 1 } });
+    const slow = await service((n) => (n === 1 ? answer('рано') : { hang: true }));
+    await expect(api(slow.url).ask({ ...ask(tmp()), review, timeoutMs: 300 })).rejects.toMatchObject({ kind: 'timeout', usage: { turns: 1 } });
+  });
+  it('окно почти полно: прочитанное уступает место, а замечание остаётся', async () => {
+    const d = tmp();
+    put(d, { 'big.txt': 'строка\n'.repeat(3_000) });
+    const note = `ИСПРАВЬ ${'подробно '.repeat(60)}`;
+    const s = await service((n) => (n === 6 ? answer('рано') : n === 12 ? answer('исправлено') : { calls: [{ name: 'read_file', args: { path: 'big.txt', from: n } }] }), { models: [{ id: 'fake', context_length: 20_000 }], usage: { prompt_tokens: 19_000 } });
+    const a = api(s.url);
+    await a.status();
+    expect((await a.ask({ ...ask(d), review: async () => note })).json).toEqual({ ok: 'исправлено' });
+    const last = s.chats().at(-1)!;
+    expect(results(last).filter((r) => r.includes('убран')).length).toBeGreaterThan(3);
+    expect(last.body!.messages.filter((m) => m.content === note)).toHaveLength(1);
+  });
   it('читает без конца — просим закончить', async () => {
     const s = await service((_n, x) => (JSON.stringify(x.body!.messages).includes('Время на чтение вышло') ? answer() : { calls: [{ name: 'list_files', args: {} }] }));
     expect((await api(s.url, { turns: 5 }).ask(ask(tmp()))).json).toEqual({ ok: 'да' });

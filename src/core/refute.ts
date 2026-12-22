@@ -94,15 +94,15 @@ export const isFlawList = (why: string): boolean => /^(Нашлось исклю
  */
 export async function weigh(first: Answer, named: number, prior: readonly Flaw[], raw: RawProbe | null, check: Check, reader: EvidenceReader, failure = ''): Promise<Weighed> {
   const flaws: Flaw[] = [];
-  let refused: string | null = null;
-  for (const f of raw && raw.outcome !== 'clean' ? raw.flaws : []) {
+  const refused: string[] = [];
+  for (const [i, f] of (raw && raw.outcome !== 'clean' ? raw.flaws : []).entries()) {
     const e = await proven(f, check, reader);
-    if (typeof e === 'string') refused ??= e;
+    if (typeof e === 'string') refused.push(raw!.flaws.length > 1 ? `${i + 1}-е — ${e}` : e);
     else put(flaws, { ...f, line: e.line!, ...(e.place ? { place: e.place } : {}) });
   }
   const fresh = [...flaws];
   // Прежнее исключение само не проходит: его снимает исчезнувшая строка или названное исправление.
-  let silent = 0;
+  const silent: number[] = [];
   for (const [i, f] of prior.entries()) {
     const lines = await reader.lines(f.file);
     const line = lines && stillThere(lines, f);
@@ -115,7 +115,7 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
       if (!same({ what: '', harm: false, file: x.file, quote: x.quote, line: e.line! }, { ...f, line }) || repairs(x.quote, f)) gone = true;
     }
     if (gone) continue;
-    silent = i + 1;
+    silent.push(i + 1);
     flaws.push({ ...f, line });
   }
   const places: string[] = [];
@@ -134,13 +134,13 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
     return {
       ...rest,
       answer: { ...first, verdict, why, evidence: evidence.slice(0, EVIDENCE), probe: { outcome: 'found', was, places, flaws: flaws.slice(0, FLAWS), ...(searched ? {} : { note: raw ? 'модель не закончила просмотр' : failure || 'поиск не удался' }) } },
-      ...(raw && silent ? { problem: `О прежнем исключении №${silent} ничего не сказано: назови его снова или покажи исправление в fixed` } : {}),
+      ...(raw && silent.length > 0 ? { problem: `Не сказано о прежних исключениях: ${silent.map((n) => `№${n}`).join(', ')}. Каждое назови снова или покажи исправление в fixed` } : {}),
     };
   }
   const skipped = (note: string, problem?: string): Weighed => ({ ...rest, answer: { ...first, probe: { outcome: 'skipped', was, places, flaws: [], note } }, ...(problem ? { problem } : {}) });
   if (!raw) return skipped(failure || 'поиск не удался');
-  if (raw.outcome === 'late') return skipped('модель не успела просмотреть всё', 'Просмотр не закончен: начни с самых важных мест и дай ответ');
-  if (raw.outcome === 'found') return skipped(`модель назвала исключение, но не подтвердила его: ${(refused ?? 'нет цитаты').toLowerCase()}`, `Исключение не принято: ${refused ?? 'нет цитаты'}`);
+  if (raw.outcome === 'late') return skipped('модель не успела просмотреть всё', 'Просмотр не закончен: досмотри оставшееся, начиная с самых важных мест, и назови эти места в places. «Не нашёл» — только если досмотрел');
+  if (raw.outcome === 'found') return skipped(`модель назвала исключение, но не подтвердила его: ${(refused[0]?.replace(/^\d+-е — /, '') ?? 'нет цитаты').toLowerCase()}`, `${refused.length > 1 ? 'Исключения не приняты' : 'Исключение не принято'}: ${refused.join('; ') || 'нет цитаты'}`);
   if (places.length === 0) return skipped('модель не назвала, что просмотрела', 'В places нет ни одного файла из снимка');
   return { ...rest, answer: { ...first, probe: { outcome: 'clean', was, places, flaws: [] } } };
 }

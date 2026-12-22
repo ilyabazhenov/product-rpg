@@ -35,6 +35,11 @@ export interface Ask {
   kind?: AskKind;
   /** Что исполнитель делает сейчас, словами для человека: путь файла в снимке или `STEP_SEARCH`, но не выражение и не команда. `why` — зачем, словами самой модели: перед показом её слова чистят. */
   onStep?: (what: string, why?: string) => void;
+  /**
+   * Сверить первый ответ, пока разговор открыт: null — принят, строка — что исправить. Зовём не больше раза, исправленный ответ отдаём как есть.
+   * Кто не может продолжить разговор, не зовёт вовсе: тогда сверяет тот, кто спрашивал.
+   */
+  review?: (json: unknown) => Promise<string | null>;
 }
 
 export const STEP_SEARCH = 'ищет по коду';
@@ -62,7 +67,9 @@ const plus = (a: number | null, b: number | null): number | null => (a === null 
 export const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, usd: plus(a.usd, b.usd), turns: plus(a.turns, b.turns), cached: plus(a.cached, b.cached) });
 /** Как начался разговор: первый ход и просил ли исполнитель список файлов. Знает только тот, кто ведёт ходы сам. */
 export interface Opening { input: number; cached: number | null; listed: boolean }
-export interface Reply { json: unknown; model: string; usage: Usage; ms: number; opening?: Opening }
+/** Исправление по замечанию `review`: его расход и время идут сверх основных. */
+export interface Fix { usage: Usage; ms: number }
+export interface Reply { json: unknown; model: string; usage: Usage; ms: number; opening?: Opening; fix?: Fix }
 
 /** setup — сервис не принял выбранное: модель, усилие. Повторять то же самое незачем. */
 export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format' | 'stopped' | 'timeout' | 'failed';
@@ -71,6 +78,7 @@ export class RunnerError extends Error {
   /** Что потрачено до сбоя или остановки. Исполнитель не сказал — null. */
   usage: Usage | null = null;
   opening?: Opening;
+  fix?: Fix;
   constructor(readonly kind: FailKind, message: string, readonly until: string | null = null) { super(message); }
 }
 

@@ -5,7 +5,7 @@ import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS } from './apiTo
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
 import { LATE, UNFIT } from './failure.ts';
 import { namesIn, objectIn, whereBroken } from './mend.ts';
-import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Opening, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
+import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type Fix, type ModelOption, type Opening, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 export interface ApiOptions {
   id: ApiId;
@@ -29,6 +29,7 @@ export interface ApiOptions {
 const HOW = `Как работать: у тебя есть инструменты list_files, search и read_file, они читают только этот снимок. Прочитай всё, что нужно для точного ответа; за один ход можно вызвать несколько инструментов. Других возможностей нет.
 Когда закончишь, сдай весь ответ одним вызовом инструмента ${ANSWER}. Обычным текстом не отвечай.`;
 const CLOSE = `Время на чтение вышло. Сдай ответ сейчас одним вызовом ${ANSWER}. Чего не успел проверить, отметь как неизвестное.`;
+const BELOW = 'Ответ сверен и пока не принят. Что исправить — в сообщении ниже';
 const GONE = '[Этот результат убран, чтобы освободить место. Понадобится — прочитай ещё раз]';
 
 /** Облачный сервис держит все характеристики сразу: оценка идёт столько, сколько самая долгая из них. */
@@ -36,6 +37,9 @@ const CLOUD_AT_ONCE = 11;
 const TURNS = 90;
 /** Сколько раз прощаем ответ не по форме внутри одного вопроса. */
 const SLIPS = 3;
+/** Исправление ответа: сколько ходов и времени сверх того, что ушло на сам ответ. */
+const FIX_TURNS = 15;
+const FIX_MS = 10 * 60_000;
 /** Больше стольких моделей кнопками не показать. */
 const FEW = 12;
 const OUTPUT = 50_000;
@@ -97,9 +101,14 @@ export function createApi(o: ApiOptions): Runner {
 
     async ask(a: Ask): Promise<Reply> {
       const started = Date.now();
-      const late = AbortSignal.timeout(a.timeoutMs);
-      const signal = a.signal ? AbortSignal.any([a.signal, late]) : late;
-      const reader = createReader(a.dir, signal, a.onStep);
+      let late = AbortSignal.timeout(a.timeoutMs);
+      const both = (): AbortSignal => (a.signal ? AbortSignal.any([a.signal, late]) : late);
+      let signal = both();
+      let reader = createReader(a.dir, signal, a.onStep);
+      /** Когда начали, с какого хода и сколько можно: у исправления всё своё. */
+      let part = { at: started, turn: 0, turns: o.turns ?? TURNS, ms: a.timeoutMs };
+      /** Потраченное до замечания; есть — значит, идёт исправление. */
+      let first: Fix | null = null;
       const window = known?.find((m) => m.id === a.model)?.window ?? null;
       // Знак — примерно треть токена; один ответ инструментов не должен занять всё окно.
       const room = Math.min(OUTPUT, window ? Math.floor(window * 0.6) : OUTPUT);
@@ -141,12 +150,27 @@ export function createApi(o: ApiOptions): Runner {
         const json = fit(v, a.schema, bad);
         return bad.length ? { bad: bad.slice(0, 8).join('; ') } : { json };
       };
-      const done = (json: unknown): Reply => ({ json, model, usage: spent, ms: Date.now() - started, ...(opening ? { opening } : {}) });
+      const bill = (): Fix & { fix?: Fix } => { const now = { usage: spent, ms: Date.now() - part.at }; return first ? { ...first, fix: now } : now; };
+      const done = (json: unknown): Reply => ({ json, model, ...bill(), ...(opening ? { opening } : {}) });
+      /** Что исправить в готовом ответе; null — отдаём его. Исправление начинается с чистыми счётчиками, иначе после «время вышло» читать было бы нельзя. */
+      const remark = async (json: unknown, turn: number): Promise<string | null> => {
+        const note = first || !a.review ? null : await a.review(json);
+        if (note === null) return null;
+        first = bill();
+        spent = { ...NO_USAGE, turns: 0 };
+        slips = 0;
+        closing = 0;
+        part = { at: Date.now(), turn, turns: FIX_TURNS, ms: Math.min(FIX_MS, a.timeoutMs) };
+        late = AbortSignal.timeout(part.ms);
+        signal = both();
+        reader = createReader(a.dir, signal, a.onStep);
+        return note;
+      };
 
       try {
         to = await link(signal);
         for (let n = 1; ; n += 1) {
-          if (closing === 0 && (n > (o.turns ?? TURNS) || Date.now() - started > a.timeoutMs * 0.75)) { closing = n; messages.push({ role: 'user', content: CLOSE }); }
+          if (closing === 0 && (n - part.turn > part.turns || Date.now() - part.at > part.ms * 0.75)) { closing = n; messages.push({ role: 'user', content: CLOSE }); }
           if (closing > 0 && n - closing > SLIPS) throw new RunnerError('format', 'Модель читала проект, но ответа так и не сдала. Повторите или выберите другую модель');
           const t = await step(n);
           if (t.model) model = t.model;
@@ -154,10 +178,12 @@ export function createApi(o: ApiOptions): Runner {
           if (t.calls.length === 0) {
             const said = jsonIn(t.text, names);
             const got = said === undefined ? null : accept(said);
-            if (got && 'json' in got) return done(got.json);
+            const note = got && 'json' in got ? await remark(got.json, n) : null;
+            if (got && 'json' in got && note === null) return done(got.json);
             // Пустое сообщение часть сервисов в истории не примет.
             if (t.text) messages.push(t.message);
-            messages.push({ role: 'user', content: slip(t.finish === 'length' ? `Ответ оборвался на середине. Пиши короче и сдай его вызовом ${ANSWER}.` : `Ответ нужен одним вызовом инструмента ${ANSWER}${got ? `. Исправь: ${got.bad}` : ''}.`) });
+            if (note !== null) { messages.push({ role: 'user', content: note }); continue; }
+            messages.push({ role: 'user', content: slip(t.finish === 'length' ? `Ответ оборвался на середине. Пиши короче и сдай его вызовом ${ANSWER}.` : `Ответ нужен одним вызовом инструмента ${ANSWER}${got && 'bad' in got ? `. Исправь: ${got.bad}` : ''}.`) });
             continue;
           }
           messages.push(t.message);
@@ -178,15 +204,18 @@ export function createApi(o: ApiOptions): Runner {
             if (closing > 0) return CLOSE;
             return args ? reader.run(c.name, args, max) : `Ошибка: аргументы не разобрать, ${whereBroken(c.args)}`;
           }));
-          if (final) return done((final as { json: unknown }).json);
-          t.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i]! }));
+          const note = final ? await remark((final as { json: unknown }).json, n) : null;
+          if (final && note === null) return done((final as { json: unknown }).json);
+          // Ответ нужен каждому вызову, иначе сервис отклонит историю. Само замечание — отдельным сообщением: результаты инструментов `squeeze` стирает.
+          t.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: note !== null && c.name === ANSWER ? BELOW : results[i]! }));
+          if (note !== null) messages.push({ role: 'user', content: note });
           // Окно известно и почти полно: освобождаем место заранее.
           if (window && t.input + t.output + results.join('').length / 3 > window * 0.8) squeeze(messages, 4);
         }
       } catch (e) {
         const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', LATE) : e;
         // Расход хода, прерванного на полуслове, сервис не сообщает: здесь только законченные.
-        if (why instanceof RunnerError && (spent.turns ?? 0) > 0) { why.usage = spent; if (opening) why.opening = opening; }
+        if (why instanceof RunnerError && (first || (spent.turns ?? 0) > 0)) Object.assign(why, bill(), opening ? { opening } : {});
         throw why;
       }
     },

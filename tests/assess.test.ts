@@ -7,8 +7,10 @@ import { kitOf } from '../src/core/checks.ts';
 import { lastJudge } from '../src/app/tasks.ts';
 import { recount } from '../src/app/usage.ts';
 import { EMPTY_USAGE, type Usage } from '../src/core/usage.ts';
+import { createApi } from '../src/runners/api.ts';
 import { RunnerError } from '../src/runners/types.ts';
 import { programs, open, BY, APP, none, yes, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
+import { fakeApi, results } from './fakeApi.ts';
 import { commit, put, repo } from './helpers.ts';
 
 const KIT = kitOf('app');
@@ -668,6 +670,125 @@ describe('поиск исключений', () => {
     await e.idle();
     expect((await e.view(id)).quest!.state).not.toBe('failed');
     expect((await e.view(id)).quest!.state).not.toBe('done');
+  });
+  it('исполнитель держит разговор: исправляет в нём, принятое не меняется, нового вопроса нет', async () => {
+    let note = '';
+    let say: (run: string) => unknown = () => null;
+    const f = fake(yes, {
+      hunt: (id) => (id === 'И8' ? { ...flaw(id, 'неопасно'), outcome: 'не успел' } : id === 'И2' ? flaw(id, 'опасно', 'такой строки нет') : id === 'И7' ? flaw(id, 'неопасно') : {}),
+      fix: (n, run) => { note = n; return say(run); },
+    });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo(APP)));
+    // Второй ответ исправляет И2 и заодно пробует отменить принятое по И7 и И8.
+    say = (run) => ({ run, checks: [flaw('И2'), clean('И7'), clean('И8')] });
+    const h = await run(e, id);
+    expect(f.hunts).toHaveLength(1);
+    expect(note).toMatch(/- И2: Исключение не принято/);
+    expect(note).not.toMatch(/- И[78]:/);
+    expect(h.answers).toMatchObject({ И2: { verdict: 'no', probe: { outcome: 'found' } }, И7: { verdict: 'almost' }, И8: { verdict: 'almost' } });
+    expect(h.runs.at(-1)!.kinds).toMatchObject({ hunt: { asks: 1, input: 10 }, fix: { asks: 1, input: 3, turns: 1 } });
+    expect(h.runs.at(-1)!.kinds).not.toHaveProperty('hunt-retry');
+    expect(Object.values(h.runs.at(-1)!.kinds!).reduce((n, k) => n + k.input, 0)).toBe(h.runs.at(-1)!.input);
+  });
+  it('исправить в разговоре не вышло: осторожный ответ остаётся, нового вопроса нет', async () => {
+    for (const bad of ['чужой номер', 'не по форме', 'обрыв', 'молчит'] as const) {
+      const f = fake(yes, {
+        hunt: (id) => (id === 'И2' ? flaw(id, 'опасно', 'такой строки нет') : id === 'И8' ? flaw(id) : {}),
+        fix: (_n, run) => {
+          if (bad === 'обрыв') throw new RunnerError('failed', 'Обрыв связи');
+          if (bad === 'не по форме') throw new RunnerError('format', 'Не по форме');
+          return bad === 'молчит' ? { run, checks: [] } : { run: 'чужой', checks: [flaw('И2')] };
+        },
+      });
+      const e = await engine(f);
+      const h = await run(e, await e.api.addHero(draft(repo(APP))));
+      expect(f.hunts, bad).toHaveLength(1);
+      expect(h.left, bad).toBeNull();
+      expect(h.answers, bad).toMatchObject({ И2: { verdict: 'yes', probe: { outcome: 'skipped' } }, И8: { verdict: 'no', probe: { outcome: 'found' } } });
+    }
+  });
+  it('чужой номер в первом ответе исправляют в том же разговоре', async () => {
+    let note = '';
+    const f = fake(yes, { fix: (n, run) => { note = n; return { run, checks: [clean('И2'), clean('И7'), flaw('И8')] }; } });
+    const ask = f.ask.bind(f);
+    f.ask = (a) => ask({ ...a, ...(a.review ? { review: (v) => a.review!({ ...(v as object), run: 'чужой' }) } : {}) });
+    const e = await engine(f);
+    const h = await run(e, await e.api.addHero(draft(repo(APP))));
+    expect(f.hunts).toHaveLength(1);
+    expect(note).toContain('чужой номер');
+    // Ничего не засчитано — и сказано об этом, иначе модель не повторит найденное.
+    expect(note).toContain('ничего не засчитано');
+    expect(note).not.toContain('засчитаны');
+    expect(h.answers).toMatchObject({ И2: { probe: { outcome: 'clean' } }, И8: { verdict: 'no' } });
+  });
+  it('настоящий исполнитель по API: поиск исправлен в том же разговоре, файл читали один раз', async () => {
+    const s = await fakeApi((_n, x) => {
+      const prompt = String(x.body!.messages[1]!.content);
+      const [run, ids] = [/Номер оценки: (\w+)/.exec(prompt)![1]!, [...prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!)];
+      const sent = (v: object) => ({ calls: [{ name: 'answer', args: { run, ...v } }] });
+      if (!prompt.includes('Попробуй опровергнуть')) return sent({ summary: 'Коротко', unreleased: null, answers: ids.map((id) => (id === 'И8' ? yes(id) : no(id))) });
+      const said = String(x.body!.messages.at(-1)!.content);
+      if (results(x).length === 0) return { calls: [{ name: 'read_file', args: { path: 'src/sum.ts', why: 'смотрю' } }] };
+      return sent({ checks: [flaw('И8', 'опасно', said.includes('- И8: Исключение не принято') ? 'export const quiet' : 'такой строки нет')] });
+    });
+    try {
+      const e = await engine({ ...createApi({ id: 'api-test1', name: 'Сервис', url: s.url, model: 'fake', needsKey: false, key: async () => null }), id: 'claude' });
+      const h = await run(e, await e.api.addHero(draft(repo(APP))));
+      expect(h.answers['И8']).toMatchObject({ verdict: 'no', probe: { outcome: 'found', was: 'yes' } });
+      expect(h.runs.at(-1)!.kinds).toMatchObject({ hunt: { asks: 1, turns: 2 }, fix: { asks: 1, turns: 1 } });
+      expect(s.chats().filter((x) => x.body!.messages.length === 2)).toHaveLength(2);
+    } finally { await s.close(); }
+  });
+  it('в задании: исправленный поиск засчитан, сбой и негодный ответ прерывают проверку', async () => { for (const how of ['обрыв', 'не по форме', 'досмотрел'] as const) {
+    let fixed = false;
+    let note = '';
+    const f = fake((id) => (fixed ? yes(id) : no(id)), { hunt: () => ({ outcome: 'не успел', places: [] }), fix: (n, run) => {
+      note = n;
+      if (how === 'обрыв') throw new RunnerError('failed', 'Обрыв связи');
+      if (how === 'не по форме') throw new RunnerError('format', 'Не по форме');
+      return { run, checks: [clean('И8')] };
+    } });
+    const d = repo(APP);
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(d));
+    await run(e, id);
+    await e.show(id, 'И8');
+    await e.start(id);
+    put(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 1;\n` });
+    fixed = true;
+    await e.api.refreshHeroes();
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.idle();
+    expect(f.hunts, how).toHaveLength(1);
+    expect(note).toContain('только если досмотрел');
+    const h = await e.view(id);
+    expect(h.answers['И8']!.verdict, how).toBe(how === 'досмотрел' ? 'yes' : 'no');
+    expect(h.quest!.state === 'done', how).toBe(how === 'досмотрел');
+  } });
+  it('в замечании названо каждое непринятое исключение', async () => {
+    let note = '';
+    const two = (id: string) => ({ ...flaw(id), flaws: [...flaw(id, 'опасно', 'такой строки нет').flaws as object[], ...flaw(id, 'неопасно', 'и такой нет').flaws as object[]] });
+    const f = fake(yes, { hunt: (id) => (id === 'И8' ? two(id) : {}), fix: (n, run) => { note = n; return { run, checks: [] }; } });
+    const e = await engine(f);
+    const h = await run(e, await e.api.addHero(draft(repo(APP))));
+    expect(note).toMatch(/- И8: Исключения не приняты: 1-е — .+; 2-е — /);
+    // На экран номера из ответа модели не попадают.
+    expect(h.answers['И8']!.probe!.note).not.toMatch(/\d-е/);
+  });
+  it('в замечании названы все прежние исключения, о которых промолчали', async () => {
+    let round = 1;
+    let note = '';
+    const f = fake(yes, {
+      hunt: (id) => (round === 1 && id === 'И8' ? { ...flaw(id), flaws: [...flaw(id).flaws as object[], ...flaw(id, 'опасно', 'export const sum').flaws as object[]].map((x, i) => (i ? { ...x, line: 1 } : x)) } : {}),
+      fix: (n, run) => { note = n; return { run, checks: [] }; },
+    });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo(APP)));
+    await run(e, id);
+    round = 2;
+    expect((await run(e, id)).answers['И8']!.verdict).toBe('no');
+    expect(note).toContain('№1, №2');
   });
   it('сбой поиска ответ не портит; остановка прерывает оценку', async () => {
     const f = fake(yes, { failHunt: () => { throw new RunnerError('failed', 'Обрыв связи.'); } });
