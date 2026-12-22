@@ -1,4 +1,4 @@
-/** Картинки для ссылок, иконки и снимок приложения для сайта в site/assets. Нужны Google Chrome и ImageMagick: npx vite-node scripts/site-og.ts */
+/** Картинки для ссылок и снимок приложения для сайта в site/assets. Нужны Google Chrome и ImageMagick: npx vite-node scripts/site-og.ts */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,6 @@ import { ru } from '../site/text/ru.ts';
 
 const font = (f: string): string => `data:font/woff2;base64,${readFileSync(`node_modules/@fontsource-variable/golos-text/files/golos-text-${f}-wght-normal.woff2`).toString('base64')}`;
 const mark = readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8').replace(/width="1024" height="1024"/, 'width="52" height="52"');
-const icon = readFileSync('docs/brand/logos/icon-small.svg', 'utf8').replace(/width="1024" height="1024"/, 'width="180" height="180"');
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
 for (const t of [ru, en]) {
@@ -21,11 +20,7 @@ h1{position:absolute;left:64px;top:150px;font-size:98px;line-height:.94;letter-s
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `site/assets/og-${t.lang}.png` });
 }
-await page.setViewportSize({ width: 180, height: 180 });
-await page.setContent(`<style>body{margin:0;background:#f0ab3c}</style>${icon}`);
-await page.screenshot({ path: 'site/assets/touch.png' });
 await browser.close();
-execFileSync('magick', ['site/assets/touch.png', '-define', 'icon:auto-resize=32,16', 'site/assets/favicon.ico']);
 /** Снимок приложения: целиком и, для телефона, только герой с подписями. */
 const SHOT = 'docs/images/hero.png';
 execFileSync('magick', [SHOT, '-resize', '2000x', '-define', 'webp:method=6', '-quality', '82', 'site/assets/app.webp']);
