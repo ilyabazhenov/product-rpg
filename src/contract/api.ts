@@ -13,7 +13,7 @@ export interface Api {
   state(): AppState;
   refreshRunners(): void;
   refreshHeroes(): void;
-  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'updates' | 'last'>>): void;
+  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'updates' | 'last' | 'agents' | 'agentsAll'>>): void;
 
   /** Модели сервиса по адресу и ключу; `models: null` — списка он не отдаёт. Ничего не сохраняет. */
   apiModels(url: string, key: string): { url: string; models: { id: string; name: string }[] | null };
@@ -95,6 +95,8 @@ export interface Shell {
   openWeb(url: string): Promise<void>;
   reveal(path: string): Promise<void>;
   copy(text: string): Promise<void>;
+  /** Программа, через которую к приложению подключаются агенты. null — приложение открыто оттуда, где не останется. */
+  agent(): Promise<{ command: string; args: string[] } | null>;
   /** Поднять сценарии заново, когда данные не открылись. */
   restart(): Promise<void>;
   /** Обновление программы. Работает и когда данные не открылись. */

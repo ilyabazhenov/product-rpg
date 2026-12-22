@@ -1,0 +1,243 @@
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import type { AgentsView, Hero } from '../contract/state.ts';
+import { checksFor } from '../core/checks.ts';
+import { heroLevel, type HeroLevel } from '../core/levels.ts';
+import { STAT_NAMES } from '../core/names.ts';
+import { AGENT_MARK, evidenceLine } from '../core/quest.ts';
+import { STATS, type Answer, type Check, type Verdict } from '../core/types.ts';
+import { hideSecrets } from '../facts/secrets.ts';
+import { clientName, session } from '../mcp/protocol.ts';
+import type { Args } from '../mcp/tools.ts';
+import { realPath } from '../platform/files.ts';
+import { serveLines, type Line } from '../platform/socket.ts';
+import { topLevel, worktrees } from '../sources/repo.ts';
+import { folders, message, type Ctx } from './context.ts';
+import { openQuests, readTask } from './tasks.ts';
+
+/** Подключений разом: каждый чат держит своё. Следующему честно отвечаем, что мест нет, а совсем лишних не слушаем. */
+const LINKS = 32;
+const LINKS_MAX = 64;
+const LINE_MAX = 1_000_000;
+/** Знаков в одном ответе: длинный клиенты обрезают или прячут в файл. */
+const PAGE = 28_000;
+/** Рабочие копии появляются посреди чата: список помним недолго. */
+const COPIES_MS = 10_000;
+/** Первая строка подключения: кто запустил `productrpg-mcp` и где. */
+const HELLO = 'notifications/productrpg/hello';
+
+const WORDS: Record<Verdict, string> = { yes: 'да', almost: 'почти', no: 'нет', unknown: 'неизвестно', na: 'не подходит' };
+const NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'codex-mcp-client': 'Codex', 'claude-ai': 'Claude Desktop' };
+
+export interface Agents {
+  view(): AgentsView;
+  /** Открыть или закрыть доступ, как сказано в настройках. Не вышло — причина в `view`. */
+  sync(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export const socketPath = (dataDir: string): string => join(dataDir, 'agents', 'mcp.sock');
+
+/** Длинный ответ — страницами: куски целые, посреди задания не рвём. */
+function paged(head: string, items: readonly string[], page: number): string {
+  const pages: string[][] = [[]];
+  let size = 0;
+  for (const it of items.map((x) => x.slice(0, PAGE))) {
+    if (size > 0 && size + it.length > PAGE) { pages.push([]); size = 0; }
+    pages.at(-1)!.push(it);
+    size += it.length + 2;
+  }
+  if (page > pages.length) throw new Error(`Страниц всего ${pages.length}`);
+  const more = pages.length > 1 ? `Страница ${page} из ${pages.length}.${page < pages.length ? ` Дальше: page = ${page + 1}` : ''}` : '';
+  return [head, ...pages[page - 1]!, more].filter(Boolean).join('\n\n');
+}
+
+/** Ответы из формы владельца агенту не отдаём совсем: даже «нет» выдаёт, сколько у продукта пользователей. */
+const shown = (h: Hero): { c: Check; a: Answer }[] => checksFor(h.type).flatMap((c) => { const a = h.answers[c.id]; return a && c.by !== 'owner' && a.judge.by !== 'owner' ? [{ c, a }] : []; });
+/** Уровень тоже считаем без них, будто эти проверки продукту не подходят: по точному числу и остальным ответам их можно вычислить. */
+function levelOf(h: Hero): HeroLevel {
+  const open = new Map(shown(h).map(({ a }) => [a.id, a]));
+  const hidden = (c: Check): Answer => ({ id: c.id, verdict: 'na', why: '', evidence: [], judge: { by: 'owner' }, at: '', checkVersion: c.version });
+  return heroLevel(Object.fromEntries(checksFor(h.type).flatMap((c) => { const a = open.get(c.id) ?? (c.by === 'owner' || h.answers[c.id] ? hidden(c) : null); return a ? [[c.id, a]] : []; })));
+}
+
+function levelLine(h: Hero): string {
+  const l = levelOf(h);
+  if (h.type !== 'app') return 'такие продукты ProductRPG пока не оценивает';
+  return l.level === null ? 'ещё не изучен' : `уровень ${l.level} из 100, проверок без ответа: ${l.unknown}, ранений: ${l.wounds.length}. Проверки, на которые отвечает сам владелец, сюда не входят, поэтому в ProductRPG уровень может быть другим`;
+}
+
+function heroText(h: Hero, args: Args): string {
+  const l = levelOf(h);
+  const stats = STATS.filter((s) => s !== 'use');
+  const list = shown(h).filter(({ c, a }) => (args.stat === undefined || STAT_NAMES[c.stat] === args.stat) && (args.all === true || (a.verdict !== 'yes' && a.verdict !== 'na')));
+  const head = [
+    `${AGENT_MARK}. ${h.name}: ${levelLine(h)}.${h.assessedAt ? ` Последняя оценка ${h.assessedAt.slice(0, 10)}.` : ''}`,
+    ...(l.level === null ? [] : [`Характеристики, из 10: ${stats.map((s) => `${STAT_NAMES[s]} ${l.stats[s].na ? 'не подходит' : l.stats[s].level ?? 'не оценена'}`).join(', ')}.`]),
+    ...(l.level === null ? [] : [list.length === 0 ? 'Незасчитанных ответов нет.' : args.all === true ? 'Ответы проверок:' : 'Незасчитанные проверки:']),
+  ].join('\n');
+  return paged(head, list.map(({ c, a }) => [
+    `${c.id}. ${c.title}: ${WORDS[a.verdict]}${a.verdict === 'no' && c.wound ? ', ранение' : ''}${a.uncommitted ? ' (по незакоммиченной работе)' : ''}`,
+    `  ${a.why}`,
+    ...a.evidence.filter((e) => e.status !== 'failed').map(evidenceLine).filter(Boolean).slice(0, 3).map((x) => `  ${x}`),
+  ].join('\n')), Number(args.page ?? 1));
+}
+
+/** Задание, которое сейчас делают: его правленый текст агенту не показываем, только то, что оно занято. */
+const taken = (h: Hero, key: string): boolean => h.quest !== null && !h.quest.lesson && h.quest.plan.key === key && ['sent', 'checking', 'failed'].includes(h.quest.state);
+
+function tasksText(h: Hero, page: number): string {
+  const list = openQuests(h).map((q) => readTask(h, q).plan);
+  if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет. ${levelOf(h).level === null ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
+  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Полный текст даёт get_task.`, list.map((q, i) => {
+    const gains = q.gains.filter((g) => g.stat !== 'use' && g.to > g.from).map((g) => `${STAT_NAMES[g.stat]} с ${g.from} до ${g.to}`);
+    return [`${i + 1}. ${q.title}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${taken(h, q.key) ? '. Уже в работе' : ''}`, `  ${q.why}`, ...(gains.length ? [`  Вырастет: ${gains.join(', ')}`] : [])].join('\n');
+  }), page);
+}
+
+function taskText(h: Hero, key: string): string {
+  const list = openQuests(h);
+  const plan = list.find((q) => q.key === key.trim());
+  if (!plan) throw new Error(`Задания с таким ключом у «${h.name}» нет. ${list.length ? `Ключи: ${list.map((q) => q.key).join(', ')}` : 'Список пуст'}`);
+  return `${readTask(h, plan).text}\n\n${taken(h, plan.key) ? '' : 'Лучше до правок попросите человека начать это задание в ProductRPG: программа запомнит, что где лежало. '}Засчитывает работу ProductRPG: когда закончите, человек нажмёт там «Проверить работу».`;
+}
+
+/** Кто виден подключению: герои его папки и все доступные. */
+interface Seen { mine: Hero[]; list: Hero[] }
+/** Путь целиком: `/a/b` внутри `/a/b-old` — другая папка. */
+const wholePath = (p: string): RegExp => new RegExp(`${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'gu');
+
+export function createAgents(c: Ctx, version: string): Agents {
+  let server: { close(): Promise<void> } | null = null;
+  let problem: string | null = null;
+  let last: AgentsView['last'] = null;
+  let links = 0;
+  let closed = false;
+  const copies = new Map<string, { at: number; list: Promise<string[]> }>();
+
+  const copiesOf = (path: string): Promise<string[]> => {
+    const known = copies.get(path);
+    if (known && Date.now() - known.at < COPIES_MS) return known.list;
+    // Герой бывает подпапкой общего репозитория: в рабочей копии он там же, а соседние папки — чужие.
+    const list = Promise.all([topLevel(c.git, path), realPath(path), worktrees(c.git, path)]).then(([top, own, l]) => (top && own ? l.map((w) => join(w.path, relative(top, own))) : []), () => []);
+    copies.set(path, { at: Date.now(), list });
+    return list;
+  };
+  /** Герои, в чьей папке работает агент: самое длинное совпадение. Рабочая копия одного продукта бывает и внутри папки другого. Несколько — когда папка у них общая. */
+  async function heroesAt(cwd: string | null): Promise<Hero[]> {
+    const here = cwd && isAbsolute(cwd) ? await realPath(cwd) : null;
+    if (!here) return [];
+    const all = await Promise.all([...c.heroes.values()].flatMap((h) => folders(h).map(async (f) => {
+      const dirs = await Promise.all([f.path, ...(await copiesOf(f.path))].map(realPath));
+      return dirs.flatMap((d) => (d && (here === d || here.startsWith(d.endsWith(sep) ? d : d + sep)) ? [{ h, length: d.length }] : []));
+    })));
+    const near = all.flat();
+    const longest = Math.max(...near.map((x) => x.length));
+    return [...new Set(near.filter((x) => x.length === longest).map((x) => x.h))];
+  }
+
+  /** Что видно этому подключению и какой герой имеется в виду. */
+  async function access(cwd: string | null): Promise<Seen> {
+    const mine = await heroesAt(cwd);
+    return { mine, list: c.settings.agentsAll ? [...c.heroes.values()] : mine };
+  }
+  const NOBODY = 'В папке, где вы работаете, героя ProductRPG нет. Человек может добавить этот продукт в ProductRPG или разрешить агентам видеть всех героев: «Настройки → Агенты»';
+  function pick({ mine, list }: Seen, asked: string | undefined): Hero {
+    if (list.length === 0) throw new Error(c.settings.agentsAll ? 'В ProductRPG пока нет героев' : NOBODY);
+    if (asked === undefined) {
+      const some = mine.length > 0 ? mine : list;
+      const one = some.length === 1 ? some[0] : undefined;
+      if (!one) throw new Error(`Назовите героя: ${some.map((h) => h.name).join(', ')}`);
+      return one;
+    }
+    const name = asked.trim().toLowerCase();
+    const found = list.filter((h) => h.id === asked.trim() || h.name.toLowerCase() === name);
+    if (found.length > 1) throw new Error(`Героев с таким названием несколько. Назовите номер: ${found.map((h) => h.id).join(', ')}`);
+    // Слова агента не повторяем: замена путей в ответе показала бы, какие папки стали героями.
+    if (!found[0]) throw new Error(`Героя с таким названием среди доступных вам нет. Есть: ${list.map((h) => h.name).join(', ')}`);
+    return found[0];
+  }
+
+  function run(tool: string, args: Args, seen: Seen): string {
+    if (tool === 'list_heroes') {
+      const { mine, list } = seen;
+      if (list.length === 0) throw new Error(c.settings.agentsAll ? 'В ProductRPG пока нет героев' : NOBODY);
+      return ['Герои ProductRPG:', ...list.map((h) => `- ${h.name}, номер ${h.id}: ${levelLine(h)}${mine.includes(h) ? '. Вы работаете в его папке' : ''}`)].join('\n');
+    }
+    const h = pick(seen, args.hero as string | undefined);
+    if (tool === 'get_hero') return heroText(h, args);
+    if (tool === 'list_tasks') return tasksText(h, Number(args.page ?? 1));
+    if (tool === 'get_task') return taskText(h, String(args.task));
+    throw new Error('Такого инструмента нет');
+  }
+
+  /** Секреты и пути скрываем в одном месте: мимо него ни один ответ не проходит. Пути бывают в командах и выводе, которыми доказан ответ. */
+  function clean(text: string, list: readonly Hero[]): string {
+    const dirs = [...c.heroes.values()].flatMap((h) => folders(h).map((f) => ({ path: f.path, name: list.includes(h) ? `<папка «${h.name}»>` : '<папка другого продукта>' }))).sort((a, b) => b.path.length - a.path.length);
+    return hideSecrets([...dirs, { path: homedir(), name: '~' }].reduce((t, d) => (d.path.length > 1 ? t.replace(wholePath(d.path), () => d.name) : t), text));
+  }
+
+  function open(line: Line): { take(text: string): void; close(): void } | null {
+    if (closed || links >= LINKS_MAX) return null;
+    links += 1;
+    const crowded = links > LINKS;
+    let first = true;
+    let cwd: string | null = null;
+    let who = 'Неизвестный агент';
+    const met = (name: string): void => { who = NAMES[name] ?? name; };
+    const s = session({
+      version, met,
+      async call(tool, args) {
+        if (crowded) { setTimeout(() => line.end(), 50); throw new Error(`Слишком много подключений к ProductRPG: не больше ${LINKS}. Закройте лишние чаты и повторите`); }
+        last = { who, at: new Date().toISOString() };
+        c.changed();
+        const seen = await access(cwd);
+        try { return clean(run(tool, args, seen), seen.list); } catch (e) { throw new Error(clean(message(e), seen.list)); }
+      },
+    });
+    return {
+      take(text) {
+        // Папку принимаем только первой строкой, от самой `productrpg-mcp`: дальше идут слова агента.
+        const hello = first && text.includes(HELLO) ? hi(text) : null;
+        first = false;
+        if (hello) { cwd = hello.cwd; const name = clientName(hello.client); if (name) met(name); return; }
+        void s.take(text).then((r) => { if (r) line.send(JSON.stringify(r)); }).catch((e: unknown) => console.error(message(e)));
+      },
+      close() { links -= 1; s.close(); },
+    };
+  }
+
+  /** Включения и выключения идут друг за другом: последнее слово за настройками. */
+  let queue: Promise<void> = Promise.resolve();
+  async function settle(): Promise<void> {
+    const want = c.settings.agents && !closed;
+    if (want === (server !== null)) { if (!want) problem = null; return; }
+    if (!want) { const s = server; server = null; problem = null; await s!.close(); return; }
+    try {
+      server = await serveLines(socketPath(c.dataDir), {
+        open, max: LINE_MAX,
+        failed(e) { problem = message(e); const s = server; server = null; void s?.close(); c.changed(); },
+      });
+      problem = null;
+    } catch (e) { problem = reason(e); }
+  }
+  const sync = (): Promise<void> => (queue = queue.then(settle).catch((e: unknown) => { console.error(message(e)); }).finally(() => c.changed()));
+
+  return {
+    sync, view: () => ({ on: server !== null, problem, last }),
+    close() { closed = true; return sync(); },
+  };
+}
+
+function hi(text: string): { cwd: string | null; client: unknown } | null {
+  try {
+    const m = JSON.parse(text) as { method?: unknown; params?: { cwd?: unknown; client?: unknown } };
+    if (m.method !== HELLO) return null;
+    return { cwd: typeof m.params?.cwd === 'string' && m.params.cwd.length <= 4096 ? m.params.cwd : null, client: m.params?.client };
+  } catch { return null; }
+}
+
+function reason(e: unknown): string {
+  const code = (e as NodeJS.ErrnoException).code;
+  return code === 'EACCES' || code === 'EPERM' ? 'нет права писать в папку данных' : code === 'ENOSPC' ? 'на диске нет места' : code === 'EROFS' ? 'папка данных открыта только для чтения' : message(e);
+}

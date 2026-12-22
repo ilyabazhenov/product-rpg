@@ -85,12 +85,26 @@ export function reopen(h: Hero, check: string): void {
 /** Пробитая атака последнего боя, которую ещё не закрыли тестом. */
 export const openAttack = (h: Hero): Attack | undefined => lastFight(h)?.attacks.find((a) => a.outcome === 'missed' && !a.defended);
 
+/** Задание по пробитой атаке. */
+function attackTask(h: Hero, attack: Attack): { plan: QuestPlan; text: string } {
+  const plan: QuestPlan = { ...questFor(['К6'], h.answers), title: `Закрыть тестом: ${attack.title}`, why: `Тесты не заметили ошибку в ${attack.file}`, gains: [] };
+  return { plan, text: questText(h.name, plan, {}, { attack }) };
+}
+
+/** Задания героя. Все пробитые места закрыты: «Научить тесты замечать поломку» решает только новое испытание. */
+export const openQuests = (h: Hero): QuestPlan[] => quests(h.type, h.answers).filter((q) => q.key !== 'К6' || openAttack(h) !== undefined);
+
+/** Задание из списка и его полный текст. Ничего не берёт и не записывает. */
+export function readTask(h: Hero, plan: QuestPlan): { plan: QuestPlan; text: string } {
+  const attack = plan.key === 'К6' ? openAttack(h) : undefined;
+  return attack ? attackTask(h, attack) : { plan, text: questText(h.name, plan, h.answers) };
+}
+
 export async function takeAttack(c: Ctx, h: Hero, attackId: string): Promise<void> {
   const attack = lastFight(h)?.attacks.find((a) => a.id === attackId);
   if (!attack || attack.outcome !== 'missed') throw new Error('Эта атака уже отбита или её нет');
-  const base = questFor(['К6'], h.answers);
-  const plan: QuestPlan = { ...base, title: `Закрыть тестом: ${attack.title}`, why: `Тесты не заметили ошибку в ${attack.file}`, gains: [] };
-  return setQuest(c, h, { ...newQuest(plan, questText(h.name, plan, {}, { attack })), attackId });
+  const { plan, text } = attackTask(h, attack);
+  return setQuest(c, h, { ...newQuest(plan, text), attackId });
 }
 
 /** Уроки от других героев владельца. */

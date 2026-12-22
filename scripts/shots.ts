@@ -119,6 +119,9 @@ await page.locator('.pr-rail-item').last().click(); await shot('16-settings');
 await page.getByRole('button', { name: 'Подключить модель по API' }).click(); await page.getByRole('button', { name: 'Другой', exact: true }).click(); await shot('16a-settings-api');
 await page.getByRole('button', { name: /^Данные и сеть/ }).click(); await shot('16b-settings-data');
 await page.getByRole('switch').click(); await page.getByRole('switch', { checked: true }).waitFor(); await shot('16c-settings-net'); await page.getByRole('switch').click(); await page.getByRole('switch', { checked: false }).waitFor();
+await page.getByRole('button', { name: /^Агенты/ }).click(); await shot('16e-agents-off'); await page.getByRole('switch', { name: 'Доступ для агентов' }).click(); await page.getByText('Как подключить').waitFor(); await shot('16f-agents-on');
+for (const [n, t] of [['16g-agents-claude', 'Claude Code'], ['16h-agents-codex', 'Codex'], ['16i-agents-vscode', 'VS Code']] as const) { await page.getByRole('button', { name: t, exact: true }).click(); await shot(n); }
+await page.getByRole('switch', { name: 'Видеть всех героев' }).click(); await page.getByText('и закрытые проекты тоже').waitFor(); await shot('16j-agents-all'); await page.locator('.pr-set-body').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await shot('16k-agents-end'); await page.getByRole('switch', { name: 'Доступ для агентов' }).click(); await page.getByText('Как подключить').waitFor({ state: 'detached' });
 await page.getByRole('button', { name: /^О программе/ }).click(); await shot('16d-settings-about');
 await page.locator('.pr-rail-item').nth(-2).click(); await page.waitForTimeout(800); await shot('17-add');
 await page.locator('.pr-item').first().click(); await shot('18-add-form');

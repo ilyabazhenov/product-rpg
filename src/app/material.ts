@@ -4,7 +4,7 @@ import type { Hero, Source, Work } from '../contract/state.ts';
 import { checkById } from '../core/checks.ts';
 import type { EvidenceReader, Freshness } from '../core/evidence.ts';
 import { isOwnCode } from '../core/files.ts';
-import { QUEST_MARK } from '../core/quest.ts';
+import { AGENT_MARK, QUEST_MARK } from '../core/quest.ts';
 import type { Evidence, Verdict } from '../core/types.ts';
 import { compute, MODEL_CHECKS, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { prepare, type Prepared } from '../facts/prepared.ts';
@@ -147,7 +147,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       folder: p.source.kind === 'folder' ? p.source.path : null,
       github: i === 0 ? github : [],
       repos: github,
-      chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK } : null,
+      chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK, marks: [AGENT_MARK] } : null,
       ...(i === 0 && o.notes ? { notes: o.notes } : {}),
     })));
     // Версию называют метки: у части без меток её начало лишь прикинуто.

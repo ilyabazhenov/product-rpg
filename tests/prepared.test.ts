@@ -125,6 +125,33 @@ describe('чаты в фактах', () => {
     expect((await prepare(x, { folder: null, github: [], chats: null })).chats).toBe(false);
     expect((await prepare(x, { folder: null, github: [], chats: { dirs: [x.dir], exclude: 'нет' } })).chats).toBe(true);
   });
+  it('чат, где звали ProductRPG, в факты не идёт: сам, через помощника, под другим именем сервера; похожие чужие инструменты не в счёт', async () => {
+    const was = process.env.CLAUDE_CONFIG_DIR;
+    const root = tmp();
+    process.env.CLAUDE_CONFIG_DIR = root;
+    try {
+      const x = input({ 'a.ts': '' });
+      const at = `projects/${x.dir.replace(/[^A-Za-z0-9]/g, '-')}`;
+      const line = (type: string, content: unknown, more: object = {}): string => JSON.stringify({ type, timestamp: '2026-12-01T10:00:00.000Z', message: { content }, ...more });
+      const call = (name: string): string => line('assistant', [{ type: 'tool_use', id: 't1', name, input: {} }]);
+      const back = (text: string, more: object = {}): string => line('user', [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text }] }], more);
+      const talk = line('user', 'Проверил вживую: всё работает');
+      const chat = (...l: string[]): string => `${[talk, ...l].join('\n')}\n`;
+      const mark = 'Ответ ProductRPG';
+      put(root, {
+        // Доказательствами не станут.
+        [`${at}/bad-direct.jsonl`]: chat(call('mcp__productrpg__list_tasks')), [`${at}/bad-submit.jsonl`]: chat(call('mcp__productrpg__submit_task')),
+        [`${at}/bad-named.jsonl`]: chat(call('mcp__levels__get_hero'), back(`${mark}. Раз`)), [`${at}/bad-side.jsonl`]: chat(line('assistant', [{ type: 'tool_use', id: 't1', name: 'mcp__product-rpg__get_task' }], { isSidechain: true })),
+        [`${at}/bad-help.jsonl`]: chat(), [`${at}/bad-help/subagents/agent-a.jsonl`]: `${call('mcp__productrpg__get_task')}\n`, [`${at}/bad-text.jsonl`]: chat(line('user', 'Задание ProductRPG: Раз')),
+        // Обычные чаты остаются.
+        [`${at}/ok-plain.jsonl`]: chat(), [`${at}/ok-asana.jsonl`]: chat(call('mcp__asana__get_task'), back('Купить молоко')), [`${at}/ok-list.jsonl`]: chat(call('mcp__productrpg__list_heroes')),
+        [`${at}/ok-code.jsonl`]: chat(call('Read'), back(`export const AGENT_MARK = '${mark}'`)), [`${at}/ok-help.jsonl`]: chat(), [`${at}/ok-help/subagents/agent-b.jsonl`]: `${call('Read')}\nиспорчено mcp__\n${back(mark)}\n`,
+      });
+      await prepare({ ...x, now: Date.now() }, { folder: null, github: [], chats: { dirs: [x.dir], exclude: 'Задание ProductRPG', marks: [mark] } });
+      const out = readdirSync(join(x.dir, 'productrpg-facts/chats')).map((f) => f.slice(11, -3).replace(/\.$/, '')).sort();
+      expect(out).toEqual(['ok-asana', 'ok-code', 'ok-help', 'ok-list', 'ok-plain']);
+    } finally { if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; }
+  });
 });
 
 describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {

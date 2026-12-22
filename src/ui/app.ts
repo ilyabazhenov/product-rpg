@@ -8,7 +8,7 @@ import { T } from './texts.ts';
 declare global { interface Window { prpg: Bridge } }
 
 export type Place =
-  | { at: 'armory' } | { at: 'add' } | { at: 'settings'; /** Раздел; без него — «Исполнители». */ part?: 'data' | 'about' }
+  | { at: 'armory' } | { at: 'add' } | { at: 'settings'; /** Раздел; без него — «Исполнители». */ part?: 'data' | 'agents' | 'about' }
   | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab }
   /** `from` — откуда открыли; ставит `enter`, экраны его не передают. */
   | { at: 'assess'; id: string; stats?: Stat[]; from?: Place } | { at: 'run'; id: string; from?: Place } | { at: 'quest'; id: string; from?: Place } | { at: 'trial'; id: string; fresh?: boolean; /** Какой из прошлых боёв открыть; без него — последний. */ trial?: string; from?: Place } | { at: 'tune'; id: string; from?: Place };

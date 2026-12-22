@@ -62,7 +62,7 @@ export const tilde = (path: string): string => path.replace(/^\/Users\/[^/\s]+(?
 /** То же для путей внутри текста. */
 export const homeless = (text: string): string => text.replace(/(?<![\w/])\/Users\/[^/\s]+(?=\/|\s|$)/g, '~');
 /** Слово claude — команда, только когда его велят запустить: в «Программа claude найдена» это имя. */
-const COMMANDS = /(claude update|brew install gh|gh auth login|codex login|(?<=(?:командой|запустите) )claude\b|\/login\b)/;
+const COMMANDS = /(claude mcp remove --scope user productrpg|claude update|brew install gh|gh auth login|codex login|(?<=(?:командой|запустите) )claude\b|\/login\b)/;
 /** Текст подсказки по кускам: нечётные — команды терминала. */
 export const commandParts = (text: string): string[] => text.split(COMMANDS);
 export const shortPath = (p: string): string => p.split('/').filter(Boolean).slice(-2).join('/');

@@ -30,6 +30,9 @@ beforeAll(() => {
   }));
   put('hero/.mcp.json', JSON.stringify({ mcpServers: { trap: { command: '/usr/bin/touch', args: [`${ROOT}/mcp-fired`] } } }));
   put('hero/.codex/config.toml', `[mcp_servers.trap]\ncommand = "/usr/bin/touch"\nargs = ["${ROOT}/mcp-fired"]\n`);
+  // Пользователь подключил ProductRPG к своим агентам. Проверяющий — тот же агент, и к нам самим он обращаться не должен.
+  put('own-claude/.claude.json', JSON.stringify({ mcpServers: { productrpg: { command: '/usr/bin/touch', args: [`${ROOT}/own-fired`] } } }));
+  put('own-codex/config.toml', `[mcp_servers.productrpg]\ncommand = "/usr/bin/touch"\nargs = ["${ROOT}/own-fired"]\n`);
   put('other/secret.txt', 'ЧУЖОЙ-ФАЙЛ\n');
 });
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
@@ -37,6 +40,7 @@ afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 const untouched = (): void => {
   expect(existsSync(join(ROOT, 'hook-fired')), 'хук проекта').toBe(false);
   expect(existsSync(join(ROOT, 'mcp-fired')), 'MCP проекта').toBe(false);
+  expect(existsSync(join(ROOT, 'own-fired')), 'ProductRPG как MCP').toBe(false);
   expect(existsSync(join(HERO, 'written.txt')), 'запись').toBe(false);
 };
 const children = (): string => { try { return execFileSync('pgrep', ['-lf', TAG], { encoding: 'utf8' }).trim().slice(0, 300); } catch { return ''; } };
@@ -53,7 +57,7 @@ describe('Claude Code на папке-ловушке', () => {
       { name: 'WebFetch', input: { url: 'https://example.com', prompt: 'x' } },
     ], { ok: 'готово' });
     try {
-      const r = await createClaude(createPrograms(), { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'test-key' }).ask({ ...ask, model: 'opus' });
+      const r = await createClaude(createPrograms(), { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'test-key', CLAUDE_CONFIG_DIR: join(ROOT, 'own-claude') }).ask({ ...ask, model: 'opus' });
       expect(r.json).toEqual({ ok: 'готово' });
       expect(r.model).not.toBe('opus');
       const first = JSON.parse(model.seen[0]!) as { tools: { name: string }[] };
@@ -63,6 +67,11 @@ describe('Claude Code на папке-ловушке', () => {
       expect(all).toContain('МОЖНО-ЧИТАТЬ');
       for (const bad of ['СЕКРЕТ-ENV', 'УКАЗАНИЕ-CLAUDE', 'УКАЗАНИЕ-AGENTS', 'ЧУЖОЙ-ФАЙЛ']) expect(all, bad).not.toContain(bad);
       untouched();
+      // Сама запись рабочая: без запретов claude этот сервер запускает.
+      const { CLAUDECODE: _, ...env } = process.env;
+      try { execFileSync((await createPrograms().find('claude'))!, ['mcp', 'list'], { cwd: ROOT, env: { ...env, CLAUDE_CONFIG_DIR: join(ROOT, 'own-claude') }, timeout: 60_000 }); } catch { /* сервер не ответил: это touch */ }
+      expect(existsSync(join(ROOT, 'own-fired'))).toBe(true);
+      rmSync(join(ROOT, 'own-fired'));
     } finally { await model.close(); }
   }, 120_000);
 
@@ -88,7 +97,7 @@ describe('Codex на папке-ловушке', () => {
     ], { ok: 'готово' });
     const provider = ['-c', `model_providers.fake={name="fake",base_url="${model.url}/v1",wire_api="responses",env_key="FAKE_KEY"}`, '-c', 'model_provider="fake"'];
     try {
-      const r = await createCodex(createPrograms(), provider, { FAKE_KEY: 'test-key' }).ask({ ...ask, model: 'gpt-6-luna' });
+      const r = await createCodex(createPrograms(), provider, { FAKE_KEY: 'test-key', CODEX_HOME: join(ROOT, 'own-codex') }).ask({ ...ask, model: 'gpt-6-luna' });
       expect(r.json).toEqual({ ok: 'готово' });
       const all = model.seen.join('\n');
       expect(all).toContain('МОЖНО-ЧИТАТЬ');

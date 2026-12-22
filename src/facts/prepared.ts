@@ -43,7 +43,7 @@ export interface PrepareOptions {
   github: string[];
   /** Все репозитории продукта: по ним узнаём его адреса в каждом источнике. */
   repos?: string[];
-  chats: { dirs: string[]; exclude: string } | null;
+  chats: { dirs: string[]; exclude: string; /** Метки в ответах наших инструментов. */ marks?: string[] } | null;
   /** Что приложение узнало само раньше, например итоги испытания. */
   notes?: Record<string, string>;
 }
@@ -235,6 +235,46 @@ async function site(x: FactInput, github: string[]): Promise<string | null> {
   return `# Адреса продукта из его описания\n\nЧужие адреса (лицензии, примеры, библиотеки) не проверялись.\n\n${list.map(([u, f], i) => `- ${u} — ${ok[i] ? 'отвечает' : 'не отвечает'} (из ${f})`).join('\n')}\n`;
 }
 
+/** Наши инструменты, которые отдают оценку и задания: чат, где их звали, сам себя не подтверждает. */
+const OURS = /^mcp__(.+)__(?:get_hero|list_tasks|get_task|take_task|submit_task)$/;
+/**
+ * Звали ли в этих строках чата ProductRPG. Сервер могли подключить под другим именем, а похожие инструменты есть и у чужих:
+ * тогда решает метка в самом ответе. Только в ответе на такой вызов: в исходниках ProductRPG метка встречается сама по себе.
+ */
+export function askedUs(marks: readonly string[]): (content: unknown) => boolean {
+  const calls = new Set<string>();
+  return (content) => Array.isArray(content) && content.filter(isObj).some((b) => {
+    if (b.type === 'tool_use') {
+      const server = OURS.exec(String(b.name))?.[1];
+      if (server === undefined) return false;
+      calls.add(String(b.id));
+      return /product[-_]?rpg/i.test(server);
+    }
+    if (b.type !== 'tool_result' || !calls.has(String(b.tool_use_id))) return false;
+    const text = JSON.stringify(b.content) ?? '';
+    return marks.some((m) => text.includes(m));
+  });
+}
+
+/** Помощники этого чата лежат рядом, в его папке: задание мог спросить один из них. */
+async function helperAsked(chat: string, marks: readonly string[]): Promise<boolean> {
+  const dir = join(chat.replace(/\.jsonl$/, ''), 'subagents');
+  for (const f of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.jsonl'))) {
+    const ours = askedUs(marks);
+    const input = createReadStream(join(dir, f), { encoding: 'utf8' });
+    const rl = createInterface({ input });
+    try {
+      for await (const line of rl) {
+        if (!line.includes('mcp__') && !marks.some((m) => line.includes(m))) continue;
+        let v: unknown;
+        try { v = JSON.parse(line); } catch { continue; }
+        if (isObj(v) && isObj(v.message) && ours(v.message.content)) return true;
+      }
+    } finally { rl.close(); input.destroy(); }
+  }
+  return false;
+}
+
 const CHAT_DAYS = 90;
 const CHAT_MAX = 70_000;
 
@@ -242,7 +282,7 @@ const CHAT_MAX = 70_000;
  * Выписки из чатов Claude Code этих папок: только слова пользователя и ответы, без вывода команд и ключей.
  * Один файл — один день одного чата: по имени файла видно дату записи.
  */
-async function chats(dir: string, o: { dirs: string[]; exclude: string }, now: number): Promise<string[]> {
+async function chats(dir: string, o: { dirs: string[]; exclude: string; marks?: string[] }, now: number): Promise<string[]> {
   const root = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
   const files: { p: string; at: number }[] = [];
   for (const d of o.dirs) {
@@ -254,14 +294,19 @@ async function chats(dir: string, o: { dirs: string[]; exclude: string }, now: n
   let total = 0;
   for (const { p } of files.slice(0, 60)) {
     const days = new Map<string, string[]>();
-    let quest = false;
+    const marks = [o.exclude, ...(o.marks ?? [])];
+    const ours = askedUs(marks);
+    let quest = await helperAsked(p, marks);
+    if (quest) continue;
     const rl = createInterface({ input: createReadStream(p, { encoding: 'utf8' }) });
     for await (const line of rl) {
       if (line.length > 400_000 || !/^.{0,4000}"type":"(user|assistant)"/s.test(line)) continue;
       let v: unknown;
       try { v = JSON.parse(line); } catch { continue; }
-      if (!isObj(v) || v.isMeta === true || v.isSidechain === true || !isObj(v.message) || typeof v.timestamp !== 'string') continue;
+      if (!isObj(v) || !isObj(v.message)) continue;
       const c = v.message.content;
+      if (ours(c)) { quest = true; break; }
+      if (v.isMeta === true || v.isSidechain === true || typeof v.timestamp !== 'string') continue;
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(isObj).filter((b) => b.type === 'text').map((b) => String(b.text)).join('\n') : '';
       if (text.includes(o.exclude)) { quest = true; break; }
       const clean = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();

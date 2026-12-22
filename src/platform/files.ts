@@ -16,6 +16,9 @@ export async function inside(root: string, file: string): Promise<string | null>
   } catch { return null; }
 }
 
+/** Путь без ссылок; null — такого нет. */
+export const realPath = (p: string): Promise<string | null> => realpath(p).catch(() => null);
+
 /** Запись целиком или никак: новый файл рядом, прежний остаётся копией `.bak`. */
 export async function writeSafely(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });

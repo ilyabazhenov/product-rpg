@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { AppState, RunnerView, UpdateView } from '../../contract/state.ts';
 import { isApi } from '../../core/types.ts';
+import { agentsNote, type AgentCommand } from '../agents.ts';
 import { useApp, type Place } from '../app.ts';
 import { aboutNote, dataNote, runnersNote, type PartNote } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -11,6 +12,7 @@ import { stateText } from '../parts/RunnerPicker.tsx';
 import { UpdateRow } from '../parts/Update.tsx';
 import { WaitLine } from '../parts/Waits.tsx';
 import { T } from '../texts.ts';
+import { Agents } from './Agents.tsx';
 import { Lockup } from './Welcome.tsx';
 
 const S = T.settings;
@@ -43,8 +45,8 @@ function RunnerRow({ r }: { r: RunnerView }) {
 }
 
 type Part = NonNullable<Extract<Place, { at: 'settings' }>['part']> | 'runners';
-const PARTS: readonly { id: Part; icon: IconName; note: (s: AppState, u: UpdateView | null) => PartNote | null }[] = [
-  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
+const PARTS: readonly { id: Part; icon: IconName; note: (s: AppState, u: UpdateView | null, c: AgentCommand | undefined) => PartNote | null }[] = [
+  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'agents', icon: 'plug', note: (s, _, c) => agentsNote(s, c) }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
 ];
 
 function Runners({ again }: { again: ReactNode }) {
@@ -103,6 +105,8 @@ function About() {
 export function SettingsScreen({ place }: { place: Extract<Place, { at: 'settings' }> }) {
   const { state, update, go, ask } = useApp();
   const part: Part = place.part ?? 'runners';
+  const [command, setCommand] = useState<AgentCommand>();
+  useEffect(() => { void window.prpg.agent().then(setCommand, () => undefined); }, []);
   // Одна проверка и для исполнителей, и для GitHub: кнопка нужна в обоих разделах.
   const again = state.waits.some((w) => w.kind === 'runners') ? <WaitLine kind="runners" /> : <Button variant="ghost" size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{S.refresh}</Button>;
   return (
@@ -111,7 +115,7 @@ export function SettingsScreen({ place }: { place: Extract<Place, { at: 'setting
       <main className="pr-set">
         <nav className="pr-set-nav" aria-label={S.parts}>
           {PARTS.map(({ id, icon, note }) => {
-            const n = note(state, update);
+            const n = note(state, update, command);
             return (
               <button key={id} type="button" className={`pr-item ${id === part ? 'is-on' : ''}`} aria-current={id === part ? 'page' : undefined} onClick={() => { if (id !== part) go(id === 'runners' ? { at: 'settings' } : { at: 'settings', part: id }); }}>
                 <Icon name={icon} size={16} />
@@ -121,7 +125,7 @@ export function SettingsScreen({ place }: { place: Extract<Place, { at: 'setting
           })}
         </nav>
         {/* Другой раздел начинается сверху и без чужих открытых форм. */}
-        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'data' ? <Data again={again} /> : <About />}</div>
+        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'data' ? <Data again={again} /> : part === 'agents' ? <Agents command={command} /> : <About />}</div>
       </main>
     </>
   );

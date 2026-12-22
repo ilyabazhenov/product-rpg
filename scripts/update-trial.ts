@@ -12,7 +12,7 @@
  *
  * Обязательна перед каждым выпуском: сломанное обновление другим обновлением не починить.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -20,6 +20,7 @@ import { basename, join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import type { ApiId } from '../src/core/types.ts';
 import { fakeApi, probe } from '../tests/fakeApi.ts';
+import { agentUser } from '../tests/agentUser.ts';
 import { hero } from '../tests/e2e/world.ts';
 
 const [root, ...only] = process.argv.slice(2);
@@ -65,7 +66,8 @@ const service = await fakeApi((_n, s) => probe(s), { key: KEY, models: [{ id: 'd
 let app = '';
 let browser: Browser | null = null;
 const version = (): string => execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
-const pids = (): number[] => spawnSync('/usr/bin/pgrep', ['-f', join(app, 'Contents/MacOS').replace(/[^\w/ ]/g, '\\$&')], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number);
+/** Только сама программа: рядом с ней лежит `productrpg-mcp`, которую держит агент. */
+const pids = (): number[] => spawnSync('/usr/bin/pgrep', ['-f', join(app, 'Contents/MacOS', NAME).replace(/[^\w/ ]/g, '\\$&')], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number);
 /** Так же программа завершается по ⌘Q: через `before-quit`. */
 const ask = (): void => { for (const p of pids()) try { process.kill(p, 'SIGTERM'); } catch { /* уже вышла */ } };
 async function quit(): Promise<void> { await browser?.close().catch(() => undefined); browser = null; ask(); await until('программа завершилась', () => pids().length === 0, 15_000); }
@@ -101,6 +103,21 @@ const cases: Record<string, () => Promise<void>> = {
     await part(p, /^Данные и сеть/); await p.getByText('Сверяться с интернетом').click(); await quit(); await updated(); signed(); await wait(1_500);
     same('после ⌘Q сама не открывается', pids().length, 0);
     same('последняя правка записана', (JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8')) as { net: boolean }).net, true);
+    await kept(id);
+  },
+  /** Чат агента держит `productrpg-mcp` из прежней версии: обновлению он не мешает, а после него говорит с новой. */
+  async agent() {
+    const p = await open(); const id = await connect(p);
+    await p.evaluate(async () => { await window.prpg.call('saveSettings', { agents: true }); await window.prpg.call('saveSettings', { agentsAll: true }); });
+    const u = agentUser(spawn((await p.evaluate(() => window.prpg.agent()))!.command, { cwd: homedir() }));
+    try {
+      const sees = async (): Promise<boolean> => (await u.tool('list_heroes')).text.includes('Первый');
+      same('агент видит героя', await sees(), true);
+      await settings(p); await ready(p); await p.getByRole('button', { name: 'Перезапустить и обновить' }).click();
+      await updated(); await until('открылась сама', () => pids().length > 0); signed();
+      await until('агент видит героя после обновления', sees); same('агент не перезапускался', u.child.exitCode, null);
+      await wait(1_500); await quit(); same('без программы агент получает объяснение', (await u.tool('list_heroes')).bad, true);
+    } finally { u.child.kill(); }
     await kept(id);
   },
   /** Нажали «Обновить» и сразу ⌘Q. */

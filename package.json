@@ -34,7 +34,18 @@
     "files": [
       "dist/**/*",
       "package.json",
-      "!**/*.map"
+      "!**/*.map",
+      "!dist/agents/**"
+    ],
+    "extraFiles": [
+      {
+        "from": "dist/agents/productrpg-mcp",
+        "to": "MacOS/productrpg-mcp"
+      },
+      {
+        "from": "dist/agents/mcp.json",
+        "to": "Resources/mcp.json"
+      }
     ],
     "directories": {
       "output": "release",

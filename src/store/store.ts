@@ -15,7 +15,7 @@ const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'a
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
-const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, apis: [] };
+const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, agents: false, agentsAll: false, apis: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -99,7 +99,8 @@ export class Store {
     const v = (await readJson(path)) ?? (await readJson(`${path}.bak`));
     const s: Settings = isObj(v) ? { ...DEFAULTS, ...(v as Partial<Settings>) } : { ...DEFAULTS };
     const whole = (a: unknown): a is ApiLink => isObj(a) && typeof a.id === 'string' && /^api-[a-z0-9]{4,20}$/.test(a.id) && [a.name, a.url, a.model].every((x) => typeof x === 'string' && x !== '');
-    return { ...s, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
+    // Доступ открываем только по точному «да»: испорченная запись его не включит.
+    return { ...s, agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
   }
 
   saveSettings(s: Settings): Promise<void> {

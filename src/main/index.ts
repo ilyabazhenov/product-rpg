@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { METHODS, type Method } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
@@ -105,6 +105,7 @@ function serveWindow(): void {
   handle('prpg:downloadUpdate', () => updates!.download());
   handle('prpg:cancelUpdate', () => updates!.cancel());
   handle('prpg:installUpdate', () => updates!.install());
+  handle('prpg:agent', () => agent());
   handle('prpg:copy', (text) => { if (typeof text === 'string') clipboard.writeText(text); });
 }
 
@@ -133,6 +134,11 @@ async function autoUpdates(): Promise<boolean> {
 }
 function readOnly(): boolean {
   try { accessSync(app.getPath('exe'), constants.W_OK); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EROFS'; }
+}
+/** Чем агент подключается к нам. С диска или из временной папки macOS путь скоро пропадёт: такого не даём. В несобранном приложении программа не знает, где данные, и путь к сокету даём сами. */
+function agent(): { command: string; args: string[] } | null {
+  if (readOnly()) return null;
+  return app.isPackaged ? { command: join(dirname(app.getPath('exe')), 'productrpg-mcp'), args: [] } : { command: join(__dirname, '../agents/productrpg-mcp'), args: ['--socket', join(dataDir, 'agents/mcp.sock')] };
 }
 /** Файл с адресом ленты есть только в сборке выпуска. Своя сборка из исходников сама себя не заменит. */
 async function loadUpdater(): Promise<Updater | null> {
@@ -172,7 +178,7 @@ else {
     await startUpdates();
     menu();
     serveWindow();
-    host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', send);
+    host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', app.getVersion(), send);
     open();
   });
 }

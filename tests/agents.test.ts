@@ -1,0 +1,412 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { connect, type Socket } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { socketPath } from '../src/app/agents.ts';
+import { createEngine, type Engine } from '../src/app/engine.ts';
+import type { Attack, Hero, Quest, Trial } from '../src/contract/state.ts';
+import { checksFor } from '../src/core/checks.ts';
+import type { Answer, Verdict } from '../src/core/types.ts';
+import { TOOLS } from '../src/mcp/tools.ts';
+import { serveLines } from '../src/platform/socket.ts';
+import { createPrograms } from '../src/platform/programs.ts';
+import type { Runner } from '../src/runners/types.ts';
+import { GithubError, type Github } from '../src/sources/github.ts';
+import { g, put, repo, tmp } from './helpers.ts';
+
+const programs = createPrograms();
+let asked = 0;
+const runner: Runner = { id: 'claude', status: async () => ({ id: 'claude', state: 'ready', version: '1', pays: 'subscription', note: null, until: null, models: [], freeModel: true }), ask: async () => { asked += 1; throw new Error('нельзя'); } };
+const no = async (): Promise<never> => { throw new GithubError('noGh', 'нет gh'); };
+const github: Github = { status: async () => ({ state: 'missing', login: null }), read: no, repos: async () => [], repo: no, fetch: no, download: async () => undefined };
+
+const AT = '2026-12-20T10:00:00.000Z';
+const ans = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Record<string, Answer> => ({
+  [id]: { id, verdict, why: `Причина ${id}`, evidence: [{ kind: 'quote', file: 'src/a.ts', line: 3, quote: `код ${id}`, status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: AT, checkVersion: checksFor('app').find((c) => c.id === id)!.version, ...more },
+});
+const idOf = (name: string): string => `hero-${Buffer.from(name).toString('hex').slice(0, 30)}`;
+const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
+  version: 1, id: idOf(id), name: id, about: '', type: 'app', beast: 'owl', hue: 'violet', sources: [{ id: 's', kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: AT,
+  assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
+});
+const ON = { welcomed: true, net: false, agents: true };
+const engines: Engine[] = [];
+const users: Socket[] = [];
+afterEach(async () => { for (const u of users.splice(0)) u.destroy(); for (const e of engines.splice(0)) await e.close(); });
+async function start(heroes: Hero[], settings: object = ON, dir = tmp()): Promise<Engine & { dir: string; sock: string }> {
+  put(dir, { 'settings.json': JSON.stringify({ version: 1, ...settings }), ...Object.fromEntries(heroes.map((h) => [`heroes/${h.id}.json`, JSON.stringify(h)])) });
+  const e = await createEngine({ dataDir: dir, programs, runners: { claude: runner }, github, onState: () => undefined, version: '7.7.7' });
+  engines.push(e);
+  return { ...e, dir, sock: socketPath(dir) };
+}
+
+interface Reply { id?: unknown; result?: { content?: { text: string }[]; isError?: boolean; serverInfo?: object }; error?: { code: number } }
+interface User { tool(name: string, args?: object): Promise<{ text: string; bad: boolean }>; send(m: object | string): void; next(): Promise<Reply>; gone: Promise<void>; socket: Socket }
+/** Как `productrpg-mcp`: первой строкой — папка и имя. */
+async function user(sock: string, cwd: string | null, client: object = { name: 'claude-code' }): Promise<User> {
+  const socket = connect(sock);
+  users.push(socket);
+  await new Promise<void>((ok, bad) => { socket.once('connect', ok); socket.once('error', bad); });
+  socket.on('error', () => undefined);
+  const got: Reply[] = [];
+  const want: ((r: Reply) => void)[] = [];
+  let rest = '';
+  socket.setEncoding('utf8').on('data', (d: string) => {
+    const lines = (rest + d).split('\n');
+    rest = lines.pop()!;
+    for (const l of lines) { const r = JSON.parse(l) as Reply; const w = want.shift(); if (w) w(r); else got.push(r); }
+  });
+  const send = (m: object | string): void => { socket.write(`${typeof m === 'string' ? m : JSON.stringify({ jsonrpc: '2.0', ...m })}\n`); };
+  if (cwd !== null) send({ method: 'notifications/productrpg/hello', params: { exchange: 1, cwd, client } });
+  const next = (): Promise<Reply> => new Promise((ok) => { const r = got.shift(); if (r) ok(r); else want.push(ok); });
+  let id = 0;
+  return {
+    socket, send, next, gone: new Promise((ok) => { socket.once('close', () => ok()); }),
+    async tool(name, args) { id += 1; send({ id, method: 'tools/call', params: { name, ...(args ? { arguments: args } : {}) } }); const r = await next(); return { text: r.result?.content?.[0]?.text ?? JSON.stringify(r), bad: r.result?.isError !== false }; },
+  };
+}
+const mode = (p: string): number => statSync(p).mode & 0o777;
+
+describe('доступ для агентов', () => {
+  it('по умолчанию закрыт; включили — сокет только для владельца; выключили — подключения оборваны', async () => {
+    const d = repo();
+    const e = await start([make('Раз', d)], { net: false });
+    expect(await e.api.state()).toMatchObject({ settings: { agents: false, agentsAll: false }, agents: { on: false, problem: null, last: null } });
+    expect(existsSync(join(e.dir, 'agents'))).toBe(false);
+    // Видеть всех без доступа нельзя.
+    await e.api.saveSettings({ agentsAll: true });
+    expect((await e.api.state()).settings.agentsAll).toBe(false);
+
+    await e.api.saveSettings({ agents: true });
+    await e.api.saveSettings({ agentsAll: true });
+    expect((await e.api.state()).agents.on).toBe(true);
+    expect([mode(join(e.dir, 'agents')), mode(e.sock)]).toEqual([0o700, 0o600]);
+    const u = await user(e.sock, d);
+    expect((await u.tool('list_heroes')).bad).toBe(false);
+    expect((await e.api.state()).agents.last).toMatchObject({ who: 'Claude Code' });
+
+    await e.api.saveSettings({ agents: false });
+    await u.gone;
+    expect(existsSync(e.sock)).toBe(false);
+    expect(await e.api.state()).toMatchObject({ settings: { agents: false, agentsAll: false }, agents: { on: false } });
+    expect(JSON.parse(readFileSync(join(e.dir, 'settings.json'), 'utf8'))).toMatchObject({ agents: false, agentsAll: false });
+  });
+  it('в настройках не точное «да» — закрыто', async () => {
+    const e = await start([], { net: false, agents: 'true', agentsAll: 1 });
+    expect(await e.api.state()).toMatchObject({ settings: { agents: false, agentsAll: false }, agents: { on: false } });
+  });
+  it('файл от прошлого запуска и прежний процесс, который ещё закрывается, новому не мешают', async () => {
+    const d = repo();
+    const dir = tmp();
+    put(dir, { 'agents/mcp.sock': 'мусор', 'agents/n-ab12': '' });
+    chmodSync(join(dir, 'agents'), 0o755);
+    const old = await start([make('Раз', d)], ON, dir);
+    expect(mode(join(dir, 'agents'))).toBe(0o700);
+    expect(existsSync(join(dir, 'agents/n-ab12'))).toBe(false);
+    const fresh = await start([make('Раз', d)], ON, dir);
+    await old.close();
+    expect((await (await user(fresh.sock, d)).tool('list_heroes')).text).toContain('Раз');
+    await fresh.close();
+    expect(existsSync(fresh.sock)).toBe(false);
+  });
+  it('не открылся — причина в состоянии, а программа работает; починили — открывается', async () => {
+    const dir = tmp();
+    put(dir, { agents: 'здесь файл' });
+    const e = await start([], ON, dir);
+    expect((await e.api.state()).agents).toMatchObject({ on: false, problem: expect.stringMatching(/\S/) as string });
+    const deep = join(tmp(), 'д'.repeat(40));
+    mkdirSync(deep);
+    expect((await (await start([], ON, deep)).api.state()).agents.problem).toContain('слишком длинный');
+    writeFileSync(join(dir, 'other'), '');
+    const closed = tmp();
+    mkdirSync(join(closed, 'heroes'));
+    writeFileSync(join(closed, 'settings.json'), JSON.stringify({ version: 1, ...ON }));
+    chmodSync(closed, 0o500);
+    try {
+      const shut = await start0(closed);
+      expect((await shut.api.state()).agents.problem).toBe('нет права писать в папку данных');
+      chmodSync(closed, 0o700);
+      await shut.api.saveSettings({ agents: true });
+      expect((await shut.api.state()).agents).toMatchObject({ on: true, problem: null });
+    } finally { chmodSync(closed, 0o700); }
+  });
+  it('закрытие программы обрывает подключения', async () => {
+    const e = await start([make('Раз', repo())]);
+    const u = await user(e.sock, null);
+    await e.close();
+    await u.gone;
+    expect(existsSync(e.sock)).toBe(false);
+  });
+});
+async function start0(dir: string): Promise<Engine> { const e = await createEngine({ dataDir: dir, programs, runners: { claude: runner }, github, onState: () => undefined }); engines.push(e); return e; }
+
+describe('кого видит агент', () => {
+  it('только героя своей папки: сама она, вложенная, ссылка, рабочая копия внутри и снаружи', async () => {
+    const [a, b] = [repo(), repo()];
+    mkdirSync(join(a, 'src/deep'), { recursive: true });
+    const link = join(tmp(), 'link');
+    symlinkSync(a, link);
+    const inner = join(b, '.claude/worktrees/one');
+    const outer = join(tmp(), 'copy');
+    // Копия первого продукта лежит внутри папки второго: ближе к агенту — первый.
+    g(a, 'worktree', 'add', '-q', '-b', 'one', inner);
+    g(a, 'worktree', 'add', '-q', '-b', 'two', outer);
+    const e = await start([make('Первый', a), make('Второй', b)]);
+    for (const dir of [a, join(a, 'src/deep'), link, inner, outer]) {
+      const t = (await (await user(e.sock, dir)).tool('list_heroes')).text;
+      expect(t, dir).toContain('Первый');
+      expect(t).toContain('Вы работаете в его папке');
+      expect(t).not.toContain('Второй');
+    }
+    expect((await (await user(e.sock, b)).tool('list_heroes')).text).not.toContain('Первый');
+  });
+  it('герои в подпапках общего репозитория: у каждой папки свой, в рабочей копии тоже; рядом и в корне — никого', async () => {
+    const r = repo();
+    put(r, { 'apps/alpha/a.ts': 'a', 'apps/beta/b.ts': 'b', 'apps/other/o.ts': 'o' });
+    g(r, 'add', '-A');
+    g(r, 'commit', '-qm', 'apps');
+    const copy = join(tmp(), 'copy');
+    g(r, 'worktree', 'add', '-q', '-b', 'side', copy);
+    const e = await start([make('Альфа', join(r, 'apps/alpha')), make('Бета', join(r, 'apps/beta'))]);
+    for (const root of [r, copy]) {
+      const sees = async (dir: string): Promise<string> => (await (await user(e.sock, join(root, dir))).tool('get_hero')).text;
+      expect(await sees('apps/alpha')).toContain('ProductRPG. Альфа');
+      expect(await sees('apps/beta')).toContain('ProductRPG. Бета');
+      for (const dir of ['', 'apps', 'apps/other']) expect(await sees(dir), dir).toContain('героя ProductRPG нет');
+    }
+  });
+  it('папка общая у двух героев — видны оба, и надо назвать', async () => {
+    const d = repo();
+    const e = await start([make('Один', d), make('Два', d), make('Чужой', repo())]);
+    const u = await user(e.sock, d);
+    const list = (await u.tool('list_heroes')).text;
+    expect(list).toMatch(/Один/);
+    expect(list).toMatch(/Два/);
+    expect(list).not.toContain('Чужой');
+    expect((await u.tool('get_hero')).text).toMatch(/^Назовите героя: (Один, Два|Два, Один)$/);
+    expect((await u.tool('get_hero', { hero: 'Два' })).text).toContain('ProductRPG. Два');
+  });
+  it('чужая папка, соседнее имя, без папки и поддельное приветствие — ни имён, ни текстов', async () => {
+    const a = repo();
+    const near = `${a}-2`;
+    mkdirSync(near);
+    const e = await start([make('Тайный', a, { answers: ans('И1', 'no') })]);
+    for (const dir of [near, tmp(), '/', 'src', '', null, `${a}/нет`]) {
+      const u = await user(e.sock, dir);
+      for (const [t, args] of [['list_heroes', {}], ['get_hero', { hero: 'Тайный' }], ['get_hero', { hero: idOf('Тайный') }], ['list_tasks', {}], ['get_task', { task: 'И1' }]] as const) {
+        const r = await u.tool(t, args);
+        expect(r.bad).toBe(true);
+        expect(r.text).toContain('героя ProductRPG нет');
+        expect(r.text).not.toMatch(/Тайный|Причина/);
+      }
+      // Папку говорит только первая строка: дальше идут слова агента.
+      u.send({ method: 'notifications/productrpg/hello', params: { cwd: a } });
+      expect((await u.tool('list_heroes')).bad).toBe(true);
+    }
+  });
+  it('разрешили всех — видны все, без папки героя надо назвать', async () => {
+    const [a, b] = [repo(), repo()];
+    const e = await start([make('Первый', a), make('Второй', b, { createdAt: '2026-12-02T10:00:00.000Z' })], { ...ON, agentsAll: true });
+    const u = await user(e.sock, null);
+    expect((await u.tool('list_heroes')).text).toMatch(/Первый[\s\S]*Второй/);
+    expect(await u.tool('list_tasks')).toMatchObject({ bad: true, text: expect.stringContaining('Назовите героя: Первый, Второй') as string });
+    expect((await u.tool('get_hero', { hero: 'второй' })).text).toContain('Второй');
+    expect((await u.tool('get_hero', { hero: idOf('Первый') })).text).toContain('Первый');
+    expect((await u.tool('get_hero', { hero: 'Третий' })).text).toContain('среди доступных вам нет');
+    // В папке героя называть его не надо, а о других можно спросить.
+    const mine = await user(e.sock, a);
+    expect((await mine.tool('get_hero')).text).toContain('Первый');
+    // Чужих папок в ответах нет.
+    const all = (await Promise.all(['list_heroes', 'get_hero', 'list_tasks'].map((t, i) => (i === 0 ? u.tool(t) : u.tool(t, { hero: 'Второй' }))))).map((r) => r.text).join();
+    expect(all).not.toContain(b);
+    expect(all).not.toContain(realpathSync(b));
+    await e.api.saveSettings({ agentsAll: false });
+    expect((await mine.tool('get_hero', { hero: 'Второй' })).bad).toBe(true);
+  });
+});
+
+describe('что получает агент', () => {
+  it('героя, список и текст задания; файл героя не меняется, исполнителя не зовут', async () => {
+    const d = repo();
+    const h = make('Диктофон', d, { answers: { ...ans('И1', 'no'), ...ans('Б2', 'no'), ...ans('Т1', 'almost'), ...ans('Б1', 'yes'), ...ans('С1', 'unknown') } });
+    const e = await start([h]);
+    await e.idle();
+    const file = join(e.dir, 'heroes', `${h.id}.json`);
+    const was = readFileSync(file, 'utf8');
+    const u = await user(e.sock, d);
+    const about = (await u.tool('get_hero')).text;
+    expect(about).toMatch(/^Ответ ProductRPG\. Диктофон: уровень \d+ из 100/);
+    expect(about).toMatch(/И1\. .+: нет/);
+    expect(about).toContain('src/a.ts:3 — «код И1»');
+    expect(about).toContain('С1.');
+    expect(about).not.toContain('Б1.');
+    expect((await u.tool('get_hero', { all: true })).text).toContain('Б1.');
+    const sec = (await u.tool('get_hero', { stat: 'Безопасность' })).text;
+    expect(sec).toContain('Б2.');
+    expect(sec).not.toContain('И1.');
+
+    const list = (await u.tool('list_tasks')).text;
+    expect(list).toMatch(/^Ответ ProductRPG/);
+    expect(list).toContain('Ключ: Б2+Т1');
+    expect(list.indexOf('1. ')).toBeLessThan(list.indexOf('2. '));
+    const task = await u.tool('get_task', { task: 'Б2+Т1' });
+    expect(task.bad).toBe(false);
+    expect(task.text).toMatch(/^Задание ProductRPG: Диктофон[\s\S]+Причина Б2[\s\S]+Готово, когда/);
+    expect(await u.tool('get_task', { task: 'Б1' })).toMatchObject({ bad: true, text: expect.stringMatching(/Задания с таким ключом у «Диктофон» нет. Ключи: .*Б2\+Т1/) as string });
+    await e.idle();
+    expect(readFileSync(file, 'utf8')).toBe(was);
+    expect(asked).toBe(0);
+  });
+  it('пробитая атака: в задании она сама; все закрыты — задания нет', async () => {
+    const d = repo();
+    const attack: Attack = { id: 'a1', title: 'Скидка считается дважды', file: 'src/a.ts', before: 'x * 1', after: 'x * 2', outcome: 'missed', by: null };
+    const trial: Trial = { id: 't', at: AT, bet: 5, command: 'npm test', attacks: [attack], tests: 3, flaky: [], broken: [], ms: 1, oneRunMs: 1, by: null, spares: [] };
+    const e = await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [trial] })]);
+    const u = await user(e.sock, d);
+    expect((await u.tool('list_tasks')).text).toContain('Закрыть тестом: Скидка считается дважды');
+    expect((await u.tool('get_task', { task: 'К6' })).text).toMatch(/Было: x \* 1\nСтало: x \* 2/);
+    const done = await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [{ ...trial, attacks: [{ ...attack, defended: true }] }] })]);
+    expect((await (await user(done.sock, d)).tool('list_tasks')).text).toContain('заданий нет');
+  });
+  it('данных владельца, ключей, правленого текста и уроков нет ни в одном ответе', async () => {
+    const d = repo();
+    const key = `sk-ant-${'Ab3dE5fG7h'.repeat(4)}`; // leak-ok
+    const owner = { judge: { by: 'owner' as const }, why: 'Пользовались за 30 дней: 2', evidence: [] };
+    const quest: Quest = { id: 'q', plan: { key: 'И1', checks: ['И1'], title: 'x', why: '', wound: false, gains: [] }, text: 'Мой черновик', edited: true, state: 'sent', openedAt: AT, base: {} };
+    const teacher = make('Учитель', repo(), { mayTeach: true, answers: ans('Б2', 'yes') });
+    const h = make('Раз', d, {
+      quest, usage: { own: false, free: false, active: 2, started: null, returned: null, paid: 1, weeks: null, at: '2026-12-20', from: 'счётчик' } as never,
+      answers: { ...ans('И1', 'no', { why: `Ключ ${key} лежит в коде`, evidence: [{ kind: 'quote', file: 'a.ts', quote: `const k = "${key}"`, status: 'verified' }, { kind: 'quote', file: 'productrpg-facts/chats/2026-12-01-x.md', line: 2, quote: 'слова из чата', status: 'verified' }] }), ...ans('Б2', 'no'), ...ans('Ц4', 'no', owner), ...ans('Ц9', 'no', { ...owner, why: 'Оплат за 90 дней: 1' }), ...ans('Ц7', 'na', owner) },
+    });
+    const e = await start([h, teacher], { ...ON, agentsAll: true });
+    const u = await user(e.sock, d);
+    const all: string[] = [];
+    for (const [t, args] of [['list_heroes', {}], ['get_hero', {}], ['get_hero', { all: true }], ['list_tasks', {}], ['get_task', { task: 'И1' }], ['get_task', { task: 'Б2' }], ['get_task', { task: 'Ц4' }], ['get_task', { task: key }], ['get_hero', { hero: key }]] as const) all.push((await u.tool(t, args)).text);
+    const text = all.join('\n');
+    expect(text).not.toContain(key.slice(0, 20));
+    expect(text).toContain('скрыт]');
+    expect(text).not.toMatch(/Ц4\.|Ц7\.|Ц9\.|за 30 дней|Оплат за|Польза|счётчик|слова из чата|Мой черновик|Образец из/);
+    expect(text).toContain('Уже в работе');
+  });
+  it('по уровню ответы владельца не вычислить; папок в командах и выводе нет', async () => {
+    const d = repo();
+    const run = (id: string): Record<string, Answer> => ans(id, 'no', { why: `Упало в ${d}/src`, evidence: [{ kind: 'command', command: `cd ${d} && npm test`, output: `${homedir()}/.npm/log`, status: 'verified' }] as never });
+    const said = async (v: Verdict): Promise<string> => {
+      const own = Object.assign({}, ...['Ц4', 'Ц5', 'Ц9'].map((id) => ans(id, v, { judge: { by: 'owner' } }))) as Record<string, Answer>;
+      const e = await start([make('Раз', d, { answers: { ...run('И1'), ...ans('Б1', 'yes'), ...own } })]);
+      return (await (await user(e.sock, d)).tool('get_hero', { all: true })).text;
+    };
+    const [yes, bad] = [await said('yes'), await said('no')];
+    expect(yes).toBe(bad);
+    expect(yes).toContain('cd <папка «Раз»> && npm test');
+    expect(yes).toContain('~/.npm/log');
+    expect(yes).not.toContain(d);
+    expect(yes).not.toContain(homedir());
+  });
+  it('всё засчитано, кроме формы владельца, — для агента это 100', async () => {
+    const d = repo();
+    const e = await start([make('Раз', d, { answers: Object.assign({}, ...checksFor('app').filter((c) => c.by !== 'owner').map((c) => ans(c.id, 'yes'))) as Record<string, Answer> })]);
+    expect((await (await user(e.sock, d)).tool('get_hero')).text).toContain('уровень 100 из 100, проверок без ответа: 0');
+  });
+  it('чужой герой не выдаёт себя путём: ни в словах агента, ни в тексте своего героя', async () => {
+    const [d, far] = [repo(), repo()];
+    const near = `${d}-old`;
+    const e = await start([make('Раз', d, { answers: ans('И1', 'no', { why: `Взято из ${far}/x, а не ${near}/y; дом ${homedir()}` }) }), make('Тайный', far)]);
+    const u = await user(e.sock, d);
+    const said: string[] = [];
+    for (const [t, args] of [['get_hero', {}], ['get_hero', { hero: far.slice(0, 100) }], ['get_task', { task: far.slice(0, 60) }], ['get_task', { task: 'И1' }]] as const) said.push((await u.tool(t, args)).text);
+    expect(said.join('\n')).not.toMatch(/Тайный/);
+    expect(said[0]).toContain(`Взято из <папка другого продукта>/x, а не ${near}/y; дом ~`);
+    expect(said[1]).toBe('Героя с таким названием среди доступных вам нет. Есть: Раз');
+    expect(said[2]).not.toContain('папка');
+  });
+  it('большой ответ — страницами, вместе они дают всё', async () => {
+    const d = repo();
+    const ids = checksFor('app').filter((c) => c.by !== 'owner').map((c) => c.id);
+    const e = await start([make('Раз', d, { answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: `Причина ${id} ${'длинно '.repeat(150)}` }))) as Record<string, Answer> })]);
+    const u = await user(e.sock, d);
+    const first = (await u.tool('get_hero')).text;
+    const pages = Number(/Страница 1 из (\d+)\. Дальше: page = 2/.exec(first)![1]);
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => u.tool('get_hero', { page: i + 2 })));
+    const all = [first, ...rest.map((r) => r.text)];
+    for (const t of all) expect(t.length).toBeLessThan(30_000);
+    for (const id of ids) expect(all.filter((t) => t.includes(`\n${id}. `)).length, id).toBe(1);
+    expect(await u.tool('get_hero', { page: pages + 1 })).toMatchObject({ bad: true, text: `Страниц всего ${pages}` });
+  });
+  it('не изучен и другой вид продукта — так и сказано', async () => {
+    const [a, b] = [repo(), repo()];
+    const e = await start([make('Новый', a, { assessedAt: null }), make('Книга', b, { type: 'doc', assessedAt: null })]);
+    expect((await (await user(e.sock, a)).tool('get_hero')).text).toContain('ещё не изучен');
+    expect((await (await user(e.sock, a)).tool('list_tasks')).text).toContain('оценку запускает человек');
+    expect((await (await user(e.sock, b)).tool('get_hero')).text).toContain('пока не оценивает');
+  });
+});
+
+describe('подключения', () => {
+  it('имя агента очищено, версия программы в приветствии', async () => {
+    const d = repo();
+    const e = await start([make('Раз', d)]);
+    const u = await user(e.sock, d, { name: `зло\u001b\n${'x'.repeat(200)}` });
+    await u.tool('list_heroes');
+    const who = (await e.api.state()).agents.last!.who;
+    expect(who).toMatch(/^зло x+$/);
+    expect(who).toHaveLength(60);
+    u.send({ id: 'hi', method: 'initialize', params: { protocolVersion: '2025-11-25', clientInfo: { name: 'codex-mcp-client' } } });
+    expect((await u.next()).result?.serverInfo).toMatchObject({ version: '7.7.7' });
+    await u.tool('list_heroes');
+    expect((await e.api.state()).agents.last!.who).toBe('Codex');
+  });
+  it('мусор не роняет подключение, слишком длинная строка его рвёт, остальные живы', async () => {
+    const d = repo();
+    const e = await start([make('Раз', d)]);
+    const [u, v] = [await user(e.sock, d), await user(e.sock, d)];
+    u.send('{не json');
+    expect((await u.next()).error?.code).toBe(-32700);
+    u.send('');
+    expect((await u.tool('list_heroes')).bad).toBe(false);
+    u.socket.write('x'.repeat(1_100_000));
+    await u.gone;
+    expect((await v.tool('list_heroes')).bad).toBe(false);
+  });
+  it('запрос по частям и несколько в одной посылке', async () => {
+    const d = repo();
+    const e = await start([make('Герой', d)]);
+    const u = await user(e.sock, null);
+    const line = Buffer.from(`${JSON.stringify({ jsonrpc: '2.0', id: 'ю', method: 'ping' })}\n`);
+    for (const b of line) { u.socket.write(Buffer.from([b])); await new Promise((r) => setImmediate(r)); }
+    expect((await u.next()).id).toBe('ю');
+    u.socket.write(Buffer.concat([line, line]));
+    expect([(await u.next()).id, (await u.next()).id]).toEqual(['ю', 'ю']);
+  });
+  it('33-му подключению отвечаем, что мест нет, 65-е не слушаем; место освободилось — пускаем', async () => {
+    const d = repo();
+    const e = await start([make('Раз', d)]);
+    const all: User[] = [];
+    for (let i = 0; i < 32; i += 1) all.push(await user(e.sock, d));
+    await all[31]!.tool('list_heroes');
+    const extra = await user(e.sock, d);
+    expect(await extra.tool('list_heroes')).toMatchObject({ bad: true, text: expect.stringContaining('Слишком много подключений') as string });
+    await extra.gone;
+    for (let i = 0; i < 32; i += 1) all.push(await user(e.sock, d));
+    await (await user(e.sock, d)).gone;
+    for (const u of all) u.socket.destroy();
+    await Promise.all(all.map((u) => u.gone));
+    await expect.poll(async () => (await (await user(e.sock, d)).tool('list_heroes')).bad).toBe(false);
+  });
+  it('сокет сам по себе: подключение, которое не приняли, закрыто', async () => {
+    const path = join(tmp(), 's.sock');
+    const s = await serveLines(path, { open: () => null, max: 10, failed: () => undefined });
+    await (await user(path, null)).gone;
+    await s.close();
+    await s.close().catch(() => undefined);
+    expect(existsSync(path)).toBe(false);
+  });
+});
+
+it('каждый инструмент из списка что-то делает', async () => {
+  const d = repo();
+  const e = await start([make('Раз', d, { answers: ans('И1', 'no') })]);
+  const u = await user(e.sock, d);
+  for (const t of TOOLS) expect((await u.tool(t.name, t.name === 'get_task' ? { task: 'И1' } : {})).bad, t.name).toBe(false);
+});

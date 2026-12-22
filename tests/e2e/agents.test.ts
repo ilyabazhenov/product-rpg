@@ -1,0 +1,211 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Socket } from 'node:net';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MODERN, offline } from '../../src/mcp/protocol.ts';
+import { TOOLS } from '../../src/mcp/tools.ts';
+import { agentUser, type AgentUser } from '../agentUser.ts';
+import { hero, launch, project, sample, seed, world, type Running } from './world.ts';
+
+const open: Running[] = [];
+const agents: AgentUser[] = [];
+afterEach(async () => { for (const a of agents.splice(0)) a.child.kill(); for (const r of open.splice(0)) await r.close(); });
+const go = async (...a: Parameters<typeof launch>): Promise<Running> => { const r = await launch(...a); open.push(r); return r; };
+const run = (command: string, args: string[], cwd: string): AgentUser => { const a = agentUser(spawn(command, args, { cwd })); agents.push(a); return a; };
+const OWN = resolve('dist/agents/productrpg-mcp');
+const NEW = { _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': {} } };
+const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+
+describe('productrpg-mcp без приложения', () => {
+  it('отвечает то же, что приложение, на обеих версиях; вызов объясняет, что сделать', async () => {
+    const a = run(OWN, ['--socket', '/нет/такого.sock'], '/');
+    const ready = offline(version) as { legacy: Record<string, object>; modern: Record<string, object>; closed: Record<string, object> };
+    expect((await a.ask('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'x' } })).result).toEqual({ ...ready.legacy.initialize, protocolVersion: '2025-06-18' });
+    expect((await a.ask('initialize', { protocolVersion: '2024-11-05' })).result).toEqual(ready.legacy.initialize);
+    a.send({ method: 'notifications/initialized' });
+    expect((await a.ask('tools/list')).result).toEqual({ tools: TOOLS });
+    expect((await a.ask('ping')).result).toEqual({});
+    expect((await a.ask('tools/call', { name: 'list_heroes' })).result).toEqual(ready.closed.legacy);
+    expect((await a.ask('server/discover', NEW)).result).toEqual(ready.modern['server/discover']);
+    expect((await a.ask('tools/list', NEW)).result).toEqual(ready.modern['tools/list']);
+    expect((await a.ask('tools/call', { name: 'list_heroes', ...NEW })).result).toEqual(ready.closed.modern);
+    expect((await a.ask('server/discover')).error?.code).toBe(-32602);
+    expect((await a.ask('tools/list', { _meta: { ...NEW._meta, 'io.modelcontextprotocol/protocolVersion': '1900-01-01' } })).error).toMatchObject({ code: -32022, data: { supported: [MODERN, '2025-11-25', '2025-06-18'], requested: '1900-01-01' } });
+    expect((await a.ask('ping', NEW)).error?.code).toBe(-32601);
+    expect((await a.ask('resources/list')).error?.code).toBe(-32601);
+    // Чат закрыли — программа вышла сама.
+    const code = new Promise((ok) => { a.child.once('exit', ok); });
+    a.child.stdin.end();
+    expect(await code).toBe(0);
+  });
+  it('без приложения вокруг и без --socket не запускается: чужие данные не откроет', async () => {
+    for (const args of [[], ['--socket'], ['--other', 'x']]) expect(await new Promise((ok) => { spawn(OWN, args).once('exit', ok); })).toBe(2);
+  });
+  it('приложение не читает, пока не допишет ответ, — программа не встаёт; ввод закрыли сразу — ответ всё равно пришёл', async () => {
+    const dir = resolve('.e2e', `run-${process.env.PRPG_RUN}`, 'slow');
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, 's.sock');
+    rmSync(path, { force: true });
+    const N = 60;
+    const server = createServer((s) => {
+      s.on('error', () => undefined);
+      let rest = '';
+      s.setEncoding('utf8').on('data', (d: string) => {
+        const lines = (rest + d).split('\n');
+        rest = lines.pop()!;
+        for (const l of lines) {
+          const { id } = JSON.parse(l) as { id?: number };
+          if (id === undefined) continue;
+          s.pause();
+          s.write(`${JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'я'.repeat(200_000) }], isError: false } })}\n`, () => s.resume());
+        }
+      });
+    });
+    await new Promise<void>((ok) => { server.listen(path, ok); });
+    try {
+      const a = run(OWN, ['--socket', path], dir);
+      const all = await Promise.all(Array.from({ length: N }, () => a.tool('list_heroes', { pad: 'x'.repeat(100_000) })));
+      expect(all.filter((x) => !x.bad && x.text.length === 200_000)).toHaveLength(N);
+      const b = run(OWN, ['--socket', path], dir);
+      const one = b.tool('list_heroes');
+      b.child.stdin.end();
+      expect((await one).bad).toBe(false);
+    } finally { for (const a of agents) a.child.kill(); await new Promise((ok) => { server.close(ok); }); }
+  });
+  it('приложение закрыло связь — программа закрывает свою сторону сама; за долгий чат память не растёт', async () => {
+    const dir = resolve('.e2e', `run-${process.env.PRPG_RUN}`, 'long');
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, 's.sock');
+    rmSync(path, { force: true });
+    let gone = 0;
+    const server = createServer((s) => {
+      let rest = '';
+      s.on('error', () => undefined).on('close', () => { gone += 1; });
+      s.setEncoding('utf8').on('data', (d: string) => {
+        const lines = (rest + d).split('\n');
+        rest = lines.pop()!;
+        for (const l of lines) {
+          const m = JSON.parse(l) as { id?: number; params?: { name?: string } };
+          if (m.id === undefined) continue;
+          s.write(`${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'я'.repeat(14_000) }], isError: false } })}\n`);
+          if (m.params?.name === 'last') s.end();
+        }
+      });
+    });
+    await new Promise<void>((ok) => { server.listen(path, ok); });
+    try {
+      const a = run(OWN, ['--socket', path], dir);
+      for (let i = 0; i < 40; i += 1) await Promise.all(Array.from({ length: 100 }, () => a.tool('list_heroes')));
+      expect(Number(execFileSync('/bin/ps', ['-o', 'rss=', '-p', String(a.child.pid)], { encoding: 'utf8' })) / 1024).toBeLessThan(40);
+      await a.tool('last');
+      await expect.poll(() => gone).toBe(1);
+      expect((await a.tool('list_heroes')).bad).toBe(false);
+    } finally { for (const a of agents) a.child.kill(); await new Promise((ok) => { server.close(ok); }); }
+  });
+  it('путь с пробелом; приложение пропало посреди вызова — агент получает ответ, а не ждёт', async () => {
+    const dir = resolve('.e2e', `run-${process.env.PRPG_RUN}`, 'с пробелом');
+    mkdirSync(dir, { recursive: true });
+    for (const f of ['productrpg-mcp', 'mcp.json']) copyFileSync(join('dist/agents', f), join(dir, f));
+    const path = join(dir, 'a b.sock');
+    const got: string[] = [];
+    let link: Socket | null = null;
+    // Приложение, которое услышало вызов и не ответило.
+    const server = createServer((s) => { link = s; s.on('error', () => undefined).on('data', (d) => { got.push(...String(d).split('\n').filter(Boolean)); }); });
+    const up = (): Promise<void> => new Promise((ok) => { rmSync(path, { force: true }); server.listen(path, ok); });
+    await up();
+    try {
+      const a = run(join(dir, 'productrpg-mcp'), ['--socket', path], dir);
+      const lost = [a.tool('list_heroes'), a.tool('list_tasks')];
+      await expect.poll(() => got.length).toBe(3);
+      expect(JSON.parse(got[0]!)).toMatchObject({ method: 'notifications/productrpg/hello', params: { exchange: 1, cwd: dir } });
+      link!.destroy();
+      expect(await Promise.all(lost)).toEqual(Array.from({ length: 2 }, () => ({ bad: true, text: expect.stringContaining('ProductRPG закрыта') as string })));
+      // Следующий запрос подключается заново.
+      void a.tool('list_heroes').catch(() => undefined);
+      await expect.poll(() => got.length).toBe(5);
+      link!.destroy();
+    } finally { await new Promise((ok) => { server.close(ok); }); }
+  });
+});
+
+describe('productrpg-mcp и приложение', () => {
+  it('в настройках: сбой виден и исправляется, скопированный конфиг и команда подключают агента', async () => {
+    const w = world('agents-ui');
+    const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\n' });
+    seed(w, [hero('first', { name: 'Диктофон', assessedAt: '2026-12-20T10:00:00.000Z', answers: sample('c'), sources: [{ id: 's', kind: 'folder', path: dir, remote: null }] })]);
+    // Файл на месте папки сокета: открыть доступ нельзя.
+    writeFileSync(join(w.data, 'agents'), '');
+    const r = await go(w);
+    const { page } = r;
+    const copied = (): Promise<string | undefined> => r.app.evaluate(() => (globalThis as { copied?: string }).copied);
+    await r.app.evaluate(({ clipboard }) => { clipboard.writeText = (t: string) => { (globalThis as { copied?: string }).copied = t; }; });
+    await page.getByRole('button', { name: 'Настройки' }).click();
+    await page.getByRole('button', { name: /^Агенты/ }).click();
+    const access = page.getByRole('switch', { name: 'Доступ для агентов' });
+    expect(await access.getAttribute('aria-checked')).toBe('false');
+    expect(await page.getByText('Как подключить').count()).toBe(0);
+    await access.click();
+    await page.getByText(/^Доступ не открылся: /).waitFor();
+    expect(await page.getByText('Как подключить').count()).toBe(0);
+    rmSync(join(w.data, 'agents'));
+    await page.getByRole('button', { name: 'Попробовать снова' }).click();
+    await page.getByText('Пока никто не обращался').waitFor();
+
+    await page.getByRole('button', { name: 'Скопировать', exact: true }).click();
+    await expect.poll(copied).toContain('mcpServers');
+    const { command, args } = (JSON.parse((await copied())!) as { mcpServers: { productrpg: { command: string; args: string[] } } }).mcpServers.productrpg;
+    const a = run(command, args, dir);
+    await a.ask('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'codex-mcp-client', version: '1' } });
+    expect((await a.tool('list_heroes')).text).toContain('Диктофон');
+    await page.getByText('Codex, только что').waitFor();
+
+    await page.getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await page.getByRole('button', { name: 'Скопировать команду' }).click();
+    await expect.poll(copied).toMatch(/^claude mcp add --scope user productrpg -- /);
+    // Терминал разберёт команду сам, вместо `claude` — то, что он запустит.
+    const b = run('/bin/sh', ['-c', `exec ${(await copied())!.split(' -- ')[1]!}`], dir);
+    expect((await b.tool('list_heroes')).text).toContain('Диктофон');
+
+    await access.click();
+    await page.getByText('Как подключить').waitFor({ state: 'detached' });
+    await expect.poll(() => existsSync(join(w.data, 'agents/mcp.sock'))).toBe(false);
+  });
+  it('открыли, выключили, перезапустили сценарии, закрыли — один и тот же агент работает дальше', async () => {
+    const w = world('agents');
+    const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\n' });
+    seed(w, [hero('first', { name: 'Диктофон', assessedAt: '2026-12-20T10:00:00.000Z', answers: sample('c'), sources: [{ id: 's', kind: 'folder', path: dir, remote: null }] }), hero('second', { name: 'Чужой' })]);
+    const r = await go(w);
+    const at = (await r.page.evaluate(() => window.prpg.agent()))!;
+    expect(at.args).toEqual(['--socket', join(w.data, 'agents/mcp.sock')]);
+    const a = run(at.command, at.args, join(dir, 'src'));
+    await a.ask('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'claude-code', version: '1' } });
+    expect((await a.tool('list_heroes')).text).toContain('ProductRPG закрыта или доступ для агентов выключен');
+
+    const turn = (agents: boolean): Promise<void> => r.page.evaluate((on) => window.prpg.call('saveSettings', { agents: on }), agents);
+    await turn(true);
+    const list = await a.tool('list_heroes');
+    expect(list.text).toContain('Диктофон');
+    expect(list.text).not.toContain('Чужой');
+    // Приветствие приложение не слышало: имя передала сама программа.
+    expect((await r.page.evaluate(() => window.prpg.call('state'))).agents.last?.who).toBe('Claude Code');
+    const key = /Ключ: (\S+?)(?:\.|$)/m.exec((await a.tool('list_tasks')).text)![1]!;
+    expect((await a.tool('get_task', { task: key })).text).toContain('Задание ProductRPG: Диктофон');
+
+    await turn(false);
+    expect((await a.tool('list_heroes')).bad).toBe(true);
+    await turn(true);
+    expect((await a.tool('list_heroes')).bad).toBe(false);
+
+    await r.page.evaluate(() => window.prpg.restart());
+    await expect.poll(async () => (await a.tool('list_heroes')).bad, { timeout: 20_000 }).toBe(false);
+
+    open.splice(0);
+    await r.close();
+    expect((await a.tool('list_heroes')).bad).toBe(true);
+    // Доступ остался включён: после открытия агент видит героя сам.
+    await go(w);
+    await expect.poll(async () => (await a.tool('list_heroes')).bad, { timeout: 20_000 }).toBe(false);
+    expect(a.child.exitCode).toBeNull();
+  });
+});

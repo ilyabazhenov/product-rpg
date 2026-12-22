@@ -109,6 +109,11 @@ function checkApp(app: string): void {
     const rights = [...run('/usr/bin/codesign', '-d', '--entitlements', '-', '--xml', x).text.matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]);
     must(rights.join() === 'com.apple.security.cs.allow-jit', `Лишние или пропавшие права у ${x}: ${rights.join(', ') || 'нет ни одного'}`);
   }
+  // Эту программу запускают агенты. Путь к ней лежит в их настройках, а собирает её swiftc: версию macOS он взял бы от этого Mac.
+  const agent = join(app, 'Contents/MacOS/productrpg-mcp');
+  must(existsSync(agent) && existsSync(join(app, 'Contents/Resources/mcp.json')), 'Внутри нет productrpg-mcp или mcp.json: агенты не подключатся');
+  must(run('/usr/bin/codesign', '--verify', '--strict', agent).ok, 'Подпись productrpg-mcp не сходится');
+  must(/minos 12\.0\b/.test(run('/usr/bin/xcrun', 'vtool', '-show-build', agent).text), 'productrpg-mcp собрана не для macOS 12');
   if (notarize) accepted(app, '--type', 'execute');
 }
 /** Mac откроет скачанное без вопросов, и без сети тоже: билет Apple вшит в сам файл. */

@@ -18,6 +18,7 @@ const bridge: Bridge = {
   openWeb: (url) => ipcRenderer.invoke('prpg:openWeb', url) as Promise<void>,
   reveal: (path) => ipcRenderer.invoke('prpg:reveal', path) as Promise<void>,
   copy: (text) => ipcRenderer.invoke('prpg:copy', text) as Promise<void>,
+  agent: () => ipcRenderer.invoke('prpg:agent') as Promise<{ command: string; args: string[] } | null>,
   restart: () => ipcRenderer.invoke('prpg:restart') as Promise<void>,
   update: () => ipcRenderer.invoke('prpg:update') as Promise<UpdateView>,
   checkUpdate: () => ipcRenderer.invoke('prpg:checkUpdate') as Promise<void>,

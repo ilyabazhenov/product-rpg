@@ -7,7 +7,7 @@ import { checkById } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
 import { heroLevel } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
-import { questFor, quests } from '../core/quest.ts';
+import { questFor } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { removeDir } from '../platform/files.ts';
@@ -20,6 +20,7 @@ import { createCodex } from '../runners/codex.ts';
 import type { Runner } from '../runners/types.ts';
 import { createGithub, type Github } from '../sources/github.ts';
 import { Store } from '../store/store.ts';
+import { createAgents } from './agents.ts';
 import { track, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
 import { bound, busy, hero, message, type Ctx } from './context.ts';
@@ -28,7 +29,7 @@ import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
 import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { startAssess } from './study.ts';
-import { bringBack, check, closedBy, copyOut, drop, lessonsOf, noLessons, openAttack, reopen, start, take, takeAttack, takeLesson } from './tasks.ts';
+import { bringBack, check, closedBy, copyOut, drop, lessonsOf, noLessons, openQuests, reopen, start, take, takeAttack, takeLesson } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
 import { recount, setUsage } from './usage.ts';
 import { createWaits } from './waits.ts';
@@ -51,6 +52,8 @@ export interface EngineOptions {
   github?: Github;
   /** Хранилище ключей; без него ключи живут до закрытия. */
   keys?: Keys;
+  /** Версия программы: её видят агенты. */
+  version?: string;
 }
 
 export interface Engine { api: AsyncApi; close(): Promise<void>; idle(): Promise<void> }
@@ -109,6 +112,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async save(h) { if (c.heroes.get(h.id) === h) await store.saveHero(h); c.changed(); },
   };
 
+  const agents = createAgents(c, o.version ?? '0');
   const apis = createApis(c, o.keys ?? memoryKeys());
   apis.load();
 
@@ -125,13 +129,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
       ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
-      // Все пробитые места закрыты: «Научить тесты замечать поломку» решает только новое испытание.
-      quests: quests(h.type, h.answers).filter((q) => q.key !== 'К6' || openAttack(h) !== undefined),
+      quests: openQuests(h),
       lessons: lessonsOf(c, h), noLessons: noLessons(c, h), works: c.works.get(h.id) ?? [], canAssess: h.type === 'app',
     };
   }
   const state = (): AppState => ({
-    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems,
+    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, agents: agents.view(), jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems,
   });
 
   async function askRunners(signal: AbortSignal): Promise<void> {
@@ -213,8 +216,10 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async saveSettings(p) {
       await store.changeSettings(c.settings, {
         ...(typeof p.welcomed === 'boolean' ? { welcomed: p.welcomed } : {}), ...(typeof p.net === 'boolean' ? { net: p.net } : {}), ...(typeof p.updates === 'boolean' ? { updates: p.updates } : {}),
+        ...(typeof p.agents === 'boolean' ? { agents: p.agents, ...(p.agents ? {} : { agentsAll: false }) } : {}), ...(typeof p.agentsAll === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsAll: p.agentsAll } : {}),
         ...(p.last && c.runners.has(p.last.runner) ? { last: { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) } } : {}),
       });
+      if (typeof p.agents === 'boolean') await agents.sync();
       c.changed();
     },
     apiModels: (url, key) => apis.models(url, key),
@@ -355,12 +360,15 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   };
 
   await findLeftovers();
+  await agents.sync();
   void refreshRunners().catch((e: unknown) => { if (message(e) !== STOPPED) console.error(message(e)); });
   void refreshHeroes();
   const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.all(leaving.values()); await store.flush(); };
   return {
     api, idle,
     async close() {
+      // Сначала перестаём отвечать агентам: иначе они спрашивали бы у того, что уже закрывается.
+      await agents.close();
       for (const j of c.jobs.values()) j.stop.abort();
       apis.cancel();
       c.waits.close();

@@ -62,6 +62,8 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
 
 Out of 70 answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
+An agent can also ask by itself. Turn on access in Settings → Агенты (Agents) and copy the ready MCP config for Claude Code, Codex, VS Code or any other agent. It sees the hero of the folder it works in and gets the tasks, but it can only read. A separate switch shows agents all your heroes. Access is off until you turn it on.
+
 <p align="center">
   <picture>
     <source media="(max-width: 1165px)" srcset="docs/images/en/task-phone.png 3x">
@@ -110,6 +112,7 @@ The hero screen in the app, with a sample product:
 - Version checks are on by default and can be turned off in the settings. Library names and versions go to osv.dev and npm. The app also opens endoflife.date, GitHub, and addresses found in your project.
 - A released build asks GitHub for a new version every few hours. You can turn this off in the settings, and the app run from source doesn’t do it.
 - If you add a repository from GitHub, the app reads it through `gh`.
+- If you turn on access for agents, an agent on this Mac gets the hero’s level, answers and tasks with short quotes from your code, plus a retelling of your chats if you allowed reading them, and so does the service it runs on. ProductRPG opens no network port for this.
 - Your tests run only with your consent. They may use the network and your home folder themselves.
 
 </details>

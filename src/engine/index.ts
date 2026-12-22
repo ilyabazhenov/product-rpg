@@ -9,7 +9,7 @@ const port = (process as unknown as { parentPort: Port }).parentPort;
 // Electron выдаёт архивы `.asar` за папки. Здесь читают чужие сборки, и нужен сам файл; свой код уже загружен.
 (process as { noAsar?: boolean }).noAsar = true;
 
-const [dataDir, fakeBin] = process.argv.slice(2);
+const [dataDir, fakeBin, version] = process.argv.slice(2);
 
 /** Ключи хранит главный процесс: шифрование есть только у него. */
 let asked = 0;
@@ -21,7 +21,7 @@ const key = (op: 'get' | 'set' | 'remove', name: string, value?: string): Promis
 });
 const keys: Keys = { get: (id) => key('get', id), set: async (id, v) => { await key('set', id, v); }, remove: async (id) => { await key('remove', id); } };
 
-const starting: Promise<Engine> = createEngine({ dataDir: dataDir!, programs: createPrograms(fakeBin || undefined), keys, onState: (state) => port.postMessage({ type: 'state', state }) });
+const starting: Promise<Engine> = createEngine({ dataDir: dataDir!, programs: createPrograms(fakeBin || undefined), keys, ...(version ? { version } : {}), onState: (state) => port.postMessage({ type: 'state', state }) });
 starting.catch((e: unknown) => port.postMessage({ type: 'fatal', message: e instanceof Error ? e.message : String(e) }));
 
 port.on('message', (m) => {

@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
+import { agentsNote, CLIENTS, configFor, lastText } from '../src/ui/agents.ts';
 import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, partOf, plural, runnersNote, tilde, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
@@ -422,5 +424,29 @@ describe('пути и команды в подсказках', () => {
     expect(commands('Установите Claude Code и войдите в него командой claude в терминале')).toEqual(['claude']);
     expect(commands('Программа claude найдена, но не запускается')).toEqual([]);
     expect(commands('Установите gh (brew install gh) и войдите: gh auth login')).toEqual(['brew install gh', 'gh auth login']);
+  });
+});
+
+describe('агенты', () => {
+  const at = (command: string, args: string[] = []) => ({ command, args });
+  const sh = (line: string): string[] => execFileSync('/bin/sh', ['-c', `for a in ${line.split(' -- ')[1]}; do printf '%s\\n' "$a"; done`], { encoding: 'utf8' }).trimEnd().split('\n');
+  it('конфиг разбирается, а команда доходит до терминала целой', () => {
+    for (const c of [at('/Applications/ProductRPG.app/Contents/MacOS/productrpg-mcp'), at("/Users/x/Мои программы/it's \"$HOME\" `id`.app/mcp", ['--socket', '/a b/mcp.sock'])]) {
+      expect(JSON.parse(configFor('any', c))).toEqual({ mcpServers: { productrpg: c } });
+      expect(JSON.parse(configFor('vscode', c))).toEqual({ servers: { productrpg: { type: 'stdio', ...c } } });
+      for (const k of ['claude', 'codex'] as const) expect(sh(configFor(k, c))).toEqual([c.command, ...c.args]);
+    }
+    expect(configFor('codex', at('/A/mcp'))).toBe('codex mcp add productrpg -- /A/mcp');
+    expect(configFor('claude', at('/A/mcp'))).toBe('claude mcp add --scope user productrpg -- /A/mcp');
+    expect(CLIENTS).toEqual(['any', 'claude', 'codex', 'vscode']);
+  });
+  it('последнее обращение и состояние раздела', () => {
+    const now = Date.parse('2026-12-22T12:00:00Z');
+    const ago = (min: number): string => lastText({ who: 'Codex', at: new Date(now - min * 60_000).toISOString() }, now);
+    expect([0, -5, 1, 2, 59, 60, 300].map(ago)).toEqual(['Codex, только что', 'Codex, только что', 'Codex, 1 минуту назад', 'Codex, 2 минуты назад', 'Codex, 59 минут назад', 'Codex, 1 час назад', 'Codex, 5 часов назад']);
+    expect(lastText({ who: 'Codex', at: '2026-12-20T12:00:00Z' }, now)).toBe('Codex, 20 декабря');
+    expect(lastText(null)).toBe('Пока никто не обращался');
+    const note = (agents: boolean, problem: string | null, command: Parameters<typeof agentsNote>[1]) => agentsNote({ settings: { agents } as AppState['settings'], agents: { on: true, problem, last: null } }, command).text;
+    expect([note(false, null, null), note(true, 'x', null), note(true, null, null), note(true, null, undefined), note(true, null, at('/a'))]).toEqual(['Выключено', 'Не открылся', 'Нужно внимание', 'Включено', 'Включено']);
   });
 });

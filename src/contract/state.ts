@@ -195,6 +195,10 @@ export interface Settings {
   net: boolean;
   /** Самим искать, скачивать и ставить новые версии программы. Читает и главный процесс, прямо из файла. */
   updates: boolean;
+  /** Отвечать агентам этого Mac через MCP. */
+  agents: boolean;
+  /** Показывать агенту всех героев, а не только того, в чьей папке он работает. */
+  agentsAll: boolean;
   /** Модели по API. Удалённое остаётся здесь без ключа: по нему видно, кто читал код. */
   apis: ApiLink[];
 }
@@ -240,6 +244,9 @@ export interface UpdateView {
 export type WaitKind = 'runners' | 'heroes' | 'recount' | 'claude' | 'repos' | 'repo' | 'type' | 'folder' | 'tests' | 'start' | 'cleanup';
 export interface Wait { kind: WaitKind; startedAt: string }
 
+/** Доступ для агентов. `last` помним, пока приложение открыто: агент называет себя сам, это подсказка, а не журнал. */
+export interface AgentsView { /** Сокет открыт. */ on: boolean; /** Почему не открылся. */ problem: string | null; last: { who: string; at: string } | null }
+
 export interface AppState {
   ready: boolean;
   heroes: HeroView[];
@@ -247,6 +254,7 @@ export interface AppState {
   runnersAt: string | null;
   github: GithubView;
   settings: Settings;
+  agents: AgentsView;
   jobs: Job[];
   /** Что ищем и спрашиваем прямо сейчас: каждое можно прервать через `cancelWait`. */
   waits: Wait[];

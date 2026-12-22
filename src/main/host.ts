@@ -21,7 +21,7 @@ export class Host {
   private readonly args: string[];
   private readonly onState: (s: AppState) => void;
 
-  constructor(dataDir: string, fakeBin: string, onState: (s: AppState) => void) { this.args = [dataDir, fakeBin]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
+  constructor(dataDir: string, fakeBin: string, version: string, onState: (s: AppState) => void) { this.args = [dataDir, fakeBin, version]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
 
   /** Идёт ли работа. Спрашиваем сами: о только что начатой присланное состояние ещё не знает. Погибшие сценарии ничем не заняты. */
   busy(): Promise<boolean> {

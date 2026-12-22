@@ -92,6 +92,8 @@ export function evidenceLine(e: Evidence): string {
 
 /** Метка в тексте: по ней чат с заданием не попадёт в доказательства перепроверки. */
 export const QUEST_MARK = 'Задание ProductRPG';
+/** То же для остальных ответов агентам. */
+export const AGENT_MARK = 'Ответ ProductRPG';
 /** Ссылка принимает до 5000 знаков. */
 const TEXT_LIMIT = 4600;
 
