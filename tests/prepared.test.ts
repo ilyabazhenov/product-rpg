@@ -155,7 +155,7 @@ describe('чаты в фактах', () => {
 });
 
 describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
-  const image = (): { folder: string; dmg: string } => {
+  const create = (): { folder: string; dmg: string } => {
     const folder = tmp();
     const src = tmp();
     put(src, { 'Demo.app/Contents/Info.plist': '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>\n' });
@@ -165,6 +165,11 @@ describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
     const dmg = join(folder, 'release/Demo.dmg');
     execFileSync('hdiutil', ['create', '-quiet', '-srcfolder', src, '-volname', 'Demo', dmg]);
     return { folder, dmg };
+  };
+  /** На занятом Mac `hdiutil create` порой сам оставляет новый образ занятым навсегда: такой не открыть никому, делаем другой. */
+  const image = (): { folder: string; dmg: string } => {
+    for (let i = 0; i < 5; i += 1) { const made = create(); if (!mounted(made.dmg)) return made; }
+    throw new Error('hdiutil пять раз подряд оставил новый образ занятым');
   };
   const mounted = (dmg: string): boolean => execFileSync('hdiutil', ['info'], { encoding: 'utf8' }).includes(dmg);
   const left = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith('prpg-image-'));

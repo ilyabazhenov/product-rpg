@@ -2,6 +2,7 @@ import type { Effort, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, S
 import { isPaper } from '../core/names.ts';
 import type { RunnerId, Stat } from '../core/types.ts';
 import type { Programs } from '../platform/programs.ts';
+import { explain } from '../platform/trouble.ts';
 import type { Runner } from '../runners/types.ts';
 import { stoppable as stoppableGithub } from '../sources/github.ts';
 import { stoppable as stoppableGit } from '../platform/git.ts';
@@ -30,6 +31,7 @@ export interface Ctx extends Ground {
   dropped: Map<string, { hero: string; quest: Quest }>;
   /** Сообщить окну новое состояние. */
   changed(): void;
+  /** Не бросает: не записалось — герой ждёт в памяти, и окно об этом говорит. */
   save(hero: Hero): Promise<void>;
 }
 
@@ -88,7 +90,10 @@ export function runnerOf(c: Ctx, id: RunnerId): Runner {
   return r;
 }
 
-export const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+export const message = explain;
+
+/** Последний выбор исполнителя. Не записался — оценке это не помеха: в следующий раз выберут заново. */
+export const keepChoice = (c: Ctx): Promise<void> => c.store.saveSettings(c.settings).catch((e: unknown) => { console.error('Выбор исполнителя не записался:', e); });
 
 /** Исполнитель готов и пользователь разрешил ему читать этот продукт. */
 export function allow(c: Ctx, h: Hero, by: Effort, agreed: boolean): void {

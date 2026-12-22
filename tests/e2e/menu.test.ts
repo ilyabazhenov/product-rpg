@@ -39,7 +39,7 @@ describe('команды в подсказках', () => {
     open = await launch(w, { width: 900, height: 600 });
     const r = open;
     // Настоящий буфер обмена не трогаем: записываем, что попросили скопировать.
-    await r.app.evaluate(({ clipboard }) => { const g = globalThis as { copied?: string[] }; g.copied = []; clipboard.writeText = (t: string) => { g.copied!.push(t); }; });
+    await r.app.evaluate(({ clipboard }) => { const g = globalThis as { copied?: string[] }; g.copied = []; clipboard.writeText = async (t: string) => { g.copied!.push(t); }; });
     await r.page.keyboard.press('Meta+,');
     const command = r.page.locator('.pr-cmd').filter({ hasText: 'codex login' });
     await command.click();

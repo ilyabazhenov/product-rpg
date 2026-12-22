@@ -139,7 +139,7 @@ describe('productrpg-mcp и приложение', () => {
     const r = await go(w);
     const { page } = r;
     const copied = (): Promise<string | undefined> => r.app.evaluate(() => (globalThis as { copied?: string }).copied);
-    await r.app.evaluate(({ clipboard }) => { clipboard.writeText = (t: string) => { (globalThis as { copied?: string }).copied = t; }; });
+    await r.app.evaluate(({ clipboard }) => { clipboard.writeText = async (t: string) => { (globalThis as { copied?: string }).copied = t; }; });
     await page.getByRole('button', { name: 'Настройки' }).click();
     await page.getByRole('button', { name: /^Агенты/ }).click();
     const access = page.getByRole('switch', { name: 'Доступ для агентов' });

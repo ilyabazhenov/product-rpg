@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppState, RunnerView, UpdateView } from '../../contract/state.ts';
+import { NEW_ISSUE } from '../../contract/api.ts';
 import { isApi } from '../../core/types.ts';
 import { agentsNote, type AgentCommand } from '../agents.ts';
 import { useApp, type Place } from '../app.ts';
@@ -86,7 +87,8 @@ function Data({ again }: { again: ReactNode }) {
 }
 
 function About() {
-  const { state, update, ask } = useApp();
+  const { state, update, ask, toast } = useApp();
+  const licenses = async (): Promise<void> => { if (!(await window.prpg.licenses())) toast({ text: S.noLicenses, tone: 'danger' }); };
   return (
     <>
       <div><Lockup /><p>{T.motto}</p></div>
@@ -98,6 +100,12 @@ function About() {
           </UpdateRow>
         </section>
       )}
+      <section>
+        <Head title={S.trouble} />
+        <p className="pr-muted">{S.troubleText}</p>
+        <div className="pr-row"><Button size="sm" icon="external" onClick={() => void window.prpg.openWeb(NEW_ISSUE)}>{S.report}</Button><Button size="sm" icon="folder" onClick={() => void window.prpg.journal()}>{S.journal}</Button></div>
+      </section>
+      <div className="pr-row"><Button variant="ghost" size="sm" icon="doc" onClick={() => void licenses()}>{S.licenses}</Button></div>
     </>
   );
 }

@@ -35,7 +35,8 @@
       "dist/**/*",
       "package.json",
       "!**/*.map",
-      "!dist/agents/**"
+      "!dist/agents/**",
+      "!dist/licenses.txt"
     ],
     "extraFiles": [
       {
@@ -45,6 +46,10 @@
       {
         "from": "dist/agents/mcp.json",
         "to": "Resources/mcp.json"
+      },
+      {
+        "from": "dist/licenses.txt",
+        "to": "Resources/LICENSES.libraries.txt"
       }
     ],
     "directories": {
@@ -84,7 +89,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
-    "electron": "^43.10.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-updater": "6.8.11",
     "esbuild": "^0.28.2",

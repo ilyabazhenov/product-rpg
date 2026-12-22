@@ -1,4 +1,5 @@
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
@@ -21,6 +22,23 @@ function build(): string {
   const to = join(RUN, 'app');
   if (!existsSync(to)) { cpSync('dist', join(to, 'dist'), { recursive: true }); copyFileSync('package.json', join(to, 'package.json')); }
   return to;
+}
+
+/** Копия Electron без иконки в Доке: обычная на каждый запуск показывает иконку и может забрать фокус у того, кто работает за Mac. Одна на все прогоны, место на диске почти не занимает. */
+function electron(): string {
+  const need = createRequire(import.meta.url);
+  const own = need('electron') as unknown as string;
+  if (process.platform !== 'darwin') return own;
+  const to = resolve('.e2e', `Electron-${(need('electron/package.json') as { version: string }).version}.app`);
+  if (!existsSync(to)) {
+    mkdirSync(RUN, { recursive: true });
+    const draft = join(RUN, 'Electron.app');
+    execFileSync('/bin/cp', ['-cRp', resolve(own, '../../..'), draft]);
+    execFileSync('/usr/bin/plutil', ['-replace', 'LSUIElement', '-bool', 'true', join(draft, 'Contents/Info.plist')]);
+    // Соседний прогон мог успеть раньше: тогда берём его копию.
+    try { renameSync(draft, to); } catch (e) { if (!existsSync(to)) throw e; }
+  }
+  return join(to, 'Contents/MacOS/Electron');
 }
 
 /** Отдельный мир: свои данные, свои программы, свой список проектов. Лежит в проекте: временные папки приложение продуктами не считает. */
@@ -76,7 +94,7 @@ export const levelOf = (h: Hero, stat: Stat): number | null => heroLevel(KIT, h.
 export interface Running { app: ElectronApplication; page: Page; opened: () => Promise<string[]>; close: () => Promise<void> }
 export async function launch(w: World, o: { width?: number; height?: number; scheme?: 'light' | 'dark'; pick?: string; env?: Record<string, string> } = {}): Promise<Running> {
   const app = await _electron.launch({
-    executablePath: createRequire(import.meta.url)('electron') as unknown as string, args: [build()],
+    executablePath: electron(), args: [build()],
     env: { ...process.env as Record<string, string>, PRPG_DATA_DIR: w.data, PRPG_FAKE_BIN: w.bin, PRPG_HIDDEN: '1', CLAUDE_CONFIG_DIR: w.config, ...o.env },
   });
   const page = await app.firstWindow();

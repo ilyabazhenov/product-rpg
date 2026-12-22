@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { REPO } from '../../contract/api.ts';
 import type { Job, UpdateView } from '../../contract/state.ts';
 import { day, time } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -6,7 +7,7 @@ import { T } from '../texts.ts';
 
 const U = T.updates;
 /** Адреса лежат здесь, а не приходят из ленты: оттуда берём только номер версии. */
-const RELEASES = 'https://github.com/ilyabazhenov/product-rpg/releases';
+const RELEASES = `${REPO}/releases`;
 
 const about = (v: UpdateView): { title: string; text: string; busy?: boolean } => {
   const next = v.next ?? '';

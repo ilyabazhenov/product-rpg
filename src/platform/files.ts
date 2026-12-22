@@ -24,11 +24,12 @@ export async function writeSafely(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   const h = await open(tmp, 'w', 0o600);
+  // На полном диске запись повторяют снова и снова: недописанный файл не должен оставаться.
   try {
-    await h.writeFile(text, 'utf8');
-    await h.sync();
-  } finally { await h.close(); }
-  try {
+    try {
+      await h.writeFile(text, 'utf8');
+      await h.sync();
+    } finally { await h.close(); }
     if (await exists(path)) await copyFile(path, `${path}.bak`);
     await rename(tmp, path);
   } catch (e) {

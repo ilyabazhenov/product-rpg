@@ -52,15 +52,15 @@ export function refusal(link: Link, status: number, raw: string, model: string, 
   if (status >= 300 && status < 400) return new RunnerError('setup', `${link.name} переадресует на другой адрес. Укажите точный адрес сервиса`);
   // Раньше 5xx: свои серверы так отвечают и на переполненное окно.
   if (/context.{0,20}(length|window|size)|maximum context|too many tokens|prompt is too long|exceeds?.{0,40}tokens|n_ctx/i.test(text) || status === 413) return new Overflow(text);
-  if (status === 408 || status >= 500) return new Passing(new RunnerError('failed', `${link.name} не справился с запросом (${status})${tail}`), after);
+  if (status === 408 || status >= 500) return new Passing(new RunnerError('failed', `${link.name} не справился с запросом (${status}). Подождите несколько минут и повторите или выберите другую модель${tail && `. Сервис ответил${tail}`}`), after);
   if (/stream_options/.test(text)) return new NoStreamOptions(text);
   if (/reasoning[_ .]?effort|thinking.{0,20}level/i.test(text)) return new RunnerError('setup', `Модель ${model} не принимает это усилие. Выберите «Как у модели»`);
   if (/not a chat model|only supported in|not support.{0,20}chat/i.test(text)) return new RunnerError('setup', `Модель ${model} не для разговора. Выберите другую`);
   if (/tool use|tools?\b.{0,40}(support|enabled)|support.{0,30}\b(tools?|function)/i.test(text)) return new RunnerError('setup', `Модель ${model} не умеет читать файлы через инструменты. Выберите другую${tail}`);
   if (/model/i.test(text) && (status === 404 || /not (found|exist)|does ?n.t exist|unknown|invalid model|no such/i.test(text))) return new RunnerError('setup', `У ${link.name} нет модели ${model}`);
-  if (status === 403) return new RunnerError('login', `${link.name} не пускает${tail}`);
+  if (status === 403) return new RunnerError('login', `${link.name} не пускает. Проверьте, что ключу доступна модель ${model}${tail && `. Сервис ответил${tail}`}`);
   if (status === 404) return new RunnerError('setup', `По адресу ${link.url} нет сервиса, совместимого с OpenAI`);
-  return new RunnerError('failed', `${link.name} отклонил запрос (${status})${tail}`);
+  return new RunnerError('failed', `${link.name} отклонил запрос (${status}). Проверьте модель и адрес в «Настройки → Исполнители» или выберите другого исполнителя${tail && `. Сервис ответил${tail}`}`);
 }
 
 /** Приходят целиком, а не кусками. */
@@ -69,7 +69,8 @@ const WHOLE = new Set(['id', 'type', 'role', 'name', 'index', 'format', 'signatu
 /** Кусок ответа поверх собранного: строки продолжаются, списки сшиваются по номеру, незнакомые поля остаются. */
 export function grow(to: Record<string, unknown>, part: Record<string, unknown>): void {
   for (const [k, v] of Object.entries(part)) {
-    if (v === null || v === undefined) continue;
+    // Имена полей присылает сервис: через эти он достал бы до общего предка всех объектов процесса.
+    if (v === null || v === undefined || k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     const was = to[k];
     if (Array.isArray(v)) {
       const list = (Array.isArray(was) ? was : (to[k] = [])) as unknown[];
@@ -115,7 +116,7 @@ function cachedOf(u: Record<string, unknown>): number | null {
 
 async function once(link: Link, body: Record<string, unknown>, signal: AbortSignal, salt: string, pay: (u: Usage) => void): Promise<Turn> {
   const model = String(body.model);
-  const lost = (): Passing => new Passing(new RunnerError('failed', `Нет связи с ${link.name}`));
+  const lost = (): Passing => new Passing(new RunnerError('failed', `Нет связи с ${link.name}. Проверьте интернет и повторите`));
   const raw: Record<string, unknown> = {};
   const t = { finish: null as string | null, model: null as string | null, input: 0, output: 0 };
   let usage: Usage = NO_USAGE;
@@ -145,8 +146,8 @@ async function once(link: Link, body: Record<string, unknown>, signal: AbortSign
   if (!any || t.finish === null) throw lost();
   // Ответ, который мы сейчас отвергнем, сервис тоже посчитал.
   pay({ ...usage, turns: 1 });
-  if (t.finish === 'insufficient_system_resource' || t.finish === 'error') throw new Passing(new RunnerError('failed', `${link.name} перегружен и прервал ответ`));
-  if (t.finish === 'content_filter') throw new RunnerError('failed', `${link.name} остановил ответ: сработал его фильтр содержимого`);
+  if (t.finish === 'insufficient_system_resource' || t.finish === 'error') throw new Passing(new RunnerError('failed', `${link.name} перегружен и прервал ответ. Подождите несколько минут и повторите`));
+  if (t.finish === 'content_filter') throw new RunnerError('failed', `${link.name} остановил ответ: сработал его фильтр содержимого. Выберите другую модель`);
   return { ...settle(raw, salt), ...t };
 }
 
@@ -166,9 +167,9 @@ export interface ApiModel { id: string; name: string; /** Окно в токен
 /** Модели сервиса; null — списка он не отдаёт. */
 export async function listModels(link: Link, signal: AbortSignal): Promise<ApiModel[] | null> {
   let r;
-  try { r = await send(`${link.url}/models`, { key: link.key, signal }); } catch { throw new RunnerError('failed', `Нет связи с ${link.name}`); }
+  try { r = await send(`${link.url}/models`, { key: link.key, signal }); } catch { throw new RunnerError('failed', `Нет связи с ${link.name}. Проверьте интернет и адрес сервиса`); }
   if (r.status === 401 || r.status === 403) throw refusal(link, r.status, await r.res.text().catch(() => ''), '');
-  if (r.status === 429 || r.status >= 500) throw new RunnerError('failed', `${link.name} сейчас не отвечает (${r.status})`);
+  if (r.status === 429 || r.status >= 500) throw new RunnerError('failed', `${link.name} сейчас не отвечает (${r.status}). Подождите несколько минут и повторите`);
   const j = r.status === 200 ? parse(await r.res.text().catch(() => '')) : undefined;
   const list = isObj(j) && Array.isArray(j.data) ? j.data : Array.isArray(j) ? j : null;
   return list && (list as unknown[]).filter(isObj).filter((m) => typeof m.id === 'string' && m.id).map((m) => {

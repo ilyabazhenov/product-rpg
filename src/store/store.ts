@@ -59,6 +59,9 @@ function readHero(v: unknown, id: string): Hero | null {
   return { ...h, beast: BEASTS.includes(h.beast) ? h.beast : BEASTS[0], hue: HUES.includes(h.hue) ? h.hue : HUES[0] };
 }
 
+/** Герой на диске: и в отряде, и среди удалённых формат один. */
+const textOf = (h: Hero): string => JSON.stringify({ ...h, version: formatOf(h) }, null, 1);
+
 /** Единственный, кто пишет данные героев. Записи одного файла идут друг за другом. */
 export class Store {
   private queue: Promise<unknown> = Promise.resolve();
@@ -96,15 +99,16 @@ export class Store {
   }
 
   saveHero(hero: Hero): Promise<void> {
-    const text = JSON.stringify({ ...hero, version: formatOf(hero) }, null, 1);
+    const text = textOf(hero);
     return this.inLine(() => writeSafely(this.file(hero.id), text));
   }
 
-  /** Удалённый герой уходит в `removed`: отмена возвращает его целиком. */
-  removeHero(id: string): Promise<void> {
+  /** Удалённый герой уходит в `removed`: отмена возвращает его целиком. Берём его из памяти: на диске он мог отстать, если запись не удалась. */
+  removeHero(hero: Hero): Promise<void> {
+    const { id } = hero;
+    const text = textOf(hero);
     return this.inLine(async () => {
       const to = join(this.dir, 'removed', `${id}.json`);
-      const text = JSON.stringify(await readJson(this.file(id)));
       await writeSafely(to, text);
       await removeDir(this.file(id));
       await removeDir(`${this.file(id)}.bak`);

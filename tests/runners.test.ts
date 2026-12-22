@@ -105,7 +105,7 @@ describe('ошибки и процессы', () => {
   it('понимает тексты программ', () => {
     expect(failure('X', 'Not logged in · Please run /login').kind).toBe('login');
     expect(failure('X', "error: unknown option '--restricted'").kind).toBe('old');
-    expect(failure('X', 'boom').message).toBe('X: boom');
+    expect(failure('X', 'boom').message).toMatch(/^X прервал работу\. .+ Он ответил: boom$/);
     const now = Date.parse('2026-12-20T10:00:00Z');
     expect(untilOf('resets 3pm (Europe/Moscow)', now)).toBe('2026-12-20T12:00:00.000Z');
     expect(untilOf('resets at 9:30am (Europe/Moscow)', now)).toBe('2026-12-21T06:30:00.000Z');

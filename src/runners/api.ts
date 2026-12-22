@@ -3,6 +3,7 @@ import { isOwn, serviceUrl } from '../platform/http.ts';
 import { until } from '../platform/until.ts';
 import { ANSWER, createReader, fit, jsonIn, READ_TOOLS } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
+import { LATE, UNFIT } from './failure.ts';
 import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 export interface ApiOptions {
@@ -131,7 +132,7 @@ export function createApi(o: ApiOptions): Runner {
       };
       const slip = (why: string): string => {
         slips += 1;
-        if (slips > SLIPS) throw new RunnerError('format', `Ответ не по форме: ${why.slice(0, 200)}`);
+        if (slips > SLIPS) throw new RunnerError('format', `${UNFIT}. Что не так: ${why.slice(0, 200)}`);
         return why;
       };
       const accept = (v: unknown): { json: unknown } | { bad: string } => {
@@ -145,7 +146,7 @@ export function createApi(o: ApiOptions): Runner {
         to = await link(signal);
         for (let n = 1; ; n += 1) {
           if (closing === 0 && (n > (o.turns ?? TURNS) || Date.now() - started > a.timeoutMs * 0.75)) { closing = n; messages.push({ role: 'user', content: CLOSE }); }
-          if (closing > 0 && n - closing > SLIPS) throw new RunnerError('format', 'Модель читала проект, но ответа так и не сдала');
+          if (closing > 0 && n - closing > SLIPS) throw new RunnerError('format', 'Модель читала проект, но ответа так и не сдала. Повторите или выберите другую модель');
           const t = await step(n);
           if (t.model) model = t.model;
 
@@ -177,7 +178,7 @@ export function createApi(o: ApiOptions): Runner {
           if (window && t.input + t.output + results.join('').length / 3 > window * 0.8) squeeze(messages, 4);
         }
       } catch (e) {
-        const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', 'Исполнитель не ответил вовремя') : e;
+        const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', LATE) : e;
         // Расход хода, прерванного на полуслове, сервис не сообщает: здесь только законченные.
         if (why instanceof RunnerError && (spent.turns ?? 0) > 0) why.usage = spent;
         throw why;

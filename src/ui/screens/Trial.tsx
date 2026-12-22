@@ -84,6 +84,7 @@ function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Tr
       <div><h2 className="pr-title">{R.result(blocked, of)}</h2><p className="pr-muted">{of < FIGHT ? R.short(of) : off === 0 ? R.exact : R.miss(trial.bet, off)}</p></div>
       <Pips attacks={trial.attacks} />
       <p className="pr-muted">{[R.tests(String(trial.tests)), duration(trial.ms), trial.flaky.length ? R.flaky(trial.flaky.join(', ')) : null].filter(Boolean).join('. ')}</p>
+      {trial.unread && <div className="pr-notice is-bad"><Icon name="alert" /><p><b>{R.unread}.</b> {trial.unread}. {R.unreadText}</p></div>}
       {missed.length === 0 ? <Proof mood="proven"><p>{R.clear}</p></Proof> : (
         <section><Head title={R.broke} hint={plural(missed.length, 'место', 'места', 'мест')} />
           <ul className="pr-quests">{missed.map((a) => <li key={a.id}><div><span className={`pr-mark is-${a.defended ? 'ok' : 'bad'}`}><Icon name={a.defended ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{a.title}</b><code>{a.file}</code>{hero.tasks.some((q) => inWork(q) && q.attackId === a.id) && <span className="pr-notes"><em className="pr-tag">{T.hero.working}</em></span>}</span>

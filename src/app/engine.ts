@@ -32,6 +32,7 @@ import { startAssess } from './study.ts';
 import { bringBack, check, closedBy, copyOut, drop, edit, freeAttack, lessonsOf, noLessons, renewTasks, reopen, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
 import { alignStage, readyOf, canRetype, recount, restage, retype, setUsage } from './usage.ts';
+import { createSaving } from './saving.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
 import { preview } from './where.ts';
@@ -56,7 +57,7 @@ export interface EngineOptions {
   version?: string;
 }
 
-export interface Engine { api: AsyncApi; close(): Promise<void>; idle(): Promise<void> }
+export interface Engine { api: AsyncApi; /** Остановить всё и записать. Ответ — почему последнее не записалось; позвать можно снова. */ close(): Promise<string | null>; idle(): Promise<void> }
 
 function renew(h: Hero): void {
   const kit = kitOf(h.type);
@@ -105,15 +106,16 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       // Ход оценки меняется часто: окну хватает нескольких обновлений в секунду.
       timer = setTimeout(() => { timer = null; if (!closed) o.onState(state()); }, 80);
     },
-    async save(h) { if (c.heroes.get(h.id) === h) await store.saveHero(h); c.changed(); },
+    save: (h) => saving.save(h),
   };
 
+  const saving = createSaving({ write: (h) => store.saveHero(h), alive: (h) => c.heroes.get(h.id) === h, changed: () => c.changed() });
   const agents = createAgents(c, o.version ?? '0');
   const apis = createApis(c, o.keys ?? memoryKeys());
   apis.load();
 
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
-  for (const h of list) if ([trackRules(h, () => renew(h)), alignStage(h)].some(Boolean)) void store.saveHero(h).catch((e: unknown) => console.error(message(e)));
+  const renewed = list.filter((h) => [trackRules(h, () => renew(h)), alignStage(h)].some(Boolean));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
   for (const h of list) wake(h, 'приложение закрыли');
   await removeDir(join(o.dataDir, 'snapshots'));
@@ -125,7 +127,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
-      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(kit, h.answers), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
+      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(kit, h.answers), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Прирост считаем заново: другое задание могли уже засчитать.
       tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) }, works: c.works.get(q.id) ?? [] })),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
@@ -134,8 +136,10 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     };
   }
   const state = (): AppState => ({
-    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, agents: agents.view(), jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems,
+    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, agents: agents.view(), jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems, unsaved: saving.why(),
   });
+  // Запись шлёт окну состояние, поэтому не раньше, чем его есть чем собрать.
+  for (const h of renewed) void c.save(h);
 
   async function askRunners(signal: AbortSignal): Promise<void> {
     o.programs.refresh();
@@ -284,8 +288,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       job?.stop.abort();
       c.heroes.delete(id);
       c.looked.delete(id);
-      await store.removeHero(id);
-      c.changed();
+      // Не удалился — остаётся в отряде: иначе он вернулся бы сам после перезапуска.
+      try { await store.removeHero(h); } catch (e) { c.heroes.set(id, h); await c.save(h); throw new Error(`Герой не удалён. ${message(e)}`, { cause: e }); } finally { c.changed(); }
       // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
       const clean = (async () => { await job?.over; for (const s of h.sources) await removeDir(repoDir(o.dataDir, id, s.id)); })();
       leaving.set(id, clean);
@@ -358,6 +362,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : 'У героя нет папки с кодом') };
     },
     async disputeAttack(id, attackId) { dispute(c, hero(c, id), attackId); },
+    saveAgain: () => saving.again(),
     async removeLeftovers() {
       await c.waits.run('cleanup', async (signal) => {
         try { for (const l of leftovers) if (!signal.aborted) await removeDir(l.path); } finally { await findLeftovers(); c.changed(); }
@@ -369,20 +374,29 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   await agents.sync();
   void refreshRunners().catch((e: unknown) => { if (message(e) !== STOPPED) console.error(message(e)); });
   void refreshHeroes();
-  const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.all(leaving.values()); await store.flush(); };
+  const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.allSettled(leaving.values()); await store.flush(); };
+  let ended: Promise<void> | null = null;
+  const end = async (): Promise<void> => {
+    // Сначала перестаём отвечать агентам: иначе они спрашивали бы у того, что уже закрывается.
+    await agents.close();
+    for (const j of c.jobs.values()) j.stop.abort();
+    apis.cancel();
+    c.waits.close();
+    closed = true;
+    saving.stop();
+    const quiet = refresher.stop();
+    killAll();
+    await Promise.race([Promise.all([idle(), quiet]), new Promise((r) => setTimeout(r, 3_000))]);
+  };
   return {
     api, idle,
     async close() {
-      // Сначала перестаём отвечать агентам: иначе они спрашивали бы у того, что уже закрывается.
-      await agents.close();
-      for (const j of c.jobs.values()) j.stop.abort();
-      apis.cancel();
-      c.waits.close();
-      closed = true;
-      const quiet = refresher.stop();
-      killAll();
-      await Promise.race([Promise.all([idle(), quiet]), new Promise((r) => setTimeout(r, 3_000))]);
+      // Сбой при остановке не отменяет последнюю запись.
+      await (ended ??= end().catch((e: unknown) => console.error('Остановка не удалась:', e)));
+      // Место могли освободить только что: последняя попытка до выхода.
+      await saving.again();
       await store.flush();
+      return saving.why();
     },
   };
 }

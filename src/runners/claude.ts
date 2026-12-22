@@ -1,7 +1,7 @@
 import type { Programs } from '../platform/programs.ts';
 import { withOwnDir } from '../platform/programs.ts';
 import { run, tryRun } from '../platform/process.ts';
-import { failure } from './failure.ts';
+import { failure, LATE, UNFIT } from './failure.ts';
 import { addUsage, count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, stepFile, type Ask, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 const NAME = 'Claude Code';
@@ -138,12 +138,12 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
         },
       });
       if (r.stopped === 'signal' || a.signal?.aborted) throw failed(new RunnerError('stopped', 'Остановлено'));
-      if (r.stopped === 'timeout') throw failed(new RunnerError('timeout', 'Исполнитель не ответил вовремя'));
+      if (r.stopped === 'timeout') throw failed(new RunnerError('timeout', LATE));
       const res = result as Record<string, unknown> | null;
       if (!res) throw failed(failure(NAME, r.stderr || r.stdout));
       if (res.is_error === true) throw failed(failure(NAME, typeof res.result === 'string' && res.result ? res.result : JSON.stringify(res.errors ?? res.subtype ?? '')));
       const json = isObj(res.structured_output) ? res.structured_output : typeof res.result === 'string' ? parse(res.result) : undefined;
-      if (!isObj(json)) throw failed(new RunnerError('format', 'Ответ не по форме'));
+      if (!isObj(json)) throw failed(new RunnerError('format', UNFIT));
       return { json, model: modelOf(res, init), ms: r.ms, usage: spent() ?? { ...NO_USAGE, usd: count(res.total_cost_usd), turns: count(res.num_turns) } };
     },
   };

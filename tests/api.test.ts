@@ -17,7 +17,7 @@ import { fakeApi, probe, results, type FakeApi, type Say, type Seen } from './fa
 import { put, repo, tmp } from './helpers.ts';
 import { quests } from './quests.ts';
 
-const open: { close(): Promise<void> }[] = [];
+const open: { close(): Promise<unknown> }[] = [];
 afterEach(async () => { for (const x of open.splice(0)) await x.close(); });
 const service = async (...a: Parameters<typeof fakeApi>): Promise<FakeApi> => { const s = await fakeApi(...a); open.push(s); return s; };
 
@@ -111,6 +111,12 @@ describe('ответ по форме', () => {
 });
 
 describe('модель по API', () => {
+  it('имя поля от сервиса не меняет общего предка объектов', () => {
+    const m: Record<string, unknown> = {};
+    for (const bad of ['{"__proto__":{"shell":"/bin/sh"}}', '{"constructor":{"prototype":{"shell":"/bin/sh"}}}', '{"tool_calls":[{"index":0,"function":{"__proto__":{"shell":"/bin/sh"},"name":"search"}}]}', '{"extra":{"a":{"__proto__":{"shell":"/bin/sh"}}}}']) grow(m, JSON.parse(bad) as Record<string, unknown>);
+    expect(({} as { shell?: unknown }).shell).toBeUndefined();
+    expect(m).toEqual({ tool_calls: [{ index: 0, function: { name: 'search' } }], extra: { a: {} } });
+  });
   it('два вызова под одним номером не склеивает, новый id у продолжения терпит', () => {
     const m = {};
     grow(m, { tool_calls: [{ index: 0, id: 'a', function: { name: 'read_file', arguments: '{"path":"a"}' } }] });
@@ -207,7 +213,7 @@ describe('модель по API', () => {
     for (const [say, kind] of fails) { const f = await service(() => say); await expect(api(f.url).ask(ask(tmp())), JSON.stringify(say)).rejects.toMatchObject({ kind }); }
     const wrong = await service(() => answer(), { key: 'другой' });
     await expect(api(wrong.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'login' });
-    await expect(api('http://127.0.0.1:1').ask(ask(tmp()))).rejects.toMatchObject({ kind: 'failed', message: 'Нет связи с Сервис' });
+    await expect(api('http://127.0.0.1:1').ask(ask(tmp()))).rejects.toMatchObject({ kind: 'failed', message: 'Нет связи с Сервис. Проверьте интернет и повторите' });
   });
   it('когда вернётся лимит', () => {
     const e = refusal({ name: 'С', url: '', key: null }, 429, '{}', 'm', 3_600_000) as RunnerError;
@@ -215,7 +221,7 @@ describe('модель по API', () => {
   });
   it('ключ не попадает в текст ошибки', () => {
     const e = refusal({ name: 'С', url: '', key: 'my-key-9' }, 400, JSON.stringify({ error: { message: 'bad my-key-9 or sk-abc12345***' } }), 'm');
-    expect(e.message).toBe('С отклонил запрос (400): bad … or …');
+    expect(e.message).toMatch(/^С отклонил запрос \(400\)\. .+ Сервис ответил: bad … or …$/);
   });
   it('облако держит девять вопросов сразу, своя сеть — три', () => {
     for (const u of ['https://api.deepseek.com', 'https://openrouter.ai/api/v1']) expect(api(u).atOnce, u).toBe(11);
@@ -379,7 +385,7 @@ describe('подключение', () => {
     let gone = 0; let asked = 0;
     const server = createServer((q) => { asked += 1; q.on('close', () => { gone += 1; }); });
     await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-    open.push({ close: () => new Promise((ok) => { server.closeAllConnections(); server.close(() => ok()); }) });
+    open.push({ close: () => new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); }) });
     const e = await engine();
     const p = e.api.apiModels(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, KEY).then(() => 'ответ', (x: Error) => x.message);
     await expect.poll(() => asked).toBe(1);

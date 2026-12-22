@@ -72,7 +72,7 @@ function jsonLd(p: Page): string {
   const t = COPY[p.lang];
   const url = SITE.url + PATHS[p.lang][p.id];
   const home = SITE.url + PATHS[p.lang].home;
-  const app = { '@type': 'SoftwareApplication', '@id': `${home}#app`, name: 'ProductRPG', applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 12+', description: t.meta.home.description, url: home, image: `${SITE.url}/assets/og-${p.lang}.png`, ...(SITE.download ? { downloadUrl: SITE.download } : {}) };
+  const app = { '@type': 'SoftwareApplication', '@id': `${home}#app`, name: 'ProductRPG', applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 13+', description: t.meta.home.description, url: home, image: `${SITE.url}/assets/og-${p.lang}.png`, ...(SITE.download ? { downloadUrl: SITE.download } : {}) };
   const graph: object[] = p.id === 'home'
     ? [{ '@type': 'WebSite', '@id': `${home}#site`, name: 'ProductRPG', url: home, inLanguage: p.lang }, app,
       { '@type': 'FAQPage', inLanguage: p.lang, mainEntity: t.faq.items.map((i) => ({ '@type': 'Question', name: i.q, acceptedAnswer: { '@type': 'Answer', text: i.a } })) }]
@@ -120,6 +120,7 @@ ${body}
     <a href="${pathOf(p, 'checks')}">${t.nav.checks}</a>
     <a href="${pathOf(p, 'tests')}">${t.nav.tests}</a>
     ${SITE.email ? `<a href="mailto:${SITE.email}">${t.end.mail}</a>` : ''}
+    <a href="${SITE.repo}/issues">${t.end.report}</a>
     <a href="${link(p, PATHS[other][p.id === 'notFound' ? 'home' : p.id])}" hreflang="${other}" lang="${other}">${t.other}</a>
     <span>${t.end.updated} ${new Date(SITE.updated).toLocaleDateString(p.lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</span>
   </div>

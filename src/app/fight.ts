@@ -14,12 +14,12 @@ import { copyProject, copyWork, headOf, plainFiles } from '../sources/repo.ts';
 import { Battle, install, objection, runTests, summarize, types, type Arena, type Clean, type Typed } from '../trial/battle.ts';
 import { guessTests, type Setup } from '../trial/setup.ts';
 import { apply } from './apply.ts';
-import { isFinal, meter, runId, type AskContext } from './assess.ts';
-import { allow, message, runnerOf, startJob, trialProgress, type Ctx, type Running } from './context.ts';
+import { meter, runId, type AskContext } from './assess.ts';
+import { allow, keepChoice, message, runnerOf, startJob, trialProgress, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoOf, workPlace, type Material } from './material.ts';
 import { ATTACK_SYSTEM, attackPrompt } from './prompts.ts';
-import { answer, trialNotes } from './study.ts';
+import { answer, trialNotes, type Studied } from './study.ts';
 
 export const FIGHT = 12;
 /** Столько атак надо отбить. */
@@ -105,7 +105,7 @@ async function prepareLibraries(c: Ctx, r: Running, f: Field, command: string | 
   if (!command) throw new Error(`В проверяемой копии нет библиотек, а на их установку нет вашего согласия. Выполните в ней сами: ${need} — и проверьте снова`);
   trialProgress(c, r, { phase: 'install' });
   const i = await install(f.arena, command);
-  if (i.code !== 0) throw new Error(`Библиотеки не установились: ${i.tail.split('\n').filter((l) => l.trim()).slice(-2).join(' ').slice(0, 300)}`);
+  if (i.code !== 0) throw new Error(`Библиотеки в копии не установились. Выполните в папке проекта ${need}, исправьте ошибку и начните снова. Установщик ответил: ${i.tail.split('\n').filter((l) => l.trim()).slice(-2).join(' ').slice(0, 300)}`);
 }
 
 const measured = (command: string, output: string): Evidence => ({ kind: 'measure', command, output, status: 'verified', date: new Date().toISOString().slice(0, 10) });
@@ -224,7 +224,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   const trial: Trial = { id: r.view.id, at: new Date(started).toISOString(), bet, command, attacks: [], tests: 0, flaky: [], broken: [], ms: 0, oneRunMs: 0, by, spares: [] };
   h.testCommand = command; h.testConsent = command; h.testInstall = libs;
   c.settings.last = by;
-  await Promise.all([c.save(h), c.store.saveSettings(c.settings)]);
+  await Promise.all([c.save(h), keepChoice(c)]);
   let f: Field | null = null;
   let m: Material | null = null;
   const spent = meter();
@@ -278,6 +278,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
       trial.spares = queue.slice(0, 6);
       answers.push(battleAnswer(trial.attacks));
       const done = await reading;
+      if (done.error) trial.unread = hideSecrets(done.error);
       answers.push(...done.answers);
       seen = done.seen;
     } catch (e) {
@@ -308,16 +309,18 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   }
 }
 
-/** Проверки, где ответ даёт чтение тестов, а не запуск. Сбой чтения бой не отменяет. */
+/** Проверки, где ответ даёт чтение тестов, а не запуск. Сбой чтения бой не отменяет, а прочитанное до него остаётся. */
 async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answers: Answer[]; seen: Map<string, Compared>; error: string | null }> {
+  const got: { answers: Answer[]; seen: Map<string, Compared> } = { answers: [], seen: new Map() };
+  const take = (a: Studied): void => { got.answers.push(...a.answers); for (const [id, s] of a.seen) got.seen.set(id, s); };
   try {
     const tst = await answer(c, h, 'tst', kitFor(h).of('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
-    const arc = await answer(c, h, 'arc', ['А2'], x, m);
+    take(tst);
     if (tst.summary) h.summaries.tst = hideSecrets(tst.summary);
-    return { answers: [...tst.answers, ...arc.answers], seen: new Map([...tst.seen, ...arc.seen]), error: null };
+    take(await answer(c, h, 'arc', ['А2'], x, m));
+    return { ...got, error: null };
   } catch (e) {
-    if (e instanceof RunnerError && e.kind === 'stopped') return { answers: [], seen: new Map(), error: null };
-    return { answers: [], seen: new Map(), error: isFinal(e) ? e.message : message(e) };
+    return { ...got, error: e instanceof RunnerError && e.kind === 'stopped' ? null : message(e) };
   }
 }
 
