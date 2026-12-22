@@ -22,6 +22,7 @@ const bridge: Bridge = {
   update: () => ipcRenderer.invoke('prpg:update') as Promise<UpdateView>,
   checkUpdate: () => ipcRenderer.invoke('prpg:checkUpdate') as Promise<void>,
   downloadUpdate: () => ipcRenderer.invoke('prpg:downloadUpdate') as Promise<void>,
+  cancelUpdate: () => ipcRenderer.invoke('prpg:cancelUpdate') as Promise<void>,
   installUpdate: () => ipcRenderer.invoke('prpg:installUpdate') as Promise<void>,
   onUpdate(listener) {
     const f = (_e: IpcRendererEvent, v: UpdateView): void => listener(v);

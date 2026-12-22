@@ -95,6 +95,16 @@ await page.getByRole('button', { name: 'Другой моделью' }).click();
 plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'нет', why: 'Удаление выполняется без вопроса и без отмены' } } });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Пока не засчитано').waitFor({ timeout: 60_000 }); await shot('10f-quest-failed');
 await page.locator('.pr-fixes').getByRole('button', { name: 'Не согласен' }).first().click(); await shot('10g-quest-dispute'); await page.locator('.pr-dispute').getByRole('button', { name: 'Отменить' }).click();
+// Нашлось шесть исключений: список по одному, а при новой проверке — этапы и тот же список с нейтральным знаком.
+const holes = ['Загрузку обновления нельзя отменить: пока файл скачивается и проверяется, кнопки отмены в окне нет, а сама она прервётся только через минуту без движения.', 'Список репозиториев ищется в фоне, и прервать поиск нельзя', 'Поиск моделей длится до сорока секунд без отмены', 'Проверка новой папки идёт без признака работы', 'Возврат в окно молча опрашивает GitHub', 'Ответы о библиотеках пересчитываются без хода работы'];
+writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), holes.map((_, i) => `export const x${i} = 1;`).join('\n'));
+const found = { file: 'src/new.ts', line: 1, quote: 'export const x0', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } };
+plan(w, { ...found, hunt: Object.fromEntries(ASSESSED_STATS.flatMap((s) => checksOf(s)).map((c) => [c.id, { outcome: 'нашёл', flaws: holes.map((what, i) => ({ what, harm: 'не опасно', file: 'src/new.ts', line: i + 1, quote: `export const x${i} = 1;` })) }])) });
+await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Нашлись исключения: 6').waitFor({ timeout: 60_000 }); await shot('10h-quest-flaws');
+await page.getByRole('button', { name: /^Показать все исключения/ }).click(); await page.locator('.pr-flaw').first().click(); await shot('10i-quest-flaw-open'); await page.locator('.pr-flaw').first().click();
+writeFileSync(join(w.bin, 'hold'), ''); await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.locator('.pr-steps .is-running').filter({ hasText: 'Код' }).waitFor({ timeout: 30_000 }); await page.waitForTimeout(600); await shot('10j-quest-checking');
+rmSync(join(w.bin, 'hold')); await page.getByText('Нашлись исключения: 6').waitFor({ timeout: 60_000 });
+writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), 'export const x = 2;\n');
 plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('10e-quest-done'); plan(w, {});
 await back(); await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');

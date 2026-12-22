@@ -6,10 +6,11 @@ import { about, duration, jobOf, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Check, Head, Proof, useNow } from '../parts/common.tsx';
+import { Check, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
 import { Acts, Back, useFrame, type Hit } from '../parts/HeroFrame.tsx';
 import { counts, FIGHT, Pips } from '../parts/Pips.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
+import { cancelWait, WaitLine } from '../parts/Waits.tsx';
 import { T } from '../texts.ts';
 import { scoreOf } from './Trials.tsx';
 
@@ -109,7 +110,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   useEffect(() => {
     let live = true;
     void ask('guessTests', hero.id).then((r) => { if (!live) return; setGuess(r?.value ?? { command: null, install: null, seconds: null, why: null, guess: null, extra: { always: [], own: [] } }); if (r?.value.command) setCommand((c) => c || r.value.command!); });
-    return () => { live = false; };
+    return () => { live = false; cancelWait('tests'); };
   }, [hero.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const last = hero.trials.at(-1);
   const vendor = vendorOf(state, by.runner);
@@ -122,7 +123,8 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
       {note && <div className="pr-notice" role="status"><Icon name="info" /><p>{note}</p></div>}
       <div><h2 className="pr-title">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(R.result(scoreOf(last).blocked, scoreOf(last).of).toLowerCase())}`}</p></div>
       <div className="pr-bets" role="group" aria-label={R.bet}>{Array.from({ length: FIGHT + 1 }, (_, n) => <button key={n} type="button" aria-pressed={bet === n} onClick={() => setBet(n)}>{n}</button>)}</div>
-      <Field label={R.command} hint={guess === null ? R.guess : guess.command === null && !hero.testCommand ? guess.why ?? R.commandNone : R.commandHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} className="is-mono" value={command} maxLength={500} onChange={(e) => { setCommand(e.target.value); setRun(false); }} />}</Field>
+      <Field label={R.command} hint={guess === null ? undefined : guess.command === null && !hero.testCommand ? guess.why ?? R.commandNone : R.commandHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} className="is-mono" value={command} maxLength={500} onChange={(e) => { setCommand(e.target.value); setRun(false); }} />}</Field>
+      {guess === null && <WaitLine kind="tests" />}
       <Check checked={run} disabled={!command.trim()} onChange={setRun} hint={extra.length > 0 ? R.extra(extra.join(', ')) : undefined}>{R.consent}</Check>
       {guess?.install && <Check checked={libs} onChange={setLibs}>{R.install(guess.install)}</Check>}
       <RunnerPicker value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} title={R.who} />
@@ -177,7 +179,7 @@ export function TrialScreen({ id, fresh, trial }: { id: string; fresh?: boolean;
       {job && live && <Acts><small className="tnum">{duration(now - Date.parse(job.startedAt))}</small><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></Acts>}
       <Back />
       {live ? <><Live t={live} bet={live.bet} /><div className="pr-foot"><small>{T.run.leave}</small></div></>
-        : job ? <Proof mood="checking"><p>{T.run[job.kind]}</p></Proof>
+        : job ? <JobNote job={job} />
         : mode === 'replay' && shown ? <Replay trial={shown} onHit={setHit} onEnd={() => { setHit(''); setMode('result'); }} />
         : mode === 'result' && shown ? <Outcome hero={hero} trial={shown} onReplay={() => setMode('replay')} onAgain={() => { setNote(null); setPast(undefined); setMode('bet'); }} /> : <Bet hero={hero} note={note} />}
     </main>

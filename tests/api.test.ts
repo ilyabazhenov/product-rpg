@@ -1,4 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryKeys, type Keys } from '../src/app/api.ts';
@@ -370,6 +372,77 @@ describe('подключение', () => {
     await expect(e.api.addApi({ name: 'x', url: s.url, key: KEY, model: 'fake' })).rejects.toThrow('Остановлено');
     expect((await e.api.state()).settings.apis).toEqual([]);
     expect(await keys.get(kept[0]!)).toBeNull();
+  });
+  it('поиск моделей прерывается, запрос обрывается вместе с ним', async () => {
+    let gone = 0; let asked = 0;
+    const server = createServer((q) => { asked += 1; q.on('close', () => { gone += 1; }); });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    open.push({ close: () => new Promise((ok) => { server.closeAllConnections(); server.close(() => ok()); }) });
+    const e = await engine();
+    const p = e.api.apiModels(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, KEY).then(() => 'ответ', (x: Error) => x.message);
+    await expect.poll(() => asked).toBe(1);
+    await e.api.cancelApi();
+    expect(await p).toBe('Остановлено');
+    // Второй адрес, с /v1, после отмены не пробуем.
+    await expect.poll(() => gone).toBe(1);
+    expect(asked).toBe(1);
+  });
+  it('поиск моделей в одной форме не обрывает пробу ключа в другой', async () => {
+    const slow = await service(() => ({ hang: true }), { models: [] });
+    const s = await service(good, { models: [] });
+    const e = await engine();
+    const probing = e.api.addApi({ name: 'x', url: slow.url, key: '', model: 'fake' }).then(() => 'ответ', (x: Error) => x.message);
+    await expect.poll(() => slow.chats().length).toBe(1);
+    expect((await e.api.apiModels(s.url, '')).url).toBe(s.url);
+    await e.api.cancelApi('models');
+    expect(await Promise.race([probing, new Promise((ok) => setTimeout(ok, 100, 'ещё идёт'))])).toBe('ещё идёт');
+    await e.api.cancelApi('probe');
+    expect(await probing).toBe('Остановлено');
+  });
+  it('Связка ключей молчит: удаление не ждёт её, а несделанное доделает следующий запуск', async () => {
+    const s = await service(good, { models: [] });
+    const dir = tmp();
+    const keys = memoryKeys();
+    const e = await engine(dir, { ...keys, remove: () => new Promise(() => undefined) });
+    const id = await e.api.addApi({ name: 'x', url: s.url, key: KEY, model: 'fake' });
+    const began = Date.now();
+    await e.api.removeApi(id);
+    expect(Date.now() - began).toBeLessThan(2_000);
+    expect((await e.api.state()).runners.some((r) => r.id === id)).toBe(false);
+    await e.close();
+    expect(await keys.get(id)).not.toBeNull();
+    await engine(dir, keys);
+    await expect.poll(() => keys.get(id)).toBeNull();
+  });
+  it('поиск программ прервали: подключение, о котором не узнали, остаётся в списке', async () => {
+    const s = await service(good, { models: [] });
+    const dir = tmp();
+    const keys = memoryKeys();
+    const e = await engine(dir, keys);
+    const id = await e.api.addApi({ name: 'Медленный', url: s.url, key: KEY, model: 'fake' });
+    await e.close();
+    const again = await engine(dir, { ...keys, get: () => new Promise(() => undefined) });
+    await expect.poll(async () => (await again.api.state()).runners.length).toBe(2);
+    await again.api.cancelWait('runners');
+    await expect.poll(async () => (await again.api.state()).runners.at(-1)).toMatchObject({ id, name: 'Медленный', state: 'stopped' });
+  });
+  it('Связка ключей молчит: отмена отвечает сразу, опоздавшая запись возвращает прежний ключ', async () => {
+    const s = await service(good, { models: [] });
+    const keys = memoryKeys();
+    let gate: Promise<void> = Promise.resolve();
+    let asked = 0;
+    const e = await engine(tmp(), { ...keys, set: async (id, v) => { asked += 1; await gate; await keys.set(id, v); } });
+    const id = await e.api.addApi({ name: 'x', url: s.url, key: KEY, model: 'fake' });
+    const was = await keys.get(id);
+    let give = (): void => undefined;
+    gate = new Promise((ok) => { give = ok; });
+    const p = e.api.setApiKey(id, 'secret-key-2').then(() => 'ответ', (x: Error) => x.message);
+    await expect.poll(() => asked, { timeout: 5_000 }).toBe(2);
+    await e.api.cancelApi();
+    expect(await p).toBe('Остановлено');
+    give();
+    await expect.poll(() => asked).toBe(3);
+    await expect.poll(() => keys.get(id)).toBe(was);
   });
   it('неподходящее не сохраняется', async () => {
     const e = await engine();

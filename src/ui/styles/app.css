@@ -34,6 +34,9 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pr-row > .hx-input { flex: 1; width: auto; min-width: 120px; }
 .pr-stack { display: flex; flex-direction: column; gap: 16px; }
+.pr-wait { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg-muted); } .pr-wait > .hx-btn { flex: none; }
+/* Фоновая работа: видна, только если идёт дольше двух секунд. */
+.pr-background { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: calc(100vw - 32px); padding: 4px 4px 4px 14px; border-radius: var(--radius-lg); background: var(--bg-1); box-shadow: var(--shadow-pop); font: 400 14px/20px var(--font-sans); animation: pr-in var(--dur-base) var(--ease-out); }
 .pr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 8px; } .pr-head:has(> h3) { min-height: 20px; }
 .pr-head h3 { font-weight: 500; }
 .pr-head > span { color: var(--fg-muted); font: 400 12px/16px var(--font-sans); }
@@ -59,7 +62,7 @@ details::details-content { block-size: 0; overflow-y: clip; transition: block-si
 .pr-fold > summary::before { content: ''; flex: none; width: 6px; height: 6px; margin: 0 2px 0 1px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease-out); } .pr-fold[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 [data-title]:focus { outline: none; }
 /* Выделение одно на всё приложение: наведение — --bg-3 (в списке с выбором — --bg-2), выбранное — --side-active. Рамка фокуса у строк во всю ширину рисуется внутри, чтобы не наезжать на соседей. */
-:is(.pr-stats button, .pr-solo-stats button, .pr-quests li > button, .pr-answer, .pr-item, .pr-why summary, .pr-lines .hx-btn):focus-visible { outline-offset: -2px; }
+:is(.pr-stats button, .pr-solo-stats button, .pr-quests li > button, .pr-answer, .pr-flaw, .pr-item, .pr-why summary, .pr-lines .hx-btn):focus-visible { outline-offset: -2px; }
 .pr-lines li:has(.hx-btn:focus-visible)::before { background: var(--bg-3); }
 .pr-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pr-fatal { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 480px; overflow-wrap: anywhere; }

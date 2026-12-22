@@ -32,13 +32,13 @@ async function isPublic(url: URL): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function urlAnswers(raw: string): Promise<boolean> {
+export async function urlAnswers(raw: string, signal?: AbortSignal): Promise<boolean> {
   let url: URL;
   try { url = new URL(raw); } catch { return false; }
   for (let hop = 0; hop < 5; hop += 1) {
-    if (!(await isPublic(url))) return false;
+    if (signal?.aborted || !(await isPublic(url))) return false;
     try {
-      const r = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(WAIT), headers: { Range: 'bytes=0-0' } });
+      const r = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(WAIT), ...(signal ? [signal] : [])]), headers: { Range: 'bytes=0-0' } });
       await r.body?.cancel().catch(() => undefined);
       const to = r.headers.get('location');
       if (r.status >= 300 && r.status < 400 && to) { url = new URL(to, url); continue; }

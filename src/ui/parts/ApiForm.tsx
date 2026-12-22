@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ApiWork } from '../../contract/api.ts';
 import type { ApiId } from '../../core/types.ts';
 import { messageOf } from '../app.ts';
 import { Button } from '../kit/Button.tsx';
@@ -14,23 +15,23 @@ const OTHER = 'other';
 const FEW = 12;
 
 /** Выполнить запрос с ошибкой прямо в форме: всплывающая закрылась бы раньше, чем её прочтут. */
-function useTry(): { busy: string | null; error: string | null; clear: () => void; run: <R>(what: string, job: () => Promise<R>) => Promise<R | undefined>; cancel: () => void } {
+function useTry(): { busy: string | null; error: string | null; clear: () => void; run: <R>(what: string, work: ApiWork, job: () => Promise<R>) => Promise<R | undefined>; cancel: () => void } {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
-  const probing = useRef(false);
+  const running = useRef<ApiWork | null>(null);
   /** Отменил сам: сообщать об этом как об ошибке незачем. */
   const dropped = useRef(false);
-  const cancel = (): void => { dropped.current = true; if (probing.current) window.prpg.call('cancelApi').catch(() => undefined); };
+  const cancel = (): void => { dropped.current = true; if (running.current) window.prpg.call('cancelApi', running.current).catch(() => undefined); };
   // Ушли с экрана — подключение не должно появиться само.
   useEffect(() => { live.current = true; return () => { live.current = false; cancel(); }; }, []);
   return {
     busy, error, cancel, clear: () => setError(null),
-    async run(what, job) {
+    async run(what, work, job) {
       setBusy(what); setError(null);
-      probing.current = what === P.probing;
+      running.current = work;
       dropped.current = false;
-      try { return await job(); } catch (e) { if (live.current && !dropped.current) setError(messageOf(e)); return undefined; } finally { probing.current = false; if (live.current) setBusy(null); }
+      try { return await job(); } catch (e) { if (live.current && !dropped.current) setError(messageOf(e)); return undefined; } finally { running.current = null; if (live.current) setBusy(null); }
     },
   };
 }
@@ -55,11 +56,11 @@ export function ApiForm({ onDone, onClose }: { onDone: (id: ApiId, model: string
   const change = (job: () => void): void => { job(); setFound(null); setModel(''); t.clear(); };
   const next = async (): Promise<void> => {
     if (!found) {
-      const r = await t.run(P.looking, () => window.prpg.call('apiModels', url, key));
+      const r = await t.run(P.looking, 'models', () => window.prpg.call('apiModels', url, key));
       if (r) { setFound(r); if (r.models?.length === 1) setModel(r.models[0]!.id); }
       return;
     }
-    const id = await t.run(P.probing, () => window.prpg.call('addApi', { name: service?.name ?? name, url: found.url, key, model }));
+    const id = await t.run(P.probing, 'probe', () => window.prpg.call('addApi', { name: service?.name ?? name, url: found.url, key, model }));
     if (id) onDone(id, model.trim());
   };
   return (
@@ -83,7 +84,7 @@ export function ApiForm({ onDone, onClose }: { onDone: (id: ApiId, model: string
       <div className="pr-row">
         <Button type="submit" variant={found ? 'primary' : 'secondary'} disabled={!ready}>{found ? P.connect : P.next}</Button>
         {t.busy ? <small className="pr-api-busy" role="status"><span className="hx-spin" />{t.busy}</small> : found && <small>{P.probeHint}</small>}
-        {t.busy === P.probing && <Button variant="ghost" size="sm" onClick={t.cancel}>{T.cancel}</Button>}
+        {t.busy && <Button variant="ghost" size="sm" onClick={t.cancel}>{T.cancel}</Button>}
       </div>
     </form>
   );
@@ -93,7 +94,7 @@ export function ApiForm({ onDone, onClose }: { onDone: (id: ApiId, model: string
 export function KeyForm({ id, name, onClose }: { id: ApiId; name: string; onClose: () => void }) {
   const [key, setKey] = useState('');
   const t = useTry();
-  const save = async (): Promise<void> => { if ((await t.run(P.probing, async () => { await window.prpg.call('setApiKey', id, key); return true; }))) onClose(); };
+  const save = async (): Promise<void> => { if ((await t.run(P.probing, 'probe', async () => { await window.prpg.call('setApiKey', id, key); return true; }))) onClose(); };
   return (
     <form className="pr-api-key" onSubmit={(e) => { e.preventDefault(); if (key.trim() && !t.busy) void save(); }}>
       <div className="pr-row">

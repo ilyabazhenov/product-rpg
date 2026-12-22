@@ -90,7 +90,7 @@ export function Armory({ last }: { last: string | null }) {
                 ))}
               </ul>
               {solo && solo.quests.length > 0 && all[0]!.length > lines.length && <Button variant="ghost" size="sm" iconRight="chevronRight" className="pr-work-more" onClick={() => go({ at: 'hero', id: solo.id, tab: 'quests' })}>{A.allQuests(solo.quests.length)}</Button>}
-              {state.leftovers.length > 0 && <div className="pr-quiet"><span>{A.leftovers(plural(state.leftovers.length, 'копия', 'копии', 'копий'))}</span><Button variant="ghost" size="sm" icon="trash" onClick={() => void ask('removeLeftovers')}>{A.removeLeftovers}</Button></div>}
+              {state.leftovers.length > 0 && <div className="pr-quiet"><span>{A.leftovers(plural(state.leftovers.length, 'копия', 'копии', 'копий'))}</span><Button variant="ghost" size="sm" icon="trash" disabled={state.waits.some((w) => w.kind === 'cleanup')} onClick={() => void ask('removeLeftovers')}>{A.removeLeftovers}</Button></div>}
             </section>
           </>
         )}

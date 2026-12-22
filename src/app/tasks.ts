@@ -1,4 +1,4 @@
-import type { Attack, Effort, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
+import type { Attack, CheckPhase, Effort, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
 import { checkById } from '../core/checks.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
@@ -11,13 +11,14 @@ import { isDirectory } from '../platform/files.ts';
 import { workFiles } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
-import { allow, folders, hero, message, progress, startJob, type Ctx, type Running } from './context.ts';
+import { allow, bound, folders, hero, message, progress, startJob, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
-import { answer, headsOf, trialNotes } from './study.ts';
+import { HUNTING } from './refute.ts';
+import { answer, headsOf, SECOND, trialNotes } from './study.ts';
 import { recount } from './usage.ts';
-import { remember, worked } from './watch.ts';
+import { look, remember, worked } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
 
 const newQuest = (plan: QuestPlan, text: string): Quest => ({ id: `q-${Date.now().toString(36)}`, plan, text, state: 'open', openedAt: null, base: {} });
@@ -136,9 +137,11 @@ export async function takeLesson(c: Ctx, h: Hero, key: string): Promise<void> {
 const marked = (h: Hero, text: string): string => (text.includes(QUEST_MARK) ? text : `${QUEST_MARK}: ${h.name}\n\n${text}`.slice(0, 4900));
 
 /** Задание отдали в работу: запоминаем, что где лежало. */
-async function handOver(c: Ctx, h: Hero, q: Quest): Promise<void> {
+async function handOver(c: Ctx, h: Hero, q: Quest, signal: AbortSignal): Promise<void> {
+  const base = await remember(bound(c, signal), h);
+  signal.throwIfAborted();
   q.text = marked(h, q.text);
-  q.base = await remember(c, h);
+  q.base = base;
   q.openedAt = new Date().toISOString();
   // Запоминаем один раз: после неудачной проверки ответ уже другой.
   q.gaps ??= Object.fromEntries(q.plan.checks.flatMap((id) => { const a = ofProgram(h.answers[id]); return a?.verdict === 'no' ? [[id, a.gaps ?? []]] : []; }));
@@ -149,16 +152,16 @@ async function handOver(c: Ctx, h: Hero, q: Quest): Promise<void> {
 }
 
 /** Задание унесут копированием в другую программу: для проверки это такая же работа. */
-export async function copyOut(c: Ctx, h: Hero): Promise<string> {
+export async function copyOut(c: Ctx, h: Hero, signal: AbortSignal): Promise<string> {
   const q = h.quest;
   if (!q) throw new Error('Задание не выбрано');
-  if (q.state === 'open') await handOver(c, h, q);
+  if (q.state === 'open') await handOver(c, h, q, signal);
   else if (q.text !== marked(h, q.text)) { q.text = marked(h, q.text); await c.save(h); }
   return q.text;
 }
 
 /** Открыть задание: отдаём ссылку на чат. */
-export async function start(c: Ctx, h: Hero): Promise<string> {
+export async function start(c: Ctx, h: Hero, signal: AbortSignal): Promise<string> {
   const q = h.quest;
   if (!q) throw new Error('Задание не выбрано');
   const list = folders(h);
@@ -166,7 +169,7 @@ export async function start(c: Ctx, h: Hero): Promise<string> {
   const s = list.find((f) => near.includes(f.id)) ?? list[0];
   if (!s) throw new Error('Сначала скачайте репозиторий в папку: задание открывается в ней');
   if (!(await isDirectory(s.path))) throw new Error(`Папки ${s.path} больше нет. Укажите новую`);
-  await handOver(c, h, q);
+  await handOver(c, h, q, signal);
   return chatLink(s.path, q.text);
 }
 
@@ -187,14 +190,35 @@ export function check(c: Ctx, h: Hero, workPath: string | null, chosen: Effort |
     allow(c, h, by, agreed);
   }
   const stats = [...new Set(q.plan.checks.map((id) => checkById(id)!.stat))];
-  startJob(c, 'recheck', h.id, ask.length > 0 ? by : null, stats, (r) => recheck(c, h, q, work, by, stats, r));
+  startJob(c, 'recheck', h.id, ask.length > 0 ? by : null, stats, (r) => recheck(c, h, q, work, workPath !== null, by, stats, r));
   q.state = 'checking';
   delete q.reason;
 }
 
 const defaultWork = (h: Hero): Work | null => { const f = folders(h)[0]; return f ? { label: f.path, path: f.path, sourceId: f.id, kind: 'folder', committed: false } : null; };
 
-async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort | null, stats: readonly Stat[], r: Running): Promise<void> {
+/** Чтение кода, а за ним поиск исключений — только у проверок, где он бывает. */
+const reading = (q: Quest): CheckPhase[] => ['read', ...(q.plan.checks.some((id) => checkById(id)!.hunt !== undefined) ? ['hunt' as const] : [])];
+
+/** Этапы, которых ждём: у атаки только бой, у расчёта исполнителя нет. */
+function planOf(q: Quest, asked: boolean): CheckPhase[] {
+  const ids = q.attackId ? [] : q.plan.checks;
+  const byTrial = ids.filter((id) => { const k = checkById(id)!; return k.by === 'trial' && !k.reads; });
+  return ['look', ...(q.attackId || byTrial.length > 0 ? ['test' as const] : []), ...(asked ? reading(q) : ids.length > byTrial.length ? ['count' as const] : [])];
+}
+
+/** Начался новый этап. Расчёт не справился — читает исполнитель, а за ним поиск исключений. Спорный ответ сразу идёт на второе мнение: поиск исключений, до которого не дошло, из плана уходит. */
+function reach(c: Ctx, r: Running, q: Quest, at: CheckPhase): void {
+  const now = r.view.check;
+  if (!now || now.at === at) return;
+  const rest = at === 'second' ? now.plan.filter((p) => p !== 'second' && (p !== 'hunt' || now.at === 'hunt')) : now.plan;
+  const plan = rest.includes(at) ? rest : [...rest, ...(at === 'read' ? reading(q) : [at])];
+  r.view.check = { plan, at };
+  c.changed();
+}
+
+/** `picked` — работу выбрали из найденных, а не взяли папку героя. */
+async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: boolean, by: Effort | null, stats: readonly Stat[], r: Running): Promise<void> {
   const started = Date.now();
   let m: Material | null = null;
   /** Свежую версию с GitHub взять не вышло: о чём сказать рядом с ответом. */
@@ -203,12 +227,22 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
   /** Что проверено до конца. Сорвалось — пусто: расход запишем, а судьёй такой запуск не считаем. */
   let judged: Stat[] = [];
   try {
+    r.view.check = { plan: planOf(q, r.view.by !== null), at: 'look' };
+    r.view.note = 'Смотрю, что изменилось';
     await c.save(h);
+    await look(c, h, r.stop.signal);
+    if (r.stop.signal.aborted) throw new Error('Остановлено');
+    const work = picked ? c.works.get(h.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
+    if (picked && !work) throw new Error('Этой копии проекта уже нет');
     if (work?.kind === 'branch') {
+      r.view.note = `Загружаю ${work.path.replace('#', ', ветка ')}`;
       const [repo] = work.path.split('#');
       await c.github.fetch(repo!, repoDir(c.dataDir, h.id, work.sourceId), { signal: r.stop.signal, onProgress: (n) => { r.view.done = n; c.changed(); } });
     } else old = await refreshCopies(c, h, r);
+    r.view.note = null;
+    r.view.done = null;
     for (const stat of stats) progress(c, r, stat, { state: 'running', step: 'смотрит сделанное' });
+    reach(c, r, q, r.view.check.plan[1] ?? 'look');
     if (q.attackId) {
       const attack = h.trials.flatMap((t) => t.attacks).findLast((a: Attack) => a.id === q.attackId && a.outcome === 'missed');
       if (!attack) throw new Error('Этой атаки уже нет');
@@ -234,11 +268,13 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
       const mine = q.plan.checks.filter((id) => checkById(id)!.stat === stat);
       const runs = mine.filter((id) => { const k = checkById(id)!; return k.by === 'trial' && !k.reads; });
       const rest = mine.filter((id) => !runs.includes(id));
+      if (runs.length > 0) reach(c, r, q, 'test');
       if (runs.length > 0) got.push(...(await rerun(c, h, r, runs, work)).map((a) => ({ ...a, base: headsOf(material) })));
       if (rest.length > 0) {
+        reach(c, r, q, r.view.by ? 'read' : 'count');
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
-        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (step) => progress(c, r, stat, { step }), onNote: (step) => progress(c, r, stat, { step }) } : null;
+        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (step) => { if (r.view.check?.at === 'count') reach(c, r, q, 'read'); progress(c, r, stat, { step }); }, onNote: (step) => { if (step === HUNTING) reach(c, r, q, 'hunt'); if (step === SECOND) reach(c, r, q, 'second'); progress(c, r, stat, { step }); } } : null;
         const a = await answer(c, h, stat, rest, x, material, true);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         got.push(...a.answers);

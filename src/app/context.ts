@@ -2,8 +2,11 @@ import type { Effort, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, S
 import type { RunnerId, Stat } from '../core/types.ts';
 import type { Programs } from '../platform/programs.ts';
 import type { Runner } from '../runners/types.ts';
+import { stoppable as stoppableGithub } from '../sources/github.ts';
+import { stoppable as stoppableGit } from '../platform/git.ts';
 import type { Store } from '../store/store.ts';
 import type { Ground } from './material.ts';
+import type { Waits } from './waits.ts';
 
 export interface Running { view: Job; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
 
@@ -16,6 +19,7 @@ export interface Ctx extends Ground {
   settings: Settings;
   runnerViews: RunnerView[];
   jobs: Map<string, Running>;
+  waits: Waits;
   sourceViews: Map<string, SourceView>;
   works: Map<string, Work[]>;
   /** Задание, которое заменили или бросили: его можно вернуть, пока приложение открыто. */
@@ -24,6 +28,9 @@ export interface Ctx extends Ground {
   changed(): void;
   save(hero: Hero): Promise<void>;
 }
+
+/** Те же данные, но git и GitHub прерывает `signal`. Только для чтения: прерванный git молчит, и записывать такое нельзя. */
+export const bound = (c: Ctx, signal: AbortSignal): Ctx => ({ ...c, git: stoppableGit(c.git, signal), github: stoppableGithub(c.github, signal) });
 
 export function hero(c: Ctx, id: string): Hero {
   const h = c.heroes.get(id);
@@ -40,7 +47,7 @@ export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | nul
     stop: new AbortController(), over: Promise.resolve(),
     view: {
       id: `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, heroId, by, startedAt: new Date().toISOString(), stopping: false,
-      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, done: null, note: null,
+      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, check: null, done: null, note: null,
     },
   };
   c.jobs.set(r.view.id, r);

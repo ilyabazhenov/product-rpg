@@ -16,8 +16,8 @@ import { BEASTS, HUES, STATS, type Answer, type Answers, type Stat, type Verdict
 import { linesOf, weakFirst } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
-import { dotsOf, dotText, draw, growthText } from '../src/ui/path.ts';
-import { aligned, parts } from '../src/ui/proofs.ts';
+import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
+import { aligned, flawsOf, parts, restOf } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
 
@@ -46,10 +46,24 @@ describe('доказательства', () => {
     expect(parts(answer)).toEqual({ flaws: [answer.evidence[0]], rest: [said], listed: true });
     // Своё объяснение ответа не прячем.
     expect(parts({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);
+    // Модель назвала больше, чем подтвердилось: её слова остаются на экране.
+    for (const f of [parts, flawsOf]) expect(f({ ...answer, why: 'Отмена есть почти везде. Кроме: Запись удаляется без вопроса; Папка не возвращается.' }).listed).toBe(false);
     // Не у каждого исключения есть место на экране: перечень остаётся.
     expect(parts({ ...answer, probe: { ...answer.probe!, flaws: [flaw, { ...flaw, file: 'c.ts' }] } }).listed).toBe(false);
     const { probe: _, ...plain } = answer;
     expect(parts(plain)).toEqual({ flaws: [], rest: answer.evidence, listed: false });
+  });
+  it('список исключений полный, даже если в доказательства вошли не все', () => {
+    const more = { ...flaw, what: 'Папка удаляется без вопроса.', file: 'c.ts' };
+    expect(flawsOf({ ...answer, probe: { ...answer.probe!, flaws: [flaw, more] } })).toEqual({ flaws: [flaw, more], listed: true });
+    expect(flawsOf({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);
+    expect(flawsOf({ ...answer, probe: { ...answer.probe!, outcome: 'clean' } })).toEqual({ flaws: [], listed: false });
+    expect(flawsOf(undefined)).toEqual({ flaws: [], listed: false });
+  });
+  it('причина отказа не повторяет сказанное в проверках, остальное остаётся', () => {
+    expect(restOf('Нет А. Нет Б.', ['Нет А.', 'Нет Б.'])).toBe('');
+    expect(restOf('Нет А. Свежую версию взять не вышло', ['Нет А.', ''])).toBe('Свежую версию взять не вышло');
+    expect(restOf('Цена $& и $1', ['Нет А'])).toBe('Цена $& и $1');
   });
   it('отступы цитаты выровнены, слова не меняются', () => {
     expect(aligned('let a = B()\n        a.x = 1\n        a.y = 2')).toBe('let a = B()\na.x = 1\na.y = 2');
@@ -345,6 +359,31 @@ describe('путь героя', () => {
     expect(line.dash).toMatch(/^M150 /);
     expect(line.dots[0]!.y - line.dots[1]!.y).toBeCloseTo(10);
     expect(JSON.stringify(line)).not.toMatch(/NaN|Infinity|null/);
+  });
+  it('числа у краёв не лежат на линии: упавший уровень подписан под прежним, а не над ним', () => {
+    const label = (path: Step[]): { own: number; was: number; x: number; y: number } => { const { dots } = draw(dotsOf(path, now), frame, now); return { own: dots.at(-1)!.y, was: dots.at(-2)!.y, ...nowLabel(dots, 307, path.at(-1)!.to!) }; };
+    for (const to of [23, 14, 4]) {
+      const l = label([step(1, null, 24), step(0, 24, to, { items: [item('Б1', false, false)] })]);
+      expect([l.x, l.y], String(to)).toEqual([290, l.own + 4]);
+      // Верх цифр на 9 px выше их основания.
+      expect(l.y - 9 - l.was, String(to)).toBeGreaterThan(4);
+    }
+    const up = label([step(1, null, 24), step(0, 24, 30, { items: [item('Б1', true)] })]);
+    expect([up.x, up.y]).toEqual([307, up.own - 11]);
+    // Просвета под линией нет — число над ней.
+    const slight = label([step(30, null, 10), step(9, 10, 25), step(0, 25, 24)]);
+    expect([slight.x, slight.y]).toEqual([307, slight.was - 11]);
+    // Уровень давно не менялся: линия идёт к краю, точка осталась слева.
+    const { dots } = draw(dotsOf([step(60, null, 30), step(40, 30, 20)], now), frame, now);
+    expect(nowLabel(dots, 307, 20)).toEqual({ x: 307, y: dots[1]!.y - 11 });
+    // Несколько шагов у самого края: число слева от них, на высоте своей точки.
+    const crowd = label([step(80, null, 20), step(5, 20, 40), step(3, 40, 28), step(0, 28, 23)]);
+    expect(crowd.y).toBe(crowd.own + 4);
+    expect(crowd.x).toBeLessThan(draw(dotsOf([step(80, null, 20), step(5, 20, 40)], now), frame, now).dots[1]!.x);
+    // Частые шаги у края: рядом с точкой места нет, а на дальнем склоне число читалось бы как чужое. Стоит над пиком.
+    const peak = [[240, 80], [252, 66], [264, 58], [276, 50], [288, 42], [300, 56]].map(([x, y]) => ({ x: x!, y: y!, shown: true }));
+    expect(nowLabel(peak, 307, 32)).toEqual({ x: 307, y: 31 });
+    expect(above(dots, dots[1]!, 150, 200)).toBe(dots[1]!.y - 11);
   });
   it('подсказка называет работу и остальное по отдельности', () => {
     const [first, mixed] = dotsOf([step(18, null, 17), step(8, 17, 20, { note: 'Задание', title: 'Записать откат', items: [item('Б1', true)] }), step(8, 20, 13, { at: at(8, 1), note: 'Новые условия', items: [item('И1', false, false)] })], now);

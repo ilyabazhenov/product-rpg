@@ -18,19 +18,19 @@ const button = (r: Running, name: string | RegExp) => r.page.getByRole('button',
 const text = (r: Running, t: string | RegExp) => r.page.getByText(t).first();
 
 /** Лента на этом Mac. Подпись сверяет macOS, а она работает только в собранной программе: её ответ подменяем. */
-async function feed(w: World, version = '0.2.0', hang = 0): Promise<{ env: Record<string, string>; asked: string[]; ids: unknown[] }> {
-  const zip = Buffer.alloc(200_000, 7); const asked: string[] = []; const ids: unknown[] = [];
+async function feed(w: World, version = '0.2.0', hang = 0): Promise<{ env: Record<string, string>; asked: string[]; ids: unknown[]; /** Сколько следующих загрузок начать и не закончить. */ stall: (n: number) => void; /** Сколько недокачанных оборвали с той стороны. */ broken: () => number }> {
+  const zip = Buffer.alloc(200_000, 7); const asked: string[] = []; const ids: unknown[] = []; let stall = 0; let broken = 0;
   server = createServer((q, a) => {
     if (hang-- > 0) return;
     asked.push(new URL(q.url!, 'http://x').pathname); ids.push(q.headers['x-user-staging-id']);
     if (q.url!.startsWith('/latest-mac.yml')) a.end(`version: ${version}\nfiles:\n  - url: app.zip\n    sha512: ${createHash('sha512').update(zip).digest('base64')}\n    size: ${zip.length}\npath: app.zip\nreleaseDate: '2026-12-21T10:00:00.000Z'\n`);
-    else a.end(zip);
+    else if (stall-- > 0) { a.on('close', () => { broken += 1; }); a.writeHead(200, { 'Content-Length': zip.length }); a.write(zip.subarray(0, 1000)); } else a.end(zip);
   });
   await new Promise<void>((ok) => server!.listen(0, '127.0.0.1', ok));
   const config = join(w.root, 'update.yml');
   // Скачанное кладём в папку прогона, а не в общие кеши Mac.
   writeFileSync(config, `provider: generic\nurl: http://127.0.0.1:${(server.address() as AddressInfo).port}\nupdaterCacheDirName: ${JSON.stringify(relative(join(homedir(), 'Library/Caches'), join(w.root, 'cache')))}\n`);
-  return { env: { PRPG_UPDATE_CONFIG: config }, asked, ids };
+  return { env: { PRPG_UPDATE_CONFIG: config }, asked, ids, stall: (n) => { stall = n; }, broken: () => broken };
 }
 async function start(w: World, env: Record<string, string>): Promise<Running> {
   open = await launch(w, { env, width: 900, height: 600 }); open.page.setDefaultTimeout(15_000);
@@ -117,6 +117,19 @@ describe('обновление', () => {
     const f = await feed(w, '0.1.0', 1); const r = await start(w, f.env);
     await menu(r); await text(r, 'Не удалось проверить: нет связи с GitHub').waitFor({ timeout: 25_000 });
     await button(r, 'Повторить').click(); await text(r, /^Последняя\. Проверено сегодня/).waitFor({ timeout: 5_000 });
+  });
+  it('проверку и загрузку можно отменить, а потом скачать заново', async () => {
+    const w = world('update-cancel'); seed(w, [hero('one', {})], { welcomed: true, updates: false });
+    const f = await feed(w, '0.2.0', 1); const r = await start(w, f.env);
+    await menu(r); await text(r, 'Проверяем').waitFor(); await button(r, 'Отменить').click(); await text(r, 'Ещё не проверяли').waitFor(); expect(f.asked).toEqual([]);
+    await button(r, 'Проверить обновления').click(); await text(r, 'Вышла версия 0.2.0').waitFor();
+    f.stall(1); await button(r, 'Скачать').click(); await r.page.getByRole('progressbar').waitFor(); await expect.poll(() => f.asked.at(-1), { timeout: 10_000 }).toBe('/app.zip'); expect(f.broken()).toBe(0); if (process.env.PRPG_SHOTS) await r.page.screenshot({ path: join(process.env.PRPG_SHOTS, 'update.png') });
+    await button(r, 'Отменить').click(); await text(r, 'Вышла версия 0.2.0').waitFor(); await expect.poll(() => f.broken(), { timeout: 10_000 }).toBe(1);
+    await button(r, 'Скачать').click(); await text(r, 'Скачали 0.2.0').waitFor();
+    // macOS ещё сверяет подпись: и это можно прервать.
+    await button(r, 'Отменить').click(); await text(r, 'Вышла версия 0.2.0').waitFor();
+    // Файл у macOS отобрали: она сообщает об ошибке, но для окна это не сбой.
+    await mac(r, false); await button(r, 'Скачать').click(); await text(r, 'Скачали 0.2.0').waitFor(); await mac(r, true); await text(r, 'Версия 0.2.0 готова').waitFor();
   });
   it('страница ещё грузится: просьба из меню не теряется', async () => {
     const w = world('update-early'); seed(w, [hero('one', {})]); const r = await start(w, (await feed(w, '0.1.0')).env);

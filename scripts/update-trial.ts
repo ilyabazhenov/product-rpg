@@ -42,8 +42,10 @@ async function until<T>(what: string, job: () => T | Promise<T>, ms = 40_000): P
 }
 const same = (what: string, got: unknown, want: unknown): void => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)} вместо ${JSON.stringify(want)}`); };
 
-type Feed = 'good' | 'foreign' | 'cut' | 'drop';
+type Feed = 'good' | 'foreign' | 'cut' | 'drop' | 'hang';
 let feed: Feed = 'good';
+/** Сколько начатых и не законченных загрузок программа оборвала сама. */
+let left = 0;
 const server = createServer((q, a) => {
   const dir = join(resolve(root), feed === 'foreign' ? 'foreign' : 'new');
   const file = join(dir, basename(decodeURIComponent(new URL(q.url!, 'http://x').pathname)));
@@ -53,6 +55,7 @@ const server = createServer((q, a) => {
   if (feed === 'cut') { a.writeHead(200, { 'Content-Length': 5_000_000 }); createReadStream(file, { end: 4_999_999 }).pipe(a); return; }
   a.writeHead(200, { 'Content-Length': size });
   if (feed === 'drop') { createReadStream(file, { end: 9_999_999 }).on('end', () => a.destroy()).pipe(a, { end: false }); return; }
+  if (feed === 'hang') { a.on('close', () => { left += 1; }); createReadStream(file, { end: 9_999_999 }).pipe(a, { end: false }); return; }
   createReadStream(file).pipe(a);
 });
 await new Promise<void>((ok) => { server.listen(18765, '127.0.0.1', ok); });
@@ -118,6 +121,18 @@ const cases: Record<string, () => Promise<void>> = {
     const p = await open(); const id = await connect(p); await settings(p); await p.getByRole('button', { name: 'Проверить обновления' }).click();
     await text(p, `Версия ${NEW} готова`, 300_000); await p.getByRole('button', { name: 'Перезапустить и обновить' }).click();
     await updated(); await until('открылась сама', () => pids().length > 0); signed(); await wait(1_500); await quit(); await kept(id);
+  },
+  /** Отменили загрузку, потом сверку подписи: соединение оборвано, прежняя версия цела, новая загрузка доходит до конца. */
+  async cancel() {
+    feed = 'hang'; left = 0;
+    const p = await open(); await settings(p); await p.getByRole('button', { name: 'Проверить обновления' }).click(); await p.getByRole('progressbar').waitFor();
+    const stop = p.getByRole('button', { name: 'Отменить' }); const again = p.getByRole('button', { name: 'Скачать', exact: true });
+    await wait(1_000); await stop.click(); await again.waitFor(); await until('загрузка оборвана', () => left === 1, 5_000);
+    feed = 'good'; await again.click(); await text(p, `Скачали ${NEW}`); await stop.click(); await wait(3_000);
+    // macOS могла успеть забрать файл: тогда версия честно готова, иначе её можно скачать снова.
+    const taken = (await p.evaluate(() => window.prpg.update())).phase; console.log(`  сверку отменили: ${taken}`);
+    if (taken !== 'ready') { same('после отмены', taken, 'found'); same('версия на диске', version(), OLD); await again.click(); }
+    await text(p, `Версия ${NEW} готова`); await p.getByRole('button', { name: 'Перезапустить и обновить' }).click(); await updated(); await until('открылась сама', () => pids().length > 0); signed(); await wait(1_500); await quit();
   },
   foreign: () => refused('foreign', `Не удалось поставить ${NEW}: подпись не сошлась`),
   cut: () => refused('cut', `Не удалось скачать ${NEW}: файл пришёл повреждённым`),

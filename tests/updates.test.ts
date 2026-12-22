@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateView } from '../src/contract/state.ts';
 import { createUpdater, SAME_ID } from '../src/main/updater.ts';
-import { CHECK_WAIT, EVERY, FIRST, INSTALL_WAIT, newer, STALL, TICK, Updates, VERIFY_WAIT, whyOf, type Updater, type UpdatesDeps } from '../src/main/updates.ts';
+import { CHECK_WAIT, EVERY, FIRST, INSTALL_WAIT, LEAVE_WAIT, newer, STALL, TICK, Updates, VERIFY_WAIT, whyOf, type Updater, type UpdatesDeps } from '../src/main/updates.ts';
 
 const later = <T>(): { p: Promise<T>; ok: (v: T) => void; no: (e: Error) => void } => { let ok!: (v: T) => void; let no!: (e: Error) => void; const p = new Promise<T>((a, b) => { ok = a; no = b; }); return { p, ok, no }; };
 
@@ -12,7 +12,7 @@ function make(more: Partial<UpdatesDeps> = {}) {
   s.answer.p.catch(() => undefined);
   const updater: Updater = {
     check: () => { s.checks += 1; return s.answer.p.then((version) => ({ version, fits: s.fits })); }, drop: () => { s.dropped += 1; },
-    download: (f) => { s.downloads += 1; s.percent = f; return { done: s.file.p, cancel: () => { s.cancelled += 1; } }; },
+    download: (f) => { s.downloads += 1; s.percent = f; return { done: s.file.p, over: s.file.p.catch(() => undefined), cancel: () => { s.cancelled += 1; } }; },
     onReady: (f) => { s.ready = f; }, onError: (f) => { s.error = f; }, install: () => { s.installs += 1; },
   };
   const u = new Updates({
@@ -111,6 +111,50 @@ describe('сбои', () => {
   });
 });
 
+describe('отмена', () => {
+  it('проверку: опоздавший ответ загрузку не начинает, новая проверка работает', async () => {
+    const { u, s } = make(); void u.check(); expect(u.view().phase).toBe('checking');
+    u.cancel(); expect([u.view().phase, s.dropped]).toEqual(['idle', 1]);
+    s.answer.ok('0.2.0'); await settle(); expect([u.view().phase, s.downloads]).toEqual(['idle', 0]);
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT); expect(u.view().failed).toBeNull();
+    void u.check(); await settle(); expect([u.view().phase, s.checks, s.downloads]).toEqual(['loading', 2, 1]);
+  });
+  it('повторную проверку: возвращаемся к тому, что было, и неподходящее скачать не предлагаем', async () => {
+    const { u, s } = make(); s.fits = false; s.answer.ok('0.2.0'); await u.check(); const was = u.view(); expect(was.failed?.why).toBe('system');
+    s.answer = later<string>(); void u.check(); u.cancel(); expect(u.view()).toEqual(was); await u.download(); expect(s.downloads).toBe(0);
+  });
+  it('загрузку: обрываем её саму, её конец — не ошибка, а сроки больше не тикают', async () => {
+    const { u, s } = make(); void u.check(); s.answer.ok('0.2.0'); await settle(); s.percent(40);
+    u.cancel(); expect([u.view(), s.cancelled]).toMatchObject([{ phase: 'found', next: '0.2.0', percent: 0, failed: null }, 1]);
+    s.percent(41); s.error(new Error('cancelled')); s.file.no(new Error('cancelled')); await vi.advanceTimersByTimeAsync(STALL * 2);
+    expect(u.view()).toMatchObject({ phase: 'found', percent: 0, failed: null });
+  });
+  it('сверку подписи: обрываем, но если macOS уже забрала файл — честно «готово»', async () => {
+    const { u, s } = make(); void u.check(); s.answer.ok('0.2.0'); await settle(); s.file.ok(); await settle(); expect(u.view().phase).toBe('verifying');
+    u.cancel(); expect([u.view().phase, s.cancelled]).toEqual(['found', 1]);
+    await vi.advanceTimersByTimeAsync(VERIFY_WAIT * 2); expect(u.view().phase).toBe('found');
+    s.ready(); expect(u.view().phase).toBe('ready');
+  });
+  it('от версии отказались: сами её больше не качаем, следующую — да, эту — по кнопке', async () => {
+    const { u, s } = make(); void u.check(); s.answer.ok('0.2.0'); await settle(); u.cancel(); s.file.no(new Error('cancelled')); await settle();
+    await u.check(); expect([u.view().phase, s.downloads]).toEqual(['found', 1]);
+    s.file = later<void>(); void u.download(); await settle(); expect([u.view().phase, s.downloads]).toEqual(['loading', 2]);
+    u.cancel(); s.file.no(new Error('cancelled')); await settle(); s.answer = later<string>(); s.answer.ok('0.3.0'); s.file = later<void>(); void u.check(); await settle(); expect([u.view().next, s.downloads]).toEqual(['0.3.0', 3]);
+  });
+  it('новая загрузка ждёт, пока уберётся отменённая, но не дольше срока; отменить можно и это ожидание', async () => {
+    const { u, s } = make(); void u.check(); s.answer.ok('0.2.0'); await settle(); u.cancel();
+    void u.download(); await settle(); expect([u.view().phase, s.downloads]).toEqual(['loading', 1]);
+    u.cancel(); await vi.advanceTimersByTimeAsync(LEAVE_WAIT); expect([u.view().phase, s.downloads]).toEqual(['found', 1]);
+    void u.download(); await vi.advanceTimersByTimeAsync(LEAVE_WAIT); expect([u.view().phase, s.downloads]).toEqual(['loading', 2]);
+    // Старая кончилась поздно: новой это не касается.
+    s.percent(5); expect(u.view().percent).toBe(5);
+  });
+  it('готовое, установка и покой отмены не замечают', async () => {
+    const x = make(); x.u.cancel(); expect(x.u.view().phase).toBe('idle'); await ready(x); x.u.cancel(); expect(x.u.view().phase).toBe('ready');
+    await x.u.install(); x.u.cancel(); expect([x.u.view().phase, x.s.cancelled]).toEqual(['installing', 0]);
+  });
+});
+
 describe('установка', () => {
   it('сначала записываем данные, потом ставим', async () => {
     const order: string[] = []; const x = make({ close: async () => { await Promise.resolve(); order.push('close'); } });
@@ -171,6 +215,18 @@ describe('electron-updater', () => {
     let ok = 0; u.onReady(() => { ok += 1; });
     (l as EventEmitter).emit('update-downloaded'); expect(ok).toBe(0);
     native.emit('update-downloaded'); expect(ok).toBe(1);
+  });
+  it('отмена обрывает и загрузку, и местный сервер, с которого файл забирает macOS', async () => {
+    const l = lib(); const did: string[] = []; const f = later<string[]>();
+    // Запрос проверки к загрузке не относится, а `close` приходит раньше ответа и обрыву не мешает.
+    const web = { createRequest: (x: string) => Object.assign(new EventEmitter(), { abort: () => did.push(x) }) };
+    Object.assign(l, { httpExecutor: web, downloadUpdate: () => { web.createRequest('abort').emit('close'); return f.p; }, server: { close: () => did.push('close'), closeAllConnections: () => did.push('drop') } });
+    const u = createUpdater(l, new EventEmitter(), () => ({ cancel: () => did.push('token') })); web.createRequest('check'); const job = u.download(() => undefined); job.cancel();
+    expect(did).toEqual(['token', 'abort', 'close', 'drop']); f.no(new Error('cancelled')); await expect(job.done).rejects.toThrow('cancelled'); await job.over;
+    // Поля обновлятора закрытые: переименуют — отмена молча перестанет работать.
+    expect(readFileSync('node_modules/electron-updater/out/AppUpdater.js', 'utf8')).toContain('this.httpExecutor = new electronHttpExecutor_1.ElectronHttpExecutor(');
+    expect(readFileSync('node_modules/builder-util-runtime/out/httpExecutor.js', 'utf8')).toMatch(/doDownload\(requestOptions, options, redirectCount\) \{\s*const request = this\.createRequest\(/);
+    expect(readFileSync('node_modules/electron-updater/out/MacUpdater.js', 'utf8')).toMatch(/this\.server = \(0, http_1\.createServer\)\(\)/);
   });
   it('наш номер установки перебивает собственный', () => {
     const code = readFileSync('node_modules/electron-updater/out/AppUpdater.js', 'utf8');

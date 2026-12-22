@@ -39,8 +39,34 @@ export interface Frame { left: number; right: number; top: number; bottom: numbe
 /** Уровень меньше десяти делений не растягиваем: шаг в единицу не должен выглядеть скачком. */
 const RANGE = 10;
 
-/** Высота подписи у края: выше всех точек, над которыми стоит число. */
-export const above = (dots: readonly Drawn[], own: Drawn, from: number, to: number): number => Math.min(own.y, ...dots.filter((d) => d.x >= from && d.x <= to).map((d) => d.y)) - 11;
+/** Высоты линии на отрезке: точки на нём и уровень, с которым линия в него входит. */
+const heights = (dots: readonly Drawn[], from: number, to: number): number[] => {
+  const enter = dots.filter((d) => d.x < from).at(-1);
+  return [...(enter ? [enter] : []), ...dots.filter((d) => d.x >= from && d.x <= to)].map((d) => d.y);
+};
+/** Высота подписи у края: выше всей линии, над которой стоит число. */
+export const above = (dots: readonly Drawn[], own: Drawn, from: number, to: number): number => Math.min(own.y, ...heights(dots, from, to)) - 11;
+
+/** Число у края: ширина цифры, высота и просвет до линии. */
+const DIGIT = 8;
+const TALL = 9;
+const AIR = 5;
+/** Дальше этого число уже не читается как подпись точки. */
+const FAR = 30;
+/** Где стоит нынешний уровень: ближайшее к точке место, где линия не проходит сквозь число. Сначала над точкой, потом слева от неё. */
+export function nowLabel(dots: readonly Drawn[], w: number, level: number): { x: number; y: number } {
+  const own = dots.at(-1)!;
+  const wide = String(level).length * DIGIT;
+  const free = (p: { x: number; y: number }): boolean => dots.every((d, i) => {
+    const [l, r, t, b] = [p.x - wide - AIR, p.x + AIR, p.y - TALL - AIR, p.y + AIR];
+    const next = dots[i + 1];
+    const flat = d.y > t && d.y < b && d.x < r && (next?.x ?? w) > l;
+    const step = next !== undefined && next.x > l && next.x < r && Math.min(d.y, next.y) < b && Math.max(d.y, next.y) > t;
+    return !flat && !step;
+  });
+  const beside = own.x > w - FAR ? dots.slice(1).reverse().filter((d) => own.x - d.x < FAR).map((d) => ({ x: d.x - (d === own ? 10 : 7), y: own.y + 4 })) : [];
+  return [{ x: w, y: own.y - 11 }, ...beside].find(free) ?? { x: w, y: above(dots, own, w - wide - AIR, w) };
+}
 
 export function draw(dots: readonly Dot[], f: Frame, now: number): Line {
   const start = dots[0]!.before ? now - SHOWN_DAYS * DAY : Date.parse(dots[0]!.at);

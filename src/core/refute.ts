@@ -85,6 +85,9 @@ export const combine = (first: RawProbe, next: RawProbe): RawProbe => ({
   flaws: [...first.flaws, ...(next.outcome === 'clean' ? [] : next.flaws)], fixed: [...first.fixed, ...next.fixed],
 });
 
+/** Объяснение составила программа из найденных исключений. Слова модели сюда не относятся: в них может быть сказано больше. */
+export const isFlawList = (why: string): boolean => /^(Нашлось исключение|Нашлись исключения): /.test(why);
+
 /**
  * Решает программа: исключение считается, только если его цитата нашлась в файле.
  * `named` — сколько исключений назвал первый ответ, `prior` — найденные в прошлый раз. `raw` — null, если поиск не удался.

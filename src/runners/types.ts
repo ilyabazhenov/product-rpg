@@ -73,7 +73,7 @@ export interface Runner {
   id: RunnerId;
   /** Сколько вопросов можно задать сразу; не сказано — `AT_ONCE`. */
   atOnce?: number;
-  status(): Promise<RunnerStatus>;
+  status(signal?: AbortSignal): Promise<RunnerStatus>;
   ask(a: Ask): Promise<Reply>;
 }
 

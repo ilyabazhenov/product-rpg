@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Api } from '../contract/api.ts';
-import type { AppState, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
+import { STOPPED, type Api } from '../contract/api.ts';
+import type { AppState, Candidate, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
 import { isStale, OUTDATED } from '../core/change.ts';
 import { checkById } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
@@ -22,7 +22,7 @@ import { createGithub, type Github } from '../sources/github.ts';
 import { Store } from '../store/store.ts';
 import { track, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
-import { busy, hero, message, type Ctx } from './context.ts';
+import { bound, busy, hero, message, type Ctx } from './context.ts';
 import { downloadTo, loadCopies } from './download.ts';
 import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
 import { repoDir } from './material.ts';
@@ -31,9 +31,12 @@ import { startAssess } from './study.ts';
 import { bringBack, check, closedBy, copyOut, drop, lessonsOf, noLessons, openAttack, reopen, start, take, takeAttack, takeLesson } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
 import { recount, setUsage } from './usage.ts';
-import { look } from './watch.ts';
+import { createWaits } from './waits.ts';
+import { look, type Web } from './watch.ts';
 import { preview } from './where.ts';
 
+/** Опрос GitHub прервали: сами его столько не повторяем, только смотрим папки. */
+const HUSH = 5 * 60_000;
 const VENDORS = { claude: { name: 'Claude Code', vendor: 'Anthropic' }, codex: { name: 'Codex', vendor: 'OpenAI' } };
 
 /** Запросы окна, исполненные не сразу: каждый метод может вернуть обещание. */
@@ -97,7 +100,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const c: Ctx = {
     store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(),
     runners: new Map<RunnerId, Runner>([['claude', o.runners?.claude ?? createClaude(o.programs)], ['codex', o.runners?.codex ?? createCodex(o.programs)]]),
-    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), sourceViews: new Map(), works: new Map(), dropped: new Map(),
+    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), sourceViews: new Map(), works: new Map(), dropped: new Map(),
     changed() {
       if (closed || timer) return;
       // Ход оценки меняется часто: окну хватает нескольких обновлений в секунду.
@@ -128,36 +131,65 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     };
   }
   const state = (): AppState => ({
-    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, jobs: [...c.jobs.values()].map((j) => j.view), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems,
+    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems,
   });
 
-  async function refreshRunners(): Promise<void> {
+  async function askRunners(signal: AbortSignal): Promise<void> {
     o.programs.refresh();
+    if (c.runnerViews.length === 0) runnersAt = null;
+    if (gh.state === 'stopped') gh = { state: 'unknown', login: null, note: null };
     // Кого узнали, того показываем сразу: медленное подключение не прячет остальных. Пока спрашивали, подключение могли добавить или удалить.
     const show = (views: RunnerView[]): void => {
+      if (signal.aborted) return;
       const all = new Map([...c.runnerViews, ...views].map((v) => [v.id, v]));
       c.runnerViews = [...c.runners.keys()].flatMap((id) => all.get(id) ?? []);
       c.changed();
     };
-    const programs = Promise.all([...c.runners].flatMap(([id, r]) => (isApi(id) ? [] : [r.status().then((s): RunnerView => ({ ...s, ...VENDORS[id] }))]))).then(show);
+    const programs = Promise.all([...c.runners].flatMap(([id, r]) => (isApi(id) ? [] : [r.status(signal).then((s): RunnerView => ({ ...s, ...VENDORS[id] }))]))).then(show);
     const services = [...c.runners.keys()].filter(isApi).map(async (id) => {
-      const v = await apis.view(id).catch(() => null);
+      const v = await apis.view(id, signal).catch(() => null);
       await programs;
       if (v) show([v]);
     });
-    const [g] = await Promise.all([github.status().catch(() => ({ state: 'offline' as const, login: null })), programs, ...services]);
+    const [g] = await Promise.all([github.status(signal).catch(() => ({ state: 'offline' as const, login: null })), programs, ...services]);
+    if (signal.aborted) return;
     gh = { ...g, note: g.state === 'missing' ? 'Установите gh (brew install gh) и войдите: gh auth login' : g.state === 'login' ? 'Выполните в терминале: gh auth login' : g.state === 'offline' ? 'Нет связи с GitHub' : null };
     runnersAt = new Date().toISOString();
     c.changed();
   }
+  const unasked = (id: RunnerId): RunnerView => {
+    const name = c.settings.apis.find((a) => a.id === id)?.name ?? '';
+    return { id, ...(isApi(id) ? { name, vendor: name } : VENDORS[id]), state: 'stopped', version: null, pays: null, note: null, until: null, models: [], freeModel: true };
+  };
+  let asking: Promise<void> | null = null;
+  const refreshRunners = (): Promise<void> => (asking ??= c.waits.run('runners', askRunners).catch((e: unknown) => {
+    // Кого успели узнать, те остаются; про остальных честно говорим, что не узнали.
+    const known = new Map(c.runnerViews.map((v) => [v.id, v]));
+    c.runnerViews = [...c.runners.keys()].map((id) => known.get(id) ?? unasked(id));
+    runnersAt ??= new Date().toISOString();
+    if (gh.state === 'unknown') gh = { state: 'stopped', login: null, note: null };
+    throw e;
+  }).finally(() => { asking = null; }));
 
   const refresher = createRefresher(c);
   let looking: Promise<void> | null = null;
-  const refreshHeroes = (): Promise<void> => (looking ??= (async () => {
-    for (const h of [...c.heroes.values()]) if (!busy(c, h.id)) { if (recount(h)) await c.save(h); await look(c, h); }
-    c.changed();
-    void refresher.run();
-  })().finally(() => { looking = null; }));
+  let hush = 0;
+  /** GitHub спрашиваем, только если его опрос недавно не прерывали. */
+  const web = (): Web => (!c.settings.net ? 'no' : Date.now() > hush ? 'yes' : 'later');
+  /** `all` — и занятых: только что добавленный герой уже загружает свою копию. */
+  const watch = (heroes: () => readonly Hero[], all = false): Promise<void> => c.waits.run('heroes', async (signal) => {
+    for (const h of heroes()) {
+      if (signal.aborted) return;
+      const free = !busy(c, h.id);
+      if (!free && !all) continue;
+      if (free && recount(h)) await c.save(h);
+      await look(c, h, signal, web());
+    }
+  }).catch((e: unknown) => {
+    hush = Date.now() + HUSH;
+    if (message(e) !== STOPPED) console.error(message(e));
+  });
+  const refreshHeroes = (): Promise<void> => (looking ??= watch(() => [...c.heroes.values()]).then(() => { void refresher.run(); }).finally(() => { looking = null; }));
 
   async function findLeftovers(): Promise<void> {
     const dir = trialsDir(o.dataDir);
@@ -170,7 +202,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const leaving = new Map<string, Promise<void>>();
   const free = (h: Hero): void => { if (busy(c, h.id)) throw new Error('Этот герой сейчас занят: дождитесь конца или остановите'); };
   /** Увидеть изменённые источники сразу, а не при следующем обходе. */
-  const seeNow = (h: Hero): void => { void look(c, h).then(() => c.changed()); };
+  const seeNow = (h: Hero): void => { void watch(() => [h], true); };
+
+  const folderAt = (path: string): Promise<Candidate> => c.waits.run('folder', (signal) => fromFolder(bound(c, signal), path));
 
   const api: AsyncApi = {
     state: async () => state(),
@@ -187,11 +221,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     addApi: (d) => apis.add(d),
     setApiKey: (id, key) => apis.setKey(id, key),
     removeApi: (id) => apis.remove(id),
-    cancelApi: async () => apis.cancel(),
-    claudeProjects: () => fromClaude(c),
-    inspectFolder: (path) => fromFolder(c, path),
-    repos: () => fromGithub(c),
-    inspectRepo: (link) => fromLink(c, link),
+    cancelApi: async (work) => apis.cancel(work),
+    cancelWait: async (kind) => { c.waits.cancel(kind); },
+    claudeProjects: () => c.waits.run('claude', (signal) => fromClaude(bound(c, signal))),
+    inspectFolder: folderAt,
+    repos: () => c.waits.run('repos', (signal) => fromGithub(bound(c, signal))),
+    inspectRepo: (link, kind) => c.waits.run(kind === 'type' ? 'type' : 'repo', (signal) => fromLink(bound(c, signal), link)),
     async addHero(d) { const id = await add(c, d); seeNow(hero(c, id)); return id; },
     async updateHero(id, p) {
       const h = hero(c, id);
@@ -215,7 +250,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async moveFolder(id, sourceId, path) {
       const h = hero(c, id);
       free(h);
-      const found = (await fromFolder(c, path)).source;
+      const found = (await folderAt(path)).source;
+      // Пока читали папку, могла начаться работа.
+      free(h);
       const was = h.sources.find((s) => s.id === sourceId);
       // Другой продукт: согласие на чтение и на запуск тестов давали не ему.
       if (!was || found.kind !== 'folder' || !found.remote || (was.kind === 'repo' ? was.repo : was.remote) !== found.remote) { h.readers = []; h.testCommand = null; h.testConsent = null; h.testInstall = null; }
@@ -297,24 +334,28 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     takeLesson: (id, key) => takeLesson(c, hero(c, id), key),
     takeAttack: (id, attackId) => takeAttack(c, hero(c, id), attackId),
     async editQuest(id, text) { const h = hero(c, id); if (!h.quest) throw new Error('Задание не выбрано'); if (text !== h.quest.text) { h.quest.text = text.slice(0, 4900); h.quest.edited = true; } await c.save(h); },
-    startQuest: (id) => start(c, hero(c, id)),
-    copyQuest: (id) => copyOut(c, hero(c, id)),
+    startQuest: (id) => c.waits.run('start', (signal) => start(c, hero(c, id), signal)),
+    copyQuest: (id) => c.waits.run('start', (signal) => copyOut(c, hero(c, id), signal)),
     dropQuest: (id) => drop(c, hero(c, id)),
     bringBackQuest: (id) => bringBack(c, hero(c, id)),
-    async checkQuest(id, workPath, by, agreed) { const h = hero(c, id); await look(c, h); check(c, h, workPath, by, agreed); },
+    async checkQuest(id, workPath, by, agreed) { check(c, hero(c, id), workPath, by, agreed); },
     async trial(id, bet, tests, by, agreed) { startTrial(c, hero(c, id), bet, tests, by, agreed); },
     async guessTests(id) {
       const h = hero(c, id);
-      const t = await testsOf(c, h);
+      const t = await c.waits.run('tests', (signal) => testsOf(bound(c, signal), h));
       const ms = h.trials.filter((x) => x.oneRunMs > 0).at(-1)?.oneRunMs;
       return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : 'У героя нет папки с кодом') };
     },
     async disputeAttack(id, attackId) { dispute(c, hero(c, id), attackId); },
-    async removeLeftovers() { for (const l of leftovers) await removeDir(l.path); await findLeftovers(); c.changed(); },
+    async removeLeftovers() {
+      await c.waits.run('cleanup', async (signal) => {
+        try { for (const l of leftovers) if (!signal.aborted) await removeDir(l.path); } finally { await findLeftovers(); c.changed(); }
+      });
+    },
   };
 
   await findLeftovers();
-  void refreshRunners().catch((e: unknown) => console.error(message(e)));
+  void refreshRunners().catch((e: unknown) => { if (message(e) !== STOPPED) console.error(message(e)); });
   void refreshHeroes();
   const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.all(leaving.values()); await store.flush(); };
   return {
@@ -322,6 +363,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async close() {
       for (const j of c.jobs.values()) j.stop.abort();
       apis.cancel();
+      c.waits.close();
       closed = true;
       const quiet = refresher.stop();
       killAll();

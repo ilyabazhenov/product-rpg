@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import type { FilePreview, HeroView } from '../../contract/state.ts';
+import type { HeroView } from '../../contract/state.ts';
 import { checkById, checksOf } from '../../core/checks.ts';
 import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
-import type { Answer, Check, Evidence, Probe, Stat, Verdict } from '../../core/types.ts';
+import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
 import { questOf, useApp, useTake } from '../app.ts';
 import { day, judgeName, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -11,7 +11,8 @@ import { Icon, type IconName } from '../kit/Icon.tsx';
 import { WhyChanged } from '../parts/Change.tsx';
 import { Bar, Chips, Proof } from '../parts/common.tsx';
 import { Back } from '../parts/HeroFrame.tsx';
-import { aligned, parts } from '../proofs.ts';
+import { Proofs } from '../parts/Proofs.tsx';
+import { parts } from '../proofs.ts';
 import { T } from '../texts.ts';
 import { Usage } from './Usage.tsx';
 
@@ -21,40 +22,6 @@ const MARK: Record<Verdict, { icon: IconName; tone: string }> = {
 };
 const RANK: Record<Verdict, number> = { no: 1, almost: 2, unknown: 3, yes: 4, na: 5 };
 const GIVEN = ['yes', 'almost', 'no', 'unknown', 'na'] as const;
-
-function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: Evidence[]; own: boolean; /** Исключения: сперва что не так, потом где. */ flaws?: boolean }) {
-  const { ask } = useApp();
-  const [file, setFile] = useState<(FilePreview & { at: number }) | null>(null);
-  const show = async (e: Evidence, at: number): Promise<void> => {
-    if (file?.at === at) { setFile(null); return; }
-    const r = await ask('preview', hero.id, e.file!, e.line ?? 1);
-    if (r) setFile({ ...r.value, at });
-  };
-  if (list.length === 0) return <p className="pr-muted">{S.noEvidence}</p>;
-  return (
-    <ul className="pr-proofs">
-      {list.map((e, i) => (
-        <li key={i}>
-          {flaws && <p>{e.note}</p>}
-          {e.file && <p className="pr-proof-at"><code>{e.file}{e.line ? `:${e.line}` : ''}</code>{!e.file.includes('productrpg-facts') && <Button variant="ghost" size="sm" onClick={() => void show(e, i)} aria-expanded={file?.at === i}>{file?.at === i ? S.hide : S.showFile}</Button>}</p>}
-          {e.commit && <p><Icon name="branch" size={14} /> <code>{e.commit.slice(0, 10)}</code></p>}
-          {e.url && <p className="pr-proof-at"><code>{e.url}</code>{e.url.startsWith('https://') && <Button variant="ghost" size="sm" icon="external" onClick={() => void window.prpg.openWeb(e.url!)}>{S.site}</Button>}</p>}
-          {e.quote && file?.at !== i && <pre>{aligned(e.quote)}</pre>}
-          {e.command && <p><code>{e.command}</code></p>}
-          {e.output && <pre>{e.output}</pre>}
-          {e.where && <p>{S.searched}: {e.where.join(', ')}</p>}
-          {file?.at === i && (
-            <div className="pr-code">
-              <pre>{file.lines.map((l, n) => <span key={n} className={file.from + n === file.line ? 'is-hit' : ''}><i>{file.from + n}</i>{l || ' '}{'\n'}</span>)}</pre>
-              {file.path && <Button variant="ghost" size="sm" icon="folder" onClick={() => void window.prpg.reveal(file.path!)}>{S.reveal}</Button>}
-            </div>
-          )}
-          {!flaws && (e.status !== 'verified' || e.date || e.note) && <small>{[e.date, e.status === 'claimed' ? (own ? T.judge.owner : S.claimed) : e.status === 'failed' ? S.failedEvidence : null, e.note].filter(Boolean).join(', ')}</small>}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /** Чем кончился поиск исключений. Места названы моделью, поэтому так и сказано. */
 function Hunt({ probe }: { probe: Probe }) {

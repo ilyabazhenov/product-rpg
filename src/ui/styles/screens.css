@@ -179,8 +179,8 @@
 .pr-next > span { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; } .pr-next b { font: 600 16px/24px var(--font-sans); }
 .is-healing [data-crack] { animation: pr-heal 1.3s var(--ease-out) forwards; }
 @keyframes pr-heal { 30% { opacity: 1; } 100% { opacity: 0; } }
-.pr-quests li, .pr-fixes li { border-top: 1px solid var(--border); }
-.pr-quests li > button, .pr-quests li > div, .pr-fixes li { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 12px 0; }
+.pr-quests li, .pr-fixes > li { border-top: 1px solid var(--border); }
+.pr-quests li > button, .pr-quests li > div, .pr-fixes > li { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 12px 0; }
 .pr-quests li > button { width: calc(100% + 24px); margin: 0 -12px; padding: 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; } .pr-quests li > button:hover { background: var(--bg-3); }
 .pr-quests .pr-gain { max-width: 190px; } .pr-quests .pr-answer-main > span:not([class]) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } .pr-quests li > button > small { flex: none; padding-top: 2px; } .pr-quests li > div { align-items: center; } .pr-quests li > div > small { flex: none; }
 .pr-answer-main { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; } .pr-answer-main b { font-weight: 500; } .pr-answer-main > span { color: var(--fg-muted); }
@@ -212,11 +212,22 @@
 .pr-proof-at { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pr-code { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; } .pr-code pre { width: 100%; max-height: 320px; overflow: auto; white-space: pre; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-1); }
 .pr-code pre span { display: block; width: max-content; min-width: 100%; padding-right: 12px; } .pr-code i { display: inline-block; width: 44px; padding-right: 12px; color: var(--fg-subtle); font-style: normal; text-align: right; user-select: none; } .pr-code .is-hit { background: var(--cite-bg); }
-.pr-answer-main > .pr-dispute { margin-top: 8px; } .pr-fixes li > .hx-btn { flex: none; }
+.pr-answer-main > .pr-dispute { margin-top: 8px; } .pr-fixes > li > .hx-btn { flex: none; }
 .pr-dispute { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 
 /* Задание */
-.pr-quest-title { margin-bottom: 8px; }
+.pr-quest-gain { margin-top: 4px; color: var(--fg-muted); } .pr-quest-gain b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-checking { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); }
+.pr-checking-top { display: flex; align-items: center; gap: 12px; } .pr-checking-top > div { flex: 1; min-width: 0; } .pr-checking-top > :is(img, .hx-btn) { flex: none; }
+.pr-checking-now { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; } .pr-checking-now code { min-width: 0; overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; white-space: nowrap; }
+.pr-checking > small { margin-top: -8px; }
+.pr-checking-name { padding: 12px 0; border-top: 1px solid var(--border); } .pr-checking-name b { font-weight: 500; }
+.pr-steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--fg-muted); font: 400 12px/16px var(--font-sans); }
+.pr-steps i { display: block; height: 8px; margin-bottom: 4px; border-radius: var(--radius-full); background: var(--bg-3); } .pr-steps .is-done i { background: var(--success); } .pr-steps .is-running i { background: var(--accent); animation: pr-breathe 1.6s ease-in-out infinite; } .pr-steps .is-running { color: var(--fg); font-weight: 500; }
+.pr-flaws > li { border-top: 1px solid var(--border); } .pr-flaws > li > .pr-proofs { padding-bottom: 12px; } .pr-fixes > li:has(> .pr-fix-flaws) { flex-wrap: wrap; } .pr-fix-flaws { display: flex; flex-direction: column; flex: 1 0 100%; min-width: 0; padding-left: 24px; }
+.pr-flaw { display: flex; align-items: flex-start; gap: 8px; width: calc(100% + 24px); margin: 0 -12px; padding: 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; } .pr-flaw:hover { background: var(--bg-3); }
+.pr-flaw-main { display: flex; flex-direction: column; flex: 1; gap: 2px; min-width: 0; color: var(--fg); overflow-wrap: anywhere; } .pr-flaw-main code { color: var(--fg-muted); }
+.pr-flaws-all { align-self: flex-start; margin-left: -11px; }
 .pr-closes { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; } .pr-closes > .hx-icon { color: var(--fg-subtle); }
 .pr-close { display: grid; grid-template: 1fr 1fr / 64px auto; align-items: center; column-gap: 12px; } .pr-close svg { grid-row: 1 / 3; width: 64px; height: 64px; border-radius: var(--radius-md); overflow: hidden; background: var(--sky); } .pr-close strong { align-self: end; font: 600 20px/28px var(--font-sans); } .pr-close small { align-self: start; }
 /* Поле задания растёт вместе с текстом и занимает всё место до кнопок: листается одна форма, а не поле внутри неё. */

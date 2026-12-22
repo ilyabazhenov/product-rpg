@@ -92,6 +92,8 @@ async function located(a: Answer | undefined, m: Material): Promise<Flaw[]> {
   }));
 }
 
+export const SECOND = 'второе мнение';
+
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
 const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS];
 
@@ -113,7 +115,7 @@ export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: read
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
   const tried = await refute(x, r.answers, { named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
   const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
-    (x.onNote ?? x.onStep)?.('второе мнение');
+    (x.onNote ?? x.onStep)?.(SECOND);
     try {
       return (await askChecks(x, stat, ask.filter((k) => doubt.includes(k.id)))).answers;
     } catch (e) {

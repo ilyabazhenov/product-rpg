@@ -904,6 +904,53 @@ describe('задание и перепроверка', () => {
     await e.idle();
     expect(seen).toBe(true);
   });
+  it('этапы проверки: поиск исключений ждём сразу, второе мнение появляется по ходу, до поиска не дошло — его нет', async () => {
+    for (const [touched, after, want] of [
+      [true, yes, [['read', 'look read hunt'], ['hunt', 'look read hunt']]],
+      [false, yes, [['read', 'look read hunt'], ['hunt', 'look read hunt'], ['second', 'look read hunt second']]],
+    ] as const) {
+      let say: Say = no;
+      const f = fake((id, n) => say(id, n));
+      const e = await engine(f);
+      const d = repo(APP);
+      const id = await e.api.addHero(draft(d));
+      await e.api.assess(id, ['ui'], BY, true);
+      await e.idle();
+      await e.api.takeQuest(id, 'И8');
+      await e.api.startQuest(id);
+      say = after;
+      if (touched) { commit(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 2;\n` }); await e.api.refreshHeroes(); }
+      const seen: unknown[] = [];
+      const ask = f.ask.bind(f);
+      f.ask = async (a) => { const { check } = (await e.api.state()).jobs[0]!; seen.push([check!.at, check!.plan.join(' ')]); return ask(a); };
+      await e.api.checkQuest(id, (await e.view(id)).works[0]?.path ?? null, null, false);
+      expect((await e.api.state()).jobs[0]!.check).toEqual({ plan: ['look', 'read', 'hunt'], at: 'look' });
+      await e.idle();
+      expect(seen).toEqual(want);
+    }
+  });
+  it('расчёт не справился и передал вопрос исполнителю: этап чтения появляется по ходу, лишнего не обещаем', async () => {
+    const d = repo({ ...APP, 'src/a.c': '#define DATA "/Users/anna/data"\n' });
+    const f = fake(yes);
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(d));
+    await e.api.assess(id, ['prt'], BY, true);
+    await e.idle();
+    expect((await e.view(id)).answers['П5']).toMatchObject({ verdict: 'no', judge: { by: 'program' } });
+    await e.api.takeQuest(id, 'П5');
+    await e.api.startQuest(id);
+    // Личный это путь или путь сервера, расчёт решить не может.
+    commit(d, { 'src/a.c': 'int a;\n', 'src/a.ts': "const d = '/home/deploy/app';\n" });
+    await e.api.refreshHeroes();
+    const seen: string[] = [];
+    const ask = f.ask.bind(f);
+    f.ask = async (a) => { a.onStep?.('src/sum.ts'); const { check } = (await e.api.state()).jobs[0]!; seen.push(`${check!.at}: ${check!.plan.join(' ')}`); return ask(a); };
+    await e.api.checkQuest(id, (await e.view(id)).works[0]?.path ?? null, null, false);
+    expect((await e.api.state()).jobs[0]!.check).toEqual({ plan: ['look', 'count'], at: 'look' });
+    await e.idle();
+    // Исключений эта проверка не ищет, поэтому и не обещаем.
+    expect(seen).toEqual(['read: look count read']);
+  });
   it('пользователь сам сказал «нет», сделал — ответ проверки заменяет его слова', async () => {
     const { e, id, d } = await ready(yes);
     await e.api.dispute(id, 'И8', 'no', 'Не отменяется');

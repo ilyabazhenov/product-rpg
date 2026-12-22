@@ -132,6 +132,7 @@ export function runnersNote({ runners, runnersAt }: Pick<AppState, 'runners' | '
   const ready = runners.filter((r) => r.state === 'ready').length;
   if (ready > 0) return { text: N.ready(ready, runners.length) };
   // Лимит вернётся сам, и начать с таким исполнителем можно.
+  if (runners.some((r) => r.state === 'stopped')) return { text: N.stopped };
   return runners.some((r) => r.state === 'limit') ? { text: N.limit } : { text: N.none, tone: 'bad' };
 }
 
