@@ -2,14 +2,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Hero, HeroView } from '../src/contract/state.ts';
-import { checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { apply, trackRules } from '../src/app/apply.ts';
 import { setUsage } from '../src/app/usage.ts';
 import { OUTDATED } from '../src/core/change.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
-import { BY, APP, yes, no, clean, flaw, fake, engine, draft, closeAll, type Say } from './appWorld.ts';
-import { commit, g, put, repo, tmp } from './helpers.ts';
+import { BY, APP, none, yes, no, clean, flaw, fake, engine, draft, closeAll, type Say } from './appWorld.ts';
+import { commit, g, pptx, put, repo, tmp } from './helpers.ts';
 
+const KIT = kitOf('app');
 afterEach(closeAll);
 
 describe('почему изменился уровень', () => {
@@ -36,6 +37,21 @@ describe('почему изменился уровень', () => {
     expect(JSON.stringify((await e.view(id)).changes)).not.toMatch(/sum\.ts|Не защищено|export/);
     await e.show(id, 'И8');
     expect([...f.asks, ...f.hunts].map((x) => x.a.prompt).join('') + (await e.view(id)).quest!.text).not.toMatch(/missed|"cause"/);
+  });
+
+  it('давняя ошибка на слайде не приписывается правке: прежний слайд достаём из истории', async () => {
+    const talk = (more: string) => pptx([{ title: 'Итог', text: ['Нужны 3 млн', 'Рынок растёт'] }, { title: more }]);
+    const places = [{ file: 'talk.pptx.md', what: 'слайды' }];
+    let hunt: Say = () => ({ places });
+    const say: Say = (id) => ({ ...yes(id), evidence: [{ ...none, kind: 'quote', file: 'talk.pptx.md', line: 1, quote: 'Нужны 3 млн' }] });
+    const e = await engine(fake(say, { hunt: (id, n) => hunt(id, n) }));
+    const d = repo({ 'talk.pptx': talk('Раз') });
+    const id = await e.api.addHero(draft(d, { type: 'deck' }));
+    const study = async (): Promise<HeroView> => { await e.api.assess(id, ['ui'], BY, true); await e.idle(); return e.view(id); };
+    await study();
+    hunt = (x) => (x === 'И60' ? { ...flaw(x), flaws: [{ what: 'Мелко', harm: 'опасно', file: 'talk.pptx.md', line: 1, quote: 'Рынок растёт' }] } : { places });
+    commit(d, { 'talk.pptx': talk('Два') });
+    expect((await study()).changes.at(-1)).toMatchObject({ code: 'touched', items: [{ check: 'И60', cause: 'missed' }] });
   });
 
   it('оценка, задание, оценка на том же коммите: код прежний, решает второе мнение', async () => {
@@ -191,7 +207,7 @@ describe('почему изменился уровень', () => {
     expect(form.code).toBeUndefined();
   });
 
-  it('правка в файле, который считает программа, — «изменился код», а не «новые данные»', async () => {
+  it('правка в файле, который считает программа, — «изменились файлы», а не «новые данные»', async () => {
     const e = await engine(fake(yes));
     const d = repo({ ...APP, 'CLAUDE.md': `${APP['CLAUDE.md']}${'- правило\n'.repeat(300)}` });
     const id = await e.api.addHero(draft(d));
@@ -206,7 +222,7 @@ describe('почему изменился уровень', () => {
     expect(last(await e.view(id))).toMatchObject({ stat: 'agt', note: 'Задание', code: 'touched', items: [{ check: 'Г1', from: 'no', to: 'yes', cause: 'code' }] });
   });
 
-  it('рядом с известной мелочью появилась дыра — «изменился код»; без git причину не выдумываем', async () => {
+  it('рядом с известной мелочью появилась дыра — «изменились файлы»; без git причину не выдумываем', async () => {
     const mild = { what: 'мелочь', harm: 'неопасно', file: 'src/sum.ts', line: 2, quote: 'export const quiet' };
     const bad = { what: 'дыра', harm: 'опасно', file: 'src/sum.ts', line: 3, quote: 'export const fresh' };
     for (const git of [true, false]) {
@@ -247,7 +263,7 @@ describe('почему изменился уровень', () => {
 
   it('одно задание сдвинуло две характеристики: у каждой своя запись, причина и свой код', () => {
     const a = (id: string, verdict: 'yes' | 'no'): Hero['answers'][string] => ({ id, verdict, why: '', evidence: [{ kind: 'quote', file: 'a.ts', status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: '', checkVersion: 1 });
-    const h = { answers: Object.fromEntries([...checksOf('sec'), ...checksOf('stk')].map((c) => [c.id, a(c.id, 'no')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
+    const h = { type: 'app', answers: Object.fromEntries([...KIT.of('sec'), ...KIT.of('stk')].map((c) => [c.id, a(c.id, 'no')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
     apply(h, [a('Б2', 'yes'), a('Т1', 'yes')], { scene: true, note: 'Задание', title: 'Обновить', quest: true, seen: new Map([['Б2', { changed: ['a.ts'], old: true }], ['Т1', { changed: [], old: true }]]) });
     expect(h.changes).toMatchObject([
       { stat: 'sec', from: 0, to: 1, code: 'touched', items: [{ check: 'Б2', cause: 'code' }] },
@@ -291,7 +307,7 @@ describe('почему изменился уровень', () => {
   it('форма не стирает запись о смене условий, поздний пересчёт с ней не склеивается', () => {
     const at = new Date().toISOString();
     const a = (id: string, why = ''): Hero['answers'][string] => ({ id, verdict: why ? 'unknown' : 'yes', why, evidence: [], judge: { by: 'program' }, at, checkVersion: 1 });
-    const make = (): Hero => ({ answers: Object.fromEntries(checksOf('use').filter((c) => c.by !== 'owner').map((c) => [c.id, a(c.id)])), usage: null, changes: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
+    const make = (): Hero => ({ type: 'app', answers: Object.fromEntries(KIT.of('use').filter((c) => c.by !== 'owner').map((c) => [c.id, a(c.id)])), usage: null, changes: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
     const h = make();
     trackRules(h, () => { h.answers['Ц1'] = a('Ц1', OUTDATED); });
     const row = h.changes[0]!;
@@ -368,7 +384,7 @@ describe('почему изменился уровень', () => {
   it('пересчёт после смены условий: провала, которого человек не видел, в истории нет', () => {
     const at = new Date().toISOString();
     const a = (id: string, verdict: 'yes' | 'no' | 'unknown', why = ''): Hero['answers'][string] => ({ id, verdict, why, evidence: [], judge: { by: 'program' }, at, checkVersion: 2 });
-    const h = { answers: Object.fromEntries(checksOf('stk').map((c) => [c.id, a(c.id, 'yes')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
+    const h = { type: 'app', answers: Object.fromEntries(KIT.of('stk').map((c) => [c.id, a(c.id, 'yes')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
     const outdated = (): void => { h.answers['Т2'] = a('Т2', 'unknown', OUTDATED); h.answers['Т4'] = a('Т4', 'unknown', OUTDATED); };
     trackRules(h, outdated);
     expect(h.changes).toMatchObject([{ from: 10, to: 6 }]);

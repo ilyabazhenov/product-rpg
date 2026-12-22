@@ -1,7 +1,9 @@
-import { checkById, checksFor } from './checks.ts';
+import { placeName } from './files.ts';
+import type { Kit } from './checks.ts';
 import { inFacts } from './evidence.ts';
 import { levelAfter, lostBy, statLevel } from './levels.ts';
-import type { Answer, Answers, Evidence, HeroType, Stat } from './types.ts';
+import { isPaper } from './names.ts';
+import type { Answer, Answers, Evidence, Stat } from './types.ts';
 
 /** Проверки, которые чинятся одной работой: обновление платформы закрывает и уязвимость, и поддержку. */
 const BUNDLES: { ids: string[]; title: string }[] = [
@@ -46,26 +48,26 @@ export function takenBy(tasks: readonly { plan: Pick<QuestPlan, 'key' | 'checks'
 const isOpen = (a: Answer | undefined): a is Answer => a !== undefined && (a.verdict === 'no' || a.verdict === 'almost');
 
 /** Что задание даст при нынешних ответах. */
-export function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
-  const stats = [...new Set(ids.map((id) => checkById(id)!.stat))];
+export function gainsOf(kit: Kit, ids: readonly string[], answers: Answers): Gain[] {
+  const stats = [...new Set(ids.map((id) => kit.get(id)!.stat))];
   return stats.flatMap((stat) => {
-    const from = statLevel(stat, answers).level;
-    const to = levelAfter(stat, answers, ids);
+    const from = statLevel(kit, stat, answers).level;
+    const to = levelAfter(kit, stat, answers, ids);
     return from === null || to === null ? [] : [{ stat, from, to }];
   });
 }
 
 /** Одно задание на одну или несколько связанных проверок. */
-export function questFor(ids: readonly string[], answers: Answers, title?: string): QuestPlan {
-  const checks = ids.map((id) => checkById(id)!);
-  const wounds = new Set(checks.flatMap((c) => statLevel(c.stat, answers).wounds));
+export function questFor(kit: Kit, ids: readonly string[], answers: Answers, title?: string): QuestPlan {
+  const checks = ids.map((id) => kit.get(id)!);
+  const wounds = new Set(checks.flatMap((c) => statLevel(kit, c.stat, answers).wounds));
   return {
     key: ids.join('+'),
     checks: [...ids],
     title: title ?? checks[0]!.todo,
     why: answers[ids[0]!]?.why ?? '',
     wound: ids.some((id) => wounds.has(id)),
-    gains: gainsOf(ids, answers),
+    gains: gainsOf(kit, ids, answers),
   };
 }
 
@@ -73,8 +75,8 @@ export function questFor(ids: readonly string[], answers: Answers, title?: strin
  * Все задания героя: сначала ранения, потом то, из-за чего уровень теряет больше всего: вес × недоказанное.
  * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить.
  */
-export function quests(type: HeroType, answers: Answers): QuestPlan[] {
-  const open = checksFor(type).filter((c) => c.by !== 'owner' && isOpen(answers[c.id])).map((c) => c.id);
+export function quests(kit: Kit, answers: Answers): QuestPlan[] {
+  const open = kit.checks.filter((c) => c.by !== 'owner' && isOpen(answers[c.id])).map((c) => c.id);
   const left = new Set(open);
   const out: QuestPlan[] = [];
   for (const b of BUNDLES) {
@@ -84,9 +86,9 @@ export function quests(type: HeroType, answers: Answers): QuestPlan[] {
     const key = ids.join('+');
     if (ids.includes('Б2') && ids.includes('Т1') && left.has('Т2') && sameUpdate(answers)) ids.push('Т2');
     ids.forEach((id) => left.delete(id));
-    out.push({ ...questFor(ids, answers, b.title), key });
+    out.push({ ...questFor(kit, ids, answers, b.title), key });
   }
-  for (const id of open) if (left.has(id)) out.push(questFor([id], answers));
+  for (const id of open) if (left.has(id)) out.push(questFor(kit, [id], answers));
   // Прирост характеристики для порядка не годится: чем меньше в ней проверок, тем он больше.
   const lost = (q: QuestPlan): number => q.checks.reduce((a, id) => a + lostBy(id, answers[id]!.verdict), 0);
   const order = new Map(open.map((id, i) => [id, i]));
@@ -100,7 +102,7 @@ export function quests(type: HeroType, answers: Answers): QuestPlan[] {
 export function evidenceLine(e: Evidence): string {
   // Там чужой текст: заголовок обращения или слова из чата. Агенту с правом писать файлы его не передаём.
   if (e.file && inFacts(e.file)) return `${e.file}${e.line ? `:${e.line}` : ''}`;
-  if (e.file) return `${e.file}${e.line ? `:${e.line}` : ''}${e.quote ? ` — «${e.quote.trim().slice(0, 160)}»` : ''}`;
+  if (e.file) return `${placeName({ ...e, file: e.file })}${e.quote ? ` — «${e.quote.trim().slice(0, 160)}»` : ''}`;
   if (e.commit) return `коммит ${e.commit}`;
   if (e.url) return e.url;
   if (e.command) return `${e.command}${e.output ? ` → ${e.output.trim().slice(0, 160)}` : ''}`;
@@ -117,8 +119,8 @@ const TEXT_LIMIT = 4600;
 export interface LessonSource { teacher: string; why: string; evidence: Evidence[]; excerpt: string; root: string }
 export interface AttackSource { title: string; file: string; before: string; after: string }
 
-export function questText(hero: string, plan: QuestPlan, answers: Answers, extra: { lesson?: LessonSource; attack?: AttackSource } = {}): string {
-  const checks = plan.checks.map((id) => checkById(id)!);
+export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answers, extra: { lesson?: LessonSource; attack?: AttackSource } = {}): string {
+  const checks = plan.checks.map((id) => kit.get(id)!);
   const now = checks.flatMap((c) => {
     const a = answers[c.id];
     if (!a || a.verdict === 'yes') return [];
@@ -133,11 +135,13 @@ export function questText(hero: string, plan: QuestPlan, answers: Answers, extra
   }
   if (extra.lesson) {
     const l = extra.lesson;
-    const paths = l.evidence.flatMap((e) => (e.file ? [`${l.root}/${e.file}${e.line ? `:${e.line}` : ''}`] : []));
+    const paths = l.evidence.flatMap((e) => (e.file ? [`${l.root}/${placeName({ ...e, file: e.file })}`] : []));
     parts.push(`Образец из «${l.teacher}». ${l.why}${paths.length ? `\nГде смотреть: ${paths.slice(0, 4).join(', ')}` : ''}${l.excerpt ? `\nОтрывок:\n${l.excerpt}` : ''}\nПеренесите идею, а не код целиком: устройство этого проекта другое.`);
   }
   parts.push(`Готово, когда:\n${checks.map((c) => `- ${c.title}. Доказательство: ${c.proof}.`).join('\n')}`);
-  parts.push('Не трогать: данные и настройки пользователя, незакоммиченные изменения, которые не относятся к заданию. Тесты не ослаблять и не отключать.');
+  parts.push(isPaper(kit.type)
+    ? 'Не трогать: незакоммиченные изменения, которые не относятся к заданию. Числа, источники и цитаты не придумывать: чего не нашли, о том спросить. Правьте исходный файл слайдов или документа, а не его текст.'
+    : 'Не трогать: данные и настройки пользователя, незакоммиченные изменения, которые не относятся к заданию. Тесты не ослаблять и не отключать.');
   parts.push('Проверьте результат сами, потом скажите, что изменилось и чем это подтверждается.');
   const text = parts.join('\n\n');
   return text.length <= TEXT_LIMIT ? text : `${text.slice(0, TEXT_LIMIT - 1)}…`;

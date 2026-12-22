@@ -16,3 +16,24 @@ export function partOf(f: string): string {
   const at = src >= 0 ? src : i;
   return at >= 0 ? s.slice(0, at + 2).join('/') : s.slice(0, 2).join('/') || '.';
 }
+
+/** Слайды и документы программа переводит в текст и кладёт в снимок рядом: `talk.pptx` → `talk.pptx.md`. */
+export const isOffice = (f: string): boolean => /\.(pptx|docx)$/i.test(f);
+export const textOf = (f: string): string => `${f}.md`;
+/** Исходник такого текста; у остальных файлов — они сами. Правят его, а не текст. */
+export const originalOf = (f: string): string => (/\.(pptx|docx)\.md$/i.test(f) ? f.slice(0, -3) : f);
+/** Начало первой строки такого текста. */
+export const OFFICE_HEAD = '# Текст из ';
+/** Где в исходнике эта строка: слайд или раздел. Заголовки ставит программа, слова автора стоят после «>». */
+export function placeAt(file: string, lines: readonly string[], line: number): string | null {
+  // Свой файл с таким именем — просто текст: пометка программы стоит в первой строке.
+  if (originalOf(file) === file || !lines[0]?.startsWith(OFFICE_HEAD)) return null;
+  for (let i = Math.min(line, lines.length) - 1; i >= 0; i -= 1) if (lines[i]!.startsWith('## ')) return lines[i]!.slice(3, 90);
+  return null;
+}
+/** Место для человека: файл и строка, а у слайдов и документов — исходник и слайд. */
+export function placeName(e: { file: string; line?: number; place?: string }): string {
+  const from = originalOf(e.file);
+  if (from !== e.file && e.place) return `${from}, ${e.place[0]!.toLowerCase()}${e.place.slice(1)}`;
+  return `${e.file}${e.line ? `:${e.line}` : ''}`;
+}

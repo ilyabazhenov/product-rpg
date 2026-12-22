@@ -6,7 +6,7 @@ const at = (d: number, h = 12): string => new Date(2026, 11, d, h).toISOString()
 const NOW = new Date(2026, 11, 22, 15).getTime();
 const run = (iso: string, more: Partial<RunRecord> = {}): RunRecord => ({ id: 'r', reason: 'assess', at: iso, ms: 1, by: null, stats: ['sec'], input: 0, output: 0, usd: null, ...more });
 const view = (id: string, assessedAt: string | null, commits: (string | null)[], more: Partial<HeroView> = {}): HeroView =>
-  ({ id, assessedAt, canAssess: true, left: null, runs: [], sourceViews: commits.map((lastCommitAt) => ({ lastCommitAt })), ...more }) as unknown as HeroView;
+  ({ id, type: 'app', assessedAt, left: null, runs: [], sourceViews: commits.map((lastCommitAt) => ({ lastCommitAt })), ...more }) as unknown as HeroView;
 const ids = (heroes: HeroView[], jobs: Job[] = []): string[] => changedHeroes({ heroes, jobs }).map((x) => x.hero.id);
 
 describe('изменившиеся герои', () => {
@@ -27,7 +27,7 @@ describe('изменившиеся герои', () => {
   });
   it('не изученных, занятых, прерванных, без проверок и без коммитов не берём', () => {
     const left = { stats: ['sec' as const], by: { runner: 'claude' as const, model: 'opus', effort: 'low' }, why: '', until: null };
-    expect(ids([view('new', null, [at(20)]), view('busy', at(1), [at(20)]), view('left', at(1), [at(20)], { left }), view('web', at(1), [at(20)], { canAssess: false }), view('bare', at(1), [null]), view('none', at(1), [])], [{ heroId: 'busy' } as Job])).toEqual([]);
+    expect(ids([view('new', null, [at(20)]), view('busy', at(1), [at(20)]), view('left', at(1), [at(20)], { left }), view('bare', at(1), [null]), view('none', at(1), [])], [{ heroId: 'busy' } as Job])).toEqual([]);
   });
 });
 

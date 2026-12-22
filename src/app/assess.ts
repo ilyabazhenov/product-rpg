@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import type { Effort } from '../contract/state.ts';
-import { checkById } from '../core/checks.ts';
 import { filesOf, needsSecondOpinion, ofProgram, settle } from '../core/change.ts';
 import { judge, NO_CHATS, withExceptions, type Judged, type RawAnswer } from '../core/evidence.ts';
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
@@ -8,7 +7,7 @@ import type { Answer, Answers, Check, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
 import { addUsage, NO_USAGE, RunnerError, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
-import { assessPrompt, retryPrompt, SYSTEM } from './prompts.ts';
+import { assessPrompt, retryPrompt, systemOf } from './prompts.ts';
 
 export const runId = (): string => randomBytes(6).toString('hex');
 
@@ -56,7 +55,7 @@ const LIMITED = new Set(['limit', 'login', 'missing', 'old', 'setup', 'stopped']
 export const isFinal = (e: unknown): e is RunnerError => e instanceof RunnerError && LIMITED.has(e.kind);
 
 /** Один вопрос исполнителю с разбором и сверкой. Что не доказано, переспрашиваем один раз. */
-export async function askChecks(c: AskContext, stat: Stat | null, checks: readonly Check[]): Promise<StatResult> {
+export async function askChecks(c: AskContext, stat: { id: Stat; name: string } | null, checks: readonly Check[]): Promise<StatResult> {
   const { runner, by, material, signal } = c;
   const got = new Map<string, { raw: RawAnswer; judged: Judged }>();
   let model = by.model;
@@ -70,7 +69,7 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
     const prompt = attempt === 0 ? first : retryPrompt(first, left.map((x) => ({ id: x.id, problem: problems.get(x.id) ?? 'Ответа не было' })));
     let reply;
     try {
-      reply = await runner.ask({ dir: material.dir, system: SYSTEM, prompt, schema: ANSWER_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
+      reply = await runner.ask({ dir: material.dir, system: systemOf(material.prompt(run)), prompt, schema: ANSWER_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
     } catch (e) {
       // Ответ не по форме стоит одного повтора; остальное решает тот, кто спросил.
       if (e instanceof RunnerError && e.kind === 'format' && attempt === 0) { problems = new Map(left.map((x) => [x.id, 'Ответ был не по форме'])); continue; }
@@ -110,8 +109,8 @@ export async function askChecks(c: AskContext, stat: Stat | null, checks: readon
   return { answers, named: new Map([...got].map(([id, g]) => [id, g.raw.exceptions])), summary, unreleased };
 }
 
-export function factAnswer(id: string, f: Fact): Answer {
-  return { id, verdict: f.verdict, why: f.why, evidence: f.evidence, ...(f.gaps ? { gaps: f.gaps } : {}), judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById(id)!.version };
+export function factAnswer({ id, version }: Check, f: Fact): Answer {
+  return { id, verdict: f.verdict, why: f.why, evidence: f.evidence, ...(f.gaps ? { gaps: f.gaps } : {}), judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: version };
 }
 
 /**

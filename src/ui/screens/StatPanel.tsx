@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import type { HeroView } from '../../contract/state.ts';
-import { checkById, checksOf } from '../../core/checks.ts';
-import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
+import { kitOf } from '../../core/checks.ts';
+import { GEAR_NAMES } from '../../core/names.ts';
+import { hasGear } from '../parts/Figure.tsx';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
 import { useApp, useShow } from '../app.ts';
 import { day, judgeName, levelText, plural, uncertain } from '../format.ts';
@@ -100,13 +101,14 @@ export function StatPanel({ hero, stat, notices }: { hero: HeroView; stat: Stat;
   const { go, state } = useApp();
   const [data, setData] = useState(0);
   const openData = (open: boolean): void => setData((n) => (open ? n + 1 : 0));
+  const kit = kitOf(hero.type);
   const level = hero.level.stats[stat];
   const fresh = level.level === null && !level.na;
   const tests = stat === 'tst';
   const moved = hero.changes.findLast((c) => c.stat === stat);
   const busy = state.jobs.some((j) => j.heroId === hero.id);
   const again = (): void => go(tests ? { at: 'trial', id: hero.id, fresh: true } : { at: 'assess', id: hero.id, stats: [stat] });
-  const checks = checksOf(stat);
+  const checks = kit.of(stat);
   const models = checks.map((c) => hero.answers[c.id]?.judge).filter((j) => j?.by === 'model').map((j) => (j as { model: string }).model);
   const main = models.sort((a, b) => models.filter((m) => m === b).length - models.filter((m) => m === a).length)[0] ?? null;
   const rank = (c: Check): number => (level.wounds.includes(c.id) ? 0 : RANK[hero.answers[c.id]?.verdict ?? 'unknown']);
@@ -114,18 +116,18 @@ export function StatPanel({ hero, stat, notices }: { hero: HeroView; stat: Stat;
     <div className="pr-stat">
       <div className="pr-stat-head">
         <Back />
-        {hero.canAssess && !busy && !fresh && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.check(STAT_NAMES[stat])}</Button>}
+        {!busy && !fresh && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.check(kit.names[stat])}</Button>}
       </div>
       {notices}
-      <div className="pr-stat-title"><h2>{STAT_NAMES[stat]}</h2><small>{GEAR_NAMES[stat]}</small><strong>{levelText(level)}</strong></div>
+      <div className="pr-stat-title"><h2>{kit.names[stat]}</h2>{hasGear(hero.type) && <small>{GEAR_NAMES[stat]}</small>}<strong>{levelText(level)}</strong></div>
       <Bar hero={hero} stat={stat} size="lg" />
       {moved?.items && moved.to === level.level && <WhyChanged key={moved.at} change={moved} />}
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
-      {stat === 'use' && hero.canAssess && <Usage hero={hero} open={data} onOpen={openData} />}
+      {stat === 'use' && kit.get('Ц4') && <Usage hero={hero} open={data} onOpen={openData} />}
       {fresh
-        ? <Proof mood="unknown" action={hero.canAssess && !busy && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{hero.canAssess ? (tests ? S.noneTestsText : S.noneText(plural(checksOf(stat).length, 'проверка', 'проверки', 'проверок'))) : T.noChecks}</p></Proof>
+        ? <Proof mood="unknown" action={!busy && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(kit.names[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{tests ? S.noneTestsText : S.noneText(plural(kit.of(stat).length, 'проверка', 'проверки', 'проверок'))}</p></Proof>
         : <>
-            {level.wounds.length > 0 && <Proof mood="wound"><p>{S.broken(checkById(level.wounds[0]!)!.title)}</p></Proof>}
+            {level.wounds.length > 0 && <Proof mood="wound"><p>{S.broken(kit.get(level.wounds[0]!)!.title)}</p></Proof>}
             <ul className="pr-answers">{[...checks].sort((a, b) => rank(a) - rank(b)).map((c) => <Row key={c.id} hero={hero} check={c} answer={hero.answers[c.id]} wound={level.wounds.includes(c.id)} main={main} onData={() => openData(true)} />)}</ul>
           </>}
     </div>

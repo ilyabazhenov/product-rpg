@@ -1,5 +1,5 @@
-import { checksFor } from './checks.ts';
-import { levelAfter, statLevel, weightOf } from './levels.ts';
+import { kitOf, weightOf } from './checks.ts';
+import { levelAfter, statLevel } from './levels.ts';
 import type { Answers, HeroType } from './types.ts';
 
 export interface Pupil { id: string; type: HeroType; answers: Answers }
@@ -13,15 +13,16 @@ const proven = (a: Answers[string] | undefined): boolean =>
 /** Уроки ученика: сначала закрывающие ранение, потом более важные. Один урок на умение. */
 export function lessons(pupil: Pupil, others: readonly Teacher[]): Lesson[] {
   const out: Lesson[] = [];
-  for (const c of checksFor(pupil.type)) {
+  const kit = kitOf(pupil.type);
+  for (const c of kit.checks) {
     if (!c.transferable || pupil.answers[c.id]?.verdict !== 'no') continue;
-    const teacher = others.find((t) => t.id !== pupil.id && t.mayTeach && checksFor(t.type).includes(c) && proven(t.answers[c.id]));
+    const teacher = others.find((t) => t.id !== pupil.id && t.mayTeach && kitOf(t.type).get(c.id) !== undefined && proven(t.answers[c.id]));
     if (!teacher) continue;
-    const from = statLevel(c.stat, pupil.answers);
+    const from = statLevel(kit, c.stat, pupil.answers);
     out.push({
       key: `${pupil.id}:${c.id}:${teacher.id}`, check: c.id, pupil: pupil.id, teacher: teacher.id,
       wound: from.wounds.includes(c.id),
-      gain: (levelAfter(c.stat, pupil.answers, [c.id]) ?? 0) - (from.level ?? 0),
+      gain: (levelAfter(kit, c.stat, pupil.answers, [c.id]) ?? 0) - (from.level ?? 0),
     });
   }
   return out.sort((a, b) => Number(b.wound) - Number(a.wound) || weightOf(b.check) - weightOf(a.check) || b.gain - a.gain);

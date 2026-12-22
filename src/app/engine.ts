@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { STOPPED, type Api } from '../contract/api.ts';
 import type { AppState, Candidate, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
 import { isStale, OUTDATED } from '../core/change.ts';
-import { checkById } from '../core/checks.ts';
+import { kitOf } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
-import { heroLevel } from '../core/levels.ts';
+import { heroLevel, readiness } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
 import { gainsOf, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
@@ -31,7 +31,7 @@ import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './
 import { startAssess } from './study.ts';
 import { bringBack, check, closedBy, copyOut, drop, edit, freeAttack, lessonsOf, noLessons, renewTasks, reopen, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
-import { recount, setUsage } from './usage.ts';
+import { canRetype, recount, retype, setUsage } from './usage.ts';
 import { createSaving } from './saving.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
@@ -60,8 +60,9 @@ export interface EngineOptions {
 export interface Engine { api: AsyncApi; /** Остановить всё и записать. Ответ — почему последнее не записалось; позвать можно снова. */ close(): Promise<string | null>; idle(): Promise<void> }
 
 function renew(h: Hero): void {
+  const kit = kitOf(h.type);
   for (const [id, a] of Object.entries(h.answers)) {
-    const now = checkById(id);
+    const now = kit.get(id);
     // В прежних файлах под оспоренным ответом лежал неполный ответ программы.
     if (a.before && !Array.isArray(a.before.evidence)) a.before = { ...a.before, id, why: a.before.why ?? '', evidence: [], judge: a.before.judge ?? { by: 'program' }, at: a.before.at ?? a.at, checkVersion: a.checkVersion };
     for (const x of [a, a.before]) if (x?.judge.by === 'model') x.why = mended(x.why);
@@ -122,15 +123,16 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
 
   function view(h: Hero): HeroView {
     const { version: _, tasks, ...rest } = h;
+    const kit = kitOf(h.type);
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
-      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
+      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(kit, h.answers), ready: readiness(kit, h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Прирост считаем заново: другое задание могли уже засчитать.
-      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : { ...q.plan, gains: gainsOf(q.plan.checks, h.answers) }, works: c.works.get(q.id) ?? [] })),
+      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) }, works: c.works.get(q.id) ?? [] })),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
-      quests: quests(h.type, h.answers).filter((q) => q.key !== 'К6' || freeAttack(h) !== undefined),
-      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), canAssess: h.type === 'app',
+      quests: quests(kit, h.answers).filter((q) => q.key !== 'К6' || freeAttack(h) !== undefined),
+      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), canRetype: canRetype(h),
     };
   }
   const state = (): AppState => ({
@@ -237,6 +239,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async addHero(d) { const id = await add(c, d); seeNow(hero(c, id)); return id; },
     async updateHero(id, p) {
       const h = hero(c, id);
+      if (p.type !== undefined && p.type !== h.type) { free(h); retype(h, p.type); }
       if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
       if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
       if (typeof p.mayTeach === 'boolean') h.mayTeach = p.mayTeach;

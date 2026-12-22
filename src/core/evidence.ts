@@ -1,3 +1,4 @@
+import { placeAt } from './files.ts';
 import type { Check, Evidence, Verdict } from './types.ts';
 
 /** Что программа умеет сверить сама. Реализация живёт снаружи ядра. */
@@ -85,7 +86,8 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
     if (!lines) return failed(e, 'Такого файла в проекте нет');
     const line = findQuote(lines, e.quote, e.line ?? 1);
     if (line === null) return failed(e, 'В файле нет такой строки');
-    out = { ...out, line, status: 'verified' };
+    const place = placeAt(e.file, lines, line);
+    out = { ...out, line, status: 'verified', ...(place ? { place } : {}) };
     if (e.kind === 'record' && e.date && !chatDate(e.file) && !datedNear(e.date, e.file, lines, line)) out = { ...out, status: 'claimed', note: 'Дата со слов исполнителя' };
   } else if (e.kind === 'commit') {
     const date = e.commit && /^[0-9a-f]{7,40}$/i.test(e.commit) ? await reader.commitDate(e.commit) : null;

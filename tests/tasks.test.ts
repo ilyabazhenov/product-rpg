@@ -3,13 +3,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEngine, type Engine } from '../src/app/engine.ts';
 import type { Attack, Effort, Hero, HeroView, Quest, TaskView, Trial } from '../src/contract/state.ts';
-import { checkById } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { QUEST_MARK } from '../src/core/quest.ts';
 import type { Answer, Verdict } from '../src/core/types.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import type { Reply, Runner } from '../src/runners/types.ts';
 import { GithubError, type Github } from '../src/sources/github.ts';
 import { commit, g, put, repo, tmp } from './helpers.ts';
+
+const KIT = kitOf('app');
 
 const BY: Effort = { runner: 'claude', model: 'opus', effort: 'high' };
 const none = { file: null, line: null, quote: null, commit: null, command: null, output: null, date: null, url: null, where: null };
@@ -47,7 +49,7 @@ async function engine(runner: Runner = fake(), dir = tmp(), github = noGithub): 
   const view = async (id: string): Promise<HeroView> => (await e.api.state()).heroes.find((h) => h.id === id)!;
   return { ...e, dir, view, task: async (id, quest) => (await view(id)).tasks.find((q) => q.id === quest), tasks: async (id) => (await view(id)).tasks.map((q) => `${q.plan.key} ${q.state}`), file: (id) => readFileSync(join(dir, 'heroes', `${id}.json`), 'utf8') };
 }
-const answer = (id: string, verdict: Verdict = 'no'): Answer => ({ id, verdict, why: `Нет ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: new Date().toISOString(), checkVersion: checkById(id)!.version });
+const answer = (id: string, verdict: Verdict = 'no'): Answer => ({ id, verdict, why: `Нет ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: new Date().toISOString(), checkVersion: KIT.get(id)!.version });
 const hero = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
   version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', summaries: {}, unreleased: false, assessedAt: '2026-12-02T10:00:00.000Z',
   answers: Object.fromEntries(['И8', 'И2', 'И3'].map((c) => [c, answer(c)])), assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: ['claude'], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,

@@ -1,5 +1,5 @@
 import type { Attack, CheckPhase, Effort, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
-import { checkById } from '../core/checks.ts';
+import { kitOf, type Kit } from '../core/checks.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
@@ -57,15 +57,16 @@ function show(c: Ctx, h: Hero, q: Quest): string {
 }
 
 export function showQuest(c: Ctx, h: Hero, key: string): string {
-  const plan = quests(h.type, h.answers).find((q) => q.key === key) ?? (checkById(key) ? questFor([key], h.answers) : undefined);
-  if (!plan || plan.checks.some((id) => checkById(id)?.by === 'owner')) throw new Error(GONE);
+  const kit = kitOf(h.type);
+  const plan = quests(kit, h.answers).find((q) => q.key === key) ?? (kit.get(key) ? questFor(kit, [key], h.answers) : undefined);
+  if (!plan || plan.checks.some((id) => kit.get(id)?.by === 'owner')) throw new Error(GONE);
   // «Научить тесты замечать поломку» — это всегда конкретная пробитая атака.
   if (key === 'К6') {
     const missed = freeAttack(h) ?? openAttacks(h)[0];
     if (!missed) throw new Error('Все пробитые места уже закрыты тестами. Проведите новое испытание');
     return showAttack(c, h, missed.id);
   }
-  return show(c, h, newQuest(plan, questText(h.name, plan, h.answers)));
+  return show(c, h, newQuest(plan, questText(kit, h.name, plan, h.answers)));
 }
 
 /** Первая правка делает открытое задание черновиком. */
@@ -118,12 +119,13 @@ export function wake(h: Hero, why: string): void {
 
 /** Набор проверок сменился: из заданий уходят те, которых больше нет; других не было — уходит и задание. Ключ новый: по нему список узнаёт взятое. */
 export function renewTasks(h: Hero): void {
+  const kit = kitOf(h.type);
   const rank = (q: Quest): number => (inWork(q) ? 2 : q.state === 'open' ? 1 : 0);
   const out: Quest[] = [];
   for (const q of h.tasks) {
-    const left = q.plan.checks.filter((id) => checkById(id));
+    const left = q.plan.checks.filter((id) => kit.get(id));
     if (left.length === 0) continue;
-    if (left.length < q.plan.checks.length) q.plan = questFor(left, h.answers, left.length > 1 ? q.plan.title : undefined);
+    if (left.length < q.plan.checks.length) q.plan = questFor(kit, left, h.answers, left.length > 1 ? q.plan.title : undefined);
     // Два задания стали одинаковыми: остаётся то, где сделано больше.
     const i = out.findIndex((x) => about(x) === about(q));
     if (i < 0) out.push(q); else if (rank(q) > rank(out[i]!)) out[i] = q;
@@ -138,16 +140,18 @@ export const freeAttack = (h: Hero): Attack | undefined => openAttacks(h).find((
 
 /** Задание по пробитой атаке. */
 function attackTask(h: Hero, attack: Attack): { plan: QuestPlan; text: string } {
-  const plan: QuestPlan = { ...questFor(['К6'], h.answers), title: `Закрыть тестом: ${attack.title}`, why: `Тесты не заметили ошибку в ${attack.file}`, gains: [] };
-  return { plan, text: questText(h.name, plan, {}, { attack }) };
+  const kit = kitOf(h.type);
+  const plan: QuestPlan = { ...questFor(kit, ['К6'], h.answers), title: `Закрыть тестом: ${attack.title}`, why: `Тесты не заметили ошибку в ${attack.file}`, gains: [] };
+  return { plan, text: questText(kit, h.name, plan, {}, { attack }) };
 }
 
 export interface OpenTask { plan: QuestPlan; text: string; /** Его уже делают. */ taken: boolean }
 /** Задания героя для агента, вместе со взятыми. Каждая незакрытая атака — своя строка и свой ключ: он не сменит смысл, когда одну из них возьмут. Ничего не берёт и не записывает. */
 export function openTasks(h: Hero): OpenTask[] {
   const taken = takenBy(h.tasks);
-  return quests(h.type, h.answers).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
-    ? [{ plan, text: questText(h.name, plan, h.answers), taken: taken(plan) }]
+  const kit = kitOf(h.type);
+  return quests(kit, h.answers).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
+    ? [{ plan, text: questText(kit, h.name, plan, h.answers), taken: taken(plan) }]
     : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, taken: h.tasks.some((q) => inWork(q) && q.attackId === a.id) }; })));
 }
 
@@ -162,7 +166,7 @@ export function showAttack(c: Ctx, h: Hero, attackId: string): string {
 export function lessonsOf(c: Ctx, h: Hero): LessonView[] {
   const others = [...c.heroes.values()].map((t) => ({ id: t.id, type: t.type, answers: t.answers, mayTeach: t.mayTeach }));
   return lessons({ id: h.id, type: h.type, answers: h.answers }, others).map((l: Lesson): LessonView => {
-    const check = checkById(l.check)!;
+    const check = kitOf(h.type).get(l.check)!;
     const t = c.heroes.get(l.teacher)!;
     return { key: l.key, check: l.check, title: check.title, todo: check.todo, teacher: t.id, teacherName: t.name, why: t.answers[l.check]!.why, wound: l.wound, gain: l.gain, stat: check.stat };
   });
@@ -189,13 +193,14 @@ export async function showLesson(c: Ctx, h: Hero, key: string): Promise<string> 
   const text = top?.file ? await linesOf(c, t, top.file).catch(() => null) : null;
   const from = Math.max(0, (top?.line ?? 1) - 3);
   const at = top?.file ? locate(t, top.file) : null;
-  const plan = questFor([l.check], h.answers);
+  const kit = kitOf(h.type);
+  const plan = questFor(kit, [l.check], h.answers);
   const lesson: LessonSource = {
     teacher: t.name, why: a.why, root: at ? root(at.source) : '',
     evidence: proof.map((e) => ({ ...e, file: locate(t, e.file!)?.file ?? e.file! })),
     excerpt: text ? hideSecrets(text.lines.slice(from, from + EXCERPT).map((s) => s.slice(0, 160)).join('\n')) : '',
   };
-  return show(c, h, { ...newQuest({ ...plan, title: l.todo }, questText(h.name, plan, h.answers, { lesson })), lesson: { teacher: t.id, check: l.check } });
+  return show(c, h, { ...newQuest({ ...plan, title: l.todo }, questText(kit, h.name, plan, h.answers, { lesson })), lesson: { teacher: t.id, check: l.check } });
 }
 
 /** Метку могли стереть вместе с текстом, а по ней чат с заданием не попадает в доказательства. */
@@ -264,13 +269,14 @@ export function check(c: Ctx, h: Hero, id: string, workPath: string | null, chos
   const work = works.find((w) => w.path === workPath) ?? (workPath ? null : defaultWork(h));
   if (workPath && !work) throw new Error('Этой копии проекта уже нет');
   const by = chosen ?? lastJudge(h) ?? c.settings.last;
+  const kit = kitOf(h.type);
   const ids = q.attackId ? [] : q.plan.checks;
-  const ask = ids.filter((id) => { const k = checkById(id)!; return k.by === 'model' || k.reads === true; });
+  const ask = ids.filter((id) => { const k = kit.get(id)!; return k.by === 'model' || k.reads === true; });
   if (ask.length > 0) {
     if (!by) throw new Error('Выберите исполнителя');
     allow(c, h, by, agreed);
   }
-  const stats = [...new Set(q.plan.checks.map((id) => checkById(id)!.stat))];
+  const stats = [...new Set(q.plan.checks.map((id) => kit.get(id)!.stat))];
   const job = startJob(c, 'recheck', h.id, ask.length > 0 ? by : null, stats, (r) => recheck(c, h, q, work, workPath !== null, by, stats, r));
   job.view.quest = q.id;
   q.state = 'checking';
@@ -280,21 +286,21 @@ export function check(c: Ctx, h: Hero, id: string, workPath: string | null, chos
 const defaultWork = (h: Hero): Work | null => { const f = folders(h)[0]; return f ? { label: f.path, path: f.path, sourceId: f.id, kind: 'folder', committed: false } : null; };
 
 /** Чтение кода, а за ним поиск исключений — только у проверок, где он бывает. */
-const reading = (q: Quest): CheckPhase[] => ['read', ...(q.plan.checks.some((id) => checkById(id)!.hunt !== undefined) ? ['hunt' as const] : [])];
+const reading = (kit: Kit, q: Quest): CheckPhase[] => ['read', ...(q.plan.checks.some((id) => kit.get(id)!.hunt !== undefined) ? ['hunt' as const] : [])];
 
 /** Этапы, которых ждём: у атаки только бой, у расчёта исполнителя нет. */
-function planOf(q: Quest, asked: boolean): CheckPhase[] {
+function planOf(kit: Kit, q: Quest, asked: boolean): CheckPhase[] {
   const ids = q.attackId ? [] : q.plan.checks;
-  const byTrial = ids.filter((id) => { const k = checkById(id)!; return k.by === 'trial' && !k.reads; });
-  return ['look', ...(q.attackId || byTrial.length > 0 ? ['test' as const] : []), ...(asked ? reading(q) : ids.length > byTrial.length ? ['count' as const] : [])];
+  const byTrial = ids.filter((id) => { const k = kit.get(id)!; return k.by === 'trial' && !k.reads; });
+  return ['look', ...(q.attackId || byTrial.length > 0 ? ['test' as const] : []), ...(asked ? reading(kit, q) : ids.length > byTrial.length ? ['count' as const] : [])];
 }
 
 /** Начался новый этап. Расчёт не справился — читает исполнитель, а за ним поиск исключений. Спорный ответ сразу идёт на второе мнение: поиск исключений, до которого не дошло, из плана уходит. */
-function reach(c: Ctx, r: Running, q: Quest, at: CheckPhase): void {
+function reach(c: Ctx, r: Running, h: Hero, q: Quest, at: CheckPhase): void {
   const now = r.view.check;
   if (!now || now.at === at) return;
   const rest = at === 'second' ? now.plan.filter((p) => p !== 'second' && (p !== 'hunt' || now.at === 'hunt')) : now.plan;
-  const plan = rest.includes(at) ? rest : [...rest, ...(at === 'read' ? reading(q) : [at])];
+  const plan = rest.includes(at) ? rest : [...rest, ...(at === 'read' ? reading(kitOf(h.type), q) : [at])];
   r.view.check = { plan, at };
   c.changed();
 }
@@ -302,6 +308,7 @@ function reach(c: Ctx, r: Running, q: Quest, at: CheckPhase): void {
 /** `picked` — работу выбрали из найденных, а не взяли папку героя. */
 async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: boolean, by: Effort | null, stats: readonly Stat[], r: Running): Promise<void> {
   const started = Date.now();
+  const kit = kitOf(h.type);
   let m: Material | null = null;
   /** Свежую версию с GitHub взять не вышло: о чём сказать рядом с ответом. */
   let old: string | null = null;
@@ -309,7 +316,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
   /** Что проверено до конца. Сорвалось — пусто: расход запишем, а судьёй такой запуск не считаем. */
   let judged: Stat[] = [];
   try {
-    r.view.check = { plan: planOf(q, r.view.by !== null), at: 'look' };
+    r.view.check = { plan: planOf(kit, q, r.view.by !== null), at: 'look' };
     r.view.note = 'Смотрю, что изменилось';
     await c.save(h);
     await look(c, h, r.stop.signal);
@@ -325,7 +332,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     r.view.note = null;
     r.view.done = null;
     for (const stat of stats) progress(c, r, stat, { state: 'running', step: 'смотрит сделанное' });
-    reach(c, r, q, r.view.check.plan[1] ?? 'look');
+    reach(c, r, h, q, r.view.check.plan[1] ?? 'look');
     if (q.attackId) {
       const attack = h.trials.flatMap((t) => t.attacks).findLast((a: Attack) => a.id === q.attackId && a.outcome === 'missed');
       if (!attack) throw new Error('Этой атаки уже нет');
@@ -348,16 +355,16 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     const got: Answer[] = [];
     const seen = new Map<string, Compared>();
     for (const stat of stats) {
-      const mine = q.plan.checks.filter((id) => checkById(id)!.stat === stat);
-      const runs = mine.filter((id) => { const k = checkById(id)!; return k.by === 'trial' && !k.reads; });
+      const mine = q.plan.checks.filter((id) => kit.get(id)!.stat === stat);
+      const runs = mine.filter((id) => { const k = kit.get(id)!; return k.by === 'trial' && !k.reads; });
       const rest = mine.filter((id) => !runs.includes(id));
-      if (runs.length > 0) reach(c, r, q, 'test');
+      if (runs.length > 0) reach(c, r, h, q, 'test');
       if (runs.length > 0) got.push(...(await rerun(c, h, r, runs, work)).map((a) => ({ ...a, base: headsOf(material) })));
       if (rest.length > 0) {
-        reach(c, r, q, r.view.by ? 'read' : 'count');
+        reach(c, r, h, q, r.view.by ? 'read' : 'count');
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
-        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (step) => { if (r.view.check?.at === 'count') reach(c, r, q, 'read'); progress(c, r, stat, { step }); }, onNote: (step) => { if (step === HUNTING) reach(c, r, q, 'hunt'); if (step === SECOND) reach(c, r, q, 'second'); progress(c, r, stat, { step }); } } : null;
+        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (step) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, { step }); }, onNote: (step) => { if (step === HUNTING) reach(c, r, h, q, 'hunt'); if (step === SECOND) reach(c, r, h, q, 'second'); progress(c, r, stat, { step }); } } : null;
         const a = await answer(c, h, stat, rest, x, material, true);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         got.push(...a.answers);

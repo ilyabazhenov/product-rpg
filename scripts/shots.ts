@@ -2,12 +2,14 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hero } from '../src/contract/state.ts';
-import { ASSESSED_STATS, checkById, checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import type { Cause, ChangeItem } from '../src/core/cause.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { Answer, Stat, Verdict } from '../src/core/types.ts';
-import { g } from '../tests/helpers.ts';
+import { g, pptx } from '../tests/helpers.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
+
+const KIT = kitOf('app');
 
 const [dir = '.e2e/shots', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
@@ -18,7 +20,7 @@ const day = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOSt
 const by = { runner: 'claude' as const, model: 'opus', effort: 'medium' };
 const make = (key: 'c' | 'a' | 'd' | 'b', id: string, more: Partial<Hero>): Hero => hero(id, {
   answers: sample(key), assessedAt: day(0), readers: ['claude'], mayTeach: true, sources: [{ id: `src-${id}`, kind: 'folder', path: project(w, id, files), remote: null }],
-  runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: (20 + id.length) * 60_000, by, stats: [...ASSESSED_STATS], asked: ASSESSED_STATS.length, input: 1, output: 1, usd: null }], createdAt: day(20 - id.length), ...more,
+  runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: (20 + id.length) * 60_000, by, stats: [...KIT.assessed], asked: KIT.assessed.length, input: 1, output: 1, usd: null }], createdAt: day(20 - id.length), ...more,
 });
 /** Чем кончается поиск исключений: не нашли, нашли, не вышло. */
 const hunted = (a: Record<string, Answer>): Record<string, Answer> => {
@@ -40,20 +42,23 @@ const hunted = (a: Record<string, Answer>): Record<string, Answer> => {
 const attacks = ['Скидка прибавляется, а не вычитается', 'Пустой список считается ошибкой', 'Чужую запись можно открыть по номеру', 'Дата сдвигается на день', 'Сумма округляется в другую сторону', 'Обязательное поле не проверяется', 'Последняя страница не показывается', 'Повторное нажатие создаёт двойника', 'Удалённое возвращается после перезапуска', 'Поиск различает большие и малые буквы', 'Сбой сети выдаётся за пустой ответ', 'Старая настройка затирает новую']
   .map((title, i) => ({ id: `t1-${i + 1}`, title, file: `src/core/part${i}.ts`, before: 'a', after: 'b', outcome: [1, 8, 10].includes(i) ? 'missed' as const : 'blocked' as const, by: [1, 8, 10].includes(i) ? null : 'проверяет, что срок считается по дню' }));
 /** Характеристик, которых не было в пробной оценке: `yes` доказанных, дальше «нет». */
-const more = (stat: Stat, yes: number): Record<string, Answer> => Object.fromEntries(checksOf(stat).map((c, i) => [c.id, { id: c.id, verdict: i < yes ? 'yes' : 'no', why: i < yes ? 'Выполнено: нашли в коде.' : `${c.todo}: сейчас этого нет.`, at: day(0), checkVersion: c.version, judge: { by: 'model', runner: 'claude', model: 'claude-opus-5-5', effort: 'medium' }, evidence: [{ kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' }] } satisfies Answer]));
+const more = (stat: Stat, yes: number): Record<string, Answer> => Object.fromEntries(KIT.of(stat).map((c, i) => [c.id, { id: c.id, verdict: i < yes ? 'yes' : 'no', why: i < yes ? 'Выполнено: нашли в коде.' : `${c.todo}: сейчас этого нет.`, at: day(0), checkVersion: c.version, judge: { by: 'model', runner: 'claude', model: 'claude-opus-5-5', effort: 'medium' }, evidence: [{ kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' }] } satisfies Answer]));
 /** Первые `n` ответов характеристики стали хуже по одной причине. */
-const moved = (stat: Stat, n: number, cause: Cause, to: Verdict = 'no'): ChangeItem[] => checksOf(stat).slice(0, n).map((c) => ({ check: c.id, from: 'yes', to, cause }));
+const moved = (stat: Stat, n: number, cause: Cause, to: Verdict = 'no'): ChangeItem[] => KIT.of(stat).slice(0, n).map((c) => ({ check: c.id, from: 'yes', to, cause }));
 /** Продукт без модели: на «ИИ» ответила программа. */
-const noModel = Object.fromEntries(checksOf('ai').map((c) => [c.id, { id: c.id, verdict: 'na', why: 'Продукт не обращается к модели', at: day(0), checkVersion: c.version, judge: { by: 'program' }, evidence: [{ kind: 'measure', command: 'поиск библиотек, адресов и запуска моделей', output: 'прочитано: 212 файлов, найдено: 0', status: 'verified' }] } satisfies Answer]));
+const noModel = Object.fromEntries(KIT.of('ai').map((c) => [c.id, { id: c.id, verdict: 'na', why: 'Продукт не обращается к модели', at: day(0), checkVersion: c.version, judge: { by: 'program' }, evidence: [{ kind: 'measure', command: 'поиск библиотек, адресов и запуска моделей', output: 'прочитано: 212 файлов, найдено: 0', status: 'verified' }] } satisfies Answer]));
+const TALK = pptx([{ title: 'Просим 3 млн на второй цех', text: ['Выручка выросла вдвое'], notes: 'Кому показываем: совет директоров' }]);
+const papers = Object.fromEntries(kitOf('deck').checks.map((c, i): [string, Answer] => [c.id, { id: c.id, verdict: c.id === 'Н60' || i % 5 === 2 ? 'no' : i % 7 === 3 ? 'unknown' : 'yes', why: c.id === 'Н60' ? 'Выручка на слайде 2 — 10 млн, на слайде 9 — 12 млн.' : 'Сказано на первом слайде.', at: day(0), checkVersion: c.version, judge: { by: 'model', ...by }, evidence: [{ kind: 'quote', file: 'talk.pptx.md', line: 8, place: 'Слайд 1', quote: 'Выручка выросла вдвое', status: 'verified' }] }]));
 const list = [
   make('c', 'recorder', { name: 'Диктофон', answers: hunted(sample('c')), about: 'Записывает и расшифровывает голосовые заметки', trials: [{ id: 't1', at: day(1), bet: 11, command: 'npm test', attacks, tests: 1840, flaky: [], broken: [], ms: 1_900_000, oneRunMs: 61_000, by, spares: [] }], testCommand: 'npm test',
     changes: [{ at: day(5), stat: 'stk', from: 7, to: 8, note: 'Оценка' }, { at: day(2), stat: 'rel', from: 3, to: 1, note: 'Ваш ответ', items: moved('rel', 2, 'said') }, { at: day(1), stat: 'ui', from: 0, to: 1, note: 'Задание', code: 'touched', items: [{ check: 'И8', from: 'no', to: 'yes', cause: 'code' }] },
-      { at: day(0), stat: 'sec', from: 9, to: statLevel('sec', hunted(sample('c'))).level, note: 'Оценка', code: 'same', items: [...moved('sec', 3, 'search'), { check: 'Б8', from: 'almost', to: 'unknown', cause: 'split' }, { check: 'Б9', from: 'almost', to: 'no', cause: 'strict' }] },
-      { at: day(0), stat: 'arc', from: 10, to: statLevel('arc', sample('c')).level, note: 'Новые условия', items: moved('arc', 5, 'rules', 'unknown') }] }),
+      { at: day(0), stat: 'sec', from: 9, to: statLevel(KIT, 'sec', hunted(sample('c'))).level, note: 'Оценка', code: 'same', items: [...moved('sec', 3, 'search'), { check: 'Б8', from: 'almost', to: 'unknown', cause: 'split' }, { check: 'Б9', from: 'almost', to: 'no', cause: 'strict' }] },
+      { at: day(0), stat: 'arc', from: 10, to: statLevel(KIT, 'arc', sample('c')).level, note: 'Новые условия', items: moved('arc', 5, 'rules', 'unknown') }] }),
   make('a', 'planner', { name: 'Планировщик', beast: 'fox', hue: 'blue', answers: { ...sample('a'), ...more('agt', 5), ...more('prt', 2), ...more('ai', 5), ...more('use', 5) }, usage: { own: false, free: false, weeks: null, active: 23, paid: 2, started: 14, returned: 6, at: day(1).slice(0, 10), from: 'Магазин и журнал сервера' } }),
   make('d', 'helper', { name: 'Помощник', beast: 'imp', hue: 'red' }),
   make('b', 'calendar', { name: 'Календарь', beast: 'hare', hue: 'teal', assessedAt: day(45), answers: { ...sample('b'), ...more('agt', 3), ...more('prt', 3), ...noModel, ...more('use', 1) }, usage: { own: true, free: false, weeks: 4, active: null, paid: null, started: null, returned: null, at: day(1).slice(0, 10), from: '' } }),
   hero('tickets', { name: 'Билеты', beast: 'bear', hue: 'orange', sources: [{ id: 'src-tickets', kind: 'folder', path: project(w, 'tickets', files), remote: null }], createdAt: day(1) }),
+  hero('talk', { name: 'Доклад совету', type: 'deck', beast: 'raccoon', hue: 'pink', sources: [{ id: 'src-talk', kind: 'folder', path: project(w, 'talk', { 'talk.pptx': TALK }), remote: null }], createdAt: day(2), assessedAt: day(0), readers: ['claude'], answers: papers }),
   hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
 ];
 for (const n of ['page-viewer', 'backup', 'shop', 'quiz-bot']) project(w, n, n.includes('viewer') ? { 'manifest.json': '{"manifest_version":3}' } : files);
@@ -67,7 +72,7 @@ const shot = async (n: string): Promise<void> => { await page.waitForTimeout(250
 const home = (): Promise<void> => page.locator('.pr-rail-item').first().click();
 const open = async (name: string): Promise<void> => { await home(); await page.locator('.pr-hero-col').filter({ hasText: name }).click(); };
 const back = (): Promise<void> => page.locator('.pr-back').click();
-const gear = (stat: string): Promise<void> => page.locator('.pr-stats button').filter({ hasText: stat }).first().click();
+const gear = (stat: string): Promise<void> => page.locator('.pr-stats:not(.pr-ready) button').filter({ hasText: stat }).first().click();
 const tab = (name: string): Promise<void> => page.locator('.pr-tabs nav button').filter({ hasText: name }).click();
 await shot('01-armory');
 await page.locator('.pr-rail-item').nth(3).hover(); await page.waitForTimeout(500); await shot('01a-rail-tip'); await page.mouse.move(600, 5);
@@ -78,12 +83,13 @@ await gear('Безопасность'); await shot('03-stat');
 await page.locator('.pr-why summary').click(); await shot('03a-why'); await page.locator('.pr-why summary').click();
 await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Показать место' }).first().click(); await shot('04-evidence');
 await page.locator('.pr-answer').first().click();
-for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: checkById(id)!.title }).click();
+for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: KIT.get(id)!.title }).click();
 await page.locator('.pr-hunt summary').first().click(); await page.locator('.pr-hunt').first().scrollIntoViewIfNeeded(); await shot('04a-hunt');
-for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: checkById(id)!.title }).click();
-const wounded = page.locator('.pr-answers > li').filter({ hasText: checkById('Б11')!.title });
+for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: KIT.get(id)!.title }).click();
+const wounded = page.locator('.pr-answers > li').filter({ hasText: KIT.get('Б11')!.title });
 await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
 await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Открыть задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
+await tab('Характеристики'); await page.locator('.pr-ready button').first().click(); await shot('05a-quests-me'); await page.locator('.pr-card-side .pr-notice').last().scrollIntoViewIfNeeded(); await shot('05b-quests-unknown');
 for (const [n, t] of [['05-quests', 'Задания'], ['06-lessons', 'Уроки'], ['07-trials', 'Испытания']] as const) { await tab(t); await shot(n); }
 await page.locator('.pr-quests button').first().click(); await shot('08-trial-result');
 await page.getByRole('button', { name: 'Новое испытание' }).click(); await page.waitForTimeout(600); await shot('09-bet');
@@ -100,7 +106,7 @@ await page.locator('.pr-fixes').getByRole('button', { name: 'Не согласе
 const holes = ['Загрузку обновления нельзя отменить: пока файл скачивается и проверяется, кнопки отмены в окне нет, а сама она прервётся только через минуту без движения.', 'Список репозиториев ищется в фоне, и прервать поиск нельзя', 'Поиск моделей длится до сорока секунд без отмены', 'Проверка новой папки идёт без признака работы', 'Возврат в окно молча опрашивает GitHub', 'Ответы о библиотеках пересчитываются без хода работы'];
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), holes.map((_, i) => `export const x${i} = 1;`).join('\n'));
 const found = { file: 'src/new.ts', line: 1, quote: 'export const x0', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } };
-plan(w, { ...found, hunt: Object.fromEntries(ASSESSED_STATS.flatMap((s) => checksOf(s)).map((c) => [c.id, { outcome: 'нашёл', flaws: holes.map((what, i) => ({ what, harm: 'не опасно', file: 'src/new.ts', line: i + 1, quote: `export const x${i} = 1;` })) }])) });
+plan(w, { ...found, hunt: Object.fromEntries(KIT.assessed.flatMap((s) => KIT.of(s)).map((c) => [c.id, { outcome: 'нашёл', flaws: holes.map((what, i) => ({ what, harm: 'не опасно', file: 'src/new.ts', line: i + 1, quote: `export const x${i} = 1;` })) }])) });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Нашлись исключения: 6').waitFor({ timeout: 60_000 }); await shot('10h-quest-flaws');
 await page.getByRole('button', { name: /^Показать все исключения/ }).click(); await page.locator('.pr-flaw').first().click(); await shot('10i-quest-flaw-open'); await page.locator('.pr-flaw').first().click();
 writeFileSync(join(w.bin, 'hold'), ''); await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.locator('.pr-steps .is-running').filter({ hasText: 'Код' }).waitFor({ timeout: 30_000 }); await page.waitForTimeout(600); await shot('10j-quest-checking');
@@ -123,11 +129,12 @@ rmSync(join(w.bin, 'hold')); await tab('Характеристики'); await pa
 await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');
 await page.getByRole('button', { name: 'Настроить героя' }).click(); await shot('12-tune');
 await open('Календарь'); await shot('13-stale');
-await page.locator('.pr-stats li').last().scrollIntoViewIfNeeded(); await shot('13c-no-ai'); await gear('ИИ'); await page.locator('.pr-answer').first().click(); await shot('13d-no-ai-stat'); await back(); await gear('Польза'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13j-use-own');
+await page.locator('.pr-stats:not(.pr-ready) li').last().scrollIntoViewIfNeeded(); await shot('13c-no-ai'); await gear('ИИ'); await page.locator('.pr-answer').first().click(); await shot('13d-no-ai-stat'); await back(); await gear('Польза'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13j-use-own');
 await open('Планировщик'); await shot('13e-lantern'); await gear('ИИ'); await shot('13f-ai'); await back(); await gear('Польза'); await shot('13g-use'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13h-use-form'); await page.getByLabel('Пользовались за 30 дней').fill('много'); await page.getByRole('button', { name: 'Сохранить' }).click(); await shot('13i-use-error'); await page.getByRole('button', { name: 'Отменить' }).click(); await back(); await gear('Переносимость'); await shot('13a-bag');
 await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Открыть задание' }).click(); await shot('13b-bag-quest');
 await open('Билеты'); await shot('14-fresh');
 await open('Путеводитель'); await shot('15-web');
+await open('Доклад'); await shot('15a-deck'); await gear('Достоверность'); await page.locator('.pr-answer').first().click(); await shot('15b-deck-stat'); await page.getByRole('button', { name: 'Показать место' }).first().click(); await shot('15c-deck-place'); await back(); await tab('Задания'); await shot('15d-deck-quests');
 await page.locator('.pr-rail-item').last().click(); await shot('16-settings');
 await page.getByRole('button', { name: 'Подключить модель по API' }).click(); await page.getByRole('button', { name: 'Другой', exact: true }).click(); await shot('16a-settings-api');
 await page.getByRole('button', { name: /^Данные и сеть/ }).click(); await shot('16b-settings-data');

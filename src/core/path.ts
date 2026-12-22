@@ -1,5 +1,6 @@
 import { CAUSES, isItem, type ChangeItem } from './cause.ts';
-import { POINTS, weightOf } from './levels.ts';
+import { weightOf } from './checks.ts';
+import { POINTS } from './levels.ts';
 
 /**
  * `own` — ответ сменила работа над кодом. Остальное двигает линию, но прогрессом не считается.

@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Draft, Hero, HeroView, StatProgress } from '../src/contract/state.ts';
 import { createEngine, type Engine } from '../src/app/engine.ts';
-import { checkById, checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { lastJudge } from '../src/app/tasks.ts';
 import { recount } from '../src/app/usage.ts';
 import { EMPTY_USAGE, type Usage } from '../src/core/usage.ts';
@@ -11,6 +11,7 @@ import { RunnerError } from '../src/runners/types.ts';
 import { programs, open, BY, APP, none, yes, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
 import { commit, put, repo } from './helpers.ts';
 
+const KIT = kitOf('app');
 afterEach(closeAll);
 
 describe('оценка', () => {
@@ -231,7 +232,7 @@ describe('оценка', () => {
     };
     const bare = await study(APP);
     expect(bare.f.asks).toHaveLength(0);
-    expect(checksOf('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(Array.from({ length: 7 }, () => ['na', 'program']));
+    expect(KIT.of('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(Array.from({ length: 7 }, () => ['na', 'program']));
     expect(bare.h.level.stats.ai).toMatchObject({ level: null, na: true });
     // Похожее слово: решает исполнитель, и ранение словами «искал и не нашёл» не снять.
     const maybe = await study({ ...APP, 'src/ask.ts': "export const prompt = 'Введите имя';\n" });
@@ -442,7 +443,7 @@ describe('оценка', () => {
     await one.close();
     const file = join(one.dir, `heroes/${id}.json`);
     const h = JSON.parse(readFileSync(file, 'utf8')) as Hero;
-    h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Прежнее', evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById('Б2')!.version };
+    h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Прежнее', evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: KIT.get('Б2')!.version };
     put(one.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
     const two = await engine(fake(no), one.dir);
     await two.show(id, 'Б2');

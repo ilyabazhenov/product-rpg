@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STOPPED } from '../../contract/api.ts';
 import type { Candidate, Source, WaitKind } from '../../contract/state.ts';
-import { ROLE_NAMES, STAT_NAMES, TYPE_NAMES } from '../../core/names.ts';
-import { BEASTS, HERO_TYPES, HUES, STATS, type Beast, type HeroType, type Hue } from '../../core/types.ts';
+import { kitOf } from '../../core/checks.ts';
+import { ROLE_NAMES, TYPE_NAMES } from '../../core/names.ts';
+import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue } from '../../core/types.ts';
 import { messageOf, useApp } from '../app.ts';
 import { day, shortPath, size } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -197,19 +198,17 @@ export function AddHero() {
                 </div>
               </section>
               <section>
-                <Head level={3} title={A.grows} hint={form.type === 'app' ? A.growsHint : undefined} />
-                {form.type === 'app' ? <ul className="pr-tags" style={hueOf(form.hue)}>{STATS.map((s) => <li key={s}>{STAT_NAMES[s]}</li>)}</ul> : <p className="pr-muted">{T.noChecks}</p>}
+                <Head level={3} title={A.grows} hint={A.growsHint} />
+                <ul className="pr-tags" style={hueOf(form.hue)}>{kitOf(form.type).stats.map((s) => <li key={s}>{kitOf(form.type).names[s]}</li>)}</ul>
               </section>
               <div className="pr-foot">
-                {form.type === 'app'
-                  ? <><Button variant="primary" disabled={busy || !form.name.trim()} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim()} onClick={() => void add(false)}>{A.addOnly}</Button></>
-                  : <Button variant="primary" disabled={busy || !form.name.trim()} onClick={() => void add(false)}>{A.add}</Button>}
+                <Button variant="primary" disabled={busy || !form.name.trim()} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim()} onClick={() => void add(false)}>{A.addOnly}</Button>
                 <small>{form.sources.some((s) => s.source.kind === 'repo') ? A.noteRepo : A.note}</small>
               </div>
             </section>
             <aside className="pr-look" style={hueOf(form.hue)} aria-label={A.look}>
               <span className="pr-look-pic"><Land beast={form.beast} /><Figure look={sample(form.type, form.beast, form.hue)} /></span>
-              <p><b>{ROLE_NAMES[form.type]}</b><small>{form.type === 'app' ? A.strength : T.noChecks}</small></p>
+              <p><b>{ROLE_NAMES[form.type]}</b><small>{A.strength}</small></p>
               <div className="pr-hues" role="group" aria-label={A.color}>
                 {HUES.map((h) => <button key={h} type="button" style={hueOf(h)} aria-label={T.hues[h]} aria-pressed={form.hue === h} data-tip={T.hues[h]} data-tip-side="top" onClick={() => setForm({ ...form, hue: h })} />)}
               </div>

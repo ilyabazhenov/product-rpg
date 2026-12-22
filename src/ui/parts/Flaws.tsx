@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { HeroView } from '../../contract/state.ts';
+import { placeName } from '../../core/files.ts';
 import type { Flaw } from '../../core/types.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -15,10 +16,10 @@ function Row({ hero, flaw, waiting }: { hero: HeroView; flaw: Flaw; waiting: boo
     <li>
       <button type="button" className="pr-flaw" aria-expanded={open} onClick={() => setOpen(!open)}>
         {waiting && <span className="pr-mark"><Icon name="todo" /></span>}
-        <span className="pr-flaw-main"><span className={open ? undefined : 'pr-answer-why'}>{flaw.what}</span>{!open && <code>{flaw.file}{flaw.line ? `:${flaw.line}` : ''}</code>}</span>
+        <span className="pr-flaw-main"><span className={open ? undefined : 'pr-answer-why'}>{flaw.what}</span>{!open && <code>{placeName(flaw)}</code>}</span>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} className="pr-chevron" />
       </button>
-      {open && <Proofs hero={hero} own={false} list={[{ kind: 'quote', file: flaw.file, ...(flaw.line ? { line: flaw.line } : {}), quote: flaw.quote, status: 'verified' }]} />}
+      {open && <Proofs hero={hero} own={false} list={[{ kind: 'quote', file: flaw.file, ...(flaw.line ? { line: flaw.line } : {}), quote: flaw.quote, ...(flaw.place ? { place: flaw.place } : {}), status: 'verified' }]} />}
     </li>
   );
 }

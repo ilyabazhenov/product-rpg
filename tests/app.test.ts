@@ -2,11 +2,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Hero } from '../src/contract/state.ts';
-import { checkById, checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { type Github } from '../src/sources/github.ts';
 import { BY, APP, none, yes, no, fake, noGithub, engine, draft, closeAll, type Fake, type Say } from './appWorld.ts';
 import { commit, g, put, repo, tmp } from './helpers.ts';
 
+const KIT = kitOf('app');
 afterEach(closeAll);
 
 describe('настройки', () => {
@@ -265,7 +266,7 @@ describe('задание и перепроверка', () => {
       const id = await first.api.addHero(draft(d));
       await first.close();
       const h = JSON.parse(readFileSync(join(first.dir, `heroes/${id}.json`), 'utf8')) as Hero;
-      h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Критические или высокие уязвимости в left 1.0.0', evidence: [], gaps: [...gaps], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById('Б2')!.version };
+      h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Критические или высокие уязвимости в left 1.0.0', evidence: [], gaps: [...gaps], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: KIT.get('Б2')!.version };
       put(first.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
       const f = fake(no);
       const e = await engine(f, first.dir);
@@ -357,6 +358,6 @@ describe('задание и перепроверка', () => {
 });
 
 it('у каждой проверки один источник ответа', () => {
-  for (const id of ['Б1', 'И1', 'К6', 'А2']) expect(checkById(id)!.by).toMatch(/program|model|trial/);
-  expect(checksOf('tst').filter((c) => c.by === 'trial' && !c.reads).map((c) => c.id)).toEqual(['К1', 'К6']);
+  for (const id of ['Б1', 'И1', 'К6', 'А2']) expect(KIT.get(id)!.by).toMatch(/program|model|trial/);
+  expect(KIT.of('tst').filter((c) => c.by === 'trial' && !c.reads).map((c) => c.id)).toEqual(['К1', 'К6']);
 });

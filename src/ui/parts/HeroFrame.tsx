@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { createPortal } from 'react-dom';
 import type { HeroView, Scene } from '../../contract/state.ts';
 import { TYPE_NAMES } from '../../core/names.ts';
+import { hasTests } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, type Place } from '../app.ts';
 import { day } from '../format.ts';
@@ -12,7 +13,7 @@ import { checkedAt, growthText } from '../path.ts';
 import { T } from '../texts.ts';
 import { Callouts } from './Callouts.tsx';
 import { Path } from './Path.tsx';
-import { Figure, hueOf, Land, levelsOf, lookOf, woundsOf } from './Figure.tsx';
+import { Figure, hasGear, hueOf, Land, levelsOf, lookOf, woundsOf } from './Figure.tsx';
 
 const H = T.hero;
 const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -33,7 +34,7 @@ export function Acts({ children }: { children: ReactNode }) {
 /** «Назад» первой строкой вложенного экрана: названо место, куда ведёт. */
 export function Back() {
   const { place, state, back } = useApp();
-  return <Button variant="ghost" size="sm" icon="chevronLeft" className="pr-back" onClick={back}>{nameOf(valid(before(place), state))}</Button>;
+  return <Button variant="ghost" size="sm" icon="chevronLeft" className="pr-back" onClick={back}>{nameOf(valid(before(place), state), state)}</Button>;
 }
 
 const wide = window.matchMedia('(min-width: 1100px)');
@@ -59,7 +60,7 @@ function useScenes(hero: HeroView, seen: boolean): { scenes: Scene[]; healing: b
 function Stage({ hero, stat, scenes, healing, hit }: { hero: HeroView; stat: Stat | undefined; scenes: Scene[]; healing: boolean; hit: Hit }) {
   const { go } = useApp();
   const wide = useWide();
-  const callouts = wide && hero.canAssess;
+  const callouts = wide && hasGear(hero.type);
   const growth = growthText(hero);
   const onStat = (s: Stat): void => go({ at: 'hero', id: hero.id, stat: s });
   const look = lookOf(hero);
@@ -77,7 +78,7 @@ function Stage({ hero, stat, scenes, healing, hit }: { hero: HeroView; stat: Sta
       {level !== null && <Path hero={hero} wide={wide} />}
       <div className="pr-scene-room">
         <div className={`pr-scene-box ${hit ? `is-${hit}` : ''}`}>
-          <Figure look={old} className={`pr-scene-figure ${healing ? 'is-healing' : ''} ${parts} ${stat ? `is-pick-${stat}` : ''}`} {...(hero.canAssess ? { onPart: onStat } : {})} />
+          <Figure look={old} className={`pr-scene-figure ${healing ? 'is-healing' : ''} ${parts} ${stat ? `is-pick-${stat}` : ''}`} {...(hasGear(hero.type) ? { onPart: onStat } : {})} />
           {callouts && <Callouts hero={hero} levels={old.levels} wounds={old.wounds} stat={stat} onStat={onStat} />}
           <span className="pr-scene-target"><svg className="pr-arrow" viewBox="0 0 46 10" aria-hidden="true"><path d="M46 5H8M14 1L4 5l10 4Z" fill="currentColor" stroke="currentColor" strokeWidth="2" /></svg></span>
         </div>
@@ -101,8 +102,8 @@ export function HeroFrame({ hero, place, children }: { hero: HeroView; place: Ex
       <Stage hero={hero} stat={place.at === 'hero' ? place.stat : undefined} scenes={scenes} healing={healing} hit={hit} />
       <div className="pr-pane">
         <header className="pr-tabs">
-          {hero.canAssess && hero.level.level !== null && (
-            <nav aria-label={H.sections}>{TABS.map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} data-count={t === 'quests' && count > 0 ? count : undefined} aria-description={t === 'quests' && count > 0 ? String(count) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
+          {hero.level.level !== null && (
+            <nav aria-label={H.sections}>{TABS.filter((t) => t !== 'trials' || hasTests(hero.type)).map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} data-count={t === 'quests' && count > 0 ? count : undefined} aria-description={t === 'quests' && count > 0 ? String(count) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
           )}
           <span className="pr-tabs-side"><span ref={setSlot} />
             <Button variant="ghost" size="sm" icon="sliders" label={H.tune} tipAlign="end" aria-current={place.at === 'tune' ? 'page' : undefined} onClick={() => { if (place.at !== 'tune') go({ at: 'tune', id: hero.id }); }} /></span>

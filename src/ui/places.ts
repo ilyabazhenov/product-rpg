@@ -1,5 +1,5 @@
 import type { AppState, HeroView } from '../contract/state.ts';
-import { STAT_NAMES } from '../core/names.ts';
+import { kitOf } from '../core/checks.ts';
 import type { Place } from './app.ts';
 import { jobOf } from './format.ts';
 import { T } from './texts.ts';
@@ -40,10 +40,11 @@ export function back(p: Place): Place {
 }
 
 /** Имя места на кнопке «назад». */
-export function nameOf(p: Place): string {
+export function nameOf(p: Place, state: Pick<AppState, 'heroes'>): string {
   const N = T.places;
   if (p.at !== 'hero') return N[p.at];
-  return p.stat ? STAT_NAMES[p.stat] : N[p.tab ?? 'stats'];
+  const hero = state.heroes.find((h) => h.id === p.id);
+  return p.stat && hero ? kitOf(hero.type).names[p.stat] : N[p.tab ?? 'stats'];
 }
 
 /** Место, которого больше нет, заменяем ближайшим живым. Живое возвращается как есть. */

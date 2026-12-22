@@ -1,18 +1,19 @@
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { Hero, Source, Work } from '../contract/state.ts';
-import { checkById } from '../core/checks.ts';
 import type { EvidenceReader, Freshness } from '../core/evidence.ts';
-import { isOwnCode } from '../core/files.ts';
+import { isOwnCode, originalOf, textOf } from '../core/files.ts';
+import { isPaper } from '../core/names.ts';
 import { AGENT_MARK, QUEST_MARK } from '../core/quest.ts';
-import type { Evidence, Verdict } from '../core/types.ts';
-import { compute, MODEL_CHECKS, NO_RULES, type Fact, type Net } from '../facts/index.ts';
+import type { Check, Evidence, Verdict } from '../core/types.ts';
+import { compute, LEAK_CHECKS, LINK_CHECKS, MODEL_CHECKS, NO_RULES, type Fact, type Net } from '../facts/index.ts';
+import { OfficeError, officeText } from '../facts/office.ts';
 import { prepare, type Prepared } from '../facts/prepared.ts';
 import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
-import { getJson, urlAnswers } from '../platform/net.ts';
+import { getJson, linkState, urlAnswers } from '../platform/net.ts';
 import type { Github } from '../sources/github.ts';
-import { headOf, isGit, lineTime, snapshotCommit, snapshotFolder, workPrint, type Repo, type Snapshot } from '../sources/repo.ts';
+import { headOf, isGit, lineTime, officeFiles, snapshotCommit, snapshotFolder, workPrint, type Repo, type Snapshot } from '../sources/repo.ts';
 import type { PromptInput } from './prompts.ts';
 
 export interface Ground { git: Git; github: Github; dataDir: string }
@@ -42,7 +43,7 @@ export interface Material {
   /** Где программа точно нашла обращение к модели: «модели нет» от исполнителя тогда не принимаем. */
   models: string[];
   prompt(run: string): PromptInput;
-  facts(ids: readonly string[]): Promise<Map<string, Fact | null>>;
+  facts(checks: readonly Check[]): Promise<Map<string, Fact | null>>;
   /** Коммиты источников, по которым сделан снимок. */
   heads: Record<string, string>;
   dispose(): Promise<void>;
@@ -108,17 +109,62 @@ async function urlsIn(dir: string, files: readonly string[]): Promise<Set<string
   return out;
 }
 
+const UNREADABLE = /\.(key|pdf|odp|odt|ppt|doc|pages)$/i;
+
+/** Текст слайдов и документов рядом с остальными файлами снимка. Возвращает, что прочитать не вышло. */
+async function addTexts(g: Ground, repo: Repo, snap: Snapshot, base: string, signal?: AbortSignal): Promise<string[]> {
+  const temp = await mkdtemp(join(base, 'o-'));
+  const bad: string[] = snap.left.filter((f) => UNREADABLE.test(f)).map((f) => /\.key$/i.test(f) ? `${f} — если это презентация Keynote, сохраните её и как .pptx` : `${f} — такой вид программа не читает, нужен .pptx или .docx`);
+  // Свой файл с именем нашего текста: его строкам поверили бы как пометкам программы. Убираем до извлечения: диск Mac не различает регистр.
+  for (const f of snap.files.filter((x) => originalOf(x) !== x)) {
+    await rm(join(snap.dir, f), { force: true });
+    snap.files.splice(snap.files.indexOf(f), 1);
+    bad.push(`${f} — имя занято под текст, который программа достаёт из файла; переименуйте его`);
+  }
+  try {
+    for (const { file, path } of await officeFiles(g.git, repo, snap, temp)) {
+      try {
+        if (!path) throw new OfficeError('Файл больше 80 МБ, или таких файлов больше 30');
+        signal?.throwIfAborted();
+        const to = join(snap.dir, textOf(file));
+        await mkdir(dirname(to), { recursive: true });
+        await writeFile(to, await officeText(file, await readFile(path)));
+        snap.files.push(textOf(file));
+        snap.left = snap.left.filter((f) => f !== file);
+      } catch (e) {
+        signal?.throwIfAborted();
+        // В чужой ошибке — полный путь на диске: наружу только свои слова.
+        bad.push(`${file} — ${e instanceof OfficeError ? e.message : 'Прочитать не вышло'}`);
+      }
+    }
+  } finally { await removeDir(temp); }
+  return bad;
+}
+
+/** Текст одного файла слайдов или документа так, как его видел исполнитель; null — прочитать не вышло. */
+export async function paperLines(g: Ground, repo: Repo, file: string): Promise<string[] | null> {
+  const base = join(g.dataDir, 'snapshots');
+  await mkdir(base, { recursive: true });
+  const temp = await mkdtemp(join(base, 'o-'));
+  try {
+    const head = repo.git ? await headOf(g.git, repo) : null;
+    const [got] = await officeFiles(g.git, repo, { dir: '', files: [], left: [file], commit: head?.hash ?? null, date: '' }, temp);
+    return got?.path ? (await officeText(file, await readFile(got.path))).split('\n') : null;
+  } catch { return null; } finally { await removeDir(temp); }
+}
+
 /** Снимок всех источников героя с подготовленными фактами. Проект только читается. */
 export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise<Material> {
   const base = join(g.dataDir, 'snapshots');
   await mkdir(base, { recursive: true });
   const dir = await mkdtemp(join(base, 's-'));
   const now = o.now ?? Date.now();
-  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal) } : null;
+  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal), link: (u) => linkState(u, o.signal) } : null;
   const dispose = (): Promise<void> => removeDir(dir);
   try {
     const subs = subdirs(hero.sources);
     const parts: Part[] = [];
+    const unread: string[] = [];
     for (const source of hero.sources) {
       if (o.signal?.aborted) throw new Error('Остановлено');
       const work = o.work?.sourceId === source.id ? o.work : undefined;
@@ -128,12 +174,14 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       const to = join(dir, sub);
       const fromDisk = !repo.git || (work !== undefined && !work.ref);
       const snap = fromDisk ? await snapshotFolder(g.git, repo.dir, repo.git, to) : await snapshotCommit(g.git, repo, to);
+      // Только у них: договоры из папки приложения никуда не уходят.
+      if (isPaper(hero.type)) unread.push(...(await addTexts(g, repo, snap, base, o.signal)).map((f) => under(sub, f)));
       parts.push({
         source, sub, fromDisk, snapFrom: repo.dir, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
         dirty: fromDisk && repo.git && ((await workPrint(g.git, repo.dir)) ?? '') !== '',
       });
     }
-    if (parts.every((p) => p.snap.files.length === 0)) throw new Error('В проекте нет файлов, которые можно изучить');
+    if (parts.every((p) => p.snap.files.length === 0)) throw new Error(unread.length > 0 ? `Прочитать нечего. ${unread.slice(0, 3).join('; ')}` : 'В проекте нет файлов, которые можно изучить');
     const folders = hero.sources.flatMap((s) => (s.kind === 'folder' ? [s.path] : []));
     const github = [...new Set(hero.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : [])))];
     const input = (p: Part) => ({
@@ -141,7 +189,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       builds: [...(p.fromDisk ? [p.snapFrom] : []), ...(p.source.kind === 'folder' ? [p.source.path] : [])],
       git: g.git, repo: p.repo ? { dir: p.repo.dir, ref: p.repo.ref } : null, dir: p.snap.dir, files: p.snap.files, left: p.snap.left, net, now, ...(o.signal ? { signal: o.signal } : {}),
     });
-    const names: string[] = [];
+    const names: string[] = unread.slice(0, 20).map((f) => `не прочитано: ${f}`);
     const fresh: Freshness = {};
     const ready: Prepared[] = o.bare ? [] : await Promise.all(parts.map((p, i) => prepare(input(p), {
       folder: p.source.kind === 'folder' ? p.source.path : null,
@@ -197,16 +245,18 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({
-        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}), ...(fresh.version ? { version: fresh.version, ...(fresh.guessed ? { guessed: true } : {}) } : {}),
+        hero: hero.name, run, ...(isPaper(hero.type) ? { paper: true } : {}), facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}), ...(fresh.version ? { version: fresh.version, ...(fresh.guessed ? { guessed: true } : {}) } : {}),
         parts: parts.map((p) => ({ name: lastName(p.source), dir: p.sub, note: p.snap.commit ? `коммит ${p.snap.commit.slice(0, 10)} от ${p.snap.date.slice(0, 10)}` : 'рабочая папка, вместе с незакоммиченным' })),
       }),
-      async facts(ids) {
+      async facts(checks) {
+        const ids = checks.map((k) => k.id);
         // Источник без кода (например, только выпуски) отвечает лишь за секреты: иначе он портил бы ответы о коде.
         const withCode = parts.filter((p) => p.snap.files.some(isOwnCode));
         const main = withCode.length > 0 ? withCode : parts;
         // Модель могут звать из скриптов и держать отдельно от кода: её ищем во всех источниках. Кода нет нигде — судить не по чему.
         const ofModel = (id: string): boolean => (MODEL_CHECKS as readonly string[]).includes(id);
-        const scope = (id: string): Part[] => (id === 'Б1' || ofModel(id) ? parts : main);
+        const onPaper = (id: string): boolean => ([...LEAK_CHECKS, ...LINK_CHECKS] as readonly string[]).includes(id);
+        const scope = (id: string): Part[] => (id === 'Б1' || ofModel(id) || onPaper(id) ? parts : main);
         const all = await Promise.all(parts.map((p) => compute(ids.filter((id) => scope(id).includes(p)), input(p))));
         const out = new Map<string, Fact | null>();
         for (const id of ids) {
@@ -218,7 +268,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
           if (ofModel(id) && withCode.length === 0) { out.set(id, null); continue; }
           if (worst?.f.verdict !== 'no' && all.some((m, i) => scope(id).includes(parts[i]!) && m.get(id) === null)) { out.set(id, null); continue; }
           // «Не подходит» от расчёта принимаем, только если оно есть в самой проверке.
-          if (worst?.f.verdict === 'na' && !checkById(id)?.na) { out.set(id, { ...worst.f, verdict: 'unknown' }); continue; }
+          if (worst?.f.verdict === 'na' && !checks.find((k) => k.id === id)!.na) { out.set(id, { ...worst.f, verdict: 'unknown' }); continue; }
           out.set(id, !worst ? null : id === 'Б2' && got.length > 1 ? together(got) : { ...worst.f, evidence: worst.f.evidence.map((e) => moved(worst.sub, e)) });
         }
         return out;

@@ -1,5 +1,5 @@
 import type { AppState, HeroView } from '../contract/state.ts';
-import { ASSESSED_STATS } from '../core/checks.ts';
+import { kitOf } from '../core/checks.ts';
 import { day, jobOf, sinceText } from './format.ts';
 
 const DAY = 86_400_000;
@@ -13,7 +13,7 @@ export interface Changed { hero: HeroView; /** Последний коммит. 
  */
 function studiedAt(h: HeroView): string | null {
   if (h.assessedAt === null) return null;
-  const read = ASSESSED_STATS.flatMap((s) => h.runs.filter((r) => r.reason === 'assess' && r.stats.includes(s)).at(-1)?.at ?? []);
+  const read = kitOf(h.type).assessed.flatMap((s) => h.runs.filter((r) => r.reason === 'assess' && r.stats.includes(s)).at(-1)?.at ?? []);
   return read.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? h.assessedAt;
 }
 
@@ -21,7 +21,7 @@ function studiedAt(h: HeroView): string | null {
 export function changedHeroes({ heroes, jobs }: Pick<AppState, 'heroes' | 'jobs'>): Changed[] {
   return heroes.flatMap((hero): Changed[] => {
     const studied = studiedAt(hero);
-    if (studied === null || !hero.canAssess || hero.left || jobOf(jobs, hero.id)) return [];
+    if (studied === null || hero.left || jobOf(jobs, hero.id)) return [];
     const edited = hero.sourceViews.flatMap((s) => s.lastCommitAt ?? []).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return edited !== undefined && Date.parse(edited) > Date.parse(studied) ? [{ hero, editedAt: edited, studiedAt: studied }] : [];
   }).sort((a, b) => Date.parse(b.editedAt) - Date.parse(a.editedAt));

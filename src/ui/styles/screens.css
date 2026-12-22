@@ -171,7 +171,9 @@
 .pr-card-side > * { flex: none; }
 .pr-news { padding: 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 18%, var(--bg-1)); outline: none; }
 .pr-stats { margin: 0 -12px; }
-.pr-stats button { transition: background-color var(--dur-instant) var(--ease-out); display: grid; grid-template-columns: 132px 20px minmax(80px, 1fr) 16px; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
+.pr-stats button { transition: background-color var(--dur-instant) var(--ease-out); display: grid; grid-template-columns: 132px 26px minmax(80px, 1fr) 16px; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
+/* Число до 100: колонка на три знака. */
+.pr-whom { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; } .pr-whom small { color: var(--fg-muted); }
 .pr-stats button:hover { background: var(--bg-3); }
 .pr-stats button:hover .pr-bar i:not([class]) , .pr-stats button:hover .pr-bar i[class=''] { background: var(--border-strong); }
 .pr-stats b, .pr-solo-stats b { font-weight: 500; } .pr-stats strong { text-align: right; font-variant-numeric: tabular-nums; } .pr-stats .hx-icon { color: var(--fg-subtle); }

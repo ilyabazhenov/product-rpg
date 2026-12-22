@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
-import { checkById } from '../../core/checks.ts';
-import { STAT_NAMES } from '../../core/names.ts';
+import { kitOf, titleOf } from '../../core/checks.ts';
 import { levelAfter } from '../../core/levels.ts';
+import { isPaper } from '../../core/names.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, useAutosave, useHero, useLook } from '../app.ts';
 import { back } from '../places.ts';
@@ -13,7 +13,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { isDraft, rowsOf } from '../lines.ts';
 import { CheckCard } from '../parts/CheckCard.tsx';
 import { Check, CopyButton, Head, Proof } from '../parts/common.tsx';
-import { Figure, lookOf } from '../parts/Figure.tsx';
+import { Figure, hasGear, HEAD, lookOf } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
 import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
@@ -32,7 +32,7 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
   const look = lookOf(hero);
   const shown = after ? { ...look, mode: 'ok' as const, levels: { ...look.levels, [stat]: after.level }, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;
-  return <span className="pr-close"><Figure look={shown} crop={CLOSE[stat]} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(STAT_NAMES[stat])}</small></span>;
+  return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(kitOf(hero.type).names[stat])}</small></span>;
 }
 
 function Works({ works, value, onPick }: { works: Work[]; value: string | null; onPick: (p: string) => void }) {
@@ -54,8 +54,8 @@ function Checking({ hero, quest: q }: { hero: HeroView; quest: TaskView }) {
       {q.attackId ? <ul className="pr-fixes">{row(q.attackId, Q.missed, q.plan.why)}</ul> : q.plan.checks.map((c) => {
         const a = hero.answers[c];
         const { flaws, listed } = flawsOf(a);
-        if (flaws.length === 0 || a?.verdict === 'yes') return <ul key={c} className="pr-fixes">{row(c, checkById(c)!.title, a?.why, a?.verdict === 'yes')}</ul>;
-        return <div key={c}>{(q.plan.checks.length > 1 || !listed) && <div className="pr-checking-name"><b>{checkById(c)!.title}</b>{!listed && <p className="pr-muted">{a!.why}</p>}</div>}<Flaws hero={hero} list={flaws} waiting /></div>;
+        if (flaws.length === 0 || a?.verdict === 'yes') return <ul key={c} className="pr-fixes">{row(c, titleOf(c)!, a?.why, a?.verdict === 'yes')}</ul>;
+        return <div key={c}>{(q.plan.checks.length > 1 || !listed) && <div className="pr-checking-name"><b>{titleOf(c)!}</b>{!listed && <p className="pr-muted">{a!.why}</p>}</div>}<Flaws hero={hero} list={flaws} waiting /></div>;
       })}
     </section>
   );
@@ -95,9 +95,10 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   useLook(sent);
   if (!q) return null;
   const draft = isDraft(q);
+  const kit = kitOf(hero.type);
 
-  const stat = checkById(q.plan.checks[0]!)!.stat;
-  const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks);
+  const stat = kit.get(q.plan.checks[0]!)!.stat;
+  const to = q.attackId ? null : levelAfter(kit, stat, hero.answers, q.plan.checks);
   const left = hero.level.stats[stat].wounds.filter((w) => !q.plan.checks.includes(w));
   // Что дало задание: шаг пути, записанный этой проверкой.
   const step = q.state === 'done' ? hero.path.findLast((s) => (q.run ? s.run === q.run : q.saidAt ? s.at === q.saidAt : s.title === q.plan.title && s.at >= (q.openedAt ?? ''))) : undefined;
@@ -113,7 +114,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const place = works.find((w) => w.path === work)?.path ?? (pick ? null : works[0]?.path ?? null);
   const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
   // Модель нужна не всегда: отбитую атаку и расчёт проверяет программа.
-  const asks = !q.attackId && q.plan.checks.some((c) => { const k = checkById(c)!; return k.by === 'model' || k.reads === true; });
+  const asks = !q.attackId && q.plan.checks.some((c) => { const k = kit.get(c)!; return k.by === 'model' || k.reads === true; });
   const by = asks ? other ?? judge ?? state.settings.last : null;
   const known = by === null || hero.readers.includes(by.runner);
   const why = busy ? Q.busy : pick && place === null ? Q.pick : !asks ? null : by === null ? T.assess.needModel : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
@@ -147,7 +148,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
       <Back />
       {q.state !== 'done' && (
         <div><h2 className="pr-title">{q.plan.title}{q.plan.wound && <> <em className="pr-tag is-bad">{T.hero.wound}</em></>}</h2>
-          {checking && to !== null && <p className="pr-quest-gain">{STAT_NAMES[stat]} <b>{hero.level.stats[stat].level ?? '?'} → {to}</b> {Q.gain}</p>}</div>
+          {checking && to !== null && <p className="pr-quest-gain">{kit.names[stat]} <b>{hero.level.stats[stat].level ?? '?'} → {to}</b> {Q.gain}</p>}</div>
       )}
       {job ? <CheckCard job={job} /> : q.state === 'done' ? (
         <Proof mood="proven" action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
@@ -166,7 +167,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
           const open = q.state === 'done' && a?.verdict === 'unknown';
           // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
           const argue = q.state === 'failed' && !busy && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
-          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{listed ? T.stat.flaws(flaws.length) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={checkById(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} /></div>}</li>;
+          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? T.stat.flaws(flaws.length) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} /></div>}</li>;
         })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}
@@ -182,7 +183,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
             <Works works={works} value={place} onPick={setWork} />
             {busy && <p className="pr-muted">{Q.busyLook}</p>}
             {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
-            {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
+            {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner), isPaper(hero.type))}</Check>}
             <div className="pr-row"><Button variant={works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
           </div>
         </section>

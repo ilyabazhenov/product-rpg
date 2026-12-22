@@ -34,7 +34,7 @@ export function Proof({ mood, children, quiet, action }: { mood: keyof typeof FA
 
 /** Десять делений: доказано, ранение, не проверено, остальное. */
 export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: 'lg' }) {
-  const [on, wound, unknown] = barEnds(stat, hero.level.stats[stat], hero.answers);
+  const [on, wound, unknown] = barEnds(hero, stat, hero.level.stats[stat]);
   return (
     <span className={`pr-bar ${size === 'lg' ? 'is-lg' : ''}`} aria-hidden="true">
       {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < on ? 'is-on' : i < wound ? 'is-wound' : i < unknown ? 'is-unknown' : ''} />)}
@@ -76,7 +76,7 @@ export function HeroInfo({ hero }: { hero: HeroView }) {
       {job ? <Busy job={job} /> : (
         <>
           {growth && <small className={`pr-growth is-${growth.kind}`}>{growth.text}</small>}
-          {(level === null ? [hero.canAssess ? A.study : T.noChecks] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
+          {(level === null ? [A.study] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
         </>
       )}
     </>

@@ -1,14 +1,14 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { Args, Bridge, Method, Result } from '../contract/api.ts';
 import type { AppState, HeroView, UpdateView } from '../contract/state.ts';
-import type { Stat } from '../core/types.ts';
+import type { Stage, Stat } from '../core/types.ts';
 import type { HeroTab } from './places.ts';
 
 declare global { interface Window { prpg: Bridge } }
 
 export type Place =
   | { at: 'armory' } | { at: 'add' } | { at: 'settings'; /** Раздел; без него — «Исполнители». */ part?: 'data' | 'agents' | 'about' }
-  | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab }
+  | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab; /** Для кого показать «Задания»; без неё — для всех. */ stage?: Stage }
   /** `from` — откуда открыли; ставит `enter`, экраны его не передают. */
   | { at: 'assess'; id: string; stats?: Stat[]; from?: Place } | { at: 'run'; id: string; from?: Place } | { at: 'quest'; id: string; /** Номер задания. */ quest: string; from?: Place } | { at: 'trial'; id: string; fresh?: boolean; /** Какой из прошлых боёв открыть; без него — последний. */ trial?: string; from?: Place } | { at: 'tune'; id: string; from?: Place };
 

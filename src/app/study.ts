@@ -1,11 +1,12 @@
 import type { Effort, Hero, Trial } from '../contract/state.ts';
-import { checkById, checksOf, withModel } from '../core/checks.ts';
+import { kitOf, withModel } from '../core/checks.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
+import { originalOf } from '../core/files.ts';
 import { same, stillThere } from '../core/refute.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
-import { LIBRARY_CHECKS, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
+import { LEAK_CHECKS, LIBRARY_CHECKS, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { isLibraryFile } from '../facts/packages.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE } from '../runners/types.ts';
@@ -14,7 +15,7 @@ import { apply } from './apply.ts';
 import { askChecks, factAnswer, isFinal, merge, meter, pool, type AskContext } from './assess.ts';
 import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
-import { gather, type Material } from './material.ts';
+import { gather, paperLines, type Material } from './material.ts';
 import { refute } from './refute.ts';
 import { recount } from './usage.ts';
 
@@ -46,11 +47,12 @@ async function changedSince(c: Pick<Ctx, 'git'>, base: Record<string, string> | 
 }
 
 /** Было ли найденное исключение уже в прежнем коде: правка рядом с давней дырой её не создала. */
-async function wasThere(c: Pick<Ctx, 'git'>, base: Record<string, string>, m: Material, f: Flaw): Promise<boolean> {
+async function wasThere(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, base: Record<string, string>, m: Material, f: Flaw): Promise<boolean> {
   const p = m.parts.find((x) => !x.sub || f.file.startsWith(`${x.sub}/`));
   if (!p?.repo) return false;
-  const text = await showFile(c.git, { ...p.repo, ref: base[p.source.id]! }, p.sub ? f.file.slice(p.sub.length + 1) : f.file);
-  return text !== null && stillThere(text.split('\n'), f) !== null;
+  const [at, file] = [{ ...p.repo, ref: base[p.source.id]! }, p.sub ? f.file.slice(p.sub.length + 1) : f.file];
+  const lines = originalOf(file) !== file ? await paperLines(c, at, originalOf(file)) : (await showFile(c.git, at, file))?.split('\n') ?? null;
+  return lines !== null && stillThere(lines, f) !== null;
 }
 
 /** Сравнение с прежним кодом для каждой проверки: ответы одной характеристики бывают даны по разным коммитам. */
@@ -95,29 +97,31 @@ async function located(a: Answer | undefined, m: Material): Promise<Flaw[]> {
 export const SECOND = 'второе мнение';
 
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
-const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS];
+const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS];
 
 export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared> }
 
 /** Ответы на проверки: что можно, считает программа, остальное читает исполнитель. «Да» пробует опровергнуть новый запуск, спорное идёт на второе мнение. */
-export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<Studied> {
+export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<Studied> {
   // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
-  const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => checkById(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
-  const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)).map((k) => k.id));
-  const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k.id, f)] : []; });
+  const kit = kitOf(h.type);
+  const named = { id: stat, name: kit.names[stat] };
+  const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => kit.get(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
+  const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)));
+  const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k, f)] : []; });
   const ask = checks.filter((k) => !facts.get(k.id));
   const seen = await compare(c, h, stat, checks.map((k) => k.id), m);
   const heads = headsOf(m);
   const stamped = (list: readonly Answer[]): Answer[] => list.map((a) => ({ ...a, base: heads }));
   if (ask.length === 0) return { answers: stamped(own), summary: '', unreleased: null, asked: false, seen };
   if (!x) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
-  const r = await askChecks(x, stat, ask);
+  const r = await askChecks(x, named, ask);
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
-  const tried = await refute(x, r.answers, { named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
+  const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
   const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
     (x.onNote ?? x.onStep)?.(SECOND);
     try {
-      return (await askChecks(x, stat, ask.filter((k) => doubt.includes(k.id)))).answers;
+      return (await askChecks(x, named, ask.filter((k) => doubt.includes(k.id)))).answers;
     } catch (e) {
       // Сбой второго мнения не отменяет остальных ответов: спорные останутся прежними. Задание без него не решить.
       if (x.signal.aborted || (quest && isFinal(e))) throw e;
@@ -131,14 +135,14 @@ export async function answer(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: read
     // Известное раньше не в счёт: ответ понизило то, чего прежний ответ не знал, и прежде всего опасное.
     const fresh = a.probe?.flaws.filter((f) => !prior.get(a.id)?.some((x) => same(x, f))) ?? [];
     const flaws = fresh.some((f) => f.harm) ? fresh.filter((f) => f.harm) : fresh;
-    if (s?.base && s.changed && flaws.length > 0) s.old = (await Promise.all(flaws.map(async (f) => !s.changed!.includes(f.file) || wasThere(c, s.base!, m, f)))).some(Boolean);
+    if (s?.base && s.changed && flaws.length > 0) s.old = (await Promise.all(flaws.map(async (f) => !s.changed!.includes(originalOf(f.file)) || wasThere(c, s.base!, m, f)))).some(Boolean);
   }
   return { answers: stamped(kept), summary: r.summary, unreleased: r.unreleased, asked: true, seen };
 }
 
 export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean): void {
-  if (h.type !== 'app') throw new Error('Проверок для этого типа пока нет');
-  const list = stats.filter((s) => s !== 'tst');
+  const kit = kitOf(h.type);
+  const list = kit.assessed.filter((s) => stats.includes(s));
   if (list.length === 0) throw new Error('Выберите хотя бы одну характеристику');
   if (h.sources.length === 0) throw new Error('У героя нет ни одного источника');
   allow(c, h, by, agreed);
@@ -164,7 +168,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     const { left, error } = await pool(stats, runnerOf(c, by.runner).atOnce ?? AT_ONCE, async (stat) => {
       if (r.stop.signal.aborted) throw new Error('Остановлено');
       progress(c, r, stat, { state: 'running', step: 'читает проект' });
-      const ids = checksOf(stat).filter((k) => k.by !== 'trial').map((k) => k.id);
+      const ids = kitOf(h.type).of(stat).filter((k) => k.by !== 'trial').map((k) => k.id);
       const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material, signal: r.stop.signal, onStep: (step) => stepped(c, r, stat, step), onNote: (step) => progress(c, r, stat, { step }) };
       try {
         const a = await answer(c, h, stat, ids, x, material);

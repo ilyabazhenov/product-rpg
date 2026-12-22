@@ -11,7 +11,7 @@ import { land, LAND_HUE } from '../src/ui/figure/scenes.ts';
 import type { AppState, GithubView, HeroView, Job, RunnerView, RunRecord, TaskView, UpdateView, Work } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
-import { checksOf } from '../src/core/checks.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
 import { BEASTS, HUES, STATS, type Answer, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
@@ -22,6 +22,8 @@ import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/pa
 import { aligned, flawsOf, parts, restOf } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
+
+const KIT = kitOf('app');
 
 describe('адреса окна', () => {
   it('свои файлы открываются, наружу не выйти', () => {
@@ -91,19 +93,19 @@ describe('слова и числа', () => {
 });
 
 describe('полоса характеристики', () => {
-  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(checksOf(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds(stat, statLevel(stat, a), a); };
+  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(KIT.of(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds({ type: 'app', answers: a }, stat, statLevel(KIT, stat, a)); };
   it('непроверенное занимает свою долю из десяти делений, а не деление на проверку', () => {
     expect(ends('stk', ['yes', 'yes', 'yes', 'unknown'])).toEqual([6, 6, 10]);
     expect(ends('stk', ['yes', 'yes', 'no', 'unknown'])).toEqual([5, 5, 8]);
     expect(ends('stk', ['na', 'na', 'na', 'na'])).toEqual([0, 0, 0]);
-    expect(barEnds('stk', statLevel('stk', {}), {})).toEqual([0, 0, 10]);
+    expect(barEnds({ type: 'app', answers: {} }, 'stk', statLevel(KIT, 'stk', {}))).toEqual([0, 0, 10]);
   });
   it('при любых ответах ранение и непроверенное видны, а «нет» не прячется', () => {
-    for (const stat of STATS) for (let n = 0; n < 5 ** checksOf(stat).length; n += checksOf(stat).length > 8 ? 1_009 : checksOf(stat).length > 6 ? 97 : 7) {
-      const v = checksOf(stat).map((_, i) => (['yes', 'almost', 'no', 'unknown', 'na'] as const)[Math.floor(n / 5 ** i) % 5]!);
+    for (const stat of STATS) for (let n = 0; n < 5 ** KIT.of(stat).length; n += KIT.of(stat).length > 8 ? 1_009 : KIT.of(stat).length > 6 ? 97 : 7) {
+      const v = KIT.of(stat).map((_, i) => (['yes', 'almost', 'no', 'unknown', 'na'] as const)[Math.floor(n / 5 ** i) % 5]!);
       const [on, wound, unknown] = ends(stat, v) as [number, number, number];
       const seen = [wound > on, unknown > wound, unknown <= 10, unknown < 10];
-      const no = checksOf(stat).map((c, i) => (v[i] === 'no' ? c.wound : null));
+      const no = KIT.of(stat).map((c, i) => (v[i] === 'no' ? c.wound : null));
       const all = v.every((x) => x === 'na');
       expect([stat, v, ...seen.slice(0, 3), all || seen[3] || !no.includes(false)]).toEqual([stat, v, no.includes(true), v.includes('unknown'), true, true]);
     }
@@ -169,18 +171,19 @@ describe('переходы', () => {
   const walk = (...all: Place[]): Place => all.reduce(enter);
   const stats: Place = { at: 'hero', id };
   const trials: Place = { at: 'hero', id, tab: 'trials' };
+  const seen = { heroes: [{ id, type: 'app' }] as HeroView[] };
   it('вкладка есть у каждого экрана героя, кроме настроек', () => {
     const of: [Place, string | null][] = [[stats, 'stats'], [{ at: 'hero', id, stat: 'sec' }, 'stats'], [trials, 'trials'], [{ at: 'assess', id }, 'stats'], [{ at: 'run', id }, 'stats'], [{ at: 'quest', id, quest: 'q' }, 'quests'], [{ at: 'trial', id }, 'trials'], [{ at: 'tune', id }, null], [{ at: 'armory' }, null], [{ at: 'add' }, null], [{ at: 'settings' }, null]];
     for (const [p, tab] of of) expect([p.at, tabOf(p)]).toEqual([p.at, tab]);
   });
   it('испытания → бой → задание и обратно тем же путём', () => {
     const quest = walk({ at: 'armory' }, stats, trials, { at: 'trial', id }, { at: 'quest', id, quest: 'q' });
-    expect(nameOf(back(quest))).toBe('Испытание');
+    expect(nameOf(back(quest), seen)).toBe('Испытание');
     expect(back(back(quest))).toEqual(trials);
     expect(back(back(back(quest)))).toEqual({ at: 'armory' });
   });
   it('«назад» называет место: характеристика, вкладка, а без прошлого — вкладка экрана', () => {
-    const from = (p: Place): string => nameOf(back(enter(p, { at: 'quest', id, quest: 'q' })));
+    const from = (p: Place): string => nameOf(back(enter(p, { at: 'quest', id, quest: 'q' })), seen);
     expect([from({ at: 'hero', id, stat: 'sec' }), from(stats), from({ at: 'hero', id, tab: 'lessons' }), from({ at: 'armory' }), from({ at: 'hero', id: 'b', stat: 'sec' })]).toEqual(['Безопасность', 'Все характеристики', 'Все уроки', 'Все задания', 'Все задания']);
     expect([back({ at: 'hero', id, stat: 'sec' }), back(trials), back({ at: 'settings' }), back({ at: 'tune', id })]).toEqual([stats, { at: 'armory' }, { at: 'armory' }, { at: 'hero', id, tab: 'stats' }]);
   });
@@ -264,8 +267,13 @@ describe('места', () => {
 
 describe('Оружейная', () => {
   const task = (key: string, wound = false): QuestPlan => ({ key, title: `Задание ${key}`, why: 'Почему', checks: [key], gains: [], wound }) as unknown as QuestPlan;
+  it('ступень прячет чужие предложения и черновики, а взятое в работу видно всегда', () => {
+    const hero = view({ quests: [task('И8'), task('Ц1'), { ...task('Б2'), checks: ['Б2', 'Р2'] }], tasks: [taken('Р6', { state: 'open', edited: true }), taken('С1')] });
+    const of = (s: 'me' | 'circle' | 'all'): unknown => { const r = rowsOf(hero, s); return [r.offers.map((o) => o.plan.checks[0]), r.drafts.length, r.working.length]; };
+    expect([of('me'), of('circle'), of('all')]).toEqual([[['И8', 'Б2'], 0, 1], [['И8', 'Б2'], 0, 1], [['И8', 'Ц1', 'Б2'], 1, 1]]);
+  });
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
-    id: 'h', name: 'Демо', tasks: [], left: null, quests: [], ...more,
+    id: 'h', type: 'app', name: 'Демо', tasks: [], left: null, quests: [], ...more,
     level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
   const taken = (key: string, more: Partial<TaskView> = {}): TaskView => ({ id: `q-${key}`, plan: task(key), text: '', state: 'sent', openedAt: null, works: [], ...more });
@@ -348,21 +356,21 @@ describe('почему изменился уровень', () => {
   it('заголовок, дата и код', () => {
     const c = change({ code: 'same', items: [item('search'), item('search'), item('strict', 'almost'), item('split', 'almost', 'unknown')] });
     expect(whyTitle(c)).toBe('Было 6, стало 3: проверка стала строже');
-    expect(whyUnder(c)).toBe('Сегодня. Код с прошлой проверки не менялся');
-    expect(whyLine(c)).toBe('Проверка стала строже: 3 ответа из 4. Код с прошлой проверки не менялся');
+    expect(whyUnder(c)).toBe('Сегодня. Файлы с прошлой проверки не менялись');
+    expect(whyLine(c)).toBe('Проверка стала строже: 3 ответа из 4. Файлы с прошлой проверки не менялись');
     expect(whyUnder(change({ items: [item('unsure')] }))).toBe('Сегодня');
   });
   it('две причины, одна на всех, ожидание и старая запись', () => {
-    expect(whyLine(change({ items: [item('code'), item('again')] }))).toBe('Изменился код и модель ответила иначе: 2 ответа');
-    expect(whyLine(change({ code: 'touched', items: [item('code')] }))).toBe('Изменился код: 1 ответ');
-    expect(whyLine(change({ code: 'touched', items: [item('missed')] }))).toBe('Нашлось то, что раньше пропустили: 1 ответ. Связанный код менялся');
+    expect(whyLine(change({ items: [item('code'), item('again')] }))).toBe('Изменились файлы и модель ответила иначе: 2 ответа');
+    expect(whyLine(change({ code: 'touched', items: [item('code')] }))).toBe('Изменились файлы: 1 ответ');
+    expect(whyLine(change({ code: 'touched', items: [item('missed')] }))).toBe('Нашлось то, что раньше пропустили: 1 ответ. Связанные файлы менялись');
     expect(whyLine(change({ items: [item('trial')] }))).toBe('Показало испытание: 1 ответ');
     expect(whyTitle(change({ items: [item('rules', 'yes', 'unknown')] }))).toBe('Было 6, стало 3: условия проверки изменились, нужна новая оценка');
     expect(whyLine(change({}))).toBe('Причину тогда не записывали');
   });
   it('перестало подходить и стало подходить', () => {
     expect(whyTitle(change({ to: null, items: [item('data', 'yes', 'na')] }))).toBe('Было 6, теперь не подходит: появились новые данные');
-    expect(whyTitle(change({ from: null, to: 5, items: [item('code', 'na', 'yes')] }))).toBe('Раньше не подходило, стало 5: изменился код');
+    expect(whyTitle(change({ from: null, to: 5, items: [item('code', 'na', 'yes')] }))).toBe('Раньше не подходило, стало 5: изменились файлы');
   });
 });
 

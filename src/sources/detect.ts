@@ -21,6 +21,8 @@ export async function detectType(files: readonly string[], read: (f: string) => 
   const has = (...names: string[]): string | undefined => deps.find((p) => names.some((n) => p.d.includes(n)))?.f;
   const app = has('electron', '@tauri-apps/api', 'react-native', 'expo');
   if (app) return { type: 'app', by: app, about };
+  const code = packs.find((p) => isObj(p.j.engines) && 'vscode' in p.j.engines);
+  if (code) return { type: 'ext', by: code.f, about: String(code.j.description ?? '') };
   const xcode = shallow.find((f) => /\.xcodeproj\//.test(f)) ?? files.find((f) => /(^|\/)(Info\.plist|AndroidManifest\.xml|.*\.entitlements)$/.test(f));
   if (xcode) return { type: 'app', by: xcode.split('/').find((p) => /xcodeproj|plist|Manifest|entitlements/.test(p)) ?? xcode, about };
   const bot = has('telegraf', 'grammy', 'node-telegram-bot-api', 'discord.js', '@slack/bolt');
@@ -33,11 +35,11 @@ export async function detectType(files: readonly string[], read: (f: string) => 
   const web = has('next', 'nuxt', 'astro', 'vite', 'react-dom', 'vue', 'svelte', 'express', 'fastify', 'hono');
   if (web) return { type: 'web', by: web, about };
   const slides = files.find((f) => /\.(pptx|key|odp)$/i.test(f));
-  const code = files.filter((f) => /\.(ts|tsx|js|jsx|py|go|rs|swift|java|kt|rb|php|c|cpp|cs)$/i.test(f)).length;
-  if (slides && code < 10) return { type: 'deck', by: slides.split('/').at(-1)!, about };
+  const sources = files.filter((f) => /\.(ts|tsx|js|jsx|py|go|rs|swift|java|kt|rb|php|c|cpp|cs)$/i.test(f)).length;
+  if (slides && sources < 10) return { type: 'deck', by: slides.split('/').at(-1)!, about };
   if (named('index.html')[0]) return { type: 'web', by: named('index.html')[0]!, about };
   const lib = named('package.json')[0] ?? named('Cargo.toml')[0] ?? named('go.mod')[0] ?? named('Package.swift')[0] ?? named('pyproject.toml')[0];
   if (lib) return { type: 'lib', by: lib, about };
-  if (code < 3 && files.some((f) => /\.(md|docx?|pdf|txt)$/i.test(f))) return { type: 'doc', by: null, about };
+  if (sources < 3 && files.some((f) => /\.(md|docx?|pdf|txt)$/i.test(f))) return { type: 'doc', by: null, about };
   return { type: 'app', by: null, about };
 }

@@ -77,6 +77,18 @@ it('копия удалённого героя не убралась — пос�
   expect(await e.close()).toBeNull();
 });
 
+it('удалённый герой другого типа лежит в том же формате, что и в отряде: прежняя программа его не тронет', async () => {
+  const d = seeded();
+  const file = join(d, 'heroes/hero-one.json');
+  put(d, { 'heroes/hero-one.json': JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')) as object, type: 'web' }) });
+  const e = await start(d);
+  await e.api.updateHero('hero-one', { name: 'Сайт' });
+  const format = (path: string): number => (JSON.parse(readFileSync(path, 'utf8')) as { version: number }).version;
+  expect(format(file)).toBe(2);
+  await e.api.removeHero('hero-one');
+  expect(format(join(d, 'removed/hero-one.json'))).toBe(2);
+});
+
 it('закрытие говорит, что не записалось, и повторяется', async () => {
   const d = seeded();
   const e = await start(d);

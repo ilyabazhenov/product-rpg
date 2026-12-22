@@ -5,8 +5,11 @@ import { knight, type Levels, type Mode } from '../figure/knight.ts';
 import { outfit } from '../figure/outfits.ts';
 import { land, LAND_HUE, LAND_VIEW } from '../figure/scenes.ts';
 
+/** Снаряжение по характеристикам нарисовано только рыцарю. У остальных наряд один, и называть его вещи нечем. */
+export const hasGear = (type: HeroType): type is 'app' => type === 'app';
+
 export const FULL = '-26 -34 290 326';
-const HEAD = '56 -4 128 136';
+export const HEAD = '56 -4 128 136';
 
 interface Look { type: HeroType; beast: Beast; hue: Hue; levels: Levels; wounds: readonly Stat[]; mode: Mode }
 
@@ -27,10 +30,10 @@ interface FigureProps { look: Look; crop?: string; className?: string; style?: C
 export function Figure({ look, crop = FULL, className, style, onPart }: FigureProps) {
   const id = `f${useId().replace(/[^a-z0-9]/gi, '')}`;
   const key = JSON.stringify(look);
-  const inner = useMemo(() => (look.type === 'app' ? knight({ ...look, id }) : outfit(look.type, look.beast, look.hue, id)), [key, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inner = useMemo(() => (hasGear(look.type) ? knight({ ...look, id }) : outfit(look.type, look.beast, look.hue, id)), [key, id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <svg
-      className={`pr-figure ${onPart ? 'is-live' : ''} ${look.mode === 'fog' && look.type === 'app' ? 'is-fog' : ''} ${className ?? ''}`} viewBox={crop} style={style} aria-hidden="true" focusable="false"
+      className={`pr-figure ${onPart ? 'is-live' : ''} ${look.mode === 'fog' && hasGear(look.type) ? 'is-fog' : ''} ${className ?? ''}`} viewBox={crop} style={style} aria-hidden="true" focusable="false"
       onClick={onPart ? (e) => { const s = (e.target as Element).closest('[data-part]')?.getAttribute('data-part'); if (s) onPart(s as Stat); } : undefined}
       dangerouslySetInnerHTML={{ __html: inner }}
     />

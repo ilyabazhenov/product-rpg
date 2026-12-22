@@ -4,7 +4,7 @@ import type { Attack, Effort, Hero, Trial, Work } from '../contract/state.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
-import { checkById, checksOf } from '../core/checks.ts';
+import { kitOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
 import { isTest } from '../core/files.ts';
 import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
@@ -109,7 +109,8 @@ async function prepareLibraries(c: Ctx, r: Running, f: Field, command: string | 
 }
 
 const measured = (command: string, output: string): Evidence => ({ kind: 'measure', command, output, status: 'verified', date: new Date().toISOString().slice(0, 10) });
-const given = (id: string, verdict: Verdict, why: string, evidence: Evidence[]): Answer => ({ id, verdict, why, evidence, judge: { by: 'trial' }, at: new Date().toISOString(), checkVersion: checkById(id)!.version });
+/** Условия испытания одни у всех типов: их задаёт запуск, а не чтение. */
+const given = (id: string, verdict: Verdict, why: string, evidence: Evidence[]): Answer => ({ id, verdict, why, evidence, judge: { by: 'trial' }, at: new Date().toISOString(), checkVersion: kitOf('app').get(id)!.version });
 const seconds = (ms: number): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} с` : `${(ms / 60_000).toFixed(1).replace('.', ',')} мин`);
 
 /** По этим словам видно, что прошлая проверка находила ошибки типов. */
@@ -195,7 +196,7 @@ async function ideas(x: AskContext, f: Field, count: number, used: Set<string>):
 const toAttack = (trial: Trial, a: AttackIdea, v: { outcome: Attack['outcome']; by: string | null }): Attack => ({ id: `${trial.id}-${trial.attacks.length + 1}`, title: hideSecrets(a.title), file: a.file, before: a.before, after: a.after, outcome: v.outcome, by: v.by && hideSecrets(v.by) });
 
 export function startTrial(c: Ctx, h: Hero, bet: number, tests: { command: string; install: string | null }, by: Effort, agreed: boolean): void {
-  if (h.type !== 'app') throw new Error('Испытаний для этого типа пока нет');
+  if (kitOf(h.type).of('tst').length === 0) throw new Error('У продуктов этого типа нет тестов: испытывать нечего');
   if (!Number.isInteger(bet) || bet < 0 || bet > FIGHT) throw new Error('Ставка — от 0 до 12');
   const command = tests.command.trim();
   if (!command || command.length > 500 || command.includes('\n')) throw new Error('Впишите команду тестов одной строкой');
@@ -211,7 +212,7 @@ async function headsNow(c: Ctx, h: Hero): Promise<Record<string, string> | null>
 
 /** Проверки прошлого боя, если код с тех пор сменился: тот же код мог пройти испытание лучше и сам по себе. */
 function fresh(h: Hero, heads: Record<string, string> | null): Set<string> {
-  return new Set(checksOf('tst').filter((k) => k.by === 'trial' && !k.reads).map((k) => k.id).filter((id) => {
+  return new Set(kitOf(h.type).of('tst').filter((k) => k.by === 'trial' && !k.reads).map((k) => k.id).filter((id) => {
     const was = ofProgram(h.answers[id]);
     if (!was?.base || was.verdict === 'unknown' || !heads) return false;
     return Object.keys({ ...was.base, ...heads }).some((s) => was.base![s] !== heads[s]);
@@ -313,7 +314,7 @@ async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answ
   const got: { answers: Answer[]; seen: Map<string, Compared> } = { answers: [], seen: new Map() };
   const take = (a: Studied): void => { got.answers.push(...a.answers); for (const [id, s] of a.seen) got.seen.set(id, s); };
   try {
-    const tst = await answer(c, h, 'tst', checksOf('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
+    const tst = await answer(c, h, 'tst', kitOf(h.type).of('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
     take(tst);
     if (tst.summary) h.summaries.tst = hideSecrets(tst.summary);
     take(await answer(c, h, 'arc', ['А2'], x, m));

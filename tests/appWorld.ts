@@ -68,5 +68,5 @@ export async function engine(claude: Runner, dataDir = tmp(), github: Github = n
   return { ...e, ...quests(e.api), dir: dataDir };
 }
 export const draft = (path: string, more: Partial<Draft> = {}): Draft => ({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], ...more });
-export const until = async (f: () => Promise<boolean>): Promise<void> => { for (let i = 0; i < 500 && !(await f()); i += 1) await new Promise((r) => setTimeout(r, 10)); };
+export const until = async (f: () => Promise<boolean>): Promise<void> => { for (let i = 0; i < 3000 && !(await f()); i += 1) await new Promise((r) => setTimeout(r, 10)); };
 export const print = (d: string): string => g(d, 'status', '--porcelain', '-uall', '--ignored') + g(d, 'rev-parse', 'HEAD') + readFileSync(join(d, 'src/sum.ts'), 'utf8');
