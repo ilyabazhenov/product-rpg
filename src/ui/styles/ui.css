@@ -31,7 +31,8 @@
 .hx-btn:disabled { opacity: 0.4; cursor: default; }
 /* A primary button with nothing to do yet is a plain grey tile, not a faded black one. */
 .hx-btn--primary:disabled { background: var(--bg-3); color: var(--fg-subtle); opacity: 1; }
-.hx-btn-label { overflow: hidden; text-overflow: ellipsis; }
+/* The label clips what overflows: its line is taller than the letters, or «р» and «у» lose their tails. */
+.hx-btn-label { overflow: hidden; line-height: 20px; text-overflow: ellipsis; }
 
 /* File type tones */
 .hx-ft--doc { background: var(--accent-soft); color: var(--accent); }
@@ -76,12 +77,18 @@ a.hx-btn { text-decoration: none; }
 .hx-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* A long menu scrolls; labels stay on one line, counts at the right edge. */
 .hx-menu { max-height: min(480px, calc(100vh - 120px)); overflow-y: auto; overscroll-behavior: contain; }
-.hx-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-menu-label { flex: 1; min-width: 0; overflow: hidden; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+/* Two-line rows with a picture: a list of heroes. */
+.hx-menu:has(.is-tall) { width: 480px; }
+.hx-menu-item.is-tall { gap: 12px; height: 52px; }
+.is-tall .hx-menu-label { font-weight: 500; }
+.is-tall small { display: block; overflow: hidden; color: var(--fg-muted); font: 400 12px/16px var(--font-sans); text-overflow: ellipsis; }
+.is-tall .hx-menu-hint { color: var(--fg-muted); }
 .hx-menu-hint { flex: none; color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hx-menu-item.has-divider { position: relative; margin-top: 9px; }
 .hx-menu-item.has-divider::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; height: 1px; background: var(--border); }
 /* While a menu is open the title strip takes clicks (see Menu.tsx). */
-.hx-menu-open .hx-topbar, .hx-menu-open .hx-sidebar-head { -webkit-app-region: no-drag; }
+.hx-menu-open .pr-top, .hx-menu-open .hx-topbar, .hx-menu-open .hx-sidebar-head { -webkit-app-region: no-drag; }
 
 /* The left edge of a side panel (letter, meeting): drag to change its width */
 .hx-panel-resizer { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 6; width: 8px; cursor: col-resize; touch-action: none; outline: none; -webkit-app-region: no-drag; }
@@ -97,6 +104,9 @@ a.hx-btn { text-decoration: none; }
 /* A group title («Источники») and a status dot on an item's icon. */
 .hx-menu-heading { position: relative; margin-top: 9px; padding: 6px 10px 4px; color: var(--fg-subtle); font: 500 12px/16px var(--font-sans); }
 .hx-menu-heading::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; height: 1px; background: var(--border); }
+/* The first title opens the menu: nothing above it to part from. */
+.hx-menu-heading:first-child { margin-top: 0; }
+.hx-menu-heading:first-child::before { content: none; }
 .hx-menu-ico { position: relative; display: inline-flex; flex: none; }
 .hx-menu-dot { position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-subtle); box-shadow: 0 0 0 2px var(--bg-1); }
 .hx-menu-item:hover .hx-menu-dot, .hx-menu-item:focus-visible .hx-menu-dot { box-shadow: 0 0 0 2px var(--bg-3); }

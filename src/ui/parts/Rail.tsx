@@ -1,28 +1,27 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { HeroView, Job } from '../../contract/state.ts';
 import { useApp } from '../app.ts';
-import { jobOf } from '../format.ts';
+import { doneOf, jobOf, partOf } from '../format.ts';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { inOrder } from '../places.ts';
 import { T } from '../texts.ts';
 import { Face } from './Figure.tsx';
 
 const R = T.rail;
-const done = (job: Job): number => job.stats.filter((s) => s.state === 'done').length;
 
 /** Что с героем: уровень и чем он занят. */
 function status(hero: HeroView, job: Job | undefined): string {
   const { level } = hero.level;
-  const now = job ? (job.kind === 'assess' ? `${T.run.assess}: ${T.run.progress(done(job), job.stats.length)}` : T.run[job.kind]) : hero.left ? T.hero.left(hero.left.why) : null;
+  const now = job ? (job.kind === 'assess' ? `${T.run.assess}: ${T.run.progress(doneOf(job), job.stats.length)}` : T.run[job.kind]) : hero.left ? T.hero.left(hero.left.why) : null;
   return [level === null ? R.fresh : R.level(level), now].filter(Boolean).join('. ');
 }
 
-/** Дуга вокруг портрета: у оценки — доля готового, у остального крутится. */
+/** Дуга вокруг портрета: у оценки и загрузки — доля готового, у остального крутится. */
 function Arc({ job }: { job: Job }) {
-  const part = job.kind === 'assess' && job.stats.length > 0 ? Math.max(0.04, done(job) / job.stats.length) : null;
+  const part = partOf(job);
   return (
     <svg className={`pr-rail-arc ${part === null ? 'is-turning' : ''}`} viewBox="0 0 44 44" fill="none" strokeWidth="2.5" aria-hidden="true">
-      <circle cx="22" cy="22" r="20.5" stroke="var(--border-strong)" /><circle cx="22" cy="22" r="20.5" stroke="var(--accent)" strokeLinecap="round" pathLength="1" strokeDasharray={`${part ?? 0.28} 1`} />
+      <circle cx="22" cy="22" r="20.5" stroke="var(--border-strong)" /><circle cx="22" cy="22" r="20.5" stroke="var(--accent)" strokeLinecap="round" pathLength="1" strokeDasharray={`${part === null ? 0.28 : Math.max(0.04, part)} 1`} />
     </svg>
   );
 }

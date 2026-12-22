@@ -124,6 +124,7 @@ const run = async (n: string, held: string, broken: string, ready: number, later
   await page.waitForFunction((x) => document.querySelectorAll('.pr-run-bar .is-done').length === x, ready, { timeout: 60_000 });
   await page.evaluate((ms) => { const real = Date.now.bind(Date); Date.now = () => real() + ms; }, later);
   await page.waitForTimeout(1_200); await shot(n);
+  if (!broken) { await home(); await shot('19d-armory-run'); await page.getByRole('button', { name: 'Смотреть' }).click(); }
   await page.getByRole('button', { name: 'Остановить' }).click(); await page.getByRole('button', { name: 'Другой моделью' }).waitFor();
 };
 await run('19b-run', 'ИСГ', '', 5, 134_000);

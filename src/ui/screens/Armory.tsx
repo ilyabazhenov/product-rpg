@@ -1,9 +1,12 @@
 import type { CSSProperties } from 'react';
 import type { HeroView } from '../../contract/state.ts';
+import { ASSESSED_STATS } from '../../core/checks.ts';
 import { useApp, useTake } from '../app.ts';
-import { plural } from '../format.ts';
+import { ago, changedHeroes } from '../changed.ts';
+import { about, estimate, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { Menu } from '../kit/Menu.tsx';
 import { linesOf } from '../lines.ts';
 import { Gain, Head, HeroInfo, Proof, TopBar } from '../parts/common.tsx';
 import { Face, Figure, hueOf, lookOf } from '../parts/Figure.tsx';
@@ -28,6 +31,22 @@ function Column({ hero, last, onOpen }: { hero: HeroView; last: boolean; onOpen:
   );
 }
 
+/** Чьи уровни могли устареть. Сама кнопка оценку не начинает: ведёт к её форме. */
+function CheckChanged() {
+  const { state, go } = useApp();
+  const list = changedHeroes(state);
+  if (list.length === 0) return null;
+  return (
+    <Menu
+      trigger={({ open, toggle, id }) => <Button size="sm" icon="refresh" iconRight="chevronDown" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggle}>{A.changed(list.length)}</Button>}
+      items={list.map(({ hero, editedAt, studiedAt }, i) => ({
+        id: hero.id, label: hero.name, sub: A.edits(ago(editedAt), ago(studiedAt)), hint: about(estimate(hero, ASSESSED_STATS.length)), lead: <Face hero={hero} size={32} />,
+        ...(i === 0 ? { heading: A.changedTitle } : {}), onSelect: () => go({ at: 'assess', id: hero.id }),
+      }))}
+    />
+  );
+}
+
 export function Armory({ last }: { last: string | null }) {
   const { state, update, go, ask } = useApp();
   const takeQuest = useTake();
@@ -41,6 +60,9 @@ export function Armory({ last }: { last: string | null }) {
       <TopBar title={A.title}>
         {update?.next && state.jobs.length === 0 && (update.phase === 'ready' || update.phase === 'installing')
           && <Button size="sm" disabled={update.phase === 'installing'} onClick={() => void window.prpg.installUpdate()}>{update.phase === 'ready' ? T.updates.to(update.next) : T.updates.installing(update.next)}</Button>}
+        <CheckChanged />
+        {/* Пока героев нет, такая же кнопка стоит посреди экрана. */}
+        {state.heroes.length > 0 && <Button size="sm" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>}
       </TopBar>
       <main className="pr-armory">
         {state.problems.length > 0 && <div className="pr-notice is-bad pr-unread"><Icon name="alert" /><p><b>{A.unread}.</b> {A.unreadText} {state.problems.join('. ')}</p></div>}

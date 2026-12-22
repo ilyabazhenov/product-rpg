@@ -45,6 +45,7 @@ export const T = {
     unchecked: (n: number, of: number) => `Не проверено: ${n} из ${of}`,
     waits: (n: number) => `Ждут испытания: ${n}`, noData: (n: number) => `Не проверено: ${n}`, allChecked: 'Проверено всё',
     study: 'Изучить, чтобы узнать силы',
+    changed: (n: number) => `Проверить изменившихся: ${n}`, changedTitle: 'Код изменился после оценки. Кого проверить?', edits: (edited: string, studied: string) => `Правки ${edited}, оценка ${studied}`,
     quests: 'Куда вложить силы', order: 'Сначала то, что опаснее для пользователей',
     emptyTitle: 'Здесь пока никого', emptyText: 'Добавьте первый продукт: папку на этом Mac или репозиторий GitHub.',
     unread: 'Не всех героев удалось прочитать', unreadText: 'Файлы на месте, мы их не меняли.',

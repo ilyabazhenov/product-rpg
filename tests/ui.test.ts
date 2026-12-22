@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
-import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, plural, runnersNote, tilde, usual, usualText } from '../src/ui/format.ts';
+import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, partOf, plural, runnersNote, tilde, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import { HUE } from '../src/ui/figure/paint.ts';
@@ -269,6 +269,10 @@ describe('Оружейная', () => {
     const lines = linesOf(view({ quests: [task('a', true), task('b'), task('c')], quest: taken('b') }), []);
     expect(lines.map((l) => [l.title, l.take])).toEqual([['Задание b', undefined], ['Задание a', 'a'], ['Задание c', 'c']]);
     expect(new Set(lines.map((l) => l.key)).size).toBe(3);
+  });
+  it('доля готового есть у оценки и загрузки, у остального её не знаем', () => {
+    const stats = ['done', 'done', 'running', 'failed'].map((state) => ({ state })) as unknown as Job['stats'];
+    expect([{ ...job('assess'), stats }, { ...job('assess'), done: null }, { ...job('download'), done: 0.4 }, { ...job('trial'), done: null }].map(partOf)).toEqual([0.5, null, 0.4, null]);
   });
   it('идущая проверка выше всего, перепроверку задания дважды не показываем', () => {
     const h = view({ quests: [task('a')], quest: taken('b') });

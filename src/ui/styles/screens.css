@@ -21,6 +21,12 @@
 .pr-hero-info > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Зелёный чуть темнее обычного: на полу Оружейной тот не дотягивает до 4,5. */
 .pr-growth.is-up { color: color-mix(in srgb, var(--success) 85%, var(--fg)); font-weight: 500; }
+/* Идёт работа: полоса той же высоты, что строка, — при начале и конце работы карточка не прыгает. */
+.pr-busy { color: color-mix(in srgb, var(--accent) 85%, var(--fg)); font-weight: 500; }
+.pr-busy-bar { position: relative; height: 4px; margin: 6px 0; overflow: hidden; border-radius: var(--radius-full); background: var(--border-strong); }
+.pr-busy-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width var(--dur-base) var(--ease-out); }
+.pr-busy-bar.is-endless i { width: 28%; animation: pr-run-by 1.4s ease-in-out infinite alternate; }
+@keyframes pr-run-by { to { left: 72%; } }
 .pr-hero-level strong { font: 600 20px/28px var(--font-sans); } .pr-hero-level .is-none { color: var(--fg-muted); }
 .pr-solo { display: grid; grid-template-columns: 300px minmax(0, 1fr); flex: none; min-height: 356px; border-bottom: 1px solid var(--border); }
 .pr-solo-hero { position: relative; display: flex; flex-direction: column; padding: 0; border: 0; overflow: hidden; background: var(--sky); text-align: left; cursor: pointer; }

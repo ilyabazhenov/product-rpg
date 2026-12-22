@@ -90,6 +90,11 @@ export const levelText = (l: Pick<StatLevel, 'level' | 'na'>): string => (l.na ?
 
 export const jobOf = (jobs: readonly Job[], id: string): Job | undefined => jobs.find((j) => j.heroId === id);
 
+/** Сколько характеристик оценка уже прочла. */
+export const doneOf = (job: Job): number => job.stats.filter((s) => s.state === 'done').length;
+/** Доля готового, 0–1: у оценки и загрузки. У остального её не узнать. */
+export const partOf = (job: Job): number | null => (job.kind === 'assess' && job.stats.length > 0 ? doneOf(job) / job.stats.length : job.done);
+
 /** Сколько займёт оценка: по прошлым запускам, а без них — около четырёх минут на характеристику. */
 export function estimate(hero: HeroView, stats: number): number {
   const runs = hero.runs.filter((r) => r.reason === 'assess' && r.stats.length > 0).slice(-3);

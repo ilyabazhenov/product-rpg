@@ -3,7 +3,7 @@ import { STAT_NAMES } from '../core/names.ts';
 import type { QuestPlan } from '../core/quest.ts';
 import { STATS, type Stat } from '../core/types.ts';
 import { questOf, type Place } from './app.ts';
-import { jobOf } from './format.ts';
+import { doneOf, jobOf } from './format.ts';
 import { T } from './texts.ts';
 
 const A = T.armory;
@@ -21,8 +21,7 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const job = jobOf(jobs, hero.id);
   const q = questOf(hero);
   if (job) {
-    const done = job.stats.filter((s) => s.state === 'done').length;
-    add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(done, job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: 0,
+    add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: 0,
       to: job.kind === 'trial' ? { at: 'trial', id: hero.id } : job.kind === 'recheck' ? { at: 'quest', id: hero.id } : job.kind === 'assess' ? { at: 'run', id: hero.id } : { at: 'hero', id: hero.id } });
   } else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => STAT_NAMES[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
   // Перепроверка задания уже стоит первой строкой.

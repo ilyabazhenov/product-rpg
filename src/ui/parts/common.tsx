@@ -8,7 +8,7 @@ import unknown from '../brand/unknown.svg';
 import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { barEnds, commandParts, homeless } from '../format.ts';
+import { barEnds, commandParts, doneOf, homeless, jobOf, partOf } from '../format.ts';
 import { growthText } from '../path.ts';
 import { T } from '../texts.ts';
 
@@ -51,17 +51,34 @@ function gaps({ unknown, awaitTrial }: HeroView['level']): string[] {
   return [...(awaitTrial > 0 ? [A.waits(awaitTrial)] : []), ...(unknown > awaitTrial ? [A.noData(unknown - awaitTrial)] : [])];
 }
 
-/** Имя, уровень и что ещё не проверено. */
+/** Чем герой занят прямо сейчас. Полоса без доли бежит: сколько осталось, неизвестно. */
+function Busy({ job }: { job: Job }) {
+  const part = partOf(job);
+  return (
+    <>
+      <small className="pr-busy">{T.run[job.kind]}</small>
+      {part !== null && <small>{job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : `${Math.round(part * 100)}%`}</small>}
+      <span className={`pr-busy-bar ${part === null ? 'is-endless' : ''}`} aria-hidden="true"><i style={part === null ? undefined : { width: `${Math.max(4, part * 100)}%` }} /></span>
+    </>
+  );
+}
+
+/** Имя, уровень и что ещё не проверено. Пока идёт работа, вместо прошлых итогов — её ход. */
 export function HeroInfo({ hero }: { hero: HeroView }) {
   const A = T.armory;
   const { level } = hero.level;
+  const job = jobOf(useApp().state.jobs, hero.id);
   const growth = growthText(hero);
   return (
     <>
       <b>{hero.name}</b>
       <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? A.stale : A.level}</small></span>
-      {growth && <small className={`pr-growth is-${growth.kind}`}>{growth.text}</small>}
-      {(level === null ? [hero.canAssess ? A.study : T.noChecks] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
+      {job ? <Busy job={job} /> : (
+        <>
+          {growth && <small className={`pr-growth is-${growth.kind}`}>{growth.text}</small>}
+          {(level === null ? [hero.canAssess ? A.study : T.noChecks] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
+        </>
+      )}
     </>
   );
 }
@@ -125,7 +142,7 @@ function Command({ text }: { text: string }) {
 /** Что сейчас идёт у героя: ход, отмена загрузки. */
 export function JobNote({ job, onWatch }: { job: Job; onWatch?: () => void }) {
   const { ask } = useApp();
-  const ready = job.kind === 'assess' ? `: ${T.run.progress(job.stats.filter((s) => s.state === 'done').length, job.stats.length)}` : '';
+  const ready = job.kind === 'assess' ? `: ${T.run.progress(doneOf(job), job.stats.length)}` : '';
   return (
     <div className="pr-notice is-busy"><span className="hx-spin" /><p>{T.run[job.kind]}{ready}{job.note ? `. ${job.note}` : ''}{job.done !== null ? ` ${Math.round(job.done * 100)}%` : ''}</p>
       {job.kind === 'download' ? <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button> : onWatch && <Button size="sm" onClick={onWatch}>{T.armory.watch}</Button>}</div>

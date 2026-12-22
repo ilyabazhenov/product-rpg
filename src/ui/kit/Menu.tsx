@@ -10,6 +10,10 @@ export interface MenuItem {
   danger?: boolean;
   /** Muted text at the right edge: a count. */
   hint?: string;
+  /** A picture before the text, in place of an icon. */
+  lead?: ReactNode;
+  /** A muted second line under the label: makes the row taller. */
+  sub?: string;
   /** A thin line above this item. */
   divider?: boolean;
   /** The current choice: a check at the right edge. */
@@ -52,6 +56,8 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', note }: M
       if (e.key === 'Escape') {
         e.stopPropagation();
         setOpen(false);
+        // The focused item is about to go: the keyboard returns to where it opened the menu.
+        root.current?.querySelector<HTMLButtonElement>('button')?.focus();
       }
     };
     // Another app or window took over: the menu goes, as in macOS.
@@ -72,6 +78,7 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', note }: M
   }, [open]);
 
   const onListKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Tab') setOpen(false);
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
@@ -84,7 +91,7 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', note }: M
     <div className="hx-menu-root" ref={root}>
       {trigger({ open, toggle: () => setOpen((o) => !o), id })}
       {open && (
-        <div className={`hx-menu hx-menu--${align} ${side === 'top' ? 'hx-menu--up' : ''}`} role="menu" id={id} ref={list} onKeyDown={onListKey}>
+        <div className={`hx-menu hx-menu--${align} ${side === 'top' ? 'hx-menu--up' : ''}`} role="menu" aria-label={items[0]?.heading} id={id} ref={list} onKeyDown={onListKey}>
           {items.map((it) => (
             <Fragment key={it.id}>
               {it.heading && (
@@ -97,13 +104,14 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', note }: M
                 role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
                 aria-checked={it.checked}
                 // A status row reads as «Express-чат: Ждёт разрешения», not two words run together.
-                aria-label={it.dot && it.hint ? `${it.label}: ${it.hint}` : undefined}
-                className={`hx-menu-item ${it.danger ? 'is-danger' : ''} ${it.divider && !it.heading ? 'has-divider' : ''}`}
+                aria-label={it.sub ? [it.label, it.sub, it.hint].filter(Boolean).join('. ') : it.dot && it.hint ? `${it.label}: ${it.hint}` : undefined}
+                className={`hx-menu-item ${it.sub ? 'is-tall' : ''} ${it.danger ? 'is-danger' : ''} ${it.divider && !it.heading ? 'has-divider' : ''}`}
                 onClick={() => {
                   setOpen(false);
                   it.onSelect();
                 }}
               >
+                {it.lead}
                 {it.icon &&
                   (it.dot ? (
                     <span className="hx-menu-ico">
@@ -113,7 +121,7 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', note }: M
                   ) : (
                     <Icon name={it.icon} size={14} color={it.iconColor} />
                   ))}
-                <span className="hx-menu-label">{it.label}</span>
+                <span className="hx-menu-label">{it.label}{it.sub && <small>{it.sub}</small>}</span>
                 {it.hint && <span className={`hx-menu-hint ${it.hintTone ? `is-${it.hintTone}` : ''}`}>{it.hint}</span>}
                 {it.checked && <Icon name="check" size={14} className="hx-menu-check" />}
               </button>
