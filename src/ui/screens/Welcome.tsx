@@ -28,8 +28,9 @@ export function Welcome({ showUpdate }: { showUpdate: boolean }) {
       <section className="pr-form">
         {showUpdate && update && <UpdateRow view={update} />}
         <p className="pr-muted">{W.reads}</p>
-        <RunnerPicker key={state.runners.length} value={now} onChange={setBy} />
+        {/* Согласие на сеть — до выбора модели: в низком окне оно не должно прятаться под кнопкой. */}
         <Check checked={net} onChange={setNet} hint={W.netHint}>{W.net}</Check>
+        <RunnerPicker key={state.runners.length} value={now} onChange={setBy} />
         <div className="pr-foot">
           <Button variant="primary" onClick={() => void ask('saveSettings', { welcomed: true, net, ...(now.model ? { last: now } : {}) })}>{W.start}</Button>
           {!ready && state.runners.length > 0 && <small>{W.later}</small>}

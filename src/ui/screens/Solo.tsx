@@ -23,7 +23,7 @@ export function Solo({ hero }: { hero: HeroView }) {
         <span className="pr-solo-pic"><Figure look={lookOf(hero)} /></span>
       </button>
       <div className="pr-solo-side">
-        {!hero.canAssess ? <Proof mood="unknown"><h3>{T.noChecks}</h3></Proof>
+        {!hero.canAssess ? <Proof mood="unknown"><h3>{T.noChecks}</h3><p>{T.noChecksText}</p></Proof>
           : fresh ? <Proof mood="unknown" action={<Button variant="primary" onClick={() => go({ at: 'assess', id: hero.id })}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText}</p></Proof>
             : (
               <>

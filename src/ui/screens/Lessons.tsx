@@ -18,7 +18,7 @@ export function Lessons({ hero }: { hero: HeroView }) {
   if (hero.lessons.length === 0) return <Proof mood="unknown" quiet><h3>{L.title}</h3><p>{hero.noLessons}</p></Proof>;
   return (
     <>
-      <Head title={L.title} /><p className="pr-muted">{L.text}</p>
+      <div><Head title={L.title} /><p className="pr-muted">{L.text}</p></div>
       <ul className="pr-lessons">
         {(all ? hero.lessons : hero.lessons.slice(0, DEALT)).map((l) => {
           const teacher = state.heroes.find((h) => h.id === l.teacher);

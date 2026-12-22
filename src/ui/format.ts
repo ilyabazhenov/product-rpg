@@ -51,6 +51,14 @@ export const about = (ms: number): string => { const m = Math.max(1, Math.round(
 
 export function size(kb: number): string { return kb < 1024 ? `${Math.max(1, kb)} КБ` : kb < 1024 * 1024 ? `${Math.round(kb / 1024)} МБ` : `${(kb / 1024 / 1024).toFixed(1).replace('.', ',')} ГБ`; }
 
+/** Домашняя папка — «~»: в пути важен конец, а не имя пользователя. */
+export const tilde = (path: string): string => path.replace(/^\/Users\/[^/\s]+(?=\/|$)/, '~');
+/** То же для путей внутри текста. */
+export const homeless = (text: string): string => text.replace(/(?<![\w/])\/Users\/[^/\s]+(?=\/|\s|$)/g, '~');
+/** Слово claude — команда, только когда его велят запустить: в «Программа claude найдена» это имя. */
+const COMMANDS = /(claude update|brew install gh|gh auth login|codex login|(?<=(?:командой|запустите) )claude\b|\/login\b)/;
+/** Текст подсказки по кускам: нечётные — команды терминала. */
+export const commandParts = (text: string): string[] => text.split(COMMANDS);
 export const shortPath = (p: string): string => p.split('/').filter(Boolean).slice(-2).join('/');
 
 export function modelName(by: Effort, runners: readonly RunnerView[]): string {

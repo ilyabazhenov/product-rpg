@@ -28,8 +28,10 @@ let updates: Updates | null = null;
 /** В меню попросили показать обновления, а страница ещё не слушает. */
 let showUpdate = false;
 let listening = false;
+/** Куда просили перейти из меню, пока страница не слушала. */
+let menuAsk: 'settings' | 'add' | null = null;
 
-const background = (): string => (nativeTheme.shouldUseDarkColors ? '#1c1d20' : '#fdfdfc');
+const background = (): string => (nativeTheme.shouldUseDarkColors ? '#1b1b1a' : '#fdfdfc');
 
 function open(): void {
   const w = new BrowserWindow({
@@ -55,9 +57,11 @@ function open(): void {
 
 function menu(): void {
   const items: MenuItemConstructorOptions[] = [
-    { label: 'ProductRPG', submenu: [{ role: 'about', label: 'О ProductRPG' }, { label: 'Проверить обновления…', enabled: updates !== null && updates.view().phase !== 'source', click: askUpdate }, { type: 'separator' }, { role: 'hide', label: 'Скрыть ProductRPG' }, { role: 'hideOthers', label: 'Скрыть остальные' }, { role: 'unhide', label: 'Показать все' }, { type: 'separator' }, { role: 'quit', label: 'Завершить ProductRPG' }] },
+    { label: 'ProductRPG', submenu: [{ role: 'about', label: 'О ProductRPG' }, { label: 'Проверить обновления…', enabled: updates !== null && updates.view().phase !== 'source', click: askUpdate }, { type: 'separator' }, { label: 'Настройки…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => fromMenu('settings') }, { type: 'separator' }, { role: 'hide', label: 'Скрыть ProductRPG' }, { role: 'hideOthers', label: 'Скрыть остальные' }, { role: 'unhide', label: 'Показать все' }, { type: 'separator' }, { role: 'quit', label: 'Завершить ProductRPG' }] },
+    // ⌘N и ⌘, ловит само окно и гасит: тогда меню не срабатывает второй раз. Без окна или до него сочетание доходит до меню.
+    { label: 'Файл', submenu: [{ label: 'Новый герой…', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => fromMenu('add') }] },
     { label: 'Правка', submenu: [{ role: 'undo', label: 'Отменить' }, { role: 'redo', label: 'Повторить' }, { type: 'separator' }, { role: 'cut', label: 'Вырезать' }, { role: 'copy', label: 'Скопировать' }, { role: 'paste', label: 'Вставить' }, { role: 'selectAll', label: 'Выбрать всё' }] },
-    { label: 'Вид', submenu: [{ role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
+    { label: 'Вид', submenu: [{ role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
     { label: 'Окно', submenu: [{ role: 'minimize', label: 'Свернуть' }, { role: 'zoom', label: 'Увеличить' }, { role: 'close', label: 'Закрыть' }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(items));
@@ -94,6 +98,7 @@ function serveWindow(): void {
   handle('prpg:update', () => {
     listening = true;
     if (showUpdate) { showUpdate = false; window?.webContents.send('prpg:showUpdate'); }
+    if (menuAsk) { window?.webContents.send('prpg:menu', menuAsk); menuAsk = null; }
     return updates!.view();
   });
   handle('prpg:checkUpdate', () => updates!.check());
@@ -108,6 +113,11 @@ const send = (s: AppState): void => tell('prpg:state', s);
 /** Раздел «Обновления»: туда ведёт меню, и там причина, если обновиться не вышло. */
 function showSettings(): void {
   if (window && listening) tell('prpg:showUpdate'); else showUpdate = true;
+  if (!window) open(); else if (!hidden) window.show();
+}
+/** Пункт меню ведёт на экран окна. Пока окно не открыто или страница не слушает, просьба ждёт её первого вопроса об обновлении. */
+function fromMenu(to: 'settings' | 'add'): void {
+  if (window && listening) tell('prpg:menu', to); else menuAsk = to;
   if (!window) open(); else if (!hidden) window.show();
 }
 function askUpdate(): void { showSettings(); void updates!.check(); }

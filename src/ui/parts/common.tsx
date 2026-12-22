@@ -8,7 +8,7 @@ import unknown from '../brand/unknown.svg';
 import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { barEnds } from '../format.ts';
+import { barEnds, commandParts, homeless } from '../format.ts';
 import { growthText } from '../path.ts';
 import { T } from '../texts.ts';
 
@@ -113,6 +113,15 @@ export function CopyButton({ get, label, variant = 'secondary', size }: { /** Ч
   return <Button variant={variant} size={size ?? 'md'} icon={done ? 'check' : 'copy'} onClick={() => void copy()}>{done ? T.copied : label}</Button>;
 }
 
+/** Подсказка, где названы команды терминала: каждую можно скопировать нажатием. */
+export const Hint = ({ text }: { text: string }) => <>{commandParts(text).map((x, i) => (i % 2 ? <Command key={i} text={x} /> : x))}</>;
+function Command({ text }: { text: string }) {
+  const { toast } = useApp();
+  const [done, setDone] = useState(false);
+  useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 1500); return () => clearTimeout(t); }, [done]);
+  return <button type="button" className={`pr-cmd ${done ? 'is-done' : ''}`} aria-label={`${T.copy}: ${text}`} title={done ? T.copied : T.copy} onClick={() => void window.prpg.copy(text).then(() => setDone(true), () => toast({ text: T.copyFailed, tone: 'danger' }))}>{text}<Icon name={done ? 'check' : 'copy'} size={12} /></button>;
+}
+
 /** Что сейчас идёт у героя: ход, отмена загрузки. */
 export function JobNote({ job, onWatch }: { job: Job; onWatch?: () => void }) {
   const { ask } = useApp();
@@ -124,7 +133,7 @@ export function JobNote({ job, onWatch }: { job: Job; onWatch?: () => void }) {
 }
 
 /** «Ещё не загружен. Загрузим перед оценкой»: одно и то же дважды не говорим. */
-export const problemText = (v: SourceView): string => [v.problem ? T.problems[v.problem] : null, v.note].filter((x, i, all) => x && !(i === 0 && all[1]?.startsWith(x))).join('. ');
+export const problemText = (v: SourceView): string => [v.problem ? T.problems[v.problem] : null, v.note && homeless(v.note)].filter((x, i, all) => x && !(i === 0 && all[1]?.startsWith(x))).join('. ');
 
 /** Часы, которые идут, пока экран открыт. */
 export function useNow(active: boolean, every = 1000): number {
@@ -132,5 +141,6 @@ export function useNow(active: boolean, every = 1000): number {
   useEffect(() => { if (!active) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), every); return () => clearInterval(t); }, [active, every]);
   return now;
 }
+
 
 export const Gain = ({ children }: { children: ReactNode }) => <span className="pr-gain"><Icon name="arrowUp" size={14} /><span>{typeof children === 'string' ? children.replace(/ → /g, '\u00a0→\u00a0').replace(/ (?=\d)/g, '\u00a0') : children}</span></span>;

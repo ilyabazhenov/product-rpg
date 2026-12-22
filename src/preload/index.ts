@@ -33,5 +33,10 @@ const bridge: Bridge = {
     ipcRenderer.on('prpg:showUpdate', f);
     return () => { ipcRenderer.removeListener('prpg:showUpdate', f); };
   },
+  onMenu(listener) {
+    const f = (_e: IpcRendererEvent, to: unknown): void => { if (to === 'settings' || to === 'add') listener(to); };
+    ipcRenderer.on('prpg:menu', f);
+    return () => { ipcRenderer.removeListener('prpg:menu', f); };
+  },
 };
 contextBridge.exposeInMainWorld('prpg', bridge);

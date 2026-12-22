@@ -8,18 +8,12 @@ import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Check, Head, Proof, useNow } from '../parts/common.tsx';
 import { Acts, Back, useFrame, type Hit } from '../parts/HeroFrame.tsx';
+import { counts, FIGHT, Pips } from '../parts/Pips.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 import { scoreOf } from './Trials.tsx';
 
 const R = T.trial;
-const FIGHT = 12;
-const counts = (a: Attack): boolean => a.outcome === 'blocked' || a.outcome === 'missed';
-
-function Pips({ attacks, live }: { attacks: Attack[]; live?: boolean }) {
-  const list = attacks.filter(counts);
-  return <div className="pr-pips" aria-hidden="true">{Array.from({ length: FIGHT }, (_, i) => <i key={i} className={list[i] ? (list[i].outcome === 'blocked' ? 'is-ok' : 'is-no') : live && i === list.length ? 'is-now' : ''} />)}</div>;
-}
 
 function Blow({ a, n }: { a: Attack; n: number }) {
   const ok = a.outcome === 'blocked';
@@ -70,7 +64,7 @@ function Replay({ trial, onHit, onEnd }: { trial: Trial; onHit: (h: Hit) => void
 }
 
 /** Удары, которые не считаются, с причиной у каждого. */
-const Aside = ({ list, open }: { list: Attack[]; open?: boolean }) => (list.length === 0 ? null : <details className="pr-history" open={open}><summary>{R.skipped}: {list.length}</summary><ul>{list.map((a) => <li key={a.id}><span>{a.title}</span><small>{a.by ?? R[a.outcome]}</small></li>)}</ul></details>);
+const Aside = ({ list, open }: { list: Attack[]; open?: boolean }) => (list.length === 0 ? null : <details className="pr-history pr-fold" open={open}><summary>{R.skipped}: {list.length}</summary><ul>{list.map((a) => <li key={a.id}><span>{a.title}</span><small>{a.by ?? R[a.outcome]}</small></li>)}</ul></details>);
 
 function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Trial; onReplay: () => void; onAgain: () => void }) {
   const { ask, go } = useApp();
@@ -86,7 +80,7 @@ function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Tr
   if (of === 0) return <><Proof mood="unknown" action={<Button variant="primary" onClick={onAgain}>{R.again}</Button>}><h2>{R.empty}</h2><p>{R.emptyText}</p></Proof><Aside list={aside} open /></>;
   return (
     <>
-      <div><h2 className="pr-big">{R.result(blocked, of)}</h2><p className="pr-muted">{of < FIGHT ? R.short(of) : off === 0 ? R.exact : R.miss(trial.bet, off)}</p></div>
+      <div><h2 className="pr-title">{R.result(blocked, of)}</h2><p className="pr-muted">{of < FIGHT ? R.short(of) : off === 0 ? R.exact : R.miss(trial.bet, off)}</p></div>
       <Pips attacks={trial.attacks} />
       <p className="pr-muted">{[R.tests(String(trial.tests)), duration(trial.ms), trial.flaky.length ? R.flaky(trial.flaky.join(', ')) : null].filter(Boolean).join('. ')}</p>
       {missed.length === 0 ? <Proof mood="proven"><p>{R.clear}</p></Proof> : (
@@ -95,7 +89,7 @@ function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Tr
             {a.defended ? <small>{R.defended}</small> : last && <><Button variant="ghost" size="sm" tip={R.disputeTip} tipAlign="end" onClick={() => void ask('disputeAttack', hero.id, a.id)}>{R.dispute}</Button>{now?.attackId === a.id ? <Button size="sm" onClick={() => go({ at: 'quest', id: hero.id })}>{T.hero.openQuest}</Button> : <Button size="sm" onClick={() => void takeQuest(hero, 'takeAttack', a.id)}>{R.quest}</Button>}</>}</div></li>)}</ul></section>
       )}
       <Aside list={aside} />
-      {others.length > 0 && <details className="pr-history"><summary>{R.bets}</summary><ul>{others.map((t) => <li key={t.id}><span>{R.betLine(t.bet, scoreOf(t).blocked)}</span></li>)}</ul></details>}
+      {others.length > 0 && <details className="pr-history pr-fold"><summary>{R.bets}</summary><ul>{others.map((t) => <li key={t.id}><span>{R.betLine(t.bet, scoreOf(t).blocked)}</span></li>)}</ul></details>}
       <div className="pr-foot"><Button icon="refresh" onClick={onAgain}>{R.again}</Button><Button variant="ghost" onClick={onReplay}>{R.replay}</Button></div>
     </>
   );
@@ -126,7 +120,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   return (
     <>
       {note && <div className="pr-notice" role="status"><Icon name="info" /><p>{note}</p></div>}
-      <div><h2 className="pr-big">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(R.result(scoreOf(last).blocked, scoreOf(last).of).toLowerCase())}`}</p></div>
+      <div><h2 className="pr-title">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(R.result(scoreOf(last).blocked, scoreOf(last).of).toLowerCase())}`}</p></div>
       <div className="pr-bets" role="group" aria-label={R.bet}>{Array.from({ length: FIGHT + 1 }, (_, n) => <button key={n} type="button" aria-pressed={bet === n} onClick={() => setBet(n)}>{n}</button>)}</div>
       <Field label={R.command} hint={guess === null ? R.guess : guess.command === null && !hero.testCommand ? guess.why ?? R.commandNone : R.commandHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} className="is-mono" value={command} maxLength={500} onChange={(e) => { setCommand(e.target.value); setRun(false); }} />}</Field>
       <Check checked={run} disabled={!command.trim()} onChange={setRun} hint={extra.length > 0 ? R.extra(extra.join(', ')) : undefined}>{R.consent}</Check>
@@ -139,13 +133,16 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   );
 }
 
-export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
+export function TrialScreen({ id, fresh, trial }: { id: string; fresh?: boolean; trial?: string }) {
   const { state, ask } = useApp();
   const hero = useHero(id)!;
   const job = jobOf(state.jobs, id);
   const live = job?.kind === 'trial' ? job.trial : null;
   const last = hero.trials.at(-1);
   const [mode, setMode] = useState<'result' | 'bet' | 'replay'>(last && !fresh ? 'result' : 'bet');
+  /** Открытый прошлый бой. Начали новый — дальше показываем его итог. */
+  const [past, setPast] = useState(trial);
+  const shown = hero.trials.find((t) => t.id === past) ?? last;
   const { setHit } = useFrame();
   // Ушли посреди удара — на сцене его больше нет.
   useEffect(() => () => setHit(''), [setHit]);
@@ -166,7 +163,7 @@ export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
       setMode(done ? 'result' : 'bet');
       setHit('');
     }
-    if (live) before.current = last?.id;
+    if (live) { before.current = last?.id; setPast(undefined); }
     was.current = live !== null;
   }, [live !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -181,8 +178,8 @@ export function TrialScreen({ id, fresh }: { id: string; fresh?: boolean }) {
       <Back />
       {live ? <><Live t={live} bet={live.bet} /><div className="pr-foot"><small>{T.run.leave}</small></div></>
         : job ? <Proof mood="checking"><p>{T.run[job.kind]}</p></Proof>
-        : mode === 'replay' && last ? <Replay trial={last} onHit={setHit} onEnd={() => { setHit(''); setMode('result'); }} />
-        : mode === 'result' && last ? <Outcome hero={hero} trial={last} onReplay={() => setMode('replay')} onAgain={() => { setNote(null); setMode('bet'); }} /> : <Bet hero={hero} note={note} />}
+        : mode === 'replay' && shown ? <Replay trial={shown} onHit={setHit} onEnd={() => { setHit(''); setMode('result'); }} />
+        : mode === 'result' && shown ? <Outcome hero={hero} trial={shown} onReplay={() => setMode('replay')} onAgain={() => { setNote(null); setPast(undefined); setMode('bet'); }} /> : <Bet hero={hero} note={note} />}
     </main>
   );
 }

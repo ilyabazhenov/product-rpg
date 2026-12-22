@@ -54,6 +54,8 @@ export interface Quest {
   reason?: string;
   /** Чем перепроверяли, если судья сменился. */
   judgeChanged?: boolean;
+  /** Засчитано с ваших слов: вы не согласились с проверкой. Причина отказа остаётся в reason. */
+  byUser?: boolean;
 }
 
 export interface Work { label: string; path: string; sourceId: string; kind: 'folder' | 'worktree' | 'branch'; committed: boolean }

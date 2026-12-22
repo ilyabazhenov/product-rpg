@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
-import { aboutNote, barEnds, dataNote, day, duration, fullModel, levelText, plural, runnersNote, usual, usualText } from '../src/ui/format.ts';
+import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, plural, runnersNote, tilde, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import { HUE } from '../src/ui/figure/paint.ts';
@@ -361,5 +361,23 @@ describe('путь героя', () => {
     expect([line(19, 30, 40), line(-3, 30, 0), line(3, 5, 0), line(2, 1, 0), line(4, 2, 0)]).toEqual(['+19 за месяц', '−3 за месяц', '+3 за 5 дней', '+2 за день', '+4 за 2 дня']);
     expect([line(0, 30, 21), line(0, 30, 75), line(0, 25, 2), line(0, 30, 1, {}, at(9)), line(0, 3, 0), line(0, 25, 21, { trials: [{ at: at(1) }] as HeroView['trials'] })]).toEqual(['не проверяли 3 недели', 'не проверяли 2 месяца', 'без роста 3 недели', 'без роста 9 дней', 'проверен сегодня', 'без роста 3 недели']);
     expect(growthText({ growth: { sum: 0, days: 1, grewAt: null }, assessedAt: null, runs: [], trials: [], path: [] }, now)).toBeNull();
+  });
+});
+
+describe('пути и команды в подсказках', () => {
+  it('домашняя папка — «~», в начале пути и внутри текста; имя пользователя не видно', () => {
+    expect(tilde('/Users/anna/Projects/app')).toBe('~/Projects/app');
+    expect(tilde('/Users/anna')).toBe('~');
+    expect(tilde('/opt/Users/anna/x')).toBe('/opt/Users/anna/x');
+    expect(homeless('Была здесь: /Users/anna/Projects/нет такой')).toBe('Была здесь: ~/Projects/нет такой');
+    expect(homeless('Папка /Users/anna и /Users/bob/x')).toBe('Папка ~ и ~/x');
+  });
+  it('копируется целая команда, а имя программы командой не считается', () => {
+    const commands = (t: string): string[] => commandParts(t).filter((_, i) => i % 2 === 1);
+    expect(commands('Обновите его: claude update')).toEqual(['claude update']);
+    expect(commands('Откройте терминал, запустите claude и войдите командой /login')).toEqual(['claude', '/login']);
+    expect(commands('Установите Claude Code и войдите в него командой claude в терминале')).toEqual(['claude']);
+    expect(commands('Программа claude найдена, но не запускается')).toEqual([]);
+    expect(commands('Установите gh (brew install gh) и войдите: gh auth login')).toEqual(['brew install gh', 'gh auth login']);
   });
 });

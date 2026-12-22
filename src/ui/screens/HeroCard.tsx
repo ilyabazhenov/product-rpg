@@ -1,18 +1,19 @@
 import { useEffect, useRef } from 'react';
 import type { HeroView, Scene } from '../../contract/state.ts';
 import { SHOWN } from '../../core/cause.ts';
-import { checkById, checksOf } from '../../core/checks.ts';
+import { ASSESSED_STATS, checkById, checksOf } from '../../core/checks.ts';
 import { unassessed } from '../../core/levels.ts';
 import { STAT_NAMES } from '../../core/names.ts';
-import type { Stat } from '../../core/types.ts';
+import { STATS, type Stat } from '../../core/types.ts';
 import { questOf, useApp, useHero, useTake } from '../app.ts';
-import { day, jobOf, levelText, moment } from '../format.ts';
+import { about, big, day, estimate, jobOf, levelText, moment, plural, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { gains, weakFirst } from '../lines.ts';
 import type { HeroTab } from '../places.ts';
-import { Bar, Gain, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
+import { Bar, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
+import { firstEffort } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 import { whyLine } from '../why.ts';
 import { Lessons } from './Lessons.tsx';
@@ -85,7 +86,7 @@ function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) 
     const l = hero.level.stats[s];
     if (l.na) return H.notFit(hero.answers[checksOf(s)[0]!.id]?.why ?? '');
     if (l.level === null) return s === 'tst' ? H.notTried : H.noStat;
-    return hero.answers[l.wounds[0] ?? '']?.why || hero.summaries[s] || hero.quests.find((q) => q.gains.some((g) => g.stat === s))?.why || T.armory.unchecked(l.unknown, checksOf(s).length);
+    return hero.answers[l.wounds[0] ?? '']?.why || hero.summaries[s] || hero.quests.find((q) => q.gains.some((g) => g.stat === s))?.why || (l.unknown > 0 ? T.armory.unchecked(l.unknown, checksOf(s).length) : T.armory.allChecked);
   };
   return (
     <>
@@ -105,18 +106,34 @@ function Quests({ hero }: { hero: HeroView }) {
   const now = questOf(hero);
   if (hero.quests.length === 0) return <Proof mood={hero.assessedAt ? 'proven' : 'unknown'}><h3>{H.empty}</h3><p>{H.emptyText}</p></Proof>;
   return (
+    <section>
+    <Head title={T.armory.quests} hint={hero.quests.length > 1 ? T.armory.order : undefined} />
     <ul className="pr-quests">
       {hero.quests.map((q) => {
         const g = gains(q);
         const mine = now !== null && !now.lesson && now.plan.key === q.key;
         return (
           <li key={q.key}><button type="button" onClick={() => (mine ? go({ at: 'quest', id: hero.id }) : void takeQuest(hero, 'takeQuest', q.key))}>
-            <span className={`pr-mark ${q.wound ? 'is-bad' : ''}`}><Icon name={q.wound ? 'alert' : 'task'} label={q.wound ? H.wound : undefined} /></span>
-            <span className="pr-answer-main"><b>{q.title}</b><span>{q.why}</span>{mine && <span className="pr-notes"><em>{H.working}</em></span>}</span>{g && <Gain>{g}</Gain>}<Icon name="chevronRight" className="pr-chevron" />
+            <span className={`pr-mark ${q.wound ? 'is-bad' : ''}`}><Icon name={q.wound ? 'alert' : 'todo'} label={q.wound ? H.wound : undefined} /></span>
+            <span className="pr-answer-main"><b>{q.title}</b><span>{q.why}</span>{mine && <span className="pr-notes"><em className="pr-tag">{H.working}</em></span>}</span>{g && <Gain>{g}</Gain>}<Icon name="chevronRight" className="pr-chevron" />
           </button></li>
         );
       })}
     </ul>
+    </section>
+  );
+}
+
+/** Героя ещё не изучали: что проверим и сколько это займёт. */
+function Fresh({ hero, onStudy }: { hero: HeroView; onStudy: () => void }) {
+  const { state } = useApp();
+  const n = ASSESSED_STATS.length;
+  const time = usual(state.heroes, firstEffort(state), n);
+  return (
+    <>
+      <Proof mood="unknown" action={<Button variant="primary" onClick={onStudy}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText}</p><p className="pr-muted">{H.freshPlan(plural(n, ...H.statForms), big(time ? usualText(time) : about(estimate(hero, n))))}</p></Proof>
+      <section><Head title={H.freshStats} /><ul className="pr-plan">{STATS.map((s) => <li key={s}><b>{STAT_NAMES[s]}</b><small>{ASSESSED_STATS.includes(s) ? plural(checksOf(s).length, ...H.checkForms) : H.freshTrial}</small></li>)}</ul></section>
+    </>
   );
 }
 
@@ -133,19 +150,22 @@ export function HeroCard({ id, stat, tab = 'stats' }: { id: string; stat?: Stat;
       {stats && !stat && hero.canAssess && !busy && hero.assessedAt && <Acts><Button size="sm" icon="refresh" onClick={again} {...(wide ? {} : { label: H.recheck, tipAlign: 'end' })}>{wide && H.recheck}</Button></Acts>}
       <div className="pr-card-side">
         {scenes.length > 0 && <News scenes={scenes} onDone={done} />}
+        {/* Ключ: другая вкладка проявляется заново, а новости над ней стоят на месте. */}
+        <div key={stat ?? tab} className="pr-enter">
         {!stat && <Notices hero={hero} />}
         {!stat && stats && <Doubts hero={hero} />}
-        {stat ? <StatPanel key={stat} hero={hero} stat={stat} notices={<Notices hero={hero} />} /> : !hero.canAssess ? <Proof mood="unknown"><h3>{T.noChecks}</h3></Proof> : hero.level.level === null ? (
-          <>{!busy && !hero.left && <Proof mood="unknown" action={<Button variant="primary" onClick={again}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText}</p></Proof>}</>
+        {stat ? <StatPanel key={stat} hero={hero} stat={stat} notices={<Notices hero={hero} />} /> : !hero.canAssess ? <Proof mood="unknown"><h3>{T.noChecks}</h3><p>{T.noChecksText}</p></Proof> : hero.level.level === null ? (
+          <>{!busy && !hero.left && <Fresh hero={hero} onStudy={again} />}</>
         ) : (
           <>
             {stats && <Stats hero={hero} onStat={(s) => go({ at: 'hero', id, stat: s })} />}
             {tab === 'quests' && <Quests hero={hero} />}
             {tab === 'lessons' && <Lessons hero={hero} />}
             {tab === 'trials' && <Trials hero={hero} />}
-            {stats && hero.changes.length > 0 && <details className="pr-history"><summary>{H.history}</summary><ul>{hero.changes.slice(-SHOWN).reverse().map((c, i) => <li key={i}><small>{day(c.at)}</small><span>{STAT_NAMES[c.stat]} {H.changed(String(c.from ?? (c.items ? '–' : '?')), String(c.to ?? '–'))}{(c.from !== null || c.items) && <small>{whyLine(c)}</small>}</span><small>{c.note}</small></li>)}</ul></details>}
+            {stats && hero.changes.length > 0 && <details className="pr-history pr-fold"><summary>{H.history}</summary><ul>{hero.changes.slice(-SHOWN).reverse().map((c, i) => <li key={i}><small>{day(c.at)}</small><span>{STAT_NAMES[c.stat]} {H.changed(String(c.from ?? (c.items ? '–' : '?')), String(c.to ?? '–'))}{(c.from !== null || c.items) && <small>{whyLine(c)}</small>}</span><small>{c.note}</small></li>)}</ul></details>}
           </>
         )}
+        </div>
       </div>
       {stats && !stat && hero.canAssess && hero.level.level !== null && (questOf(hero) || hero.quests.length > 0) && <div className="pr-stick"><Next hero={hero} /></div>}
     </main>

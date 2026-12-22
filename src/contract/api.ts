@@ -101,4 +101,6 @@ export interface Bridge extends Shell {
   onUpdate(listener: (v: UpdateView) => void): () => void;
   /** В меню выбрали «Проверить обновления»: пора показать, что вышло. */
   onShowUpdate(listener: () => void): () => void;
+  /** В меню выбрали «Настройки» или «Новый герой». */
+  onMenu(listener: (to: 'settings' | 'add') => void): () => void;
 }

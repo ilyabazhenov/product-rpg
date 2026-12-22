@@ -53,7 +53,7 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
   return (
     <>
       <section>
-        <Head title={title} hint={now && now.state !== 'ready' ? <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={refresh}>{A.refresh}</Button> : undefined} />
+        <Head level={3} title={title} hint={now && now.state !== 'ready' ? <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={refresh}>{A.refresh}</Button> : undefined} />
         <div className="pr-runners" role="radiogroup" aria-label={title}>
           {state.runners.map((r) => {
             const s = stateText(r);
@@ -73,7 +73,7 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
       </section>
       {/* Пока подключают новую, модель и усилие прежнего исполнителя только сбивают. */}
       {!adding && <><section>
-        <Head title={A.model} hint={now?.models.length ? A.modelHint : busy || !now ? A.findModels : now.state === 'ready' ? A.noModels : undefined} />
+        <Head level={3} title={A.model} hint={now?.models.length ? A.modelHint : busy || !now ? A.findModels : now.state === 'ready' ? A.noModels : undefined} />
         <div className="pr-row">
           {!!now?.models.length && (
             <Chips<string> label={A.model} value={typing ? '-' : value.model} onPick={(m) => { if (m === '-') { setOwn(true); onChange({ ...value, model: '' }); return; }
@@ -85,7 +85,7 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
         </div>
       </section>
       <section>
-        <Head title={A.effort} />
+        <Head level={3} title={A.effort} />
         <Chips label={A.effort} value={value.effort} onPick={(effort) => onChange({ ...value, effort })} options={efforts.map((e) => ({ value: e, label: T.efforts[e] ?? e }))} />
       </section></>}
     </>

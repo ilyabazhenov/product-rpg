@@ -939,6 +939,28 @@ describe('задание и перепроверка', () => {
     expect(h.quest).toMatchObject({ state: 'failed', reason: 'Нет И8' });
     expect(h.level.wounds).toContain('И8');
     expect(h.scenes).toEqual([]);
+    // Не согласились с проверкой прямо в задании: оно закрыто, уровень посчитан по вашим словам.
+    await e.api.dispute(id, 'И8', 'yes', 'Встреча восстанавливается из «Удалённых»');
+    const after = await e.view(id);
+    expect(after.quest).toMatchObject({ state: 'done', byUser: true, reason: 'Нет И8' });
+    expect(after.answers['И8']).toMatchObject({ verdict: 'yes', judge: { by: 'user' } });
+    expect(after.level.wounds).not.toContain('И8');
+    expect(after.path.at(-1)!.title).toBe(after.quest!.plan.title);
+    // Вернули ответ проверки: задание снова не засчитано, с прежней причиной.
+    await e.api.undispute(id, 'И8');
+    const again = await e.view(id);
+    expect(again.quest).toMatchObject({ state: 'failed', reason: 'Нет И8' });
+    expect(again.quest!.byUser).toBeUndefined();
+    expect(again.level.wounds).toContain('И8');
+  });
+  it('несогласие закрывает только незасчитанное задание: взятое и отданное в работу остаются', async () => {
+    const { e, id } = await ready(no);
+    await e.api.takeQuest(id, 'И8');
+    await e.api.dispute(id, 'И8', 'almost', 'Почти');
+    expect((await e.view(id)).quest!.state).toBe('open');
+    await e.api.startQuest(id);
+    await e.api.dispute(id, 'И8', 'yes', 'Отмена есть в меню');
+    expect((await e.view(id)).quest!.state).toBe('sent');
   });
   it('работа в отдельной копии видна и проверяется именно она', async () => {
     const { e, id, d, f } = await ready(no);

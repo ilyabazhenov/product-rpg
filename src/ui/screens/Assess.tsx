@@ -35,13 +35,14 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
     <main className="pr-assess">
       <section className="pr-form">
         <Back />
+        <h2 className="pr-title">{A.title}</h2>
         {job && <JobNote job={job} {...(job.kind === 'assess' ? { onWatch: () => go({ at: 'run', id }) } : {})} />}
         <RunnerPicker value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} />
         {folder && <Check checked={chats} onChange={setChats} hint={A.chatsHint}>{A.chats}</Check>}
         {!known && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor)}</Check>}
       </section>
       <section className="pr-aside">
-        <Head title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length))) : undefined} />
+        <Head level={3} title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length))) : undefined} />
         <div className="pr-aside-list">{ASSESSED_STATS.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(ASSESSED_STATS.filter((x) => (x === s ? v : want.includes(x))))}>{STAT_NAMES[s]}</Check>)}</div>
         <p className="pr-muted">{A.tests}</p>
         <p className="pr-muted">{run ? A.last(modelName(run.by!, state.runners), day(run.at)) : A.first}</p>

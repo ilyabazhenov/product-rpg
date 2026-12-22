@@ -6,7 +6,7 @@ import { levelAfter } from '../../core/levels.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, useAutosave, useHero } from '../app.ts';
 import { back } from '../places.ts';
-import { duration, jobOf, modelName } from '../format.ts';
+import { duration, jobOf, modelName, tilde } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Check, CopyButton, Head, Proof, useNow } from '../parts/common.tsx';
@@ -15,6 +15,7 @@ import { Acts, Back } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
 import { Next } from './HeroCard.tsx';
+import { Dispute } from './StatPanel.tsx';
 
 const Q = T.quest;
 /** Крупный план вещи на герое. */
@@ -33,7 +34,7 @@ function Works({ works, value, onPick }: { works: Work[]; value: string | null; 
   if (works.length === 0) return <div className="pr-muted"><p>{Q.sentText}</p><p>{Q.noWork}</p></div>;
   return (
     <div className="pr-runners" role="radiogroup" aria-label={Q.where}>
-      {works.map((w) => <label key={w.path} className={`pr-runner ${w.path === value ? 'is-on' : ''}`}><input type="radio" name="work" checked={w.path === value} onChange={() => onPick(w.path)} /><span className="pr-runner-main"><b>{w.label}</b><small>{w.path}</small></span><span className="pr-runner-state">{w.committed ? Q.committed : Q.dirty}</span></label>)}
+      {works.map((w) => <label key={w.path} className={`pr-runner ${w.path === value ? 'is-on' : ''}`}><input type="radio" name="work" checked={w.path === value} onChange={() => onPick(w.path)} /><span className="pr-runner-main"><b>{w.label}</b><small title={tilde(w.path)}>{tilde(w.path)}</small></span><span className="pr-runner-state">{w.committed ? Q.committed : Q.dirty}</span></label>)}
     </div>
   );
 }
@@ -47,9 +48,10 @@ export function QuestScreen({ id }: { id: string }) {
   const [work, setWork] = useState<string | null>(null);
   const [other, setOther] = useState<Effort | null>(null);
   const [agreed, setAgreed] = useState(false);
+  const [arguing, setArguing] = useState<string | null>(null);
   const now = useNow(job !== undefined);
   const sent = q?.state === 'sent' || q?.state === 'failed';
-  useEffect(() => { setText(q?.text ?? ''); }, [q?.id, q?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setText(q?.text ?? ''); setArguing(null); }, [q?.id, q?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const mayEdit = q !== null && q.state !== 'checking' && q.state !== 'done';
   const keep = useAutosave(text, mayEdit ? q.text : text, (v) => void ask('editQuest', id, v));
   // Пока задание в работе, следим за папкой: изменения должны появиться сами.
@@ -96,15 +98,23 @@ export function QuestScreen({ id }: { id: string }) {
         </Proof>
       ) : q.state === 'done' ? (
         <Proof mood="proven" action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
-          <h3>{q.plan.title}</h3><p>{q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}
+          <h3>{q.plan.title}</h3><p>{q.byUser ? [Q.byYou, got].filter(Boolean).join(' ') : q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && !q.byUser && <p className="pr-muted">{Q.judge}</p>}
         </Proof>
       ) : q.state === 'failed' ? (
         <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3><p>{q.reason}</p>{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
       ) : q.reason ? <div className="pr-notice is-bad"><Icon name="alert" /><p>{q.reason}</p></div> : null}
 
       <section>
-        {q.state !== 'done' && <Head title={q.plan.title} hint={q.plan.wound ? T.hero.wound : undefined} />}
-        <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => { const a = hero.answers[c]; const ok = a?.verdict === 'yes'; /* Закрыто с оговоркой: не проверено — не то же, что опасно. */ const open = q.state === 'done' && a?.verdict === 'unknown'; return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em>{T.stat.uncommitted}</em></span>}</span></li>; })}</ul>
+        {q.state !== 'done' && <h2 className="pr-title pr-quest-title">{q.plan.title}{q.plan.wound && <> <em className="pr-tag is-bad">{T.hero.wound}</em></>}</h2>}
+        <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => {
+          const a = hero.answers[c];
+          const ok = a?.verdict === 'yes';
+          /* Закрыто с оговоркой: не проверено — не то же, что опасно. */
+          const open = q.state === 'done' && a?.verdict === 'unknown';
+          // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
+          const argue = q.state === 'failed' && !job && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
+          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={checkById(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}</li>;
+        })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}
       </section>

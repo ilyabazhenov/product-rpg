@@ -7,7 +7,7 @@ import { day, shortPath, size } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Chips, Head, Proof, TopBar } from '../parts/common.tsx';
+import { Chips, Head, Hint, Proof, TopBar } from '../parts/common.tsx';
 import { Figure, hueOf, Land, sample } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
 
@@ -130,7 +130,7 @@ export function AddHero() {
                 <TextInput aria-label={A.find} placeholder={A.find} value={find} onChange={(e) => setFind(e.target.value)} />
                 {isLink && <Button type="submit" disabled={busy}>{A.addLink}</Button>}
               </form>}
-          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note"><p>{gh.note ?? T.run.looking}</p><p>{A.linkOnly}</p><Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button></div>}
+          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note"><p>{gh.note ? <Hint text={gh.note} /> : T.run.looking}</p><p>{A.linkOnly}</p><Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button></div>}
           {(tab === 'mac' || gh.state === 'ready') && (
             <>
               <h2 className="pr-cap">{tab === 'mac' ? A.fromClaude : A.repos}</h2>

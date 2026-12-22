@@ -27,7 +27,7 @@ function Arc({ job }: { job: Job }) {
   );
 }
 
-interface Tip { title: string; text?: string; top: number; now: boolean }
+interface Tip { title: string; text?: string; /** Сочетание клавиш. */ keys?: string; top: number; now: boolean }
 
 const middle = (e: Element): number => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; };
 
@@ -57,28 +57,28 @@ export function Rail({ onHero }: { onHero: (id: string) => void }) {
   // Стрелка прокручивает список к герою: подсказка едет за ним, а не пропадает.
   const onScroll = (): void => setTip((t) => (t?.now && nav.current!.contains(document.activeElement) ? { ...t, top: middle(document.activeElement!) } : null));
   const onBlur = (e: FocusEvent): void => { setTip(null); if (!nav.current!.contains(e.relatedTarget)) setFocused(null); };
-  const item = (key: string, title: string, text: string | undefined, onClick: () => void, children: ReactNode, className = ''): ReactNode => {
-    const show = (e: HTMLElement, now: boolean): void => { setTip({ title, ...(text ? { text } : {}), top: middle(e), now }); };
+  const item = (key: string, title: string, text: string | undefined, onClick: () => void, children: ReactNode, className = '', keys?: string): ReactNode => {
+    const show = (e: HTMLElement, now: boolean): void => { setTip({ title, ...(text ? { text } : {}), ...(keys ? { keys } : {}), top: middle(e), now }); };
     return (
-      <button key={key} type="button" className={`pr-rail-item ${className}`} aria-label={text ? `${title}. ${text}` : title} aria-current={here === key ? 'page' : undefined} tabIndex={stop === key ? 0 : -1}
+      <button key={key} type="button" className={`pr-rail-item ${className}`} aria-label={text ? `${title}. ${text}` : title} aria-current={here === key ? 'page' : undefined} aria-keyshortcuts={keys?.replace('⌘', 'Meta+')} tabIndex={stop === key ? 0 : -1}
         onClick={() => { setTip(null); onClick(); }} onFocus={(e) => { setFocused(key); if (e.currentTarget.matches(':focus-visible')) show(e.currentTarget, true); }}
         onMouseEnter={(e) => { if (moved(e)) show(e.currentTarget, false); }} onMouseLeave={(e) => { if (moved(e)) setTip(null); }}>{children}</button>
     );
   };
-  const small = (key: 'add' | 'settings', icon: IconName, title: string, text?: string): ReactNode => item(key, title, text, () => { if (place.at !== key) go({ at: key }); }, <span className="pr-rail-pic"><Icon name={icon} size={18} />{text && <i className="pr-rail-dot" />}</span>, 'is-small');
+  const small = (key: 'add' | 'settings', icon: IconName, title: string, text?: string): ReactNode => item(key, title, text, () => { if (place.at !== key) go({ at: key }); }, <span className="pr-rail-pic"><Icon name={icon} size={18} />{text && <i className="pr-rail-dot" />}</span>, 'is-small', T.rail.keys[key]);
   return (
     <nav ref={nav} className="pr-rail" aria-label={R.title} onKeyDown={onKey} onBlur={onBlur}>
       <div className="pr-rail-top" />
       {item('armory', T.armory.title, undefined, () => go({ at: 'armory' }), <span className="pr-rail-pic"><Icon name="home" size={22} /></span>, 'is-home')}
       <div className="pr-rail-list" onScroll={onScroll}>
-        {heroes.map((h) => {
+        {heroes.map((h, i) => {
           const job = jobOf(state.jobs, h.id);
-          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc job={job} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className="tnum">{h.level.level ?? '?'}</span></>);
+          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc job={job} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className="tnum">{h.level.level ?? '?'}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
         })}
       </div>
       {small('add', 'plus', T.armory.add)}
       {small('settings', 'gear', T.armory.settings, update?.next && update.phase === 'ready' ? R.update(update.next) : undefined)}
-      {tip && <div className={`pr-rail-tip ${tip.now ? 'is-now' : ''}`} style={{ top: tip.top }} aria-hidden="true"><b>{tip.title}</b>{tip.text}</div>}
+      {tip && <div className={`pr-rail-tip ${tip.now ? 'is-now' : ''}`} style={{ top: tip.top }} aria-hidden="true"><b>{tip.title}</b>{tip.text}{tip.keys && <kbd>{tip.keys}</kbd>}</div>}
     </nav>
   );
 }

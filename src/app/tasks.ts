@@ -4,7 +4,7 @@ import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
 import { QUEST_MARK, quests, questFor, questText, type LessonSource, type QuestPlan } from '../core/quest.ts';
-import type { Answer, Stat } from '../core/types.ts';
+import type { Answer, Stat, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
 import { isDirectory } from '../platform/files.ts';
@@ -66,6 +66,19 @@ export async function bringBack(c: Ctx, h: Hero): Promise<void> {
   h.quest = q;
   c.works.delete(h.id);
   await c.save(h);
+}
+
+/** Задание, которое закроет ваш ответ: перепроверка его не засчитала, а вы оспорили последнее, что держало его открытым. */
+export function closedBy(h: Hero, check: string, verdict: Verdict): Quest | null {
+  const q = h.quest;
+  const fine = (v: Verdict | undefined): boolean => v === 'yes' || v === 'na';
+  return q && !q.attackId && q.state === 'failed' && q.plan.checks.includes(check) && q.plan.checks.every((id) => fine(id === check ? verdict : h.answers[id]?.verdict)) ? q : null;
+}
+
+/** Вернули ответ проверки: задание, засчитанное с ваших слов, снова не засчитано, с прежней причиной. */
+export function reopen(h: Hero, check: string): void {
+  const q = h.quest;
+  if (q?.state === 'done' && q.byUser && q.plan.checks.includes(check)) { q.state = 'failed'; delete q.byUser; }
 }
 
 /** Пробитая атака последнего боя, которую ещё не закрыли тестом. */

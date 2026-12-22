@@ -61,6 +61,6 @@ if (await page.locator('.pr-path').count() > 0) {
 }
 await page.locator('.pr-rail-list .pr-rail-item').first().focus(); await page.keyboard.press('End'); for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp'); await shot('42a-rail-keys');
 if (await page.locator('.pr-rail-tip').count() === 0) console.log('подсказка полосы пропала при прокрутке');
-await page.locator('.pr-tabs nav button').filter({ hasText: 'Испытания' }).click(); await page.getByRole('button', { name: 'Последний бой' }).click();
+await page.locator('.pr-tabs nav button').filter({ hasText: 'Испытания' }).click(); await page.locator('.pr-quests button').first().click();
 await page.getByRole('button', { name: 'Пересмотреть бой' }).click(); await page.waitForTimeout(300); await page.screenshot({ path: join(dir, '43-fight.png') });
 await r.close();

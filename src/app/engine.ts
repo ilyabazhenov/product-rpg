@@ -28,7 +28,7 @@ import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
 import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { startAssess } from './study.ts';
-import { bringBack, check, copyOut, drop, lessonsOf, noLessons, openAttack, start, take, takeAttack, takeLesson } from './tasks.ts';
+import { bringBack, check, closedBy, copyOut, drop, lessonsOf, noLessons, openAttack, reopen, start, take, takeAttack, takeLesson } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
 import { recount, setUsage } from './usage.ts';
 import { look } from './watch.ts';
@@ -277,7 +277,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       if (!why.trim()) throw new Error('Напишите, почему ответ другой');
       const { before: own, ...rest } = a;
       const before = own ?? rest;
-      track(h, { note: 'Ваш ответ', said: 'said' }, () => { h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before }; });
+      const q = closedBy(h, check, verdict);
+      track(h, { note: 'Ваш ответ', said: 'said', ...(q ? { title: q.plan.title } : {}) }, () => { h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before }; });
+      if (q) { q.state = 'done'; q.byUser = true; }
       await c.save(h);
     },
     async undispute(id, check) {
@@ -285,6 +287,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const { before, judge } = h.answers[check] ?? {};
       if (!before || judge?.by !== 'user') return;
       track(h, { note: 'Ваш ответ', said: 'said' }, () => { h.answers[check] = before; });
+      reopen(h, check);
       await c.save(h);
     },
     async saveUsage(id, usage) { const h = hero(c, id); setUsage(h, usage); await c.save(h); },

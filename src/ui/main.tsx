@@ -62,6 +62,8 @@ function Root() {
   const [showUpdate, setShowUpdate] = useState(false);
   // Подписка на просьбу из меню — раньше первого вопроса об обновлении: после него главный процесс считает, что его слышат.
   useEffect(() => window.prpg.onShowUpdate(() => { setShowUpdate(true); setPlace({ at: 'settings', part: 'about' }); }), []);
+  const [menuAsk, setMenuAsk] = useState<'settings' | 'add' | null>(null);
+  useEffect(() => window.prpg.onMenu(setMenuAsk), []);
   const update = useUpdate();
   const next = useRef(1);
 
@@ -122,6 +124,13 @@ function Root() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [place, go, back, toHero, state?.heroes, state?.settings.welcomed]);
+
+  // Из меню: до первого запуска такие экраны не нужны, просьбу просто забываем.
+  useEffect(() => {
+    if (!menuAsk || !state) return;
+    if (state.settings.welcomed && !(menuAsk === 'settings' && place.at === 'settings')) go({ at: menuAsk });
+    setMenuAsk(null);
+  }, [menuAsk, state, place.at, go]);
 
   const app = useMemo<App | null>(() => (state ? { state, update, place, go, back, toast, ask } : null), [state, update, place, go, back, toast, ask]);
   return (

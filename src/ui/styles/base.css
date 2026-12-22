@@ -9,7 +9,6 @@ body {
   color: var(--fg);
   font: 400 14px/20px var(--font-sans);
   -webkit-font-smoothing: antialiased;
-
 }
 button, input, textarea { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }

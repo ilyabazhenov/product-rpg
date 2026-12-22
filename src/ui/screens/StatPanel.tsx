@@ -17,7 +17,7 @@ import { Usage } from './Usage.tsx';
 
 const S = T.stat;
 const MARK: Record<Verdict, { icon: IconName; tone: string }> = {
-  yes: { icon: 'check', tone: 'ok' }, almost: { icon: 'check', tone: 'half' }, no: { icon: 'x', tone: 'bad' }, unknown: { icon: 'question', tone: '' }, na: { icon: 'x', tone: 'na' },
+  yes: { icon: 'check', tone: 'ok' }, almost: { icon: 'check', tone: 'half' }, no: { icon: 'x', tone: 'bad' }, unknown: { icon: 'question', tone: '' }, na: { icon: 'minus', tone: 'na' },
 };
 const RANK: Record<Verdict, number> = { no: 1, almost: 2, unknown: 3, yes: 4, na: 5 };
 const GIVEN = ['yes', 'almost', 'no', 'unknown', 'na'] as const;
@@ -63,19 +63,19 @@ function Hunt({ probe }: { probe: Probe }) {
   return (
     <>
       {text && <p>{text}</p>}
-      {probe.places.length > 0 && <details className="pr-hunt"><summary>{S.huntPlaces}</summary><ul>{probe.places.slice(0, 12).map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
+      {probe.places.length > 0 && <details className="pr-hunt pr-fold"><summary>{S.huntPlaces}</summary><ul>{probe.places.slice(0, 12).map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
     </>
   );
 }
 
-function Dispute({ hero, check, answer, onDone }: { hero: HeroView; check: Check; answer: Answer; onDone: () => void }) {
+export function Dispute({ hero, check, answer, onDone, hint = S.disputeWhyHint }: { hero: HeroView; check: Check; answer: Answer; onDone: () => void; hint?: string }) {
   const { ask } = useApp();
   const [verdict, setVerdict] = useState<Verdict>(answer.verdict === 'yes' ? 'no' : 'yes');
   const [why, setWhy] = useState('');
   return (
     <form className="pr-dispute" onSubmit={(e) => { e.preventDefault(); void ask('dispute', hero.id, check.id, verdict, why).then((r) => { if (r) onDone(); }); }}>
       <Chips label={S.disputeAs} value={verdict} onPick={setVerdict} options={GIVEN.filter((v) => v !== 'na' || check.na).map((v) => ({ value: v, label: T.verdicts[v] }))} />
-      <Field label={S.disputeWhy} hint={S.disputeWhyHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} autoFocus maxLength={400} value={why} onChange={(e) => setWhy(e.target.value)} />}</Field>
+      <Field label={S.disputeWhy} hint={hint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} autoFocus maxLength={400} value={why} onChange={(e) => setWhy(e.target.value)} />}</Field>
       <div className="pr-row"><Button type="submit" size="sm" disabled={!why.trim()}>{S.disputeSave}</Button><Button variant="ghost" size="sm" onClick={onDone}>{T.cancel}</Button></div>
     </form>
   );
@@ -90,7 +90,7 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
   const own = answer?.judge.by === 'owner';
   const mark = wound ? { icon: 'alert' as const, tone: 'bad' } : MARK[v];
   const notes = answer ? [
-    wound && S.wound, answer.judge.by === 'user' && T.judge.user, own && T.judge.owner, answer.uncommitted && S.uncommitted, !own && uncertain(answer) && S.claimed,
+    answer.judge.by === 'user' && T.judge.user, own && T.judge.owner, answer.uncommitted && S.uncommitted, !own && uncertain(answer) && S.claimed,
     answer.judge.by === 'model' && main !== null && answer.judge.model !== main && S.otherJudge,
   ].filter((x): x is string => !!x) : [];
   const { flaws, rest, listed } = answer ? parts(answer) : { flaws: [], rest: [], listed: false };
@@ -101,18 +101,18 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
   return (
     <li className={open ? 'is-open' : ''}>
       <button type="button" className="pr-answer" aria-expanded={open} disabled={!answer} onClick={() => setOpen(!open)}>
-        <span className={`pr-mark is-${mark.tone}`}><Icon name={mark.icon} label={wound ? S.wound : T.verdicts[v]} /></span>
-        <span className="pr-answer-main"><b>{check.title}</b><span className={open ? undefined : 'pr-answer-why'}>{(open && listed ? S.flaws(flaws.length) : answer?.why) || (byTrial ? S.byTrial : check.by === 'owner' ? T.usage.byForm : S.none)}</span>{notes.length > 0 && <span className="pr-notes">{notes.map((n) => <em key={n}>{n}</em>)}</span>}</span>
+        <span className={`pr-mark is-${mark.tone}`}><Icon name={mark.icon} label={T.verdicts[v]} /></span>
+        <span className="pr-answer-main"><b>{check.title}{wound && <> <em className="pr-tag is-bad">{S.wound}</em></>}</b><span className={open ? undefined : 'pr-answer-why'}>{(open && listed ? S.flaws(flaws.length) : answer?.why) || (byTrial ? S.byTrial : check.by === 'owner' ? T.usage.byForm : S.none)}</span>{notes.length > 0 && <span className="pr-notes">{notes.map((n) => <em key={n} className="pr-tag">{n}</em>)}</span>}</span>
         {answer && <Icon name={open ? 'chevronDown' : 'chevronRight'} className="pr-chevron" />}
       </button>
       {open && answer && (
         <div className="pr-answer-more">
-          <p className="pr-muted">{T.verdicts[v][0]!.toUpperCase() + T.verdicts[v].slice(1)}, {judgeName(answer.judge)}, {S.at(day(answer.at))}. {S.need}: {check.proof}.</p>
+          <div className="pr-facts"><small>{S.judged}: {T.verdicts[v]} · {judgeName(answer.judge)} · {S.at(day(answer.at))}</small><p><b>{S.need}.</b> {check.proof}.</p></div>
           {answer.before && !own && <p>{S.was(T.verdicts[answer.before.verdict], answer.before.why)}</p>}
           {answer.second && <p>{S.second}: {answer.second}</p>}
           {flaws.length > 0 && <Proofs hero={hero} list={flaws} own={own} flaws />}
           {answer.probe && <Hunt probe={answer.probe} />}
-          {flaws.length > 0 && rest.length > 0 && <details className="pr-hunt"><summary>{S.rest(rest.length)}</summary><Proofs hero={hero} list={rest} own={own} /></details>}
+          {flaws.length > 0 && rest.length > 0 && <details className="pr-hunt pr-fold"><summary>{S.rest(rest.length)}</summary><Proofs hero={hero} list={rest} own={own} /></details>}
           {flaws.length === 0 && (rest.length > 0 || !own) && <Proofs hero={hero} list={rest} own={own} />}
           {own ? <div className="pr-row"><Button size="sm" onClick={onData}>{T.usage.editData}</Button></div> : arguing ? <Dispute hero={hero} check={check} answer={answer} onDone={() => setArguing(false)} /> : (
             <div className="pr-row">

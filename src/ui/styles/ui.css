@@ -20,14 +20,14 @@
 .hx-btn--sm.hx-btn--icon { width: var(--control-sm); }
 .hx-btn--lg.hx-btn--icon { width: var(--control-lg); }
 .hx-btn--primary { background: var(--primary); color: var(--on-primary); }
-.hx-btn--primary:hover { background: var(--primary-hover); }
+.hx-btn--primary:hover:not(:disabled) { background: var(--primary-hover); }
 .hx-btn--secondary { background: var(--bg-1); border-color: var(--border-strong); color: var(--fg); }
-.hx-btn--secondary:hover { background: var(--bg-3); }
+.hx-btn--secondary:hover:not(:disabled) { background: var(--bg-3); }
 .hx-btn--ghost { background: transparent; color: var(--fg-muted); }
-.hx-btn--ghost:hover { background: var(--bg-3); color: var(--fg); }
+.hx-btn--ghost:hover:not(:disabled) { background: var(--bg-3); color: var(--fg); }
 .hx-btn--ghost[aria-expanded='true'] { background: var(--bg-3); color: var(--fg); }
 .hx-btn--danger { background: var(--bg-1); border-color: var(--border-strong); color: var(--danger); }
-.hx-btn--danger:hover { background: var(--danger-soft); }
+.hx-btn--danger:hover:not(:disabled) { background: var(--danger-soft); }
 .hx-btn:disabled { opacity: 0.4; cursor: default; }
 /* A primary button with nothing to do yet is a plain grey tile, not a faded black one. */
 .hx-btn--primary:disabled { background: var(--bg-3); color: var(--fg-subtle); opacity: 1; }

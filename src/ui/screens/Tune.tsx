@@ -6,6 +6,7 @@ import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Check, Head, JobNote, problemText } from '../parts/common.tsx';
+import { tilde } from '../format.ts';
 import { Back } from '../parts/HeroFrame.tsx';
 import { vendorOf } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
@@ -24,7 +25,7 @@ function SourceRow({ hero, source, busy }: { hero: HeroView; source: Source; bus
     <div className="pr-source">
       <Icon name={source.kind === 'folder' ? 'folder' : 'branch'} />
       <div className="pr-source-main"><b>{source.kind === 'folder' ? shortPath(source.path) : source.repo}</b>
-        <small>{source.kind === 'folder' ? source.path : [`${U.branch}: ${source.branch ?? U.branchMain}`, U.size(size(source.sizeKb)), source.fetchedAt ? U.fetched(day(source.fetchedAt)) : null].filter(Boolean).join(', ')}</small>
+        <small>{source.kind === 'folder' ? tilde(source.path) : [`${U.branch}: ${source.branch ?? U.branchMain}`, U.size(size(source.sizeKb)), source.fetchedAt ? U.fetched(day(source.fetchedAt)) : null].filter(Boolean).join(', ')}</small>
         {view?.problem && <p className="pr-bad"><Icon name="alert" size={14} /> {problemText(view)}</p>}
         {branch !== null && source.kind === 'repo' && <form className="pr-row" onSubmit={(e) => { e.preventDefault(); void ask('setBranch', hero.id, source.id, branch).then((r) => { if (r) setBranch(null); }); }}><TextInput autoFocus aria-label={U.branch} placeholder={U.branchMain} value={branch} onChange={(e) => setBranch(e.target.value)} /><Button type="submit" size="sm" disabled={busy}>{T.save}</Button><Button size="sm" variant="ghost" onClick={() => setBranch(null)}>{T.cancel}</Button></form>}
         <div className="pr-row">
@@ -58,12 +59,13 @@ export function Tune({ id }: { id: string }) {
     toast({ text: U.dropped(hero.name), tone: 'info', action: { label: T.undo, run: () => void ask('restoreHero', id) } });
   };
   return (
-    <main className="pr-page">
-      <div className="pr-back-row"><Back /><small>{U.saves}</small></div>
+    <main className="pr-form">
+      <Back />
+      <div><h2 className="pr-title">{U.title}</h2><p className="pr-muted">{U.saves}</p></div>
       {job && <JobNote job={job} />}
       <Field label={U.name}>{({ id: f }) => <TextInput id={f} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) saveName(); else setName(hero.name); }} />}</Field>
       <Field label={U.about}>{({ id: f }) => <TextInput id={f} maxLength={120} value={about} onChange={(e) => setAbout(e.target.value)} onBlur={saveAbout} />}</Field>
-      <section><Head title={U.sources} /><div className="pr-box">
+      <section><Head level={3} title={U.sources} /><div className="pr-box">
         {hero.sources.map((s) => <SourceRow key={s.id} hero={hero} source={s} busy={job !== undefined} />)}
         {link === null ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined} onClick={() => void addFolder()}>{U.addFolder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined} onClick={() => setLink('')}>{U.addRepo}</Button></div>
           : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); void addRepo(); }}><TextInput autoFocus aria-label={T.add.linkLabel} placeholder="github.com/owner/name" value={link} onChange={(e) => setLink(e.target.value)} /><Button type="submit" disabled={!link.trim()}>{T.add.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => setLink(null)} /></form>}
@@ -76,7 +78,7 @@ export function Tune({ id }: { id: string }) {
           <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>
         </section>
       )}
-      <div className="pr-foot"><Button variant="danger" icon="trash" onClick={() => void drop()}>{U.drop}</Button><small>{U.dropText}</small></div>
+      <div className="pr-danger"><Button variant="danger" icon="trash" onClick={() => void drop()}>{U.drop}</Button><small>{U.dropText}</small></div>
     </main>
   );
 }

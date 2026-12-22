@@ -11,8 +11,8 @@ const SIZE = 66;
 const at = ([x, y]: [number, number]): [number, number] => { const k = SIZE / 290; return [(100 - SIZE) / 2 + (x + 26) * k, 98 - 326 * k + (y + 34) * k]; };
 /** Подписи стоят на высоте своих вещей. Порядок — сверху вниз, слева направо: так же идёт Tab. `low` — не ниже стольких пикселей от низа: в маленьком окне нижние подписи иначе не помещаются. */
 const LABELS: { stat: Stat; side: 'l' | 'r'; top: number; low?: number }[] = [
-  { stat: 'rel', side: 'l', top: 20 }, { stat: 'ai', side: 'l', top: 47 }, { stat: 'tst', side: 'l', top: 61 }, { stat: 'ui', side: 'l', top: 76, low: 118 }, { stat: 'prt', side: 'l', top: 84, low: 81 }, { stat: 'sp', side: 'l', top: 92, low: 44 },
-  { stat: 'agt', side: 'r', top: 27 }, { stat: 'stk', side: 'r', top: 46 }, { stat: 'arm', side: 'r', top: 57 }, { stat: 'sec', side: 'r', top: 69 }, { stat: 'arc', side: 'r', top: 79 }, { stat: 'use', side: 'r', top: 89, low: 44 },
+  { stat: 'rel', side: 'l', top: 20 }, { stat: 'ai', side: 'l', top: 47 }, { stat: 'tst', side: 'l', top: 61, low: 174 }, { stat: 'ui', side: 'l', top: 76, low: 133 }, { stat: 'prt', side: 'l', top: 84, low: 92 }, { stat: 'sp', side: 'l', top: 92, low: 51 },
+  { stat: 'agt', side: 'r', top: 27 }, { stat: 'stk', side: 'r', top: 46 }, { stat: 'arm', side: 'r', top: 57 }, { stat: 'sec', side: 'r', top: 69 }, { stat: 'arc', side: 'r', top: 79 }, { stat: 'use', side: 'r', top: 89, low: 51 },
 ];
 /** Просвет между словом и линией. */
 const GAP = 8;

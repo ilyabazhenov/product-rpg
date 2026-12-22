@@ -121,7 +121,8 @@ describe('весь круг', () => {
     await line.waitFor();
     await r.page.keyboard.press('Escape');
     await r.page.locator('.pr-history summary').click();
-    expect(await r.page.locator('.pr-history li').first().innerText()).toContain('Код с прошлой проверки не менялся');
+    // Список раскрывается плавно: текст появляется не в тот же кадр.
+    await expect.poll(() => r.page.locator('.pr-history li').first().innerText()).toContain('Код с прошлой проверки не менялся');
   });
 
   it('испытание: ставка, бой, пробитая атака становится заданием', async () => {
@@ -401,7 +402,7 @@ describe('окно', () => {
     expect(await back.innerText()).toBe('Новая оценка');
     await back.click(); await r.page.keyboard.press('Escape');
     await button(r, 'Испытания').click(); await same('Испытания');
-    await button(r, 'Последний бой').click(); await same('Испытания');
+    await r.page.locator('.pr-quests button').first().click(); await same('Испытания');
     await button(r, 'Взять задание').click(); await r.page.getByLabel('Задание для Claude Code').waitFor(); await same('Задания');
     expect(await back.innerText()).toBe('Испытание');
     await r.page.keyboard.press('Escape'); await text(r, 'Старый удар').waitFor(); await same('Испытания');

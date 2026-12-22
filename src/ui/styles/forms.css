@@ -1,9 +1,9 @@
 /* Поля, строка проверки и переключатель. */
-.hx-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hx-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; } .hx-field-note { margin-top: -4px; }
 .hx-field-head { display: flex; align-items: baseline; gap: 12px; }
 .hx-field-head .hx-field-label { flex: 1; }
 .hx-field-label { font: 500 14px/20px var(--font-sans); color: var(--fg); padding: 0; }
-.hx-field-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; font: 400 12px/16px var(--font-sans); color: var(--fg-subtle); }
+.hx-field-note { display: flex; align-items: flex-start; gap: 4px; font: 400 12px/16px var(--font-sans); color: var(--fg-subtle); }
 .hx-field-note .hx-icon { margin-top: 1px; }
 .hx-field.is-invalid .hx-field-note { color: var(--danger); }
 .hx-input-wrap { position: relative; display: flex; align-items: center; }
@@ -23,7 +23,7 @@
 .hx-switch.is-on i { background: var(--success); }
 .hx-switch.is-on i::after { left: 14px; }
 /* Модель по API: форма в две ступени и строка подключения в настройках. */
-.pr-note.pr-api { align-items: stretch; gap: 16px; margin-top: 8px; padding: 14px 16px 16px; }
+.pr-note.pr-api { align-items: stretch; gap: 16px; margin-top: 8px; padding: 16px; }
 .pr-api .pr-head { margin: 0; }
 .pr-api fieldset { display: flex; flex-direction: column; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .pr-api fieldset:disabled { opacity: 0.6; }

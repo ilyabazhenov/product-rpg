@@ -6,7 +6,7 @@ import { aboutNote, dataNote, runnersNote, type PartNote } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { ApiForm, KeyForm } from '../parts/ApiForm.tsx';
-import { Head, SwitchRow, TopBar } from '../parts/common.tsx';
+import { Head, Hint, SwitchRow, TopBar } from '../parts/common.tsx';
 import { stateText } from '../parts/RunnerPicker.tsx';
 import { UpdateRow } from '../parts/Update.tsx';
 import { T } from '../texts.ts';
@@ -31,7 +31,7 @@ function RunnerRow({ r }: { r: RunnerView }) {
   return (
     <div className={`pr-source ${isApi(id) ? '' : 'is-middle'}`}>
       <div className="pr-source-main"><b>{r.name}</b>
-        <small>{[r.version ? S.version(r.version) : null, api ? `${api.model}, ${URL.canParse(api.url) ? new URL(api.url).host : api.url}` : null, r.note].filter(Boolean).join('. ')}</small>
+        <small>{[r.version ? S.version(r.version) : null, api ? `${api.model}, ${URL.canParse(api.url) ? new URL(api.url).host : api.url}` : null, api ? r.note : null].filter(Boolean).join('. ')}{!api && r.note && <>{r.version && '. '}<Hint text={r.note} /></>}</small>
         {isApi(id) && (mode === 'key' ? <KeyForm id={id} name={r.name} onClose={() => setMode(null)} />
           : mode === 'remove' ? <div className="pr-row" role="group" aria-label={P.sure}><span>{P.sure}</span><Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{P.remove}</Button><Button size="sm" variant="ghost" autoFocus onClick={() => setMode(null)}>{T.cancel}</Button></div>
           : <div className="pr-row pr-api-tools">{api?.key && <Button size="sm" onClick={() => setMode('key')}>{P.changeKey}</Button>}<Button size="sm" variant="ghost" onClick={() => setMode('remove')}>{P.remove}</Button></div>)}
@@ -74,7 +74,7 @@ function Data({ again }: { again: ReactNode }) {
         <Head title={S.facts} hint={again} />
         <div className="pr-box">
           <div className="pr-source is-middle">
-            <div className="pr-source-main"><b>{S.github}</b><small>{gh.state === 'ready' && gh.login ? `${S.githubReady(gh.login)}. ` : gh.note ? `${gh.note}. ` : ''}{S.githubText}</small></div>
+            <div className="pr-source-main"><b>{S.github}</b><small>{gh.state === 'ready' && gh.login ? `${S.githubReady(gh.login)}. ` : gh.note ? <><Hint text={gh.note} />{'. '}</> : ''}{S.githubText}</small></div>
             <span className={`pr-runner-state ${tone}`}>{S.githubStates[gh.state]}</span>
           </div>
           <SwitchRow checked={state.settings.net} onChange={(net) => void ask('saveSettings', { net })} title={T.welcome.net} hint={T.welcome.netHint} />

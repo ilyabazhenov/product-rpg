@@ -100,7 +100,7 @@ export function HeroFrame({ hero, place, children }: { hero: HeroView; place: Ex
       <div className="pr-pane">
         <header className="pr-tabs">
           {hero.canAssess && hero.level.level !== null && (
-            <nav aria-label={H.sections}>{TABS.map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
+            <nav aria-label={H.sections}>{TABS.map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} data-count={t === 'quests' && hero.quests.length > 0 ? hero.quests.length : undefined} aria-description={t === 'quests' && hero.quests.length > 0 ? String(hero.quests.length) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
           )}
           <span className="pr-tabs-side"><span ref={setSlot} />
             <Button variant="ghost" size="sm" icon="sliders" label={H.tune} tipAlign="end" aria-current={place.at === 'tune' ? 'page' : undefined} onClick={() => { if (place.at !== 'tune') go({ at: 'tune', id: hero.id }); }} /></span>

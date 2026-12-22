@@ -84,7 +84,7 @@ const wounded = page.locator('.pr-answers > li').filter({ hasText: checkById('Б
 await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
 await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Взять задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
 for (const [n, t] of [['05-quests', 'Задания'], ['06-lessons', 'Уроки'], ['07-trials', 'Испытания']] as const) { await tab(t); await shot(n); }
-await page.getByRole('button', { name: 'Последний бой' }).click(); await shot('08-trial-result');
+await page.locator('.pr-quests button').first().click(); await shot('08-trial-result');
 await page.getByRole('button', { name: 'Новое испытание' }).click(); await page.waitForTimeout(600); await shot('09-bet');
 await tab('Характеристики'); await page.getByRole('button', { name: /^Прокачать/ }).click(); await shot('10-quest');
 // Задание в работе: сперва изменений нет, потом они появились в папке.
@@ -92,6 +92,9 @@ await page.getByRole('button', { name: 'Скопировать задание' }
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), 'export const x = 1;\n'); await page.getByText('Вижу изменения').waitFor({ timeout: 30_000 }); await shot('10b-quest-seen');
 await page.getByRole('button', { name: 'Убрать задание' }).hover(); await page.waitForTimeout(500); await shot('10c-quest-drop-tip');
 await page.getByRole('button', { name: 'Другой моделью' }).click(); await page.locator('.pr-sub').scrollIntoViewIfNeeded(); await shot('10d-quest-other'); await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'нет', why: 'Удаление выполняется без вопроса и без отмены' } } });
+await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Пока не засчитано').waitFor({ timeout: 60_000 }); await shot('10f-quest-failed');
+await page.locator('.pr-fixes').getByRole('button', { name: 'Не согласен' }).first().click(); await shot('10g-quest-dispute'); await page.locator('.pr-dispute').getByRole('button', { name: 'Отменить' }).click();
 plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('10e-quest-done'); plan(w, {});
 await back(); await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');
