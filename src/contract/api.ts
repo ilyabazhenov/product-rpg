@@ -58,18 +58,21 @@ export interface Api {
   preview(id: string, file: string, line: number): FilePreview;
   seen(id: string): void;
 
-  takeQuest(id: string, key: string): void;
-  takeLesson(id: string, key: string): void;
-  takeAttack(id: string, attackId: string): void;
-  editQuest(id: string, text: string): void;
+  /** Открыть задание: только показать, в работу оно не берётся. Возвращает его номер; такое уже есть — номер прежний. */
+  showQuest(id: string, key: string): string;
+  showLesson(id: string, key: string): string;
+  showAttack(id: string, attackId: string): string;
+  /** Первая правка делает открытое задание черновиком. */
+  editQuest(id: string, quest: string, text: string): void;
   /** Ссылка, открывающая чат; окно само открыть её не может. */
-  startQuest(id: string): string;
+  startQuest(id: string, quest: string): string;
   /** Текст задания, чтобы унести его в другую программу; задание считается начатым. */
-  copyQuest(id: string): string;
-  dropQuest(id: string): void;
-  /** Вернуть задание, которое бросили или заменили другим. */
-  bringBackQuest(id: string): void;
-  checkQuest(id: string, workPath: string | null, by: Effort | null, allowReader: boolean): void;
+  copyQuest(id: string, quest: string): string;
+  /** Убрать задание из работы или черновик. */
+  dropQuest(id: string, quest: string): void;
+  /** Вернуть убранное, пока приложение открыто. */
+  bringBackQuest(id: string, quest: string): void;
+  checkQuest(id: string, quest: string, workPath: string | null, by: Effort | null, allowReader: boolean): void;
 
   trial(id: string, bet: number, tests: { command: string; install: string | null }, by: Effort, allowReader: boolean): void;
   guessTests(id: string): { command: string | null; install: string | null; seconds: number | null; why: string | null; /** Команда самого проекта. */ guess: string | null; /** Что ещё запустим: всегда и только вместе с командой проекта. */ extra: { always: string[]; own: string[] } };
@@ -85,7 +88,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
   'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
-  'preview', 'seen', 'takeQuest', 'takeLesson', 'takeAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers',
+  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers',
 ];
 
 /** Что умеет само окно приложения, без сценариев. */

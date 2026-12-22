@@ -77,7 +77,7 @@ describe('ход и отмена', () => {
     const w = world('waits-check'); const gh = github(w); const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\n' }); plan(w, {});
     seed(w, [hero('one', { name: 'Первый', readers: ['claude'], answers: sample('c'), assessedAt: '2026-12-20T10:00:00.000Z', sources: [{ id: 'src-one', kind: 'folder', path: dir, remote: 'me/demo' }] })], { welcomed: true, net: true, last: { runner: 'claude', model: 'opus', effort: 'medium' } });
     const r = await start(w); await expect.poll(async () => (await state(r)).waits, LONG).toEqual([]);
-    await text(r, 'Первый').click(); await r.page.evaluate(async () => { const h = (await window.prpg.call('state')).heroes[0]!; await window.prpg.call('takeQuest', h.id, h.quests[0]!.key); await window.prpg.call('startQuest', h.id); });
+    await text(r, 'Первый').click(); await r.page.evaluate(async () => { const h = (await window.prpg.call('state')).heroes[0]!; await window.prpg.call('startQuest', h.id, await window.prpg.call('showQuest', h.id, h.quests[0]!.key)); });
     commit(dir, { 'src/b.ts': 'export const b = 1;\n' }); await r.page.evaluate(() => window.prpg.call('refreshHeroes')); await button(r, /Открыть задание|Продолжить/).click(); gh.hold(true);
     await button(r, 'Проверить работу').click(); await text(r, 'Смотрю, что изменилось').waitFor({ timeout: 2_000 }); await shot(r, 'check');
     await button(r, 'Остановить').click(); await expect.poll(async () => (await state(r)).jobs).toEqual([]); await text(r, 'Вы остановили проверку').waitFor(); await button(r, 'Проверить работу').waitFor();

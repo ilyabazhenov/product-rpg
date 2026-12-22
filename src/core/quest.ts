@@ -27,9 +27,26 @@ function sameUpdate(answers: Answers): boolean {
   return lines.length > 0 && lines.every((l) => { const m = /^(\S+) \S+ → /.exec(l); return m !== null && named.has(m[1]!.toLowerCase()); });
 }
 
+/** По чему узнаём то же задание: ключ плана, атака и учитель урока. Одинаковых у героя не бывает. */
+export const about = (q: { plan: Pick<QuestPlan, 'key'>; attackId?: string; lesson?: { teacher: string } }): string => [q.plan.key, q.attackId ?? '', q.lesson?.teacher ?? ''].join('|');
+
+/** Отдано в работу и ещё не засчитано. */
+export const inWork = (q: { state: string }): boolean => q.state === 'sent' || q.state === 'checking' || q.state === 'failed';
+
+/** Не урок и не пробитая атака: такое задание — то же, что предложение из списка. */
+export const plain = (q: { attackId?: string; lesson?: unknown }): boolean => !q.lesson && !q.attackId;
+
+/** Какие предложения уже делают: само задание или все его проверки в работе. Урок и атака предложение не занимают. */
+export function takenBy(tasks: readonly { plan: Pick<QuestPlan, 'key' | 'checks'>; state: string; attackId?: string; lesson?: unknown }[]): (q: Pick<QuestPlan, 'key' | 'checks'>) => boolean {
+  const own = tasks.filter((q) => inWork(q) && plain(q));
+  const checks = new Set(own.flatMap((q) => q.plan.checks));
+  return (q) => own.some((x) => x.plan.key === q.key) || q.checks.every((id) => checks.has(id));
+}
+
 const isOpen = (a: Answer | undefined): a is Answer => a !== undefined && (a.verdict === 'no' || a.verdict === 'almost');
 
-function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
+/** Что задание даст при нынешних ответах. */
+export function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
   const stats = [...new Set(ids.map((id) => checkById(id)!.stat))];
   return stats.flatMap((stat) => {
     const from = statLevel(stat, answers).level;

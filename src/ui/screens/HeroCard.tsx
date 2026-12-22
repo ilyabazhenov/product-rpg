@@ -1,15 +1,16 @@
 import { useEffect, useRef } from 'react';
-import type { HeroView, Scene } from '../../contract/state.ts';
+import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
 import { SHOWN } from '../../core/cause.ts';
 import { ASSESSED_STATS, checkById, checksOf } from '../../core/checks.ts';
 import { unassessed } from '../../core/levels.ts';
 import { STAT_NAMES } from '../../core/names.ts';
+import type { QuestPlan } from '../../core/quest.ts';
 import { STATS, type Stat } from '../../core/types.ts';
-import { questOf, useApp, useHero, useTake } from '../app.ts';
+import { useApp, useHero, useLook, useShow } from '../app.ts';
 import { about, big, day, estimate, jobOf, levelText, moment, plural, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { gains, weakFirst } from '../lines.ts';
+import { gains, rowsOf, watchAt, weakFirst, workText } from '../lines.ts';
 import type { HeroTab } from '../places.ts';
 import { Bar, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
@@ -43,7 +44,7 @@ function Notices({ hero }: { hero: HeroView }) {
   const bad = hero.sourceViews.filter((s) => s.problem && !(job?.kind === 'download' && s.problem === 'notLoaded'));
   return (
     <>
-      {job && <JobNote job={job} onWatch={() => go({ at: job.kind === 'trial' ? 'trial' : job.kind === 'recheck' ? 'quest' : 'run', id: hero.id })} />}
+      {job && <JobNote job={job} onWatch={() => go(watchAt(job))} />}
       {bad.map((s) => <div key={s.id} className="pr-notice is-bad"><Icon name="alert" /><p>{problemText(s)}{hero.assessedAt ? `. ${T.sourceStays}` : ''}</p>{!job && hero.sources.some((x) => x.id === s.id && x.kind === 'repo') && <Button size="sm" icon="refresh" onClick={() => void ask('reload', hero.id)}>{H.load}</Button>}<Button size="sm" variant="ghost" onClick={() => go({ at: 'tune', id: hero.id })}>{H.tune}</Button></div>)}
       {!job && hero.left && (
         <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {hero.left.stats.map((s) => STAT_NAMES[s]).join(', ')}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
@@ -69,15 +70,17 @@ function Doubts({ hero }: { hero: HeroView }) {
   );
 }
 
-/** Следующее задание. На «Характеристиках» закреплено внизу, после засчитанного стоит под итогом. */
+/** Задание в работе или следующее. На «Характеристиках» закреплено внизу, после засчитанного стоит под итогом. */
 export function Next({ hero }: { hero: HeroView }) {
   const { go } = useApp();
-  const takeQuest = useTake();
-  const q = questOf(hero);
-  const plan = q?.plan ?? hero.quests[0];
+  const show = useShow();
+  const { working, offers } = rowsOf(hero);
+  if (working.length > 1) return <div className="pr-next"><span><b>{T.armory.working(plural(working.length, ...T.armory.taskForms))}</b></span><Button variant="primary" onClick={() => go({ at: 'hero', id: hero.id, tab: 'quests' })}>{T.armory.toQuests}</Button></div>;
+  const [q] = working;
+  const plan = q?.plan ?? offers[0]?.plan;
   if (!plan) return null;
   const gain = plan.gains.find((g) => g.to > g.from);
-  const open = (): void => { if (!q) void takeQuest(hero, 'takeQuest', plan.key); else go({ at: 'quest', id: hero.id }); };
+  const open = (): void => { if (q) go({ at: 'quest', id: hero.id, quest: q.id }); else void show(hero, 'showQuest', plan.key); };
   return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(STAT_NAMES[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div>;
 }
 
@@ -100,27 +103,37 @@ function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) 
   );
 }
 
-function Quests({ hero }: { hero: HeroView }) {
-  const { go } = useApp();
-  const takeQuest = useTake();
-  const now = questOf(hero);
-  if (hero.quests.length === 0) return <Proof mood={hero.assessedAt ? 'proven' : 'unknown'}><h3>{H.empty}</h3><p>{H.emptyText}</p></Proof>;
+function QuestRow({ plan, text, tags, onOpen }: { plan: QuestPlan; text: string; tags: string[]; onOpen: () => void }) {
+  const g = gains(plan);
   return (
-    <section>
-    <Head title={T.armory.quests} hint={hero.quests.length > 1 ? T.armory.order : undefined} />
-    <ul className="pr-quests">
-      {hero.quests.map((q) => {
-        const g = gains(q);
-        const mine = now !== null && !now.lesson && now.plan.key === q.key;
-        return (
-          <li key={q.key}><button type="button" onClick={() => (mine ? go({ at: 'quest', id: hero.id }) : void takeQuest(hero, 'takeQuest', q.key))}>
-            <span className={`pr-mark ${q.wound ? 'is-bad' : ''}`}><Icon name={q.wound ? 'alert' : 'todo'} label={q.wound ? H.wound : undefined} /></span>
-            <span className="pr-answer-main"><b>{q.title}</b><span>{q.why}</span>{mine && <span className="pr-notes"><em className="pr-tag">{H.working}</em></span>}</span>{g && <Gain>{g}</Gain>}<Icon name="chevronRight" className="pr-chevron" />
-          </button></li>
-        );
-      })}
-    </ul>
-    </section>
+    <li><button type="button" onClick={onOpen}>
+      <span className={`pr-mark ${plan.wound ? 'is-bad' : ''}`}><Icon name={plan.wound ? 'alert' : 'todo'} label={plan.wound ? H.wound : undefined} /></span>
+      <span className="pr-answer-main"><b>{plan.title}</b><span>{text}</span>{tags.length > 0 && <span className="pr-notes">{tags.map((t) => <em key={t} className="pr-tag">{t}</em>)}</span>}</span>{g && <Gain>{g}</Gain>}<Icon name="chevronRight" className="pr-chevron" />
+    </button></li>
+  );
+}
+
+function Quests({ hero }: { hero: HeroView }) {
+  const { state, go } = useApp();
+  const show = useShow();
+  const { working, offers, drafts, count } = rowsOf(hero);
+  useLook(working.length > 0);
+  if (count === 0) return <Proof mood={hero.assessedAt ? 'proven' : 'unknown'}><h3>{H.empty}</h3><p>{H.emptyText}</p></Proof>;
+  const teacher = (q: TaskView): string[] => { const t = state.heroes.find((h) => h.id === q.lesson?.teacher); return t ? [H.lessonAt(t.name)] : []; };
+  const open = (q: TaskView) => (): void => go({ at: 'quest', id: hero.id, quest: q.id });
+  return (
+    <>
+      {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow key={q.id} plan={q.plan} text={workText(q)} tags={teacher(q)} onOpen={open(q)} />)}</ul></section>}
+      {offers.length + drafts.length > 0 && (
+        <section>
+          <Head title={T.armory.quests} hint={offers.length > 1 ? T.armory.order : undefined} />
+          <ul className="pr-quests">
+            {offers.map(({ plan, draft }) => <QuestRow key={plan.key} plan={plan} text={plan.why} tags={draft ? [H.draft] : []} onOpen={() => void show(hero, 'showQuest', plan.key)} />)}
+            {drafts.map((q) => <QuestRow key={q.id} plan={q.plan} text={q.plan.why} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -167,7 +180,7 @@ export function HeroCard({ id, stat, tab = 'stats' }: { id: string; stat?: Stat;
         )}
         </div>
       </div>
-      {stats && !stat && hero.canAssess && hero.level.level !== null && (questOf(hero) || hero.quests.length > 0) && <div className="pr-stick"><Next hero={hero} /></div>}
+      {stats && !stat && hero.canAssess && hero.level.level !== null && rowsOf(hero).working.length + rowsOf(hero).offers.length > 0 && <div className="pr-stick"><Next hero={hero} /></div>}
     </main>
   );
 }

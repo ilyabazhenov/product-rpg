@@ -56,6 +56,9 @@ export interface Quest {
   judgeChanged?: boolean;
   /** Засчитано с ваших слов: вы не согласились с проверкой. Причина отказа остаётся в reason. */
   byUser?: boolean;
+  /** Что засчитало: номер запуска или, с ваших слов, время шага пути. По нему итог находит свой шаг: названия у заданий бывают одинаковые. */
+  run?: string;
+  saidAt?: string;
 }
 
 export interface Work { label: string; path: string; sourceId: string; kind: 'folder' | 'worktree' | 'branch'; committed: boolean }
@@ -111,7 +114,8 @@ export interface Hero {
   /** Уровень героя по датам. Окну отдаём последние месяцы. */
   path: Step[];
   scenes: Scene[];
-  quest: Quest | null;
+  /** Черновики с правками, задания в работе и засчитанные. Просто открытые лежат в памяти и сюда не попадают. */
+  tasks: Quest[];
   trials: Trial[];
   mayTeach: boolean;
   /** Кому пользователь разрешил читать код. */
@@ -134,7 +138,12 @@ export interface SourceView { id: string; problem: SourceProblem | null; note: s
 
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
-export interface HeroView extends Omit<Hero, 'version'> {
+/** Задание для окна: со своими найденными изменениями, без точки отсчёта. */
+export interface TaskView extends Omit<Quest, 'base'> { works: Work[] }
+
+export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
+  /** Вместе с просто открытыми: у них `open` и нет `edited`. */
+  tasks: TaskView[];
   growth: Growth;
   level: HeroLevel;
   stale: boolean;
@@ -143,7 +152,6 @@ export interface HeroView extends Omit<Hero, 'version'> {
   lessons: LessonView[];
   /** Почему нет уроков. */
   noLessons: string | null;
-  works: Work[];
   canAssess: boolean;
 }
 
@@ -180,6 +188,8 @@ export interface Job {
   stopping: boolean;
   stats: StatProgress[];
   trial: TrialProgress | null;
+  /** Какое задание проверяем. */
+  quest: string | null;
   /** Ход проверки задания. */
   check: CheckProgress | null;
   /** Доля готового, 0–1, для загрузки. */

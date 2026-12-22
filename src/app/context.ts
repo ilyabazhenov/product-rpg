@@ -21,9 +21,12 @@ export interface Ctx extends Ground {
   jobs: Map<string, Running>;
   waits: Waits;
   sourceViews: Map<string, SourceView>;
+  /** Номер задания → где видны изменения. */
   works: Map<string, Work[]>;
-  /** Задание, которое заменили или бросили: его можно вернуть, пока приложение открыто. */
-  dropped: Map<string, Quest>;
+  /** Номер героя → задания, которые только открыли. На диск они не пишутся. */
+  looked: Map<string, Quest[]>;
+  /** Убранные задания по номеру: их можно вернуть, пока приложение открыто. */
+  dropped: Map<string, { hero: string; quest: Quest }>;
   /** Сообщить окну новое состояние. */
   changed(): void;
   save(hero: Hero): Promise<void>;
@@ -47,7 +50,7 @@ export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | nul
     stop: new AbortController(), over: Promise.resolve(),
     view: {
       id: `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, heroId, by, startedAt: new Date().toISOString(), stopping: false,
-      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, check: null, done: null, note: null,
+      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, quest: null, check: null, done: null, note: null,
     },
   };
   c.jobs.set(r.view.id, r);

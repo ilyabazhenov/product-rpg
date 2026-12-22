@@ -8,14 +8,14 @@ import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import { HUE } from '../src/ui/figure/paint.ts';
 import { land, LAND_HUE } from '../src/ui/figure/scenes.ts';
-import type { AppState, GithubView, HeroView, Job, Quest, RunnerView, RunRecord, UpdateView } from '../src/contract/state.ts';
+import type { AppState, GithubView, HeroView, Job, RunnerView, RunRecord, TaskView, UpdateView, Work } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
 import { checksOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
 import { BEASTS, HUES, STATS, type Answer, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
-import { linesOf, weakFirst } from '../src/ui/lines.ts';
+import { linesOf, rowsOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
@@ -170,39 +170,41 @@ describe('переходы', () => {
   const stats: Place = { at: 'hero', id };
   const trials: Place = { at: 'hero', id, tab: 'trials' };
   it('вкладка есть у каждого экрана героя, кроме настроек', () => {
-    const of: [Place, string | null][] = [[stats, 'stats'], [{ at: 'hero', id, stat: 'sec' }, 'stats'], [trials, 'trials'], [{ at: 'assess', id }, 'stats'], [{ at: 'run', id }, 'stats'], [{ at: 'quest', id }, 'quests'], [{ at: 'trial', id }, 'trials'], [{ at: 'tune', id }, null], [{ at: 'armory' }, null], [{ at: 'add' }, null], [{ at: 'settings' }, null]];
+    const of: [Place, string | null][] = [[stats, 'stats'], [{ at: 'hero', id, stat: 'sec' }, 'stats'], [trials, 'trials'], [{ at: 'assess', id }, 'stats'], [{ at: 'run', id }, 'stats'], [{ at: 'quest', id, quest: 'q' }, 'quests'], [{ at: 'trial', id }, 'trials'], [{ at: 'tune', id }, null], [{ at: 'armory' }, null], [{ at: 'add' }, null], [{ at: 'settings' }, null]];
     for (const [p, tab] of of) expect([p.at, tabOf(p)]).toEqual([p.at, tab]);
   });
   it('испытания → бой → задание и обратно тем же путём', () => {
-    const quest = walk({ at: 'armory' }, stats, trials, { at: 'trial', id }, { at: 'quest', id });
+    const quest = walk({ at: 'armory' }, stats, trials, { at: 'trial', id }, { at: 'quest', id, quest: 'q' });
     expect(nameOf(back(quest))).toBe('Испытание');
     expect(back(back(quest))).toEqual(trials);
     expect(back(back(back(quest)))).toEqual({ at: 'armory' });
   });
   it('«назад» называет место: характеристика, вкладка, а без прошлого — вкладка экрана', () => {
-    const from = (p: Place): string => nameOf(back(enter(p, { at: 'quest', id })));
+    const from = (p: Place): string => nameOf(back(enter(p, { at: 'quest', id, quest: 'q' })));
     expect([from({ at: 'hero', id, stat: 'sec' }), from(stats), from({ at: 'hero', id, tab: 'lessons' }), from({ at: 'armory' }), from({ at: 'hero', id: 'b', stat: 'sec' })]).toEqual(['Безопасность', 'Все характеристики', 'Все уроки', 'Все задания', 'Все задания']);
     expect([back({ at: 'hero', id, stat: 'sec' }), back(trials), back({ at: 'settings' }), back({ at: 'tune', id })]).toEqual([stats, { at: 'armory' }, { at: 'armory' }, { at: 'hero', id, tab: 'stats' }]);
   });
   it('ход оценки ведёт туда, откуда открыли форму; по кругу не ходим', () => {
     const sec: Place = { at: 'hero', id, stat: 'sec' };
     expect(back(walk(sec, { at: 'assess', id, stats: ['sec'] }, { at: 'run', id }))).toEqual(sec);
-    let p = walk(sec, { at: 'quest', id });
-    for (let i = 0; i < 20; i += 1) p = walk(p, { at: 'tune', id }, { at: 'assess', id }, { at: 'quest', id });
-    expect(p).toEqual({ at: 'quest', id, from: sec });
+    let p = walk(sec, { at: 'quest', id, quest: 'q' });
+    for (let i = 0; i < 20; i += 1) p = walk(p, { at: 'tune', id }, { at: 'assess', id }, { at: 'quest', id, quest: 'q' });
+    expect(p).toEqual({ at: 'quest', id, quest: 'q', from: sec });
   });
   it('чего больше нет, заменяем: герой удалён, работа кончилась, задания нет; законченное остаётся', () => {
-    const s = (quest: string | null, kind?: Job['kind']): Pick<AppState, 'heroes' | 'jobs'> => ({ heroes: [{ id, quest: quest && { state: quest } }] as unknown as HeroView[], jobs: kind ? [{ heroId: id, kind }] as Job[] : [] });
-    expect(valid({ at: 'quest', id: 'b' }, s(null))).toEqual({ at: 'armory' });
+    const s = (quest: string | null, kind?: Job['kind']): Pick<AppState, 'heroes' | 'jobs'> => ({ heroes: [{ id, tasks: quest ? [{ id: 'q', state: quest }] : [] }] as unknown as HeroView[], jobs: kind ? [{ heroId: id, kind }] as Job[] : [] });
+    expect(valid({ at: 'quest', id: 'b', quest: 'q' }, s(null))).toEqual({ at: 'armory' });
     expect(valid({ at: 'run', id, from: trials }, s(null))).toEqual(stats);
-    expect(valid({ at: 'quest', id }, s(null))).toEqual({ at: 'hero', id, tab: 'quests' });
-    for (const [p, st] of [[{ at: 'quest', id }, s('done')], [{ at: 'run', id }, s(null, 'assess')], [{ at: 'trial', id, fresh: true }, s(null)], [{ at: 'settings' }, s(null)]] as [Place, ReturnType<typeof s>][]) expect(valid(p, st)).toBe(p);
+    expect(valid({ at: 'quest', id, quest: 'q' }, s(null))).toEqual({ at: 'hero', id, tab: 'quests' });
+    // Одно задание не подменяет другое: убрали это — открываем список.
+    expect(valid({ at: 'quest', id, quest: 'другое' }, s('sent'))).toEqual({ at: 'hero', id, tab: 'quests' });
+    for (const [p, st] of [[{ at: 'quest', id, quest: 'q' }, s('done')], [{ at: 'run', id }, s(null, 'assess')], [{ at: 'trial', id, fresh: true }, s(null)], [{ at: 'settings' }, s(null)]] as [Place, ReturnType<typeof s>][]) expect(valid(p, st)).toBe(p);
     // Бой начат: вернёмся к итогу, а не к новой ставке.
     expect(valid({ at: 'trial', id, fresh: true, from: trials }, s(null, 'trial'))).toEqual({ at: 'trial', id, from: trials });
   });
   it('из полосы — туда, где героя оставили; открытый возвращается к характеристикам', () => {
-    const left = new Map<string, Place>([['b', { at: 'quest', id: 'b' }]]);
-    expect([visit(trials, 'b', left), visit(trials, 'c', left), visit(trials, id, left), visit({ at: 'armory' }, 'b', left)]).toEqual([{ at: 'quest', id: 'b' }, { at: 'hero', id: 'c' }, stats, { at: 'quest', id: 'b' }]);
+    const left = new Map<string, Place>([['b', { at: 'quest', id: 'b', quest: 'q' }]]);
+    expect([visit(trials, 'b', left), visit(trials, 'c', left), visit(trials, id, left), visit({ at: 'armory' }, 'b', left)]).toEqual([{ at: 'quest', id: 'b', quest: 'q' }, { at: 'hero', id: 'c' }, stats, { at: 'quest', id: 'b', quest: 'q' }]);
   });
 });
 
@@ -263,11 +265,12 @@ describe('места', () => {
 describe('Оружейная', () => {
   const task = (key: string, wound = false): QuestPlan => ({ key, title: `Задание ${key}`, why: 'Почему', checks: [key], gains: [], wound }) as unknown as QuestPlan;
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
-    id: 'h', name: 'Демо', quest: null, left: null, works: [], quests: [], ...more,
+    id: 'h', name: 'Демо', tasks: [], left: null, quests: [], ...more,
     level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
-  const taken = (key: string, more: Partial<Quest> = {}): Quest => ({ id: 'q', plan: task(key), state: 'open', ...more }) as unknown as Quest;
-  const job = (kind: Job['kind']): Job => ({ id: 'j', heroId: 'h', kind, stats: [], note: null }) as unknown as Job;
+  const taken = (key: string, more: Partial<TaskView> = {}): TaskView => ({ id: `q-${key}`, plan: task(key), text: '', state: 'sent', openedAt: null, works: [], ...more });
+  const work = (label: string): Work => ({ label, path: `/${label}`, sourceId: 's', kind: 'folder', committed: true });
+  const job = (kind: Job['kind']): Job => ({ id: 'j', heroId: 'h', kind, stats: [], quest: null, note: null }) as unknown as Job;
 
   it('раненые характеристики выше слабых, неизвестные в конце', () => {
     const order = weakFirst(view({}, { arm: [7, ['Н10']], sec: [4, ['Б2']], rel: [1], tst: [null] }));
@@ -281,28 +284,62 @@ describe('Оружейная', () => {
     expect(weakFirst(h).slice(-2)).toEqual(['tst', 'ai']);
     expect([h.level.stats.rel, h.level.stats.tst, h.level.stats.ai].map(levelText)).toEqual(['1', '?', '–']);
   });
-  it('задание в работе стоит первым и не повторяется', () => {
-    const lines = linesOf(view({ quests: [task('a', true), task('b'), task('c')], quest: taken('b') }), []);
-    expect(lines.map((l) => [l.title, l.take])).toEqual([['Задание b', undefined], ['Задание a', 'a'], ['Задание c', 'c']]);
-    expect(new Set(lines.map((l) => l.key)).size).toBe(3);
+  it('задание в работе стоит первым и не повторяется; остальные открываются сразу, что бы ни было в работе', () => {
+    for (const state of ['sent', 'failed'] as const) {
+      const lines = linesOf(view({ quests: [task('a', true), task('b'), task('c')], tasks: [taken('b', { state })] }), []);
+      expect(lines.map((l) => [l.title, l.show])).toEqual([['Задание b', undefined], ['Задание a', 'a'], ['Задание c', 'c']]);
+      expect(lines[0]!.to).toEqual({ at: 'quest', id: 'h', quest: 'q-b' });
+      expect(new Set(lines.map((l) => l.key)).size).toBe(3);
+    }
+  });
+  it('несколько в работе — одна строка к списку, выше остальных, если есть что проверить', () => {
+    const lines = linesOf(view({ quests: [task('a'), task('c', true)], tasks: [taken('a'), taken('b', { works: [work('demo')] }), taken('d', { state: 'done' })] }), []);
+    expect(lines.map((l) => [l.title, l.rank])).toEqual([['В работе 2 задания', 1], ['Задание c', 3]]);
+    expect(lines[0]).toMatchObject({ why: 'Задание a; Задание b', to: { at: 'hero', id: 'h', tab: 'quests' } });
+  });
+  it('список: предложение уходит, когда все его проверки в работе; урок и атака его не прячут', () => {
+    const of = (more: Partial<HeroView>): unknown[] => { const r = rowsOf(view(more)); return [r.working.length, r.offers.map((o) => o.plan.key), r.drafts.length, r.count]; };
+    const pair = { ...task('Б2+Т1'), checks: ['Б2', 'Т1'] };
+    expect(of({ quests: [task('a')], tasks: [taken('a')] })).toEqual([1, [], 0, 1]);
+    expect(of({ quests: [task('a')], tasks: [taken('a', { lesson: { teacher: 't', check: 'a' } })] })).toEqual([1, ['a'], 0, 2]);
+    expect(of({ quests: [task('К6')], tasks: [taken('К6', { id: '1', attackId: '1' }), taken('К6', { id: '2', attackId: '2' })] })).toEqual([2, ['К6'], 0, 3]);
+    expect(of({ quests: [pair], tasks: [taken('Т1')] })).toEqual([1, ['Б2+Т1'], 0, 2]);
+    expect(of({ quests: [task('Т1')], tasks: [{ ...taken('Б2+Т1'), plan: pair }] })).toEqual([1, [], 0, 1]);
+    // К взятому позже присоединилась ещё одна проверка: ключ прежний, второй строки нет.
+    expect(of({ quests: [{ ...pair, checks: ['Б2', 'Т1', 'Т2'] }], tasks: [{ ...taken('Б2+Т1'), plan: pair }] })).toEqual([1, [], 0, 1]);
+    // Открытое без правок и засчитанное строк не добавляют.
+    expect(of({ quests: [task('a')], tasks: [taken('a', { state: 'open' }), taken('b', { state: 'done' })] })).toEqual([0, ['a'], 0, 1]);
+  });
+  it('черновик помечен у своего предложения, а без него стоит своей строкой', () => {
+    const draft = (key: string, more: Partial<TaskView> = {}): TaskView => taken(key, { state: 'open', edited: true, ...more });
+    const r = rowsOf(view({ quests: [task('a'), task('b')], tasks: [draft('a'), draft('c'), draft('b', { id: 'l', lesson: { teacher: 't', check: 'b' } })] }));
+    expect(r.offers.map((o) => [o.plan.key, o.draft])).toEqual([['a', true], ['b', false]]);
+    expect(r.drafts.map((q) => q.id)).toEqual(['q-c', 'l']);
+    expect([r.working.length, r.count]).toEqual([0, 4]);
+  });
+  it('остался один черновик — на главной он виден', () => {
+    const lines = linesOf(view({ tasks: [taken('a', { state: 'open', edited: true })] }), []);
+    expect(lines.map((l) => [l.title, l.to])).toEqual([['Задание a', { at: 'quest', id: 'h', quest: 'q-a' }]]);
+  });
+  it('у задания в работе сказано, где видны изменения и почему не засчитано', () => {
+    expect([taken('a'), taken('a', { works: [work('demo')] }), taken('a', { works: [work('demo'), work('fix')] }), taken('a', { state: 'failed', reason: 'Нет вопроса', works: [work('demo')] }), taken('a', { state: 'checking' }), taken('a', { reason: 'Вы остановили проверку' })].map(workText))
+      .toEqual(['Изменений пока не видно', 'Вижу изменения: demo', 'Вижу изменения в 2 местах', 'Пока не засчитано. Нет вопроса', 'Проверяю работу', 'Вы остановили проверку. Изменений пока не видно']);
   });
   it('доля готового есть у оценки и загрузки, у остального её не знаем', () => {
     const stats = ['done', 'done', 'running', 'failed'].map((state) => ({ state })) as unknown as Job['stats'];
     expect([{ ...job('assess'), stats }, { ...job('assess'), done: null }, { ...job('download'), done: 0.4 }, { ...job('trial'), done: null }].map(partOf)).toEqual([0.5, null, 0.4, null]);
   });
   it('идущая проверка выше всего, перепроверку задания дважды не показываем', () => {
-    const h = view({ quests: [task('a')], quest: taken('b') });
-    expect(linesOf(h, [job('assess')]).map((l) => l.to.at)).toEqual(['run', 'quest', 'hero']);
-    expect(linesOf(h, [job('recheck')]).map((l) => l.title).slice(1)).toEqual(['Задание a']);
+    const h = view({ quests: [task('a')], tasks: [taken('b')] });
+    expect(linesOf(h, [job('assess')]).map((l) => [l.to.at, l.show])).toEqual([['run', undefined], ['quest', undefined], ['hero', 'a']]);
+    const check = { ...job('recheck'), quest: 'q-b' };
+    expect(linesOf(h, [check]).map((l) => l.title).slice(1)).toEqual(['Задание a']);
+    expect(linesOf(h, [check])[0]!.to).toEqual({ at: 'quest', id: 'h', quest: 'q-b' });
+    // Проверяют одно, а в работе ещё одно: его видно.
+    expect(linesOf(view({ tasks: [taken('b', { state: 'checking' }), taken('c')] }), [check]).map((l) => l.title)).toEqual(['Проверяю работу', 'Задание c']);
     expect(linesOf(h, [{ ...job('assess'), heroId: 'другой' }])[0]!.title).toBe('Задание b');
   });
-  it('начатое задание не подменить с главного экрана: остальные ведут к списку', () => {
-    const rest = (quest: Quest, jobs: Job[] = []) => linesOf(view({ quests: [task('a')], quest }), jobs).at(-1)!;
-    const list = { at: 'hero', id: 'h', tab: 'quests' };
-    for (const l of [rest(taken('b', { state: 'sent' })), rest(taken('b', { state: 'failed' })), rest(taken('b', { edited: true })), rest(taken('b'), [job('recheck')]), rest(taken('b'), [job('assess')])]) expect([l.take, l.to]).toEqual([undefined, list]);
-    expect(rest(taken('b')).take).toBe('a');
-  });
-  it('сделанное задание местом не занимает', () => expect(linesOf(view({ quests: [task('a')], quest: taken('b', { state: 'done' }) }), []).map((l) => l.take)).toEqual(['a']));
+  it('сделанное задание местом не занимает', () => expect(linesOf(view({ quests: [task('a')], tasks: [taken('b', { state: 'done' })] }), []).map((l) => l.show)).toEqual(['a']));
 });
 
 describe('почему изменился уровень', () => {

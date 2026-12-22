@@ -53,7 +53,7 @@ export function valid(p: Place, state: Pick<AppState, 'heroes' | 'jobs'>): Place
   if (!hero) return { at: 'armory' };
   const job = jobOf(state.jobs, p.id);
   if (p.at === 'run' && !job) return { at: 'hero', id: p.id };
-  if (p.at === 'quest' && !hero.quest) return { at: 'hero', id: p.id, tab: 'quests' };
+  if (p.at === 'quest' && !hero.tasks.some((q) => q.id === p.quest)) return { at: 'hero', id: p.id, tab: 'quests' };
   // Бой начался: вернёмся к нему или к его итогу, а не к новой ставке.
   if (p.at === 'trial' && p.fresh && job?.kind === 'trial') { const { fresh: _, ...rest } = p; return rest; }
   return p;

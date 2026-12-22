@@ -14,6 +14,7 @@ import { createPrograms } from '../src/platform/programs.ts';
 import { RunnerError, type Ask, type Reply, type Runner } from '../src/runners/types.ts';
 import { GithubError, type Github } from '../src/sources/github.ts';
 import { commit, g, put, repo, tmp } from './helpers.ts';
+import { quests, type Quests } from './quests.ts';
 
 const programs = createPrograms();
 const BY: Effort = { runner: 'claude', model: 'opus', effort: 'high' };
@@ -67,11 +68,11 @@ const noGithub: Github = {
 
 const open: Engine[] = [];
 afterEach(async () => { for (const e of open.splice(0)) await e.close(); });
-async function engine(claude: Runner, dataDir = tmp(), github: Github = noGithub): Promise<Engine & { dir: string; view(id: string): Promise<HeroView> }> {
+async function engine(claude: Runner, dataDir = tmp(), github: Github = noGithub): Promise<Engine & Quests & { dir: string }> {
   const e = await createEngine({ dataDir, programs, onState: () => undefined, runners: { claude }, github });
   open.push(e);
   await e.api.saveSettings({ net: false });
-  return { ...e, dir: dataDir, view: async (id) => (await e.api.state()).heroes.find((h) => h.id === id)! };
+  return { ...e, ...quests(e.api), dir: dataDir };
 }
 const draft = (path: string, more: Partial<Draft> = {}): Draft => ({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], ...more });
 const until = async (f: () => Promise<boolean>): Promise<void> => { for (let i = 0; i < 500 && !(await f()); i += 1) await new Promise((r) => setTimeout(r, 10)); };
@@ -199,7 +200,7 @@ describe('оценка', () => {
     const id = await e.api.addHero(draft(d));
     await e.api.assess(id, ['ui'], BY, true);
     await e.idle();
-    await e.api.takeQuest(id, 'И8');
+    await e.show(id, 'И8');
     const h = await e.view(id);
     expect(h.answers['И8']!.why).toContain('скрыт');
     expect(JSON.stringify(h)).not.toContain(key);
@@ -282,11 +283,11 @@ describe('оценка', () => {
     expect(h.runs.at(-1)).toMatchObject({ reason: 'assess', stats: [], asked: 1, input: 70, output: 7, usd: null, turns: 3, cached: 60 });
     expect(lastJudge(h)).toEqual(BY);
     // Перепроверка сорвалась: ответа нет, расход есть.
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     put(d, { 'src/extra.ts': 'export const undo = 1;\n' });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     h = await e.view(id);
     expect(h.quest!.reason).toBe('Обрыв связи');
@@ -380,10 +381,10 @@ describe('оценка', () => {
     // Оценка узнала, что версия не выходила: пользоваться нечем.
     expect(h.unreleased).toBe(true);
     expect(['Ц4', 'Ц9'].map((k) => [h.answers[k]!.verdict, h.answers[k]!.judge.by])).toEqual([['unknown', 'owner'], ['unknown', 'owner']]);
-    await e.api.takeQuest(id, 'Ц7');
-    await expect(e.api.takeQuest(id, 'Ц4')).rejects.toThrow('уже нет');
+    await e.show(id, 'Ц7');
+    await expect(e.show(id, 'Ц4')).rejects.toThrow('уже нет');
     await expect(e.api.dispute(id, 'Ц4', 'no', 'x')).rejects.toThrow('измените их');
-    seen.push(await e.api.copyQuest(id));
+    seen.push(await e.copy(id));
     expect(seen.length).toBeGreaterThan(4);
     expect(seen.some((t) => t.includes(MARK) || t.includes('7431'))).toBe(false);
     // Для себя: исполнителя спрашивают об одной, прежний ответ об отзывах не пропадает.
@@ -561,8 +562,8 @@ describe('оценка', () => {
     h.answers['Б2'] = { id: 'Б2', verdict: 'no', why: 'Прежнее', evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: checkById('Б2')!.version };
     put(one.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
     const two = await engine(fake(no), one.dir);
-    await two.api.takeQuest(id, 'Б2');
-    await two.api.startQuest(id);
+    await two.show(id, 'Б2');
+    await two.start(id);
     await two.close();
     const taken = JSON.parse(readFileSync(file, 'utf8')) as Hero;
     taken.answers['Б2']!.checkVersion = 1;
@@ -584,7 +585,7 @@ describe('оценка', () => {
     await e.api.refreshHeroes();
     await until(async () => (await seen()).answers['Б2']!.why.includes('requirements.txt'));
     const v = await seen();
-    expect(v.quest!.plan.checks).toEqual(taken.quest!.plan.checks);
+    expect(v.tasks.map((q) => q.plan.checks)).toEqual(taken.tasks.map((q) => q.plan.checks));
     expect(v.quests.filter((q) => q.checks.includes('Б2')).length).toBeLessThanOrEqual(1);
   });
   it('условия сменились, а сеть выключена: ключи и правила пересчитываются, сверка с интернетом ждёт', async () => {
@@ -710,11 +711,11 @@ describe('поиск исключений', () => {
     expect((await run(e, id)).answers['И8']).toMatchObject({ verdict: 'no', probe: { flaws: [{ quote: 'const c = (a: number)' }] } });
     expect(n).toBe(2);
     mode = 'поздно';
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     put(d, { 'src/extra.ts': 'export const undo = 1;\n' });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect((await e.view(id)).quest!.state).not.toBe('failed');
     expect((await e.view(id)).quest!.state).not.toBe('done');
@@ -745,12 +746,12 @@ describe('поиск исключений', () => {
       const e = await engine(f);
       const id = await e.api.addHero(draft(d));
       await run(e, id);
-      await e.api.takeQuest(id, 'И8');
-      await e.api.startQuest(id);
+      await e.show(id, 'И8');
+      await e.start(id);
       put(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 1;\n` });
       fixed = true;
       await e.api.refreshHeroes();
-      await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+      await e.check(id, (await e.view(id)).works[0]!.path, null, false);
       await e.idle();
       const h = await e.view(id);
       expect(h.answers['И8']!.verdict, bad).toBe('no');
@@ -788,8 +789,8 @@ describe('задание и перепроверка', () => {
     const { e, id, d, f } = await ready((c) => (fixed ? yes(c) : no(c)));
     const first = (await e.view(id)).quests[0]!;
     expect(first).toMatchObject({ checks: ['И8'], wound: true });
-    await e.api.takeQuest(id, first.key);
-    const link = await e.api.startQuest(id);
+    await e.show(id, first.key);
+    const link = await e.start(id);
     expect(decodeURIComponent(link)).toContain(`folder=${d}`);
     expect(decodeURIComponent(link)).toContain('Задание ProductRPG: Демо');
     await e.api.refreshHeroes();
@@ -800,7 +801,7 @@ describe('задание и перепроверка', () => {
     const work = (await e.view(id)).works[0]!;
     expect(work).toMatchObject({ kind: 'folder', committed: false });
     const asked = f.asks.length;
-    await e.api.checkQuest(id, work.path, null, false);
+    await e.check(id, work.path, null, false);
     await e.idle();
     let h = await e.view(id);
     expect(f.asks.slice(asked).map((x) => x.ids)).toEqual([['И8']]);
@@ -821,15 +822,15 @@ describe('задание и перепроверка', () => {
   it('работа в отдельной копии: пометка снимается, только когда сделанное попало в продукт', async () => {
     let fixed = false;
     const { e, id, d } = await ready((c) => (fixed ? yes(c) : no(c)));
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     const w = join(tmp(), 'w');
     g(d, 'worktree', 'add', '-q', '-b', 'fix', w);
     put(w, { 'src/undo.ts': 'export const undo = 2;\n' });
     g(w, 'mv', 'src/sum.test.ts', 'src/sum2.test.ts');
     fixed = true;
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     await e.api.refreshHeroes();
     expect((await e.view(id)).answers['И8']).toMatchObject({ verdict: 'yes', uncommitted: true });
@@ -837,52 +838,17 @@ describe('задание и перепроверка', () => {
     await e.api.refreshHeroes();
     expect((await e.view(id)).answers['И8']!.uncommitted).toBe(true);
     // Копия отстала от продукта, и её проверили ещё раз: чужой новый файл — не её работа.
-    await e.api.takeQuest(id, 'И8');
-    await e.api.copyQuest(id);
+    await e.show(id, 'И8');
+    await e.copy(id);
     put(w, { 'src/sum.ts': `${APP['src/sum.ts']}// ещё\n` });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
+    await e.check(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
     await e.idle();
     commit(w, {});
     g(d, 'merge', '-q', '--squash', 'fix');
     commit(d, {});
     await e.api.refreshHeroes();
     expect((await e.view(id)).answers['И8']!.uncommitted).toBeUndefined();
-  });
-  it('взятое задание клик по нему же не стирает, а прошлое возвращается', async () => {
-    const { e, id } = await ready(no);
-    await e.api.takeQuest(id, 'И8');
-    await e.api.editQuest(id, 'Мой текст');
-    expect(await e.api.copyQuest(id)).toContain('Задание ProductRPG');
-    await e.api.takeQuest(id, 'И8');
-    expect((await e.view(id)).quest).toMatchObject({ state: 'sent', text: expect.stringContaining('Мой текст') as string });
-    await e.api.takeQuest(id, 'И2');
-    expect((await e.view(id)).quest).toMatchObject({ state: 'open', plan: { key: 'И2' } });
-    await e.api.bringBackQuest(id);
-    expect((await e.view(id)).quest).toMatchObject({ state: 'sent', plan: { key: 'И8' } });
-    await e.api.dropQuest(id);
-    await e.api.bringBackQuest(id);
-    expect((await e.view(id)).quest).toMatchObject({ plan: { key: 'И8' } });
-  });
-  it('нетронутое задание после новой оценки берётся заново, правленое и начатое — нет; вернуть можно любое', async () => {
-    const { e, id } = await ready((c, n) => ({ ...no(c), why: `Нет ${c}, раз ${n}` }));
-    await e.api.takeQuest(id, 'И8');
-    await e.api.assess(id, ['ui'], BY, true);
-    await e.idle();
-    await e.api.takeQuest(id, 'И8');
-    expect((await e.view(id)).quest!.text).toContain('Нет И8, раз 2');
-    await e.api.takeQuest(id, 'И2');
-    await e.api.bringBackQuest(id);
-    expect((await e.view(id)).quest!.plan.key).toBe('И8');
-    await e.api.bringBackQuest(id);
-    expect((await e.view(id)).quest).toMatchObject({ state: 'open', plan: { key: 'И2' } });
-    await e.api.takeQuest(id, 'И8');
-    await e.api.editQuest(id, 'Мой текст без метки');
-    await e.api.takeQuest(id, 'И8');
-    expect((await e.view(id)).quest!.text).toBe('Мой текст без метки');
-    expect(await e.api.copyQuest(id)).toContain('Задание ProductRPG');
-    await e.api.editQuest(id, 'Стёр метку');
-    expect(await e.api.copyQuest(id)).toContain('Задание ProductRPG');
   });
   it('герой только с репозиторием GitHub: проверка смотрит свежую версию', async () => {
     const src = repo(APP);
@@ -894,13 +860,13 @@ describe('задание и перепроверка', () => {
     await e.idle();
     await e.api.assess(id, ['ui'], BY, true);
     await e.idle();
-    await e.api.takeQuest(id, 'И8');
-    await e.api.copyQuest(id);
+    await e.show(id, 'И8');
+    await e.copy(id);
     commit(src, { 'src/undo.ts': 'export const undo = 2;\n' });
     let seen = false;
     const ask = f.ask.bind(f);
     f.ask = async (a) => { seen = existsSync(join(a.dir, 'src/undo.ts')); return ask(a); };
-    await e.api.checkQuest(id, null, null, false);
+    await e.check(id, null, null, false);
     await e.idle();
     expect(seen).toBe(true);
   });
@@ -916,14 +882,14 @@ describe('задание и перепроверка', () => {
       const id = await e.api.addHero(draft(d));
       await e.api.assess(id, ['ui'], BY, true);
       await e.idle();
-      await e.api.takeQuest(id, 'И8');
-      await e.api.startQuest(id);
+      await e.show(id, 'И8');
+      await e.start(id);
       say = after;
       if (touched) { commit(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 2;\n` }); await e.api.refreshHeroes(); }
       const seen: unknown[] = [];
       const ask = f.ask.bind(f);
       f.ask = async (a) => { const { check } = (await e.api.state()).jobs[0]!; seen.push([check!.at, check!.plan.join(' ')]); return ask(a); };
-      await e.api.checkQuest(id, (await e.view(id)).works[0]?.path ?? null, null, false);
+      await e.check(id, (await e.view(id)).works[0]?.path ?? null, null, false);
       expect((await e.api.state()).jobs[0]!.check).toEqual({ plan: ['look', 'read', 'hunt'], at: 'look' });
       await e.idle();
       expect(seen).toEqual(want);
@@ -937,15 +903,15 @@ describe('задание и перепроверка', () => {
     await e.api.assess(id, ['prt'], BY, true);
     await e.idle();
     expect((await e.view(id)).answers['П5']).toMatchObject({ verdict: 'no', judge: { by: 'program' } });
-    await e.api.takeQuest(id, 'П5');
-    await e.api.startQuest(id);
+    await e.show(id, 'П5');
+    await e.start(id);
     // Личный это путь или путь сервера, расчёт решить не может.
     commit(d, { 'src/a.c': 'int a;\n', 'src/a.ts': "const d = '/home/deploy/app';\n" });
     await e.api.refreshHeroes();
     const seen: string[] = [];
     const ask = f.ask.bind(f);
     f.ask = async (a) => { a.onStep?.('src/sum.ts'); const { check } = (await e.api.state()).jobs[0]!; seen.push(`${check!.at}: ${check!.plan.join(' ')}`); return ask(a); };
-    await e.api.checkQuest(id, (await e.view(id)).works[0]?.path ?? null, null, false);
+    await e.check(id, (await e.view(id)).works[0]?.path ?? null, null, false);
     expect((await e.api.state()).jobs[0]!.check).toEqual({ plan: ['look', 'count'], at: 'look' });
     await e.idle();
     // Исключений эта проверка не ищет, поэтому и не обещаем.
@@ -954,11 +920,11 @@ describe('задание и перепроверка', () => {
   it('пользователь сам сказал «нет», сделал — ответ проверки заменяет его слова', async () => {
     const { e, id, d } = await ready(yes);
     await e.api.dispute(id, 'И8', 'no', 'Не отменяется');
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     commit(d, { 'src/undo.ts': 'export const undo = 2;\n' });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect((await e.view(id)).quest!.state).toBe('done');
     expect((await e.view(id)).answers['И8']).toMatchObject({ verdict: 'yes', judge: { by: 'model' } });
@@ -974,14 +940,14 @@ describe('задание и перепроверка', () => {
       put(first.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
       const f = fake(no);
       const e = await engine(f, first.dir);
-      await e.api.takeQuest(id, 'Б2');
-      await e.api.startQuest(id);
+      await e.show(id, 'Б2');
+      await e.start(id);
       commit(d, { 'a.txt': '1' });
       await e.api.refreshHeroes();
-      await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+      await e.check(id, (await e.view(id)).works[0]!.path, null, false);
       await e.idle();
       // Второй раз ответ в карточке уже «неизвестно», а помнить надо то, с чем задание брали.
-      if (state === 'failed') { commit(d, { 'a.txt': '2' }); await e.api.refreshHeroes(); await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false); await e.idle(); expect((await e.view(id)).quest!.gaps).toEqual({ Б2: gaps }); }
+      if (state === 'failed') { commit(d, { 'a.txt': '2' }); await e.api.refreshHeroes(); await e.check(id, (await e.view(id)).works[0]!.path, null, false); await e.idle(); expect((await e.view(id)).quest!.gaps).toEqual({ Б2: gaps }); }
       const v = await e.view(id);
       expect(v.quest).toMatchObject({ state, reason: expect.stringContaining('requirements.txt') as string });
       expect(v.answers['Б2']!.verdict).toBe('unknown');
@@ -990,11 +956,11 @@ describe('задание и перепроверка', () => {
   });
   it('не доделали: уровень на месте, причина названа', async () => {
     const { e, id, d } = await ready(no);
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     commit(d, { 'a.txt': '1' });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     const h = await e.view(id);
     expect(h.quest).toMatchObject({ state: 'failed', reason: 'Нет И8' });
@@ -1016,17 +982,17 @@ describe('задание и перепроверка', () => {
   });
   it('несогласие закрывает только незасчитанное задание: взятое и отданное в работу остаются', async () => {
     const { e, id } = await ready(no);
-    await e.api.takeQuest(id, 'И8');
+    await e.show(id, 'И8');
     await e.api.dispute(id, 'И8', 'almost', 'Почти');
     expect((await e.view(id)).quest!.state).toBe('open');
-    await e.api.startQuest(id);
+    await e.start(id);
     await e.api.dispute(id, 'И8', 'yes', 'Отмена есть в меню');
     expect((await e.view(id)).quest!.state).toBe('sent');
   });
   it('работа в отдельной копии видна и проверяется именно она', async () => {
     const { e, id, d, f } = await ready(no);
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     const w = join(tmp(), 'w');
     g(d, 'worktree', 'add', '-q', '-b', 'fix', w);
     await e.api.refreshHeroes();
@@ -1038,7 +1004,7 @@ describe('задание и перепроверка', () => {
     let seen = false;
     const ask = f.ask.bind(f);
     f.ask = async (a) => { seen = existsSync(join(a.dir, 'src/undo.ts')); return ask(a); };
-    await e.api.checkQuest(id, work.path, null, false);
+    await e.check(id, work.path, null, false);
     await e.idle();
     expect(seen).toBe(true);
   });
@@ -1053,7 +1019,7 @@ describe('задание и перепроверка', () => {
     await e.api.updateHero(t, { mayTeach: true });
     const lesson = (await e.view(id)).lessons[0]!;
     expect(lesson).toMatchObject({ check: 'Н7', teacherName: 'Учитель' });
-    await e.api.takeLesson(id, lesson.key);
+    await e.lesson(id, lesson.key);
     const q = (await e.view(id)).quest!;
     expect(q.text).toContain('Образец из «Учитель»');
     expect(q.text).toContain('export const quiet');
@@ -1087,11 +1053,11 @@ describe('испытание', () => {
     expect(print(d)).toBe(was);
     expect(readdirSync(join(e.dir, 'trials'))).toEqual([]);
 
-    await e.api.takeAttack(id, t.attacks[1]!.id);
-    await e.api.startQuest(id);
+    await e.attack(id, t.attacks[1]!.id);
+    await e.start(id);
     put(d, { 'src/quiet.test.ts': "import { expect, it } from 'vitest';\nimport { quiet } from './sum.ts';\nit('удваивает', () => expect(quiet(2)).toBe(4));\n" });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     h = await e.view(id);
     expect(h.quest).toMatchObject({ state: 'done' });
@@ -1176,8 +1142,8 @@ describe('испытание', () => {
     await e.api.trial(id, 0, { command: 'npm test', install: null }, BY, true);
     await e.idle();
     expect((await e.view(id)).answers['К1']!.verdict).toBe('no');
-    await e.api.takeQuest(id, 'К1');
-    await e.api.copyQuest(id);
+    await e.show(id, 'К1');
+    await e.copy(id);
     return { e, id };
   }
   it('папка без git: ничего не сделано — задание о типах не закрыто', async () => {
@@ -1185,7 +1151,7 @@ describe('испытание', () => {
     put(d, TYPED);
     const { e, id } = await typed(d);
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect((await e.view(id)).quest).toMatchObject({ state: 'failed' });
     expect((await e.view(id)).answers['К1']!.verdict).toBe('no');
@@ -1197,7 +1163,7 @@ describe('испытание', () => {
     g(d, 'worktree', 'add', '-q', '-b', 'fix', w);
     put(w, { 'src/n.ts': 'export const n: number = 1;\n' });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
+    await e.check(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
     await e.idle();
     expect((await e.view(id)).quest).toMatchObject({ state: 'done' });
     expect(existsSync(join(w, 'node_modules'))).toBe(false);
@@ -1242,7 +1208,7 @@ describe('почему изменился уровень', () => {
     expect(last(await study(e, id)).items).toEqual([{ check: 'И7', from: 'yes', to: 'no', cause: 'code' }]);
     // Ни слов модели, ни путей в истории нет, исполнителю и в задание причины не идут.
     expect(JSON.stringify((await e.view(id)).changes)).not.toMatch(/sum\.ts|Не защищено|export/);
-    await e.api.takeQuest(id, 'И8');
+    await e.show(id, 'И8');
     expect([...f.asks, ...f.hunts].map((x) => x.a.prompt).join('') + (await e.view(id)).quest!.text).not.toMatch(/missed|"cause"/);
   });
 
@@ -1253,12 +1219,12 @@ describe('почему изменился уровень', () => {
     const d = repo(APP);
     const id = await e.api.addHero(draft(d));
     await study(e, id);
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     say = yes;
     commit(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 2;\n` });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect(last(await e.view(id))).toMatchObject({ from: 0, to: 2, note: 'Задание', code: 'touched', items: [{ check: 'И8', cause: 'code' }] });
     say = no;
@@ -1280,12 +1246,12 @@ describe('почему изменился уровень', () => {
     const one = await e.view(id);
     expect(one.path).toMatchObject([{ from: null, to: one.level.level, note: 'Оценка' }]);
     expect(one.growth).toEqual({ sum: 0, days: 1, grewAt: null });
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     say = yes;
     put(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 1;\n` });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     const two = await e.view(id);
     expect(two.path.at(-1)).toMatchObject({ from: one.level.level, to: two.level.level, note: 'Задание', title: two.quest!.plan.title, items: [{ check: 'И8', own: true }] });
@@ -1330,12 +1296,12 @@ describe('почему изменился уровень', () => {
     const [d, extra] = [repo(APP), repo(APP)];
     const id = await e.api.addHero(draft(d));
     await study(e, id);
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     say = yes;
     put(d, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 1;\n` });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect((await e.view(id)).answers['И8']!.base).toBeNull();
     // Правку откатили: коммит прежний, но ответ был дан не по нему.
@@ -1405,11 +1371,11 @@ describe('почему изменился уровень', () => {
     const id = await e.api.addHero(draft(d));
     await e.api.assess(id, ['agt'], BY, true);
     await e.idle();
-    await e.api.takeQuest(id, 'Г1');
-    await e.api.startQuest(id);
+    await e.show(id, 'Г1');
+    await e.start(id);
     commit(d, { 'CLAUDE.md': APP['CLAUDE.md'] });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect(last(await e.view(id))).toMatchObject({ stat: 'agt', note: 'Задание', code: 'touched', items: [{ check: 'Г1', from: 'no', to: 'yes', cause: 'code' }] });
   });
@@ -1441,12 +1407,12 @@ describe('почему изменился уровень', () => {
     await study(e, id);
     const w = `${d}-wt`;
     g(d, 'worktree', 'add', '-q', '-b', 'fix', w);
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     commit(w, { 'src/sum.ts': `${APP['src/sum.ts']}export const undo = 2;\n` });
     say = yes;
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
+    await e.check(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
     await e.idle();
     expect((await e.view(id)).answers['И8']).toMatchObject({ verdict: 'yes', uncommitted: true });
     say = no;
@@ -1470,11 +1436,11 @@ describe('почему изменился уровень', () => {
     const id = await e.api.addHero(draft(d));
     await study(e, id);
     await e.api.dispute(id, 'И8', 'no', 'Не отменяется');
-    await e.api.takeQuest(id, 'И8');
-    await e.api.startQuest(id);
+    await e.show(id, 'И8');
+    await e.start(id);
     commit(d, { 'src/undo.ts': 'export const undo = 2;\n' });
     await e.api.refreshHeroes();
-    await e.api.checkQuest(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
     await e.idle();
     expect((await e.view(id)).changes.slice(-2)).toMatchObject([{ to: 4, items: [{ cause: 'said' }] }, { from: 4, to: 6, note: 'Задание', items: [{ check: 'И8', cause: 'proved' }] }]);
   });
@@ -1533,29 +1499,29 @@ describe('почему изменился уровень', () => {
   it('проверку убрали: ответ уходит, начатое задание остаётся с тем, что есть, пустое — уходит', async () => {
     const e = await engine(fake(yes));
     const [one, two] = [await e.api.addHero(draft(repo(APP))), await e.api.addHero(draft(repo(APP)))];
-    for (const id of [one, two]) { await study(e, id); await e.api.dispute(id, 'И8', 'no', 'x'); await e.api.takeQuest(id, 'И8'); }
+    for (const id of [one, two]) { await study(e, id); await e.api.dispute(id, 'И8', 'no', 'x'); await e.show(id, 'И8'); await e.start(id); }
     await e.close();
     for (const [id, checks] of [[one, ['И999', 'И8']], [two, ['И999']]] as const) {
       const h = saved(e.dir, id);
       h.answers['И999'] = { ...h.answers['И2']!, id: 'И999' };
-      h.quest!.plan.checks = [...checks];
+      h.tasks[0]!.plan.checks = [...checks];
       put(e.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
     }
     const next = await engine(fake(yes), e.dir);
     const [a, b] = [await next.view(one), await next.view(two)];
-    expect([a.answers['И999'], a.quest!.plan.checks, b.answers['И999'], b.quest]).toEqual([undefined, ['И8'], undefined, null]);
+    expect([a.answers['И999'], a.quest!.plan.checks, b.answers['И999'], b.tasks]).toEqual([undefined, ['И8'], undefined, []]);
   });
 
   it('набор проверок стал короче: в истории уровень, который видели, и причина; задание узнаётся по новому ключу; из удалённых герой возвращается таким же', async () => {
     const e = await engine(fake(yes));
     const [id, gone] = [await e.api.addHero(draft(repo(APP))), await e.api.addHero(draft(repo(APP)))];
-    for (const x of [id, gone]) { await study(e, x); await e.api.dispute(x, 'И8', 'no', 'x'); await e.api.takeQuest(x, 'И8'); }
+    for (const x of [id, gone]) { await study(e, x); await e.api.dispute(x, 'И8', 'no', 'x'); await e.show(x, 'И8'); await e.start(x); }
     await e.api.removeHero(gone);
     await e.close();
     const old = (path: string): number => {
       const h = JSON.parse(readFileSync(path, 'utf8')) as Hero;
       for (const n of ['И901', 'И902', 'И903', 'И904']) h.answers[n] = { ...h.answers['И2']!, id: n, verdict: 'no' };
-      h.quest!.plan = { ...h.quest!.plan, key: 'И8+И901', checks: ['И8', 'И901'], title: 'Прежнее' };
+      h.tasks[0]!.plan = { ...h.tasks[0]!.plan, key: 'И8+И901', checks: ['И8', 'И901'], title: 'Прежнее' };
       const shown = h.changes.at(-1)!.to! - 2;
       h.changes.push({ ...h.changes.at(-1)!, to: shown });
       writeFileSync(path, JSON.stringify(h));

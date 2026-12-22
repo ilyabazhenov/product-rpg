@@ -28,7 +28,7 @@ const ans = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Record<s
 const idOf = (name: string): string => `hero-${Buffer.from(name).toString('hex').slice(0, 30)}`;
 const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
   version: 1, id: idOf(id), name: id, about: '', type: 'app', beast: 'owl', hue: 'violet', sources: [{ id: 's', kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: AT,
-  assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
+  assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
 });
 const ON = { welcomed: true, net: false, agents: true };
 const engines: Engine[] = [];
@@ -265,9 +265,28 @@ describe('что получает агент', () => {
     const e = await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [trial] })]);
     const u = await user(e.sock, d);
     expect((await u.tool('list_tasks')).text).toContain('Закрыть тестом: Скидка считается дважды');
-    expect((await u.tool('get_task', { task: 'К6' })).text).toMatch(/Было: x \* 1\nСтало: x \* 2/);
+    expect((await u.tool('get_task', { task: 'К6:a1' })).text).toMatch(/Было: x \* 1\nСтало: x \* 2/);
+    // У каждой атаки свой ключ: взяли первую — он по-прежнему о ней, а вторая свободна, даже с черновиком.
+    const work = (id: string, state: Quest['state']): Quest => ({ id: `q-${id}`, plan: { key: 'К6', checks: ['К6'], title: 'x', why: '', wound: false, gains: [] }, text: 'Мой черновик', edited: true, state, openedAt: AT, base: {}, attackId: id });
+    const two = { ...trial, attacks: [attack, { ...attack, id: 'a2', title: 'Округление вниз' }] };
+    const some = await user((await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [two], tasks: [work('a1', 'sent'), work('a2', 'open')] })])).sock, d);
+    const list = (await some.tool('list_tasks')).text;
+    expect(list).toContain('Скидка считается дважды. Ключ: К6:a1. Уже в работе');
+    expect(list).toMatch(/Округление вниз\. Ключ: К6:a2\n/);
+    expect((await some.tool('get_task', { task: 'К6:a1' })).text).toContain('Скидка считается дважды');
+    expect(list).not.toContain('черновик');
     const done = await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [{ ...trial, attacks: [{ ...attack, defended: true }] }] })]);
     expect((await (await user(done.sock, d)).tool('list_tasks')).text).toContain('заданий нет');
+  });
+  it('от связки осталась одна проверка — она «уже в работе», как и в окне', async () => {
+    const d = repo();
+    const quest: Quest = { id: 'q', plan: { key: 'Б2+Т1', checks: ['Б2', 'Т1'], title: 'x', why: '', wound: false, gains: [] }, text: 'x', state: 'failed', openedAt: AT, base: {} };
+    const e = await start([make('Раз', d, { answers: { ...ans('Б2', 'yes'), ...ans('Т1', 'almost'), ...ans('И1', 'no') }, tasks: [quest] })]);
+    const u = await user(e.sock, d);
+    const list = (await u.tool('list_tasks')).text;
+    expect(list).toMatch(/Ключ: Т1(\. Ранение)?\. Уже в работе/);
+    expect(list).not.toMatch(/Ключ: И1(\. Ранение)?\. Уже/);
+    expect((await u.tool('get_task', { task: 'Т1' })).text).not.toContain('попросите человека начать');
   });
   it('данных владельца, ключей, правленого текста и уроков нет ни в одном ответе', async () => {
     const d = repo();
@@ -276,7 +295,7 @@ describe('что получает агент', () => {
     const quest: Quest = { id: 'q', plan: { key: 'И1', checks: ['И1'], title: 'x', why: '', wound: false, gains: [] }, text: 'Мой черновик', edited: true, state: 'sent', openedAt: AT, base: {} };
     const teacher = make('Учитель', repo(), { mayTeach: true, answers: ans('Б2', 'yes') });
     const h = make('Раз', d, {
-      quest, usage: { own: false, free: false, active: 2, started: null, returned: null, paid: 1, weeks: null, at: '2026-12-20', from: 'счётчик' } as never,
+      tasks: [quest], usage: { own: false, free: false, active: 2, started: null, returned: null, paid: 1, weeks: null, at: '2026-12-20', from: 'счётчик' } as never,
       answers: { ...ans('И1', 'no', { why: `Ключ ${key} лежит в коде`, evidence: [{ kind: 'quote', file: 'a.ts', quote: `const k = "${key}"`, status: 'verified' }, { kind: 'quote', file: 'productrpg-facts/chats/2026-12-01-x.md', line: 2, quote: 'слова из чата', status: 'verified' }] }), ...ans('Б2', 'no'), ...ans('Ц4', 'no', owner), ...ans('Ц9', 'no', { ...owner, why: 'Оплат за 90 дней: 1' }), ...ans('Ц7', 'na', owner) },
     });
     const e = await start([h, teacher], { ...ON, agentsAll: true });

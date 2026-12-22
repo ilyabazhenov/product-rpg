@@ -7,7 +7,7 @@ import { checkById } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
 import { heroLevel } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
-import { questFor } from '../core/quest.ts';
+import { gainsOf, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { removeDir } from '../platform/files.ts';
@@ -29,7 +29,7 @@ import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
 import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { startAssess } from './study.ts';
-import { bringBack, check, closedBy, copyOut, drop, lessonsOf, noLessons, openQuests, reopen, start, take, takeAttack, takeLesson } from './tasks.ts';
+import { bringBack, check, closedBy, copyOut, drop, edit, freeAttack, lessonsOf, noLessons, renewTasks, reopen, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
 import { recount, setUsage } from './usage.ts';
 import { createWaits } from './waits.ts';
@@ -71,12 +71,7 @@ function renew(h: Hero): void {
       if (a.checkVersion !== now.version) { if (a.before) h.answers[id] = a.before; else delete h.answers[id]; }
     } else h.answers[id] = current(a, now.version);
   }
-  // Из начатого задания уходят проверки, которых больше нет; других не было — уходит и задание. Ключ новый: по нему список узнаёт взятое.
-  const left = h.quest?.plan.checks.filter((id) => checkById(id)) ?? [];
-  if (h.quest && left.length < h.quest.plan.checks.length) {
-    if (left.length === 0) h.quest = null;
-    else h.quest.plan = questFor(left, h.answers, left.length > 1 ? h.quest.plan.title : undefined);
-  }
+  renewTasks(h);
 }
 
 /** Ответ по прежним условиям проверки устарел. */
@@ -103,7 +98,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const c: Ctx = {
     store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(),
     runners: new Map<RunnerId, Runner>([['claude', o.runners?.claude ?? createClaude(o.programs)], ['codex', o.runners?.codex ?? createCodex(o.programs)]]),
-    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), sourceViews: new Map(), works: new Map(), dropped: new Map(),
+    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), sourceViews: new Map(), works: new Map(), looked: new Map(), dropped: new Map(),
     changed() {
       if (closed || timer) return;
       // Ход оценки меняется часто: окну хватает нескольких обновлений в секунду.
@@ -119,18 +114,21 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
   for (const h of list) if (trackRules(h, () => renew(h))) void store.saveHero(h).catch((e: unknown) => console.error(message(e)));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
-  for (const h of list) if (h.quest?.state === 'checking') { h.quest.state = 'sent'; h.quest.reason = 'Проверку прервали: приложение закрыли'; }
+  for (const h of list) wake(h, 'приложение закрыли');
   await removeDir(join(o.dataDir, 'snapshots'));
   void closeLeft().catch(() => undefined);
 
   function view(h: Hero): HeroView {
-    const { version: _, ...rest } = h;
+    const { version: _, tasks, ...rest } = h;
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
       ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
-      quests: openQuests(h),
-      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), works: c.works.get(h.id) ?? [], canAssess: h.type === 'app',
+      // Прирост считаем заново: другое задание могли уже засчитать.
+      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : { ...q.plan, gains: gainsOf(q.plan.checks, h.answers) }, works: c.works.get(q.id) ?? [] })),
+      // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
+      quests: quests(h.type, h.answers).filter((q) => q.key !== 'К6' || freeAttack(h) !== undefined),
+      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), canAssess: h.type === 'app',
     };
   }
   const state = (): AppState => ({
@@ -281,6 +279,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const job = busy(c, id);
       job?.stop.abort();
       c.heroes.delete(id);
+      c.looked.delete(id);
       await store.removeHero(id);
       c.changed();
       // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
@@ -295,6 +294,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       if (!h) throw new Error('Вернуть героя не получилось: его файла нет');
       // Пока герой лежал в удалённых, проверки могли смениться.
       trackRules(h, () => renew(h));
+      wake(h, 'героя удалили');
       for (const s of h.sources) if (s.kind === 'repo') s.fetchedAt = null;
       c.heroes.set(id, h);
       await c.save(h);
@@ -319,9 +319,11 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       if (!why.trim()) throw new Error('Напишите, почему ответ другой');
       const { before: own, ...rest } = a;
       const before = own ?? rest;
-      const q = closedBy(h, check, verdict);
-      track(h, { note: 'Ваш ответ', said: 'said', ...(q ? { title: q.plan.title } : {}) }, () => { h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before }; });
-      if (q) { q.state = 'done'; q.byUser = true; }
+      const closed = closedBy(h, check, verdict);
+      const last = h.path.at(-1);
+      track(h, { note: 'Ваш ответ', said: 'said', ...(closed[0] ? { title: closed[0].plan.title } : {}) }, () => { h.answers[check] = { ...before, verdict, why: why.trim().slice(0, 400), judge: { by: 'user' }, at: new Date().toISOString(), before }; });
+      const step = h.path.at(-1);
+      for (const q of closed) { q.state = 'done'; q.byUser = true; delete q.run; q.saidAt = step && step !== last ? step.at : h.answers[check]!.at; }
       await c.save(h);
     },
     async undispute(id, check) {
@@ -335,15 +337,15 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async saveUsage(id, usage) { const h = hero(c, id); setUsage(h, usage); await c.save(h); },
     preview: (id, file, line) => preview(c, hero(c, id), file, line),
     async seen(id) { const h = hero(c, id); if (h.scenes.length > 0) { h.scenes = []; await c.save(h); } },
-    takeQuest: (id, key) => take(c, hero(c, id), key),
-    takeLesson: (id, key) => takeLesson(c, hero(c, id), key),
-    takeAttack: (id, attackId) => takeAttack(c, hero(c, id), attackId),
-    async editQuest(id, text) { const h = hero(c, id); if (!h.quest) throw new Error('Задание не выбрано'); if (text !== h.quest.text) { h.quest.text = text.slice(0, 4900); h.quest.edited = true; } await c.save(h); },
-    startQuest: (id) => c.waits.run('start', (signal) => start(c, hero(c, id), signal)),
-    copyQuest: (id) => c.waits.run('start', (signal) => copyOut(c, hero(c, id), signal)),
-    dropQuest: (id) => drop(c, hero(c, id)),
-    bringBackQuest: (id) => bringBack(c, hero(c, id)),
-    async checkQuest(id, workPath, by, agreed) { check(c, hero(c, id), workPath, by, agreed); },
+    showQuest: async (id, key) => showQuest(c, hero(c, id), key),
+    showLesson: async (id, key) => showLesson(c, hero(c, id), key),
+    showAttack: async (id, attackId) => showAttack(c, hero(c, id), attackId),
+    editQuest: async (id, quest, text) => edit(c, hero(c, id), quest, text),
+    startQuest: (id, quest) => c.waits.run('start', async (signal) => start(c, hero(c, id), quest, signal)),
+    copyQuest: (id, quest) => c.waits.run('start', async (signal) => copyOut(c, hero(c, id), quest, signal)),
+    dropQuest: async (id, quest) => drop(c, hero(c, id), quest),
+    bringBackQuest: async (id, quest) => bringBack(c, hero(c, id), quest),
+    async checkQuest(id, quest, workPath, by, agreed) { check(c, hero(c, id), quest, workPath, by, agreed); },
     async trial(id, bet, tests, by, agreed) { startTrial(c, hero(c, id), bet, tests, by, agreed); },
     async guessTests(id) {
       const h = hero(c, id);

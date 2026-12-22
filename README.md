@@ -58,9 +58,9 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
   </picture>
 </p>
 
-## One task at a time
+## Where to start
 
-Out of 70 answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
+Out of 70 answers the app picks the task to start with: first whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
 An agent can also ask by itself. Turn on access in Settings → Агенты (Agents) and copy the ready MCP config for Claude Code, Codex, VS Code or any other agent. It sees the hero of the folder it works in and gets the tasks, but it can only read. A separate switch shows agents all your heroes. Access is off until you turn it on.
 

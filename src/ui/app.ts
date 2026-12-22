@@ -3,7 +3,6 @@ import type { Args, Bridge, Method, Result } from '../contract/api.ts';
 import type { AppState, HeroView, UpdateView } from '../contract/state.ts';
 import type { Stat } from '../core/types.ts';
 import type { HeroTab } from './places.ts';
-import { T } from './texts.ts';
 
 declare global { interface Window { prpg: Bridge } }
 
@@ -11,9 +10,9 @@ export type Place =
   | { at: 'armory' } | { at: 'add' } | { at: 'settings'; /** Раздел; без него — «Исполнители». */ part?: 'data' | 'agents' | 'about' }
   | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab }
   /** `from` — откуда открыли; ставит `enter`, экраны его не передают. */
-  | { at: 'assess'; id: string; stats?: Stat[]; from?: Place } | { at: 'run'; id: string; from?: Place } | { at: 'quest'; id: string; from?: Place } | { at: 'trial'; id: string; fresh?: boolean; /** Какой из прошлых боёв открыть; без него — последний. */ trial?: string; from?: Place } | { at: 'tune'; id: string; from?: Place };
+  | { at: 'assess'; id: string; stats?: Stat[]; from?: Place } | { at: 'run'; id: string; from?: Place } | { at: 'quest'; id: string; /** Номер задания. */ quest: string; from?: Place } | { at: 'trial'; id: string; fresh?: boolean; /** Какой из прошлых боёв открыть; без него — последний. */ trial?: string; from?: Place } | { at: 'tune'; id: string; from?: Place };
 
-export interface ToastSpec { text: string; tone: 'info' | 'danger' | 'success'; action?: { label: string; run: () => void } }
+export interface ToastSpec { text: string; tone: 'info' | 'danger' | 'success'; action?: { label: string; run: () => void }; /** Одинаковые сливаются. Обычно это сам текст, но у двух убранных заданий он может совпасть. */ key?: string }
 
 export interface App {
   state: AppState;
@@ -33,18 +32,28 @@ export const useApp = (): App => useContext(AppContext)!;
 export const useHero = (id: string): HeroView | undefined => useApp().state.heroes.find((h) => h.id === id);
 export const messageOf = (e: unknown): string => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e));
 
-/** Задание в работе: закрытое не в счёт. */
-export const questOf = (h: HeroView): HeroView['quest'] => (h.quest && h.quest.state !== 'done' ? h.quest : null);
+/** Пока на экране задания в работе, раз в 8 секунд ищем их изменения: окно может стоять рядом с Claude Code, и фокус оно тогда не получает. */
+export function useLook(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const look = (): void => { window.prpg.call('refreshHeroes').catch(() => undefined); };
+    look();
+    const t = setInterval(look, 8_000);
+    return () => clearInterval(t);
+  }, [active]);
+}
 
-/** Взять задание и открыть его. Прежнее при этом откладывается, и его можно вернуть. */
-export function useTake(): (hero: HeroView, method: 'takeQuest' | 'takeLesson' | 'takeAttack', key: string) => Promise<void> {
-  const { ask, go, toast } = useApp();
+/** Последняя просьба открыть задание: урок собирается дольше, и за это время могли открыть другое или уйти с экрана. */
+let asked = 0;
+export const moved = (): void => { asked += 1; };
+
+/** Открыть задание. В работу оно не берётся, остальные не трогаем. */
+export function useShow(): (hero: HeroView, method: 'showQuest' | 'showLesson' | 'showAttack', key: string) => Promise<void> {
+  const { ask, go } = useApp();
   return async (hero, method, key) => {
-    const was = questOf(hero)?.id;
-    if (!(await ask(method, hero.id, key))) return;
-    go({ at: 'quest', id: hero.id });
-    const now = await window.prpg.call('state').then((s) => s.heroes.find((h) => h.id === hero.id)?.quest?.id, () => was);
-    if (was && now !== was) toast({ text: T.hero.replaced, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', hero.id).then((r) => { if (r) go({ at: 'quest', id: hero.id }); }) } });
+    const mine = asked += 1;
+    const r = await ask(method, hero.id, key);
+    if (r && mine === asked) go({ at: 'quest', id: hero.id, quest: r.value });
   };
 }
 

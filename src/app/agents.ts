@@ -13,7 +13,7 @@ import { realPath } from '../platform/files.ts';
 import { serveLines, type Line } from '../platform/socket.ts';
 import { topLevel, worktrees } from '../sources/repo.ts';
 import { folders, message, type Ctx } from './context.ts';
-import { openQuests, readTask } from './tasks.ts';
+import { openTasks } from './tasks.ts';
 
 /** Подключений разом: каждый чат держит своё. Следующему честно отвечаем, что мест нет, а совсем лишних не слушаем. */
 const LINKS = 32;
@@ -83,23 +83,22 @@ function heroText(h: Hero, args: Args): string {
   ].join('\n')), Number(args.page ?? 1));
 }
 
-/** Задание, которое сейчас делают: его правленый текст агенту не показываем, только то, что оно занято. */
-const taken = (h: Hero, key: string): boolean => h.quest !== null && !h.quest.lesson && h.quest.plan.key === key && ['sent', 'checking', 'failed'].includes(h.quest.state);
-
 function tasksText(h: Hero, page: number): string {
-  const list = openQuests(h).map((q) => readTask(h, q).plan);
+  const list = openTasks(h);
   if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет. ${levelOf(h).level === null ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
-  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Полный текст даёт get_task.`, list.map((q, i) => {
+  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Полный текст даёт get_task.`, list.map(({ plan: q, taken }, i) => {
     const gains = q.gains.filter((g) => g.stat !== 'use' && g.to > g.from).map((g) => `${STAT_NAMES[g.stat]} с ${g.from} до ${g.to}`);
-    return [`${i + 1}. ${q.title}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${taken(h, q.key) ? '. Уже в работе' : ''}`, `  ${q.why}`, ...(gains.length ? [`  Вырастет: ${gains.join(', ')}`] : [])].join('\n');
+    return [`${i + 1}. ${q.title}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${taken ? '. Уже в работе' : ''}`, `  ${q.why}`, ...(gains.length ? [`  Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }
 
 function taskText(h: Hero, key: string): string {
-  const list = openQuests(h);
-  const plan = list.find((q) => q.key === key.trim());
-  if (!plan) throw new Error(`Задания с таким ключом у «${h.name}» нет. ${list.length ? `Ключи: ${list.map((q) => q.key).join(', ')}` : 'Список пуст'}`);
-  return `${readTask(h, plan).text}\n\n${taken(h, plan.key) ? '' : 'Лучше до правок попросите человека начать это задание в ProductRPG: программа запомнит, что где лежало. '}Засчитывает работу ProductRPG: когда закончите, человек нажмёт там «Проверить работу».`;
+  const list = openTasks(h);
+  const task = list.find((t) => t.plan.key === key.trim());
+  if (!task) throw new Error(`Задания с таким ключом у «${h.name}» нет. ${list.length ? `Ключи: ${list.map((t) => t.plan.key).join(', ')}` : 'Список пуст'}`);
+  // Правленый человеком текст агенту не показываем: только то, что задание уже делают.
+  const { text, taken } = task;
+  return `${text}\n\n${taken ? '' : 'Лучше до правок попросите человека начать это задание в ProductRPG: программа запомнит, что где лежало. '}Засчитывает работу ProductRPG: когда закончите, человек нажмёт там «Проверить работу».`;
 }
 
 /** Кто виден подключению: герои его папки и все доступные. */

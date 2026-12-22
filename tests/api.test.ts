@@ -15,6 +15,7 @@ import { grow, Overflow, refusal } from '../src/runners/apiWire.ts';
 import type { RunnerError, Runner } from '../src/runners/types.ts';
 import { fakeApi, probe, results, type FakeApi, type Say, type Seen } from './fakeApi.ts';
 import { put, repo, tmp } from './helpers.ts';
+import { quests } from './quests.ts';
 
 const open: { close(): Promise<void> }[] = [];
 afterEach(async () => { for (const x of open.splice(0)) await x.close(); });
@@ -341,15 +342,16 @@ describe('подключение', () => {
     const hero = await e.api.addHero({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path: d, remote: null }] });
     await e.api.assess(hero, ['agt'], { runner: id, model: 'fake', effort: 'default' }, true);
     await e.idle();
-    await e.api.takeQuest(hero, 'Г1');
-    await e.api.startQuest(hero);
+    const q = quests(e.api);
+    await q.show(hero, 'Г1');
+    await q.start(hero);
     await e.api.removeApi(id);
     put(d, { 'CLAUDE.md': '- правило\n' });
-    await e.api.checkQuest(hero, null, null, false);
+    await q.check(hero, null, null, false);
     await e.idle();
     const h = (await e.api.state()).heroes[0]!;
     expect(h.answers['Г1']).toMatchObject({ verdict: 'yes' });
-    expect(JSON.stringify(h.quest)).not.toContain('удалено');
+    expect(JSON.stringify(h.tasks)).not.toContain('удалено');
   });
   it('медленное подключение не прячет остальных', async () => {
     const s = await service(good, { models: [] });

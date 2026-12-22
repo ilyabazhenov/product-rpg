@@ -105,7 +105,7 @@ export async function add(c: Ctx, d: Draft): Promise<string> {
   for (const s of sources) claim(c, s);
   const h: Hero = {
     version: 1, id: id(), name, about: cut(d.about, 120), type: d.type, beast: d.beast, hue: d.hue, sources, createdAt: new Date().toISOString(), answers: {}, summaries: {}, unreleased: false,
-    assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
+    assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
   };
   c.heroes.set(h.id, h);
   await c.save(h);
