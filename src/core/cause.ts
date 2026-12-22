@@ -1,7 +1,7 @@
 import { checkById, checksOf } from './checks.ts';
 import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
 import { FACTS_DIR } from './evidence.ts';
-import { POINTS, statLevel } from './levels.ts';
+import { POINTS, statLevel, weightOf } from './levels.ts';
 import { sameText } from './refute.ts';
 import { STATS, type Answer, type Answers, type Check, type Stat, type Verdict } from './types.ts';
 
@@ -21,7 +21,7 @@ export type CodeState = (typeof CODE)[number];
 /** Причины, которые знает сам сценарий: искать их не нужно. */
 export type Said = 'said' | 'form' | 'rules';
 export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: Cause }
-/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. */
+/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок. */
 export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[] }
 
 /** Чем нынешний код отличается от того, по которому дан прежний ответ. */
@@ -97,7 +97,7 @@ export function headline(c: Pick<Change, 'from' | 'to' | 'items'>): Headline {
   const level = (c.from ?? c.to ?? 0) / 10;
   const way = c.from === null || c.to === null ? 0 : Math.sign(c.to - c.from);
   // Вклад с точностью до общего множителя. «Не подходит» убирает проверку из счёта: сравниваем её с уровнем остальных.
-  const pull = (x: ChangeItem): number => { const d = x.to === 'na' ? level - POINTS[x.from] : x.from === 'na' ? POINTS[x.to] - level : POINTS[x.to] - POINTS[x.from]; return way === 0 ? 1 : d * way; };
+  const pull = (x: ChangeItem): number => { const d = x.to === 'na' ? level - POINTS[x.from] : x.from === 'na' ? POINTS[x.to] - level : POINTS[x.to] - POINTS[x.from]; return way === 0 ? 1 : d * way * weightOf(x.check); };
   const sums = new Map<Group, { sum: number; best: ChangeItem; top: number }>();
   for (const x of items) {
     const d = pull(x);
@@ -110,7 +110,9 @@ export function headline(c: Pick<Change, 'from' | 'to' | 'items'>): Headline {
   const main = list.filter(([, g], i) => i < 2 && g.sum * 2 >= list[0]![1].sum);
   const groups = main.map(([g]) => g);
   const first = main[0]?.[1].best;
-  return { causes: main.length > 0 ? main.map(([, g]) => g.best.cause) : ['unsure'], wait: first?.cause === 'rules' && first.to === 'unknown', count: items.filter((x) => groups.includes(GROUP[x.cause])).length, total: items.length };
+  // Условия сменились, а уровень пошёл в другую сторону: его сдвинул вес, это тоже новые условия.
+  const none: Cause = items.length > 0 && items.every((x) => x.cause === 'rules' || x.cause === 'cut') ? 'rules' : 'unsure';
+  return { causes: main.length > 0 ? main.map(([, g]) => g.best.cause) : [none], wait: first?.cause === 'rules' && first.to === 'unknown', count: items.filter((x) => groups.includes(GROUP[x.cause])).length, total: items.length };
 }
 
 /** Соединить смену условий и пересчёт сразу после неё: провала между ними человек не видел. null — уровень вернулся. */
@@ -143,6 +145,7 @@ export function savedChanges(v: unknown): Change[] {
     if (!isObj(c) || typeof c.at !== 'string' || typeof c.note !== 'string' || !(STATS as readonly unknown[]).includes(c.stat) || !isLevel(c.from) || !isLevel(c.to)) return [];
     const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note };
     const items = Array.isArray(c.items) ? c.items.slice(0, 20) : [];
+    if (Array.isArray(c.items) && items.length === 0) return [{ ...row, items: [] }];
     if (items.length === 0 || !items.every(isItem)) return [row];
     // Причину из более новой версии не знаем: точную назвать нельзя.
     row.items = items.map(({ check, from, to, cause }) => ({ check, from, to, cause: CAUSES.includes(cause) ? cause : 'unsure' }));

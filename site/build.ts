@@ -46,7 +46,7 @@ export async function buildSite(out: string): Promise<Map<string, string>> {
     ...['cyrillic', 'latin'].map((f): [string, string] => [`${FONTS}/files/golos-text-${f}-wght-normal.woff2`, `assets/golos-${f}.woff2`]),
     [`${FONTS}/LICENSE`, 'assets/golos-LICENSE.txt'],
     ['docs/brand/logos/icon.svg', 'assets/icon.svg'],
-    ...['og-ru.png', 'og-en.png', 'touch.png'].map((f): [string, string] => [`site/assets/${f}`, `assets/${f}`]),
+    ...['og-ru.png', 'og-en.png', 'touch.png', 'app.webp', 'app-phone.webp'].map((f): [string, string] => [`site/assets/${f}`, `assets/${f}`]),
     ['site/assets/favicon.ico', 'favicon.ico'],
   ];
   await Promise.all(copies.map(([from, to]) => copyFile(from, join(out, to))));

@@ -1,7 +1,7 @@
 import type { Hero } from '../contract/state.ts';
 import { OUTDATED, ofProgram } from '../core/change.ts';
 import type { Answer } from '../core/types.ts';
-import { LIBRARY_CHECKS } from '../facts/index.ts';
+import { OFFLINE, RECOUNTED, UNREAD } from '../facts/index.ts';
 import { apply } from './apply.ts';
 import { factAnswer } from './assess.ts';
 import { busy, type Ctx } from './context.ts';
@@ -12,8 +12,8 @@ import { recount } from './usage.ts';
 /** Сеть не ответила: когда спросить снова. */
 const AGAIN = 10 * 60_000;
 
-const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && own.why === OUTDATED; };
-const waits = (h: Hero): boolean => LIBRARY_CHECKS.some((id) => outdated(h.answers[id]));
+/** Условия сменились или готовую сборку прошлый раз прочитали не всю. */
+const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && (own.why === OUTDATED || (own.verdict === 'unknown' && own.why.includes(UNREAD))); };
 
 export interface Refresher { run(): Promise<void>; stop(): Promise<void> }
 
@@ -23,17 +23,25 @@ export interface Refresher { run(): Promise<void>; stop(): Promise<void> }
  */
 export function createRefresher(c: Ctx): Refresher {
   const later = new Map<string, number>();
+  /** На что расчёт ответить не смог: до перезапуска не спрашиваем, иначе проект читался бы каждые десять минут. */
+  const mute = new Set<string>();
+  /** Без сети считаем то, чему она не нужна. */
+  const able = (): readonly string[] => (c.settings.net ? RECOUNTED : OFFLINE);
+  const waits = (h: Hero): boolean => able().some((id) => outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`));
   let going: Promise<void> | null = null;
   const stopped = new AbortController();
-  const allowed = (): boolean => c.settings.net && c.settings.welcomed && c.jobs.size === 0 && !stopped.signal.aborted;
+  const allowed = (): boolean => c.settings.welcomed && c.jobs.size === 0 && !stopped.signal.aborted;
 
   async function one(h: Hero): Promise<void> {
-    const ids = LIBRARY_CHECKS.filter((id) => h.answers[id]);
-    const m = await gather(c, h, { net: true, bare: true, signal: stopped.signal });
+    // Т1 меняется и без новых условий: сроки поддержки идут. Историю ради остальных лишний раз не читаем.
+    const net = c.settings.net;
+    const ids = able().filter((id) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
+    const m = await gather(c, h, { net, bare: true, signal: stopped.signal });
     try {
       const facts = await m.facts(ids);
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
-      if (!allowed() || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
+      if (!allowed() || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
+      for (const id of ids) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
       const got = ids.flatMap((id) => { const f = facts.get(id); return f && !f.offline && (outdated(h.answers[id]) || id === 'Т1') ? [{ ...factAnswer(id, f), base: headsOf(m) }] : []; });
       if (got.length === 0) return;
       apply(h, got, { scene: false, note: 'Пересчёт', title: '', rejoin: true });

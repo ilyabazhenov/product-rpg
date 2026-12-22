@@ -1,5 +1,5 @@
 import { checksFor } from './checks.ts';
-import { levelAfter, statLevel } from './levels.ts';
+import { levelAfter, statLevel, weightOf } from './levels.ts';
 import type { Answers, HeroType } from './types.ts';
 
 export interface Pupil { id: string; type: HeroType; answers: Answers }
@@ -10,7 +10,7 @@ export interface Lesson { key: string; check: string; pupil: string; teacher: st
 const proven = (a: Answers[string] | undefined): boolean =>
   a?.verdict === 'yes' && a.judge.by !== 'user' && (a.judge.by === 'program' || a.judge.by === 'trial' || a.evidence.some((e) => e.status === 'verified'));
 
-/** Уроки ученика: сначала закрывающие ранение, потом дающие больше уровня. Один урок на умение. */
+/** Уроки ученика: сначала закрывающие ранение, потом более важные. Один урок на умение. */
 export function lessons(pupil: Pupil, others: readonly Teacher[]): Lesson[] {
   const out: Lesson[] = [];
   for (const c of checksFor(pupil.type)) {
@@ -24,5 +24,5 @@ export function lessons(pupil: Pupil, others: readonly Teacher[]): Lesson[] {
       gain: (levelAfter(c.stat, pupil.answers, [c.id]) ?? 0) - (from.level ?? 0),
     });
   }
-  return out.sort((a, b) => Number(b.wound) - Number(a.wound) || b.gain - a.gain);
+  return out.sort((a, b) => Number(b.wound) - Number(a.wound) || weightOf(b.check) - weightOf(a.check) || b.gain - a.gain);
 }

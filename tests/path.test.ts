@@ -7,7 +7,7 @@ import { heroLevel } from '../src/core/levels.ts';
 import { DAY, glue, growth, marked, recent, savedPath, type PathItem, type Step } from '../src/core/path.ts';
 import { ASSESSED_STATS } from '../src/core/checks.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
-import type { Compared } from '../src/core/cause.ts';
+import { savedChanges, type Compared } from '../src/core/cause.ts';
 import type { Answer, Verdict } from '../src/core/types.ts';
 
 const NOW = Date.now();
@@ -179,5 +179,29 @@ describe('путь из файла', () => {
     expect(savedPath([ahead])).toEqual([ahead]);
     expect(growth([ahead], NOW)).toMatchObject({ sum: 0, days: 1 });
     expect(savedPath(Array.from({ length: 300 }, () => good))).toHaveLength(200);
+  });
+
+  it('старый путь без весов даёт прежний прогресс', () => {
+    const at = new Date(NOW).toISOString();
+    const item = (check: string, more: Partial<PathItem> = {}): PathItem => ({ check, from: 'no', to: 'yes', cause: 'code', own: true, ...more });
+    const old: Step[] = [{ at, from: 20, to: 30, note: 'Задание', title: 'Тест', of: 10, items: [item('К4')] }];
+    expect(savedPath(old)).toEqual(old);
+    expect(growth(savedPath(old), NOW).sum).toBe(10);
+  });
+  it('сменился только вес: одна запись «новые условия», прогресса нет, второй запуск её не повторяет', () => {
+    const h = studied('no');
+    apply(h, [reply('К4', 'yes')], { ...O, run: 'r2' });
+    const real = heroLevel(h.answers).stats.tst.level!;
+    // Уровень, который показывала прежняя версия с другими весами.
+    h.changes.push({ at: new Date(NOW).toISOString(), stat: 'tst', from: 0, to: real - 1, note: 'Оценка' });
+    h.path.push({ at: new Date(NOW).toISOString(), from: level(h), to: level(h)! - 1, note: 'Оценка', title: '', of: 1, items: [] });
+    const [rows, steps, was] = [h.changes.length, h.path.length, sum(h)];
+    trackRules(h, () => undefined);
+    expect(h.changes).toHaveLength(rows + 1);
+    expect(h.changes.at(-1)).toMatchObject({ stat: 'tst', from: real - 1, to: real, note: 'Новые условия', items: [] });
+    expect([h.path.length, sum(h)]).toEqual([steps + 1, was]);
+    expect(savedChanges(h.changes).at(-1)!.items).toEqual([]);
+    trackRules(h, () => undefined);
+    expect([h.changes.length, h.path.length]).toEqual([rows + 1, steps + 1]);
   });
 });

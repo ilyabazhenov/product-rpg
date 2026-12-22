@@ -71,10 +71,13 @@ async function ownImage(folder: string, path: string, git: Git): Promise<boolean
   return listed.length > 0 && listed.every((l) => l.startsWith('? ') && same(l.slice(2)) === same(name));
 }
 
-/** Готовые сборки рядом с проектом: вес, подпись, нотаризация. Ничего не запускается. */
-export async function builds(project: string, git: Git, signal?: AbortSignal): Promise<string | null> {
+interface Build { path: string; at: number; size: number; app: boolean }
+const PLACES = ['release', 'dist', 'build', 'out', 'desktop/app/release', 'desktop/app/dist'];
+
+/** Готовые сборки рядом с проектом, новые сверху. */
+export async function buildsIn(project: string): Promise<{ folder: string; found: Build[] }> {
   const folder = await realpath(project).catch(() => project);
-  const found: { path: string; at: number; size: number; app: boolean }[] = [];
+  const found: Build[] = [];
   const go = async (dir: string, depth: number): Promise<void> => {
     for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       const p = join(dir, e.name);
@@ -82,13 +85,29 @@ export async function builds(project: string, git: Git, signal?: AbortSignal): P
       if (app || (e.isFile() && /\.(dmg|pkg|zip|exe|msi|AppImage)$/.test(e.name))) { const s = await stat(p); found.push({ path: p, at: s.mtimeMs, size: s.size, app }); } else if (e.isDirectory() && depth < 3 && !/^(node_modules|\.git|\.build|src|tests?)$/.test(e.name)) await go(p, depth + 1);
     }
   };
-  for (const d of ['release', 'dist', 'build', 'out', 'desktop/app/release', 'desktop/app/dist']) {
+  for (const d of PLACES) {
     // Папка-ссылка увела бы за пределы проекта: например, в чужие загрузки.
     const at = await inside(folder, d);
     if (at && relative(folder, at).toLowerCase() === d) await go(at, 0);
   }
+  return { folder, found: found.sort((a, b) => b.at - a.at) };
+}
+
+/** Папки готовой веб-сборки: в них лежит `index.html`. Серверную часть пользователь не получает. */
+export async function sitesIn(project: string): Promise<string[]> {
+  const folder = await realpath(project).catch(() => project);
+  const out: string[] = [];
+  for (const d of [...PLACES, 'dist/client', 'dist/public', 'build/client', '.output/public']) {
+    const at = await inside(folder, d);
+    if (at && relative(folder, at).toLowerCase() === d && await inside(at, 'index.html') && !out.some((o) => at.startsWith(`${o}/`))) out.push(at);
+  }
+  return out;
+}
+
+/** Готовые сборки рядом с проектом: вес, подпись, нотаризация. Ничего не запускается. */
+export async function builds(project: string, git: Git, signal?: AbortSignal): Promise<string | null> {
+  const { folder, found } = await buildsIn(project);
   if (found.length === 0) return null;
-  found.sort((a, b) => b.at - a.at);
   const parts = ['# Готовые сборки на этом Mac (новые сверху). Это не обязательно то, что скачивают пользователи: программа .app рядом с проектом может быть пробной сборкой'];
   const list = found.slice(0, 6);
   const newest = list.find((b) => b.path.endsWith('.dmg'));

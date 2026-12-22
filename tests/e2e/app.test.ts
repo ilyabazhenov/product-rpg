@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { commit, g, put } from '../helpers.ts';
+import { asar, commit, g, put } from '../helpers.ts';
 import { checksOf } from '../../src/core/checks.ts';
 import { heroLevel } from '../../src/core/levels.ts';
 import type { Answers } from '../../src/core/types.ts';
@@ -90,6 +90,27 @@ describe('весь круг', () => {
     r = await start(w);
     await text(r, 'Мой продукт').waitFor();
     expect((await state(r)).heroes[0]!.level.stats.ui.level).toBe(after.level);
+  });
+
+  it('готовая сборка с app.asar читается и внутри Electron: ключ в ней найден, чистая — «да»; недочитанную пробуем снова', async () => {
+    const w = world('asar');
+    const old = (why: string, checkVersion: number): Answers => ({ Б1: { id: 'Б1', verdict: 'unknown', why, evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion } });
+    const now = checksOf('sec').find((c) => c.id === 'Б1')!.version;
+    const key = ['sk', 'ant', 'q7Rk2vLp9TzXw4Nc8BmHs3JdFg6YuEaV1oPi5C'].join('-');
+    const build = (name: string, code: string): string => {
+      const dir = project(w, name, APP);
+      const at = join(dir, 'release/mac-arm64/Demo.app/Contents/Resources');
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, 'app.asar'), asar({ 'out/main.js': code }));
+      return dir;
+    };
+    seed(w, [
+      hero('dirty', { name: 'С ключом', answers: old('x', now - 1), sources: folder('dirty', build('dirty', `const k = "${key}";`)) }),
+      hero('clean', { name: 'Чистый', answers: old('Но готовую сборку прочитать целиком не вышло: x', now), sources: folder('clean', build('clean', 'const a = 1;')) }),
+    ]);
+    const r = await start(w);
+    const of = async (id: string): Promise<string> => (await state(r)).heroes.find((h) => h.id === `hero-${id}`)!.answers['Б1']!.verdict;
+    await expect.poll(async () => [await of('dirty'), await of('clean')], { timeout: 30_000 }).toEqual(['no', 'yes']);
   });
 
   it('уровень упал без правок кода: причина под уровнем и в истории, раскрывается с клавиатуры', async () => {
@@ -286,14 +307,14 @@ describe('окно', () => {
   it('«Польза»: форма с клавиатуры, ошибка у поля, новый уровень, числа переживают перезапуск', async () => {
     const w = world('usage');
     const like = sample('c')['И8']!;
-    const answers = { ...sample('c'), ...Object.fromEntries(checksOf('use').filter((c) => c.by === 'model').map((c) => [c.id, { ...like, id: c.id, verdict: 'yes' as const, checkVersion: 1 }])) };
+    const answers = { ...sample('c'), ...Object.fromEntries(checksOf('use').filter((c) => c.by === 'model').map((c) => [c.id, { ...like, id: c.id, verdict: 'yes' as const, checkVersion: c.version }])) };
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers, assessedAt: new Date().toISOString() })]);
     let r = await start(w, { width: 900, height: 600 });
     const keys = r.page.keyboard;
     await text(r, 'Демо').click();
     await button(r, /^Польза/).click();
     const level = r.page.locator('.pr-stat-title strong');
-    expect(await level.innerText()).toBe('5');
+    expect(await level.innerText()).toBe('3');
     await button(r, 'Заполнить').focus();
     await keys.press('Enter');
     // Фокус уже в форме: дальше только клавиши.
@@ -309,7 +330,7 @@ describe('окно', () => {
     await keys.press('Enter');
     await button(r, 'Изменить').waitFor();
     expect(await r.page.evaluate(() => document.activeElement?.textContent)).toBe('Изменить');
-    expect(await level.innerText()).toBe('8');
+    expect(await level.innerText()).toBe('7');
     await r.close();
     r = await start(w, { width: 900, height: 600 });
     await text(r, 'Демо').click();

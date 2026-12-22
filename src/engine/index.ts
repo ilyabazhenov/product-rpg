@@ -6,6 +6,9 @@ import { createPrograms } from '../platform/programs.ts';
 
 interface Port { postMessage(m: unknown): void; on(e: 'message', f: (m: { data: unknown }) => void): void }
 const port = (process as unknown as { parentPort: Port }).parentPort;
+// Electron выдаёт архивы `.asar` за папки. Здесь читают чужие сборки, и нужен сам файл; свой код уже загружен.
+(process as { noAsar?: boolean }).noAsar = true;
+
 const [dataDir, fakeBin] = process.argv.slice(2);
 
 /** Ключи хранит главный процесс: шифрование есть только у него. */

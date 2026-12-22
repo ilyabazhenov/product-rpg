@@ -1,7 +1,7 @@
 import type { HeroView } from '../contract/state.ts';
 import { headline } from '../core/cause.ts';
 import { checkById } from '../core/checks.ts';
-import { DAY, diff, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
+import { DAY, pull, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
 import { STAT_NAMES } from '../core/names.ts';
 import { STATS } from '../core/types.ts';
 import { big, day, plural, sinceText } from './format.ts';
@@ -89,7 +89,7 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
     lines.push(said(names.join(', '), own));
   }
   if (rest.length > 0) {
-    const way = Math.sign(rest.reduce((a, x) => a + diff(x), 0));
+    const way = Math.sign(rest.reduce((a, x) => a + pull(x), 0));
     const { causes, wait } = headline({ from: d.from / 10, to: d.from / 10 + way, items: rest });
     lines.push(`${said(big(wait ? T.why.wait : [...new Set(causes.map((c) => T.why.main[c]))].join(T.why.and)), rest)}. ${P.apart}`);
   }

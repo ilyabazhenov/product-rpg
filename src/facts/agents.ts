@@ -44,7 +44,7 @@ const ELSEWHERE = /(^|\/)(\.claude\/rules|\.cursor\/rules|\.github\/instructions
 export const needRules = (x: FactInput, list: readonly Rule[]): Fact | null =>
   (list.length > 0 || x.files.some((f) => ELSEWHERE.test(f)) || x.left.some((f) => ROOT.includes(f) || ELSEWHERE.test(f)) ? null : NO_RULES);
 
-export function short(x: FactInput, list: readonly Rule[]): Fact | null {
+function short(x: FactInput, list: readonly Rule[]): Fact | null {
   if (list.length === 0) return needRules(x, list);
   const n = (r: Rule): number => r.lines.filter((l) => l.trim() !== '').length;
   const total = list.reduce((a, r) => a + n(r), 0);
@@ -55,7 +55,7 @@ export function short(x: FactInput, list: readonly Rule[]): Fact | null {
 }
 
 /** Пути и команды из правил, которых в проекте нет. Берём только то, что названо как код. */
-export async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact | null> {
+async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact | null> {
   if (list.length === 0) return needRules(x, list);
   const paths = projectPaths(x);
   const scripts = new Set<string>();
@@ -90,6 +90,36 @@ export async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fa
     verdict: uniq.length <= 3 ? 'almost' : 'no', why: `В правилах ${plural(uniq.length, 'устаревший путь или команда', 'устаревших пути или команды', 'устаревших путей и команд')}: ${uniq.slice(0, 4).map((b) => b.what).join(', ')}`,
     evidence: uniq.slice(0, 6).map((b) => found(b.file, b.text, b.line)),
   };
+}
+
+/** Файлы, которые этот подключает через `@путь`. */
+const importsOf = (r: Rule): string[] => r.lines.flatMap((l) => [...l.matchAll(/(?:^|\s)@([\w./-]+\.\w+)/g)].map((m) => normalize(join(r.file, '..', m[1]!))));
+
+/** Главный файл правил один, а остальные его подключают: просьбу «прочитай другой файл» агент может и не выполнить. */
+function wired(list: readonly Rule[]): Fact {
+  const roots = list.filter((r) => ROOT.includes(r.file));
+  const main = [...roots].sort((a, b) => b.lines.length - a.lines.length)[0] ?? list[0]!;
+  const same = (r: Rule): boolean => r.lines.join('\n').trim() === main.lines.join('\n').trim();
+  /** Подключение бывает и через третий файл. */
+  const linked = (a: Rule, b: Rule): boolean => {
+    const seen = new Set([a.file]);
+    for (const f of seen) for (const to of importsOf(list.find((r) => r.file === f) ?? { file: f, lines: [] })) seen.add(to);
+    return seen.has(b.file);
+  };
+  const apart = roots.filter((r) => r !== main && !same(r) && !linked(r, main) && !linked(main, r));
+  if (apart.length > 0) return { verdict: 'no', why: `Правила лежат в ${main.file}, а ${apart.map((r) => r.file).join(', ')} его не подключает: нужна строка @${main.file} или символическая ссылка`, evidence: apart.map((r) => found(r.file, r.lines.find((l) => l.trim() !== '') ?? '', r.lines.findIndex((l) => l.trim() !== '') + 1)) };
+  return { verdict: 'yes', why: `Агент получает правила сам: ${main.file}`, evidence: [measured('файлы правил в корне', roots.map((r) => r.file).join('\n'))] };
+}
+
+const WORST: Record<string, number> = { no: 0, almost: 1, yes: 2 };
+/** Г1: правила есть, подключены, верны и короткие. Ответ — по худшему из трёх, причины называем все. */
+export async function goodRules(x: FactInput, list: readonly Rule[]): Promise<Fact | null> {
+  // Пустой файл — это «правил нет».
+  if (list.every((r) => r.lines.every((l) => l.trim() === ''))) return needRules(x, []);
+  const all = [wired(list), short(x, list), await realRules(x, list)].filter((f): f is Fact => f !== null && f.verdict !== 'na');
+  const worst = Math.min(...all.map((f) => WORST[f.verdict]!));
+  const bad = worst === WORST.yes ? all : all.filter((f) => f.verdict !== 'yes');
+  return { verdict: all.find((f) => WORST[f.verdict] === worst)!.verdict, why: bad.map((f) => f.why).join('. '), evidence: bad.flatMap((f) => f.evidence).slice(0, 8) };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

@@ -86,6 +86,7 @@ export function builder(t: Play['build']): void {
     /** Не скопировалось — показываем ссылку в поле, чтобы её можно было выделить. */
     const link = button(t.share, 'quiet', () => { void copyText(url).then((ok) => { after(link, ok, t.copyFail); if (!ok && !link.nextElementSibling?.matches('input')) { const box = el('input', { type: 'text', readonly: true, class: 'done-url', value: url, 'aria-label': t.share }); link.after(box); box.select(); } }); });
     const image = button(t.image, 'quiet', () => { void picture(hero, stats, t.result(n, hero.replies.length), wounds).then((ok) => { if (!ok) image.textContent = t.imageFail; }); });
+    nodes.push(el('p', {}, `${t.app} `, el('a', { href: box.dataset.run! }, box.dataset.runText!)));
     show(title, ...nodes, el('div', { class: 'done-share' }, link, image, button(t.edit, 'quiet', () => { hero.replies = hero.replies.slice(0, -1); remark = null; ask(true); }), button(t.again, 'quiet', restart)), el('p', { class: 'note' }, `${t.rough} ${t.linkNote}`));
   };
 

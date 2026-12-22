@@ -19,6 +19,7 @@
 .group h2 span { font-size: 18px; font-weight: 400; letter-spacing: 0; }
 .prove { margin: 14px 0 20px; max-width: 42em; }
 .group li { position: relative; padding: 12px 0 12px 44px; border-top: 1px solid #c5c3bc; font-size: 19px; line-height: 1.35; }
+.group .weight { display: inline-block; margin-left: 6px; color: #55575c; font-size: 14px; white-space: nowrap; }
 .group .n { position: absolute; left: 0; font-weight: 800; font-variant-numeric: tabular-nums; }
 .is-danger em { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 6px; background: var(--red); color: var(--paper); font-style: normal; font-size: 14px; font-weight: 600; }
 .groups:has(#only:checked) li:not(.is-danger), .groups:has(#only:checked) .group:not(:has(.is-danger)), .sheet:has(#only:checked) .rules .safe { display: none; }

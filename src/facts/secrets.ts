@@ -7,6 +7,7 @@ const KINDS: [string, RegExp][] = [
   ['ключ AWS', /\bAKIA[0-9A-Z]{16}\b/g],
   ['ключ Google', /\b(?:AIza[0-9A-Za-z_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})/g],
   ['токен Slack', /\bxox[abprs]-[A-Za-z0-9-]{20,}/g],
+  ['ключ Supabase', /\bsb_secret_[A-Za-z0-9_-]{20,}/g],
   ['ключ Stripe', /\b[sr]k_live_[A-Za-z0-9]{20,}/g],
   ['токен Telegram', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g],
   ['закрытый ключ', /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----(?!['"`]?\s*[,);]|.{0,3}\$)/g],
@@ -49,14 +50,29 @@ function looksReal(v: string): boolean {
   return bits > 3.3 && /\d/.test(body);
 }
 
+/** Ключ Supabase, который обходит правила доступа и открывает всю базу. Обычный ключ `anon` выглядит так же, но он открыт по замыслу. */
+const SERVICE = 'ключ Supabase service_role';
+const JWT = /\beyJ[A-Za-z0-9_-]{10,200}\.(eyJ[A-Za-z0-9_-]{10,2000})\.[A-Za-z0-9_-]{20,}/g;
+/** Ключ из набора для разработки (`supabase-demo`) у всех один и тот же: он ничего не открывает. */
+const isService = (payload: string): boolean => { const t = Buffer.from(payload, 'base64url').toString('utf8'); return /"role"\s*:\s*"service_role"/.test(t) && !/"iss"\s*:\s*"supabase-demo"/.test(t); };
+
 /** Вид найденного секрета в строке; сам секрет наружу не отдаём. */
 export function secretIn(line: string): string | null {
   for (const [name, re] of KINDS) for (const m of line.matchAll(re)) if (looksReal(m[0])) return name;
+  for (const m of line.matchAll(JWT)) if (isService(m[1]!)) return SERVICE;
   return null;
+}
+/** Виды ключей в тексте готовой сборки. Ключи Google в программах открыты по замыслу, а закрытый ключ бывает и словом в коде: считаем только целый. */
+export function shippedKeys(text: string, file: string): string[] {
+  const out = KINDS.flatMap(([name, re]) => (name === 'ключ Google' || name === KEY ? [] : [...text.matchAll(re)].some((m) => looksReal(m[0])) ? [name] : []));
+  if ([...text.matchAll(BLOCK)].some((m) => /[A-Za-z0-9+/=]{40,}/.test(m[0]))) out.push(KEY);
+  if ([...text.matchAll(JWT)].some((m) => isService(m[1]!))) out.push(SERVICE);
+  if (ENV.test(file) && text.split('\n').some((l) => envSecret(`+${l}`) === 'sure')) out.push('пароль в файле .env');
+  return out;
 }
 /** Текст без секретов: вместо значения — его вид. Закрытый ключ убираем целиком, а не только заголовок. */
 export const hideSecrets = (t: string): string =>
-  KINDS.reduce((s, [name, re]) => s.replace(re, `[${name} скрыт]`), t.replace(BLOCK, (m) => (/[A-Za-z0-9+/=]{40,}/.test(m) ? `[${KEY} скрыт]` : m))).replace(NAMED, '$1[скрыто]');
+  KINDS.reduce((s, [name, re]) => s.replace(re, `[${name} скрыт]`), t.replace(JWT, (m, p: string) => (isService(p) ? `[${SERVICE} скрыт]` : m)).replace(BLOCK, (m) => (/[A-Za-z0-9+/=]{40,}/.test(m) ? `[${KEY} скрыт]` : m))).replace(NAMED, '$1[скрыто]');
 
 const CALM = /(^|\/)(docs?|examples?|mocks?|samples?|fixtures?|testdata)\//i;
 

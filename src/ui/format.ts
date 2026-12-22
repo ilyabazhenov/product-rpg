@@ -6,14 +6,20 @@ import { T } from './texts.ts';
 
 const DAY = 86_400_000;
 
-/** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Проверок бывает меньше десяти, и каждая занимает свою долю полосы. */
+/** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Каждая проверка занимает долю по своему весу. */
 export function barEnds(stat: Stat, l: StatLevel, answers: Answers): [number, number, number] {
   if (l.level === null) return [0, 0, l.na ? 0 : 10];
-  const verdicts = checksOf(stat).map((c) => answers[c.id]?.verdict ?? 'unknown').filter((v) => v !== 'na');
-  const sum = verdicts.reduce((a, v) => a + POINTS[v], 0);
-  const end = (n: number): number => Math.round((n * 10) / verdicts.length);
-  const wound = l.wounds.length ? end(sum + l.wounds.length) : l.level;
-  return [l.level, wound, l.unknown ? end(sum + l.wounds.length + l.unknown) : wound];
+  const votes = checksOf(stat).map((c) => ({ id: c.id, w: c.weight, v: answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
+  const weigh = (f: (x: (typeof votes)[number]) => number): number => votes.reduce((a, x) => a + f(x), 0);
+  const all = weigh((x) => x.w);
+  const end = (n: number): number => Math.round((n * 10) / all);
+  const sum = weigh((x) => x.w * POINTS[x.v]);
+  const hurt = weigh((x) => (l.wounds.includes(x.id) ? x.w : 0));
+  const blank = weigh((x) => (x.v === 'unknown' ? x.w : 0));
+  // Лёгкая проверка может весить меньше деления: ей оставляем хотя бы одно, и «нет» без ранения тоже.
+  const top = votes.some((x) => x.v === 'no' && !l.wounds.includes(x.id)) ? 9 : 10;
+  const wound = hurt ? Math.min(blank ? top - 1 : top, Math.max(l.level + 1, end(sum + hurt))) : l.level;
+  return [l.level, wound, blank ? Math.min(top, Math.max(wound + 1, end(sum + hurt + blank))) : wound];
 }
 
 export const big = (s: string): string => s[0]!.toUpperCase() + s.slice(1);

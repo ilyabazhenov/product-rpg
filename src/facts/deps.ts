@@ -6,7 +6,6 @@ import { looked, measured, type Fact, type FactInput } from './types.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const major = (v: string): number => { const m = /(\d+)(?:\.(\d+))?/.exec(v); return m ? (m[1] === '0' ? Number(m[2] ?? 0) / 1000 : Number(m[1])) : NaN; };
-const YEAR = 365.25 * 86_400_000;
 
 interface Dep { name: string; version: string; ships: boolean; from: string; swift?: string }
 export interface Deps { npm: Dep[]; swift: Dep[]; all: { name: string; version: string; ships: boolean | null }[]; manifests: string[]; locks: string[]; unlocked: string[]; /** Из них те, где есть что-то для пользователя: чего именно, без блокировки не узнать. */ loose: string[]; /** Здесь есть библиотеки Swift, которые сверить не с чем. */ blind: string[]; /** Версии из блокировки прочитать не вышло. */ unread: string[] }
@@ -227,16 +226,4 @@ function gapOf(d: Deps, fresh: Fresh[] | null): Fact {
   const old = fresh.filter((f) => gap(f) > 1);
   if (old.length === 0) return { verdict: 'yes', why: `Все прямые библиотеки отстают не больше чем на одну большую версию: сверено ${fresh.length}`, evidence: [measured('сверка с реестром', fresh.slice(0, 12).map((f) => `${f.dep.name} ${f.dep.version} → ${f.latest}`).join('\n'))] };
   return { verdict: 'no', why: `Отстают больше чем на одну большую версию: ${old.map((f) => `${f.dep.name} ${f.dep.version} при нынешней ${f.latest}`).slice(0, 4).join(', ')}`, evidence: [measured('сверка с реестром', old.map((f) => `${f.dep.name} ${f.dep.version} → ${f.latest}`).join('\n'))] };
-}
-
-export const abandoned = (x: FactInput, d: Deps, fresh: Fresh[] | null, more: Packages): Fact => onlyPart(quiet(x, d, fresh), more);
-function quiet(x: FactInput, d: Deps, fresh: Fresh[] | null): Fact {
-  if (!hasAny(d)) return none();
-  if (!fresh) return offline();
-  if (fresh.length === 0) return nobody(d);
-  const old = fresh.filter((f) => x.now - Date.parse(f.at) > 2 * YEAR);
-  const line = (f: Fresh): string => `${f.dep.name}: последний выпуск ${f.at.slice(0, 10)}`;
-  return old.length === 0
-    ? { verdict: 'yes', why: `У каждой прямой библиотеки выпуск был за последние два года: сверено ${fresh.length}`, evidence: [measured('даты выпусков', fresh.slice(0, 12).map(line).join('\n'))] }
-    : { verdict: 'no', why: `Больше двух лет без выпусков: ${old.map((f) => f.dep.name).slice(0, 5).join(', ')}`, evidence: [measured('даты выпусков', old.map(line).join('\n'))] };
 }

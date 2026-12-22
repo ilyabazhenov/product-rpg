@@ -1,18 +1,18 @@
 import type { Ask, Gear, Play, Strike } from './ru.play.ts';
 
 const gear: Gear[] = [
-  { stat: 'sec', gear: 'Shield', name: 'Security', text: 'Secrets, vulnerabilities, outside input, signed updates.', checks: ['No secrets in the code or git history', 'An update installs only if its signature is valid'] },
+  { stat: 'sec', gear: 'Shield', name: 'Security', text: 'Secrets, vulnerabilities, outside input, signed updates.', checks: ['None of the owner’s keys are in the code or the build', 'An update installs only if its signature is valid'] },
   { stat: 'arm', gear: 'Armor', name: 'Reliability', text: 'What happens to the data when things go wrong.', checks: ['A sudden crash loses no data', 'Data from an old version survives an update'] },
   { stat: 'tst', gear: 'Gauntlets', name: 'Tests', text: 'Whether tests notice a break, or are simply green.', checks: ['Tests notice when the code is broken', 'Every risky spot has a test'] },
   { stat: 'ui', gear: 'Cape', name: 'Interface', text: 'People see it first, so it is usually in good shape.', checks: ['A new user reaches a first useful result without hints', 'Error messages say what happened and what to do'] },
   { stat: 'sp', gear: 'Boots', name: 'Speed', text: 'Launch, memory, long operations. Measurements only.', checks: ['Cold start to a working screen takes 2 seconds or less', 'Screens stay smooth with a lot of data'] },
   { stat: 'rel', gear: 'Banner', name: 'Release', text: 'Whether your work has reached your users.', checks: ['The released version has every important fix', 'You can roll back a bad release without losing data'] },
   { stat: 'arc', gear: 'Belt', name: 'Architecture', text: 'Whether it all holds together after many edits.', checks: ['The program’s structure is written down, and the description matches the code', 'Every kind of data has one owner'] },
-  { stat: 'stk', gear: 'Pauldrons', name: 'Stack', text: 'Libraries rust even if you never touch them.', checks: ['No abandoned libraries', 'Dependency licenses let you sell the product'] },
-  { stat: 'agt', gear: 'Companion', name: 'Agents', text: 'Whether your AI agent knows the project’s rules.', checks: ['The agent gets the project rules at the start of every chat', 'Dangerous actions are blocked by settings, not by words'] },
+  { stat: 'stk', gear: 'Pauldrons', name: 'Stack', text: 'Libraries rust even if you never touch them.', checks: ['The main platform still gets fixes from its maker', 'Dependency licenses let you sell the product'] },
+  { stat: 'agt', gear: 'Companion', name: 'Agents', text: 'Whether your AI agent knows the project’s rules.', checks: ['The agent gets the project rules by itself, and they are correct and short', 'Dangerous actions are blocked by settings, not by words'] },
   { stat: 'prt', gear: 'Satchel', name: 'Portability', text: 'Whether it will run on someone else’s computer.', checks: ['No paths from the author’s computer in the code', 'Data and settings can move to another computer'] },
   { stat: 'ai', gear: 'Lantern', name: 'AI', text: 'Whether the model inside your product can be trusted. No model, no score.', checks: ['Outside text can’t give the model orders', 'A command measures answer quality, and the latest run met its target'] },
-  { stat: 'use', gear: 'Sword', name: 'Value', text: 'Whether anyone but the author needs it.', checks: ['People come back to the product', 'There is a reason to pick it over the alternatives'] },
+  { stat: 'use', gear: 'Sword', name: 'Value', text: 'Whether anyone but the author needs it.', checks: ['People come back to the product', 'People pay for the product'] },
 ];
 
 const asks: Ask[] = [
@@ -48,9 +48,10 @@ const strikes: Strike[] = [
 export const play: Play = {
   hero: {
     left: 'AI says it’s done.', right: 'Let’s check.',
-    lead: 'ProductRPG is a Mac app that checks the products you build. It runs 73 checks, asks for proof behind every “yes”, and names the one thing to fix first. It helps most when AI wrote the code.',
-    cta: 'Build your hero', ctaNote: 'Twelve questions, no sign-up. Your answers stay in the browser.',
-    status: 'The app isn’t out yet', download: 'Download for Mac',
+    pitch: 'A Mac app that checks the software you built with AI.',
+    lead: 'It checks whether keys could leak, users could lose data and tests would catch a bug. Then it gives you one task: what to fix first.',
+    cta: 'Check your product in 12\u00a0questions', ctaNote: 'You answer them yourself. No install, no sign\u2011up.',
+    run: 'Run the app from source', download: 'Download for Mac',
     lens: 'Proof’s lens', hintMouse: 'Move the lens over the hero', hintTouch: 'Drag the lens with your finger', found: (a, b) => `Cracks found: ${a}\u00a0of\u00a0${b}`, all: 'That’s all four. None of them show from the outside.',
     finds: [
       { stat: 'sec', name: 'Shield', text: 'The database key is sitting in the code' },
@@ -61,8 +62,8 @@ export const play: Play = {
     alt: 'A fox in a knight’s armor. Without the lens the armor is whole. Under the lens you can see cracks.',
   },
   gear: {
-    title: '73 checks you can wear', intro: 'Each area has its own piece of gear and its own checks. The more you prove, the stronger the piece.',
-    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 73 checks', items: gear,
+    title: '70 checks you can wear', intro: 'Each area has its own piece of gear and its own checks. The more you prove, the stronger the piece.',
+    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 70 checks', items: gear,
   },
   trial: {
     title: 'Twelve strikes', intro: 'Every test is green. Let’s put 12 bugs into a copy of the project and see how many the tests notice. Place your bet first.',
@@ -80,7 +81,7 @@ export const play: Play = {
     hues: { violet: 'Violet', blue: 'Blue', teal: 'Teal', green: 'Green', red: 'Red', pink: 'Pink', orange: 'Orange', yellow: 'Mustard' },
     result: (n, all) => `Proven: ${n}\u00a0of\u00a0${all}`, yours: 'Your hero', shared: 'Someone sent you their hero', buildOwn: 'Build your own',
     first: 'Fix this first', task: 'Task for Claude Code', copy: 'Copy the task', copied: 'Copied', copyFail: 'Couldn’t copy. Select the text by hand.',
-    share: 'Copy the link', edit: 'Change the last answer', trust: 'The answers are the author’s own word.', image: 'Download the picture', imageFail: 'Couldn’t make the picture. The link works.', again: 'Start over', linkNote: 'Your answers are stored in the link itself. We never receive them.',
+    share: 'Copy the link', edit: 'Change the last answer', trust: 'The answers are the author’s own word.', image: 'Download the picture', imageFail: 'Couldn’t make the picture. The link works.', again: 'Start over', app: 'These are your own words. The app looks for the proof itself.', run: 'Run it from source', linkNote: 'Your answers are stored in the link itself. We never receive them.',
     tally: { word: 'taken on trust', no: 'no', unknown: 'don’t know' }, perfect: 'Nothing to fix. Ask someone else to check your proof.',
     rough: 'This is a rough guess from one question per area. A crack appears only where a “no” could hurt a user. The app asks more and finds the answers itself.',
     remarks: { proof: 'I see it. That counts', word: 'I believe you. It doesn’t count', no: 'No. I’ll add it to the tasks', wound: 'There’s a crack here. Start with it', unknown: 'I’ll write it down: not checked' }, asks,
@@ -99,7 +100,7 @@ export const play: Play = {
     fixed: [
       { q: 'Russian and English have the same content', a: 'A project test compares them', v: 'yes' },
       { q: 'All text except the games shows without scripts', a: 'A project test checks it', v: 'yes' },
-      { q: 'You can download the app', a: 'It isn’t out yet', v: 'no' },
+      { q: 'You can download the app', a: 'No ready-made build, but the source is there', v: 'no' },
       { q: 'The price is stated', a: 'Not decided yet', v: 'no' },
       { q: 'There are customer reviews', a: 'There are no customers yet', v: 'no' },
       { q: 'Works well with a screen reader', a: 'Nobody has tried it live', v: 'unknown' },

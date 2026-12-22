@@ -11,7 +11,7 @@ export interface EvidenceReader {
   writtenAt(file: string, line: number, count: number): Promise<string | null>;
 }
 
-export interface Freshness { ui?: string; code?: string; /** Запросы и имя модели. */ ai?: string }
+export interface Freshness { ui?: string; code?: string; /** Запросы и имя модели. */ ai?: string; /** Когда началась нынешняя основная версия. */ version?: string; /** Меток нет: начало версии взято как 30 дней до последней правки кода. */ guessed?: true }
 
 const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -99,6 +99,7 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
   } else if (!e.where || e.where.length === 0) return failed(e, 'Не сказано, где искали');
 
   const need = check.after ? fresh[check.after] : undefined;
+  const old = check.after === 'version' ? (fresh.guessed ? 'Меток версий нет, а запись старше 30 дней до последней правки кода' : 'Запись сделана до нынешней основной версии') : 'Запись старше последней правки';
   if (!need && check.after === 'ai' && (e.kind === 'record' || e.kind === 'measure')) return failed(out, 'Когда последний раз меняли запросы к модели, узнать не удалось');
   if (need && (e.kind === 'record' || e.kind === 'measure')) {
     const chat = e.file ? chatDate(e.file) : undefined;
@@ -107,15 +108,17 @@ export async function verifyEvidence(e: Evidence, check: Check, reader: Evidence
     out = { ...out, date };
     // День чата считается по UTC, день в файле — по часам автора: с тем же днём и сравниваем правку.
     const day = chat ? new Date(need).toISOString().slice(0, 10) : need.slice(0, 10);
-    if (date.slice(0, 10) < day) return failed(out, `Запись старше последней правки (${need.slice(0, 10)})`);
+    if (date.slice(0, 10) < day) return failed(out, `${old} (${need.slice(0, 10)})`);
     if (date.slice(0, 10) === day && e.file && out.line) {
       const at = chat ? chatTime(chat, (await reader.lines(e.file)) ?? [], out.line) : await reader.writtenAt(e.file, out.line, (e.quote ?? '').split('\n').filter((l) => l.trim() !== '').length);
       if (at && Date.parse(at) < Date.parse(need)) {
         // Правку часто проверяют до коммита, поэтому разговор раньше него ещё не устарел. А запись, попавшая в историю раньше правки, — уже да.
-        if (chat) return { ...out, status: 'claimed', note: 'Разговор был до коммита последней правки' };
-        return failed(out, `Запись старше последней правки (${need.slice(0, 16).replace('T', ' ')})`);
+        if (chat) return { ...out, status: 'claimed', note: check.after === 'version' ? 'Разговор был в день, с которого считается нынешняя версия, но раньше' : 'Разговор был до коммита последней правки' };
+        return failed(out, `${old} (${need.slice(0, 16).replace('T', ' ')})`);
       }
     }
+    // Прогон на этой версии годится и после правок, но человек должен видеть, что код с тех пор другой.
+    if (check.after === 'version' && fresh.code && date.slice(0, 10) < fresh.code.slice(0, 10)) return { ...out, note: [out.note, 'После прогона код меняли'].filter(Boolean).join('. ') };
   }
   return out;
 }

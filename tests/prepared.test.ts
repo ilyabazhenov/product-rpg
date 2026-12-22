@@ -222,3 +222,32 @@ describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
     expect(await see(own)).toContain('Внутри образа: Demo.app');
   }, 60_000);
 });
+
+describe('начало нынешней основной версии', () => {
+  const at = async (steps: [tag: string | null, day: string, version: string][]): Promise<{ at: string; tagged: boolean } | undefined> => {
+    const dir = tmp();
+    g(dir, 'init', '-q', '-b', 'main');
+    for (const [tag, day, version] of steps) {
+      put(dir, { 'package.json': JSON.stringify({ version }), 'src/a.ts': `export const a = '${day}';\n` });
+      const env = { ...process.env, GIT_AUTHOR_DATE: `${day}T12:00:00Z`, GIT_COMMITTER_DATE: `${day}T12:00:00Z` };
+      execFileSync('git', ['-C', dir, 'add', '-A'], { env });
+      execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', day], { env });
+      if (tag) execFileSync('git', ['-C', dir, 'tag', tag], { env });
+    }
+    return (await prepare({ git: createGit(createPrograms()), repo: { dir, ref: 'HEAD' }, dir, files: ['package.json', 'src/a.ts'], left: [], net: null, now: Date.now() }, { folder: null, github: [], chats: null })).version;
+  };
+  const day = (v: { at: string; tagged: boolean } | undefined): unknown => [v?.at.slice(0, 10), v?.tagged];
+  it('последняя метка предыдущей; версия в коде новее меток — последняя метка', async () => {
+    const all: [string | null, string, string][] = [['v1.3.0', '2026-10-01', '1.3.0'], ['v1.3.1', '2026-10-20', '1.3.1'], ['v1.4.0', '2026-11-01', '1.4.0'], ['v1.4.3', '2026-11-20', '1.4.3']];
+    expect(day(await at(all))).toEqual(['2026-10-20', true]);
+    expect(day(await at([...all, [null, '2026-12-01', '1.5.0']]))).toEqual(['2026-11-20', true]);
+  });
+  it('у всех меток одна основная версия — с первой из них; исправление старой ветки начала не сдвигает', async () => {
+    expect(day(await at([['v1.0.0', '2026-01-01', '1.0.0'], ['v1.0.1', '2026-02-01', '1.0.1'], ['v1.0.2', '2026-10-01', '1.0.2']]))).toEqual(['2026-01-01', true]);
+    expect(day(await at([['v1.3.8', '2026-01-01', '1.3.8'], ['v1.4.0', '2026-02-01', '1.4.0'], ['v1.3.9', '2026-03-01', '1.4.0'], ['v1.4.1', '2026-04-01', '1.4.1']]))).toEqual(['2026-01-01', true]);
+  });
+  it('меток нет или версия первая — 30 дней до последней правки кода', async () => {
+    expect(day(await at([[null, '2026-12-01', '1.0.0']]))).toEqual(['2026-11-01', false]);
+    expect(day(await at([['v1.0.0', '2026-12-01', '1.0.0']]))).toEqual(['2026-11-01', false]);
+  });
+});

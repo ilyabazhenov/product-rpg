@@ -1,11 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import data from '../checks/app.json' with { type: 'json' };
 import { buildSite } from '../site/build.ts';
 import { cleanName, decode, encode, firstFix, lookOf, type Reply } from '../site/client/share.ts';
-import { BASE, LANGS, PAGES, PATHS, SITE } from '../site/config.ts';
+import { BASE, LANGS, PAGES, PATHS, RUN, SITE } from '../site/config.ts';
 import { GRID } from '../site/pages/home.ts';
 import { CHECKS_EN } from '../site/text/checks.en.ts';
 import { en } from '../site/text/en.ts';
@@ -82,10 +83,46 @@ describe('страницы', () => {
       const t = copy[p.lang];
       const text = plain(files.get(p.name)!);
       const want = p.id === 'home'
-        ? [t.hero.left, t.hero.right, t.hero.lead, ...t.cuts.items.flatMap((c) => [c.out, c.now]), ...t.gear.items.flatMap((g) => [g.gear, g.name, g.text, ...g.checks]), ...t.proof.rows.flatMap((r) => [r.says, r.verdict]), ...t.trial.strikes.map((s) => s.text), ...t.quest.steps, ...t.self.fixed.map((f) => f.q), ...t.faq.items.flatMap((f) => [f.q, f.a])]
+        ? [t.hero.left, t.hero.right, t.hero.pitch, t.hero.lead, t.how.caption, ...t.how.steps.flatMap((x) => [x.h, x.p]), t.how.limits, ...t.versus.rows.flatMap((r) => [r.what, r.chat, r.app]), t.run.text, ...t.cuts.items.flatMap((c) => [c.out, c.now]), ...t.gear.items.flatMap((g) => [g.gear, g.name, g.text, ...g.checks]), ...t.proof.rows.flatMap((r) => [r.says, r.verdict]), ...t.trial.strikes.map((s) => s.text), ...t.quest.steps, ...t.self.fixed.map((f) => f.q), ...t.faq.items.flatMap((f) => [f.q, f.a])]
         : p.id === 'checks' ? [t.checks.lead, ...Object.values(t.checks.how), ...(p.lang === 'ru' ? data.checks.map((c) => c.title) : Object.values(CHECKS_EN))]
           : [t.tests.lead, ...t.tests.parts.flatMap((x) => [x.h, ...x.p, x.code ?? ''])];
       for (const s of want) expect(text).toContain(unescape(s));
+    }
+  });
+  it('ссылка на запуск ведёт к настоящему разделу README, снимки лежат на месте', () => {
+    for (const lang of LANGS) {
+      const [url, hash] = RUN[lang].split('#');
+      const titles = [...readFileSync(url!.replace(`${SITE.repo}/blob/main/`, ''), 'utf8').matchAll(/^## (.+)$/gm)].map((m) => m[1]!.toLowerCase().replaceAll(' ', '-'));
+      expect(titles).toContain(hash);
+      const name = `${PATHS[lang].home.slice(1)}index.html`;
+      const shots = [...files.get(name)!.matchAll(/srcset="([^"]+)"/g)].map((m) => m[1]!);
+      expect(shots).toHaveLength(1);
+      for (const s of shots) expect(existsSync(join(out, name, '..', s)), s).toBe(true);
+    }
+  });
+  it('снимок приложения на сайте сделан из нынешнего docs/images/hero.png', () => {
+    const now = createHash('sha256').update(readFileSync('docs/images/hero.png')).digest('hex').slice(0, 16);
+    expect(JSON.parse(readFileSync('site/assets/app.json', 'utf8')), 'npm run site:og').toEqual({ from: now });
+  });
+  it('появилась готовая сборка — главная зовёт скачать её, а не исходники', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'prpg-site-dl-'));
+    const was = SITE.download;
+    SITE.download = 'https://example.com/ProductRPG.dmg';
+    try {
+      const built = await buildSite(dir);
+      for (const lang of LANGS) {
+        const html = built.get(`${PATHS[lang].home.slice(1)}index.html`)!;
+        expect(html).toContain(`data-run="${SITE.download}"`);
+        for (const s of [RUN[lang], copy[lang].run.text, copy[lang].hero.run]) expect(html).not.toContain(s);
+      }
+    } finally { SITE.download = was; rmSync(dir, { recursive: true, force: true }); }
+  });
+  it('главная весит меньше 500 КБ, как обещает сама страница', () => {
+    for (const lang of LANGS) {
+      const name = `${PATHS[lang].home.slice(1)}index.html`;
+      const html = files.get(name)!;
+      const own = [...html.matchAll(/<(?:link rel="(?:stylesheet|preload|icon)"|script|img)[^>]*?(?:href|src)="([^"]+)"/g)].map((m) => join(out, name, '..', m[1]!));
+      expect([join(out, name), ...own].reduce((a, f) => a + statSync(f).size, 0)).toBeLessThan(500_000);
     }
   });
   it('ссылки и файлы внутри сайта существуют, чужого ничего не грузится', () => {

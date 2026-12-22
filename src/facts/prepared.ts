@@ -29,6 +29,8 @@ export interface Prepared {
   chats: boolean;
   lastUi?: string;
   lastCode?: string;
+  /** Начало нынешней основной версии. `tagged` — по меткам, иначе это 30 дней до последней правки кода. */
+  version?: { at: string; tagged: boolean };
   /** Последняя правка запросов и имени модели; null — обращения есть, а даты не узнать. */
   lastAi?: string | null;
   /** Точные места обращения к модели: файл и строка. */
@@ -98,6 +100,28 @@ async function lastTag(x: FactInput): Promise<string | undefined> {
   if (!x.repo) return undefined;
   const list = (await x.git.text(x.repo.dir, ['tag', '--merged', x.repo.ref])) ?? '';
   return list.split('\n').filter((t) => /\d+\.\d+/.test(t)).sort((a, b) => compareVersions(b.replace(/^\D+/, ''), a.replace(/^\D+/, '')))[0];
+}
+
+const mainOf = (v: string): string => v.split('.').slice(0, 2).join('.');
+/**
+ * Начало нынешней основной версии: последняя метка предыдущей. Для 1.4.x это последняя 1.3.x до первой 1.4, а если в коде уже 1.5.0 — последняя метка.
+ * Предыдущей нет — первая метка нынешней или 30 дней до последней правки кода, что раньше: первый выпуск проверяют и до метки.
+ */
+async function versionStart(x: FactInput, lastCode: string | undefined): Promise<{ at: string; tagged: boolean } | undefined> {
+  if (!x.repo) return undefined;
+  const t = (await x.git.text(x.repo.dir, ['for-each-ref', '--merged', x.repo.ref, '--format=%(creatordate:iso-strict) %(refname:short)', 'refs/tags'])) ?? '';
+  const tags = t.split('\n').flatMap((l) => { const m = /^(\S+) \D*(\d+\.\d+[\w.+-]*)$/.exec(l); return m ? [{ at: m[1]!, main: mainOf(m[2]!) }] : []; }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const top = [...tags].sort((a, b) => compareVersions(b.main, a.main))[0]?.main;
+  const own = (await versions(x)).filter((l) => !l.split(': ')[0]!.includes('/')).map((l) => /: v?(\d+\.\d+[\w.+-]*)$/.exec(l)?.[1]).find((v) => v !== undefined);
+  const now = top && own && compareVersions(mainOf(own), top) > 0 ? mainOf(own) : top;
+  // Исправление старой ветки, вышедшее после начала нынешней, её начала не сдвигает.
+  const first = tags.findIndex((g) => g.main === now);
+  const before = (first < 0 ? tags : tags.slice(0, first)).at(-1);
+  if (before) return { at: before.at, tagged: true };
+  const month = lastCode ? new Date(Date.parse(lastCode) - 30 * DAY).toISOString() : undefined;
+  const start = tags[first]?.at;
+  if (start && (!month || Date.parse(start) <= Date.parse(month))) return { at: start, tagged: true };
+  return month ? { at: month, tagged: false } : undefined;
 }
 
 /** Выпуски: что скачивают пользователи и какие исправления до них не дошли. */
@@ -304,6 +328,7 @@ export async function prepare(x: FactInput, o: PrepareOptions): Promise<Prepared
     ...(o.folder ? [put('builds.md', builds(o.folder, x.git, x.signal))] : []),
     put('not-shown.md', Promise.resolve(x.left.length ? `# Файлы, которых нет в снимке: секреты, картинки, большие файлы\n\n${x.left.slice(0, 600).join('\n')}\n` : null)),
   ]);
+  const version = await versionStart(x, changes.code);
   if (talk.length) files.push(`${FACTS_DIR}/chats/ — ${talk.length} выписок из чатов`);
-  return { files, chats: heard, models: use.places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`), ...(ai === undefined ? {} : { lastAi: ai }), ...(changes.ui ? { lastUi: changes.ui } : {}), ...(changes.code ? { lastCode: changes.code } : {}) };
+  return { files, chats: heard, models: use.places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`), ...(ai === undefined ? {} : { lastAi: ai }), ...(changes.ui ? { lastUi: changes.ui } : {}), ...(changes.code ? { lastCode: changes.code } : {}), ...(version ? { version } : {}) };
 }

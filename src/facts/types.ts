@@ -29,6 +29,8 @@ export interface FactInput {
   left: readonly string[];
   /** null — проверка по сети выключена или нет связи. */
   net: Net | null;
+  /** Папки, рядом с которыми искать готовые сборки: берём первую, где сборка есть. */
+  builds?: readonly string[];
   now: number;
   signal?: AbortSignal;
 }

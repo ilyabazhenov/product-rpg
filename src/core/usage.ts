@@ -91,7 +91,7 @@ export interface Word { verdict: Verdict; why: string; evidence: Evidence[] }
 /** Отвечает только форма. */
 export const OWNER_CHECKS: readonly string[] = ['Ц4', 'Ц5', 'Ц9'];
 /** Не подходят продукту, который делают для себя. */
-const NOT_OWN = ['Ц2', 'Ц4', 'Ц6', 'Ц7', 'Ц9'] as const;
+const NOT_OWN = ['Ц4', 'Ц7', 'Ц9'] as const;
 
 /** Проверки, о которых исполнителя не спрашивают: ответ уже дала форма. */
 export const ownerOnly = (id: string, u: Usage | null): boolean => OWNER_CHECKS.includes(id) || (u?.own === true && (NOT_OWN as readonly string[]).includes(id));

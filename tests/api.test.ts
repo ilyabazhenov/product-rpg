@@ -334,19 +334,19 @@ describe('подключение', () => {
     const s = await service(good, { models: [] });
     const e = await engine();
     const id = await e.api.addApi({ name: 'x', url: s.url, key: '', model: 'fake' });
-    const d = repo({ 'package.json': '{"name":"demo"}', 'src/sum.ts': 'export const sum = 1;\n', 'src/huge.ts': 'export const a = 1;\n'.repeat(4_000) });
+    const d = repo({ 'package.json': '{"name":"demo"}', 'src/sum.ts': 'export const sum = 1;\n', 'CLAUDE.md': '- правило\n'.repeat(300) });
     await e.api.saveSettings({ net: false });
     const hero = await e.api.addHero({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path: d, remote: null }] });
-    await e.api.assess(hero, ['arc'], { runner: id, model: 'fake', effort: 'default' }, true);
+    await e.api.assess(hero, ['agt'], { runner: id, model: 'fake', effort: 'default' }, true);
     await e.idle();
-    await e.api.takeQuest(hero, 'А5');
+    await e.api.takeQuest(hero, 'Г1');
     await e.api.startQuest(hero);
     await e.api.removeApi(id);
-    put(d, { 'src/huge.ts': 'export const a = 1;\n' });
+    put(d, { 'CLAUDE.md': '- правило\n' });
     await e.api.checkQuest(hero, null, null, false);
     await e.idle();
     const h = (await e.api.state()).heroes[0]!;
-    expect(h.answers['А5']).toMatchObject({ verdict: 'yes' });
+    expect(h.answers['Г1']).toMatchObject({ verdict: 'yes' });
     expect(JSON.stringify(h.quest)).not.toContain('удалено');
   });
   it('медленное подключение не прячет остальных', async () => {

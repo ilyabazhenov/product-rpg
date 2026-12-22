@@ -38,3 +38,20 @@ export const program = (dir: string, name: string, body: string): void => {
   writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
   chmodSync(join(dir, name), 0o755);
 };
+
+/** Архив Electron: заголовок с размерами и списком файлов, потом сами файлы подряд. */
+export const asar = (files: Record<string, string>): Buffer => {
+  const tree: { files: Record<string, unknown> } = { files: {} };
+  let at = 0;
+  for (const [f, t] of Object.entries(files)) {
+    const path = f.split('/');
+    let dir = tree.files;
+    for (const p of path.slice(0, -1)) dir = ((dir[p] ??= { files: {} }) as { files: Record<string, unknown> }).files;
+    dir[path.at(-1)!] = { size: Buffer.byteLength(t), offset: String(at) };
+    at += Buffer.byteLength(t);
+  }
+  const json = Buffer.from(JSON.stringify(tree));
+  const pad = Buffer.alloc((4 - (json.length % 4)) % 4);
+  const n = (v: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; };
+  return Buffer.concat([n(4), n(json.length + pad.length + 8), n(json.length + pad.length + 4), n(json.length), json, pad, ...Object.values(files).map((t) => Buffer.from(t))]);
+};

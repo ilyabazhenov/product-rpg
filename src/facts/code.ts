@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { readText } from '../platform/files.ts';
 import { isCode, isOwnCode, isTest } from '../core/files.ts';
-import { committed, measured, plural, type Fact, type FactInput } from './types.ts';
+import { committed, measured, type Fact, type FactInput } from './types.ts';
 
 export interface Code { files: Map<string, string[]>; lines: number }
 
@@ -16,24 +16,6 @@ export async function readCode(x: FactInput): Promise<Code> {
     lines += l.length;
   }
   return { files, lines };
-}
-
-export const GIANT = 1500;
-
-/** Файл данных: почти все строки — строки, числа и скобки, а не код. */
-const isData = (lines: readonly string[]): boolean => lines.filter((l) => /^\s*(["'`[\]{}(),\d].*|[\w'"]+:\s*["'`\d[{].*)?$/.test(l)).length > lines.length * 0.9;
-
-export function giants(code: Code): Fact | null {
-  if (code.files.size === 0) return null;
-  const big = [...code.files].filter(([, l]) => l.length > GIANT && !isData(l)).sort((a, b) => b[1].length - a[1].length);
-  if (big.length === 0) {
-    const max = [...code.files].sort((a, b) => b[1].length - a[1].length)[0]!;
-    return { verdict: 'yes', why: `Самый длинный файл кода — ${max[1].length} строк`, evidence: [measured('строк в файлах кода', `${max[1].length} ${max[0]}`)] };
-  }
-  return {
-    verdict: 'no', why: `${plural(big.length, 'файл', 'файла', 'файлов')} кода длиннее ${GIANT} строк, самый большой — ${big[0]![1].length}`,
-    evidence: [measured('строк в файлах кода', big.slice(0, 8).map(([f, l]) => `${l.length} ${f}`).join('\n'))],
-  };
 }
 
 /** Последние исправления и менялись ли в них тесты. */

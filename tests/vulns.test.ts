@@ -190,8 +190,8 @@ describe('Б2 после ревью', () => {
 
 describe('соседние проверки', () => {
   const web: Net = { json: async () => ({ 'dist-tags': { latest: '1.0.0' }, time: { '1.0.0': new Date().toISOString() } }), github: async () => null };
-  it('Т2 и Т3: «да» по npm рядом с другим языком — «неизвестно»', async () => {
-    for (const id of ['Т2', 'Т3']) {
+  it('Т2: «да» по npm рядом с другим языком — «неизвестно»', async () => {
+    for (const id of ['Т2']) {
       expect([id, (await one(NPM, id, web))?.verdict]).toEqual([id, 'yes']);
       expect([id, (await one({ ...NPM, ...PY }, id, web))?.verdict]).toEqual([id, 'unknown']);
     }

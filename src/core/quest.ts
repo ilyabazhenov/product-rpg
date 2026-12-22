@@ -1,12 +1,11 @@
 import { checkById, checksFor } from './checks.ts';
 import { inFacts } from './evidence.ts';
-import { levelAfter, statLevel } from './levels.ts';
+import { levelAfter, lostBy, statLevel } from './levels.ts';
 import type { Answer, Answers, Evidence, HeroType, Stat } from './types.ts';
 
 /** Проверки, которые чинятся одной работой: обновление платформы закрывает и уязвимость, и поддержку. */
 const BUNDLES: { ids: string[]; title: string }[] = [
   { ids: ['Б2', 'Т1'], title: 'Обновить платформу и уязвимые библиотеки' },
-  { ids: ['Г2', 'Г3'], title: 'Привести в порядок правила для агента' },
 ];
 
 export interface Gain { stat: Stat; from: number; to: number }
@@ -39,8 +38,6 @@ function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
   });
 }
 
-const total = (gains: readonly Gain[]): number => gains.reduce((a, g) => a + g.to - g.from, 0);
-
 /** Одно задание на одну или несколько связанных проверок. */
 export function questFor(ids: readonly string[], answers: Answers, title?: string): QuestPlan {
   const checks = ids.map((id) => checkById(id)!);
@@ -56,7 +53,7 @@ export function questFor(ids: readonly string[], answers: Answers, title?: strin
 }
 
 /**
- * Все задания героя: сначала ранения, потом прирост уровня, потом «нет» раньше «почти».
+ * Все задания героя: сначала ранения, потом то, из-за чего уровень теряет больше всего: вес × недоказанное.
  * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить.
  */
 export function quests(type: HeroType, answers: Answers): QuestPlan[] {
@@ -73,12 +70,12 @@ export function quests(type: HeroType, answers: Answers): QuestPlan[] {
     out.push({ ...questFor(ids, answers, b.title), key });
   }
   for (const id of open) if (left.has(id)) out.push(questFor([id], answers));
-  const full = (q: QuestPlan): number => (q.checks.some((id) => answers[id]?.verdict === 'no') ? 1 : 0);
+  // Прирост характеристики для порядка не годится: чем меньше в ней проверок, тем он больше.
+  const lost = (q: QuestPlan): number => q.checks.reduce((a, id) => a + lostBy(id, answers[id]!.verdict), 0);
   const order = new Map(open.map((id, i) => [id, i]));
   return out.sort((a, b) =>
     Number(b.wound) - Number(a.wound)
-    || total(b.gains) - total(a.gains)
-    || full(b) - full(a)
+    || lost(b) - lost(a)
     || order.get(a.checks[0]!)! - order.get(b.checks[0]!)!);
 }
 

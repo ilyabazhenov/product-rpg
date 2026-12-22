@@ -5,22 +5,49 @@ export const en: Copy = {
   ...play,
   lang: 'en', locale: 'en_US', other: 'Русский', otherShort: 'RU',
   skip: 'Skip to content',
-  nav: { label: 'Sections', checks: 'The 73 checks', tests: 'Testing your tests', faq: 'Questions', home: 'ProductRPG home' },
+  nav: { label: 'Sections', checks: 'The 70 checks', tests: 'Testing your tests', how: 'How it works', faq: 'Questions', repo: 'GitHub', home: 'ProductRPG home' },
   meta: {
-    home: { title: 'ProductRPG — proof-based checks for AI-built apps', description: 'A Mac app that audits the products you build, with AI or without. It runs 73 checks, asks for proof behind every “yes”, and tells you what to fix first.' },
-    checks: { title: 'Production readiness checklist for vibe-coded apps: 73 checks', description: 'A 73-point checklist for AI-built apps: security, reliability, tests, speed, release and seven more areas. Dangerous items are marked, and each area says what counts as proof.' },
+    home: { title: 'ProductRPG — proof-based checks for AI-built apps', description: 'A Mac app that audits the products you build, with AI or without. It runs 70 checks, asks for proof behind every “yes”, and tells you what to fix first.' },
+    checks: { title: 'Production readiness checklist for vibe-coded apps: 70 checks', description: 'A 70-point checklist for AI-built apps: security, reliability, tests, speed, release and seven more areas. Dangerous items are marked, and each area says what counts as proof.' },
     tests: { title: 'Do AI-written tests catch bugs? Find out in 12 strikes', description: 'Green tests can check nothing at all. How to find out with mutation testing: 12 deliberate bugs, a code example and a ready-made task for Claude Code.' },
   },
   cuts: {
     title: 'Proof struck out everything here he couldn’t verify',
     intro: 'Proof is an old badger, an armorer and the voice of the app. He doesn’t flatter or frighten, and he counts only what he has seen for himself. He read this page too.',
     items: [
-      { out: 'Trusted by thousands of teams', now: 'The app isn’t out yet. There are no reviews.' },
-      { out: 'Revolutionary AI audit', now: '73 checks. A “yes” is a line of code, a log or a measurement. We ask you about users and sales, and say so.' },
+      { out: 'Trusted by thousands of teams', now: 'There is no ready-made build yet. No reviews either.' },
+      { out: 'Revolutionary AI audit', now: '70 checks. A “yes” is a line of code, a log or a measurement. We ask you about users and sales, and say so.' },
       { out: 'Instant results', now: 'Trial assessments of seven of the twelve areas took 27 to 32 minutes.' },
       { out: 'Guaranteed security', now: 'We report what we can prove. For the rest we say “Not checked”.' },
     ],
     was: 'Before', became: 'After',
+  },
+  how: {
+    title: 'From “seems to work” to your first fix',
+    alt: 'The ProductRPG window with a hero for a voice recorder app', open: 'Open the screenshot full size',
+    caption: 'The app with a made-up voice recorder. Each piece of gear stands for one side of the product, and a crack marks a dangerous problem. The interface is in Russian for now.',
+    steps: [
+      { h: 'Pick a project', p: 'A folder on your Mac or a GitHub repository. The app reads a snapshot and never changes your code.' },
+      { h: 'See the weak spots', p: 'In about half an hour you see what is proven, what is broken and what couldn’t be checked.' },
+      { h: 'Fix the one that matters most', p: 'A ready-made task opens in Claude Code, or you copy it into another agent. A fresh check shows whether the fix worked.' },
+    ],
+    limits: 'The checks cover apps. There are none for websites, bots or libraries yet.',
+  },
+  versus: {
+    title: 'Why not just ask Claude to “check my project”?',
+    intro: 'A model reads the project here too: Claude Code, Codex or another one you choose. The difference is how its answers are checked and what you get at the end.',
+    label: 'Comparison', chat: 'Asking in a chat', app: 'ProductRPG',
+    rows: [
+      { what: 'What to check', chat: 'Decides afresh every time', app: '70 fixed checks, so you can compare results' },
+      { what: 'An “all good” answer', chat: 'You have to take its word', app: 'The program looks for the line the model pointed to' },
+      { what: 'After a fix', chat: 'The chat judges its own work', app: 'A fresh run checks it without seeing the chat that made the fix' },
+      { what: 'What to do next', chat: 'A list you have to sort out', app: 'One task, starting with whatever could hurt your users' },
+    ],
+  },
+  run: {
+    title: 'Try the early version',
+    text: 'There is no ready-made build yet, but you can already run the app from source. You need a Mac with Apple silicon, Node.js 24, and Claude Code, Codex or your own API key.',
+    cta: 'How to run it', code: 'Code on GitHub',
   },
   proof: {
     title: 'Taking your word for it doesn’t count',
@@ -35,9 +62,9 @@ export const en: Copy = {
     source: 'Stack Overflow 2026 survey, 14,304 answers to this question',
   },
   quest: {
-    title: '73 checks. One task.', intro: 'Nobody fixes a long list of problems. So the app names one job, starting with whatever could hurt your users.',
+    title: '70 checks. One task.', intro: 'Nobody fixes a long list of problems. So the app names one job, starting with whatever could hurt your users.',
     legend: { yes: 'proven', almost: 'almost', no: 'no', unknown: 'not checked', wound: 'wound' },
-    gridAlt: '73 cells, one per check, in twelve areas. One cell is red, a wound in security.',
+    gridAlt: '70 cells, one per check, in twelve areas. One cell is red, a wound in security.',
     label: 'Next task', name: 'Remove secrets from the code and history', why: 'Anyone with the repository can see the database key.', gain: 'Security 4 → 5',
     steps: ['The task opens in Claude Code. You press Send.', 'The chat does the fixing. ProductRPG never changes your code.', 'A fresh run checks the work. A chat can’t approve itself.', 'The proof is there, so the level goes up.'],
     stepsTitle: 'What happens next', sample: 'Sample card',
@@ -45,19 +72,18 @@ export const en: Copy = {
   faq: {
     title: 'Questions',
     items: [
-      { q: 'How is this better than asking Claude to “check my project”?', a: 'A chat answers differently each time and checks itself. Here there are 73 fixed items, the program verifies the proof, and finished work is judged by a fresh run that never saw the chat that made the fix.' },
       { q: 'Does it change my code?', a: 'No. It reads a snapshot of the project, and the twelve strikes land in a separate copy. GitHub access is read-only. Your tests run only with your consent, but keep in mind that the tests themselves may use the network and your home folder.' },
       { q: 'Where does my code go?', a: 'The code is read by the checker you choose, either Claude Code (Anthropic) or Codex (OpenAI) through your login, or a model over an API, such as DeepSeek, through your key. If the model runs on your Mac, the code doesn’t leave it for the check. The app asks for consent before the first read, separately for each service. Your key is stored encrypted on your Mac and sent only to its own service. The checker sees the project’s Claude Code chats only if you allow it. You enter how many people use your product and pay for it yourself: the checker never sees those numbers, and answers based on them are marked as your word. ProductRPG has no server of its own: heroes and answers stay on your Mac. If version checks are on, library names and versions go to osv.dev and npm, support dates for platforms such as Electron, Node.js, Python and Django are read from endoflife.date, and the app opens the addresses found in your project’s files to see whether they respond. GitHub repositories are read through your own gh program.' },
       { q: 'What do I need to run it?', a: 'A Mac with Apple silicon and macOS 12 or later, and a checker of your choice. It can be Claude Code or Codex, installed and signed in with your account: an assessment uses its limits. Or it can be a model over an API with your own key: DeepSeek, OpenRouter, OpenAI and other services compatible with the OpenAI API. You pay the service for its answers. The model has to support tool calls, and the app checks that when you connect it. We are still checking the providers’ terms for how Claude Code and Codex logins can be used at release. The app’s interface is in Russian for now.' },
       { q: 'Which products can it check?', a: 'For now the checks cover apps. You can add websites, extensions, bots, libraries, slide decks and research as heroes, but there are no checks for them yet.' },
       { q: 'Do I need to understand code?', a: 'No. Every answer is in plain words, and the task is ready to send to Claude Code. You decide what to fix.' },
-      { q: 'When is it out, and what will it cost?', a: 'The first version is built and being tested. There is no date or price yet, so you won’t find them here either.' },
+      { q: 'When is it out, and what will it cost?', a: 'The first version is being tested, and you can run it from source. There is no date for a ready-made build and no price yet, so you won’t find them here either.' },
     ],
   },
   end: { title: 'Levels are proven, not given.', rights: 'ProductRPG', proofAlt: 'Proof, a badger with a lens', updated: 'Updated', mail: 'Write to us' },
   checks: {
-    title: '73 checks before you ship', lead: 'A production readiness checklist for any app, especially one built with AI. ProductRPG sets its levels with the same list. Take it and go through it yourself: for every “yes”, ask yourself to show the proof.',
-    rulesTitle: 'How to score', rules: ['An area’s level runs from 0 to 10: the share of items with a proven “yes”.', '“Almost” counts as half: no more than three exceptions, each one named and none dangerous.', '“I don’t know” adds nothing, and it isn’t a “no”: check first, then fix.', 'A plan, a code comment or the words “all done” are not proof.'],
+    title: '70 checks before you ship', lead: 'A production readiness checklist for any app, especially one built with AI. ProductRPG sets its levels with the same list. Take it and go through it yourself: for every “yes”, ask yourself to show the proof.',
+    weight: 'weight', rulesTitle: 'How to score', rules: ['An area’s level runs from 0 to 10: the share of proven “yes” answers, by weight.', 'Each item shows its weight. 3: a “no” hurts people, data or money. 2: users notice. 1: mostly makes development easier.', '“Almost” counts as half: no more than three exceptions, each one named and none dangerous.', '“I don’t know” adds nothing, and it isn’t a “no”: check first, then fix.', 'A plan, a code comment or the words “all done” are not proof.'],
     danger: 'dangerous', only: 'Show only the dangerous ones', onlyNote: (n) => `${n} items where a “no” means a user could get hurt right now`, prove: 'What counts as proof', toc: 'Twelve areas',
     how: {
       sec: 'Output of a secret scanner and a dependency audit, or the line of code that checks the input or signature. Compare the privacy policy with the code, not the other way round.', arm: 'Notes from a live run: you killed the process, cut the network, opened old data. The notes must be newer than the last change to that code.',
@@ -67,7 +93,7 @@ export const en: Copy = {
       agt: 'Lines in CLAUDE.md or AGENTS.md. Run every command they mention: the outdated ones show up at once.', prt: 'Running it on another computer. Search the code for the name of your home folder.',
       ai: 'A number: how many answers from a set of examples are right. And a test where someone else’s text hides an instruction. No model in the product? Skip this area.', use: 'Records of real people: logs, payments, emails, each number with a date. A feeling that people need it means “I don’t know”.',
     },
-    ctaTitle: '73 items by hand takes a while', ctaText: 'Start with twelve questions, one per area. You’ll end up with a first job and a ready-made task.',
+    ctaTitle: '70 items by hand takes a while', ctaText: 'Start with twelve questions, one per area. You’ll end up with a first job and a ready-made task.',
   },
   tests: {
     title: 'The tests are green. Would they notice a bug?',

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compute, COMPUTED, type Fact, type Net } from '../src/facts/index.ts';
@@ -10,7 +10,7 @@ import { MODEL_CHECKS, modelFiles, modelsText, modelUse } from '../src/facts/mod
 import { hideSecrets } from '../src/facts/secrets.ts';
 import { createGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
-import { commit, repo } from './helpers.ts';
+import { asar, commit, repo, tmp } from './helpers.ts';
 
 const git = createGit(createPrograms());
 const list = (d: string, at = d): string[] => readdirSync(at).flatMap((n) => { const p = join(at, n); return n === '.git' ? [] : statSync(p).isDirectory() ? list(d, p) : [relative(d, p)]; });
@@ -24,8 +24,8 @@ const KEY = ['sk', 'ant', 'q7Rk2vLp9TzXw4Nc8BmHs3JdFg6YuEaV1oPi5C'].join('-');
 
 describe('факты без сети', () => {
   it('без сети — «неизвестно», а не «нет»', async () => {
-    const r = await facts(repo(NPM), ['Б2', 'Т2', 'Т3']);
-    for (const id of ['Б2', 'Т2', 'Т3']) expect([id, r.get(id)?.verdict]).toEqual([id, 'unknown']);
+    const r = await facts(repo(NPM), ['Б2', 'Т2']);
+    for (const id of ['Б2', 'Т2']) expect([id, r.get(id)?.verdict]).toEqual([id, 'unknown']);
   });
   it('сбой сети — тоже «неизвестно»', async () => {
     const net: Net = { json: async () => { throw new Error('нет связи'); }, github: async () => null };
@@ -48,6 +48,63 @@ describe('секреты', () => {
   });
   it('ключ только в тесте и заглушка — не ранение', async () => {
     expect((await one({ 'tests/a.test.ts': `const k = '${KEY}';\n`, 'README.md': `sk-ant-${'x'.repeat(40)}\n` }, 'Б1'))?.verdict).toBe('yes');
+  });
+});
+
+describe('ключи в готовой сборке', () => {
+  const build = async (files: Record<string, string | Buffer>, code: Record<string, string> = { 'src/a.ts': 'export const a = 1;\n' }): Promise<Fact> => {
+    const d = repo(code);
+    const project = tmp();
+    for (const [f, t] of Object.entries(files)) { mkdirSync(join(project, f, '..'), { recursive: true }); writeFileSync(join(project, f), t); }
+    return (await compute(['Б1'], { git, repo: { dir: d, ref: 'HEAD' }, dir: d, files: list(d), left: [], net: null, now: Date.now(), builds: [project] })).get('Б1')!;
+  };
+  const GIT_NOTE = 'Готовой сборки рядом с проектом нет';
+  const jwt = (role: string): string => [Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url'), Buffer.from(JSON.stringify({ iss: 'supabase', role, exp: 2_000_000_000 })).toString('base64url'), 'q7Rk2vLp9TzXw4Nc8BmHs3JdFg6YuEaV1oPi5C'].join('.');
+  const APP = 'release/mac-arm64/Demo.app/Contents';
+  it('ключ в коде программы, в самой программе и на границе куска найден; значения в ответе нет', async () => {
+    for (const files of [
+      { [`${APP}/Resources/app.asar`]: asar({ 'package.json': '{}', 'out/main.js': `const k = "${KEY}";` }) },
+      { [`${APP}/MacOS/Demo`]: Buffer.concat([Buffer.alloc((1 << 20) - 20), Buffer.from(KEY), Buffer.alloc(50)]) },
+      { 'dist/index.html': '<script src="a.js">', 'dist/assets/a.js': `x="${jwt('service_role')}"` },
+    ] as Record<string, string | Buffer>[]) {
+      const f = await build(files);
+      expect([Object.keys(files), f.verdict]).toEqual([Object.keys(files), 'no']);
+      expect(JSON.stringify(f)).not.toContain(KEY);
+      expect(JSON.stringify(f)).not.toContain(jwt('service_role'));
+    }
+    expect(JSON.stringify((await build({ [`${APP}/Resources/app.asar`]: asar({ 'out/main.js': `const k = "${KEY}";` }) })).evidence)).toContain('app.asar, out/main.js');
+  });
+  it('чужие библиотеки, открытые ключи и серверная сборка — не находка; сборки нет — так и сказано', async () => {
+    const google = ['AIza', 'SyD4kQ9vLp2TzXw7Nc8BmHs3JdFg6YuEaV1'].join('');
+    const f = await build({ [`${APP}/Resources/app.asar`]: asar({ 'node_modules/x/test.js': `"${KEY}"`, 'out/main.js': `"${jwt('anon')}" "${google}"` }), [`${APP}/Frameworks/x.js`]: KEY });
+    expect([f.verdict, f.why]).toEqual(['yes', expect.stringContaining('В готовой сборке их тоже нет') as string]);
+    expect((await build({ 'dist/server.js': KEY })).why).toContain(GIT_NOTE);
+    expect((await build({})).why).toContain(GIT_NOTE);
+  });
+  it('архив программы не прочитать — «неизвестно»; ключ в истории важнее', async () => {
+    const broken = { [`${APP}/Resources/app.asar`]: Buffer.from('не архив, а обычный текст подлиннее') };
+    expect((await build(broken)).verdict).toBe('unknown');
+    expect((await build(broken, { 'src/a.ts': `const k = '${KEY}';\n` })).verdict).toBe('no');
+  });
+  it('сборка прочитана не вся — «неизвестно»', async () => {
+    const whole = asar({ 'out/main.js': 'const a = 1;'.repeat(50) });
+    for (const file of [whole.subarray(0, whole.length - 100), asar({}).subarray(0, 0), Buffer.from(asar({}).toString('latin1').replace('{"files":{}}', '{"other":{}}'), 'latin1')]) {
+      expect((await build({ [`${APP}/Resources/app.asar`]: file })).verdict).toBe('unknown');
+    }
+    expect((await build({ [`${APP}/Resources/app.asar`]: whole })).verdict).toBe('yes');
+  });
+  it('серверная часть веб-сборки не в счёт, пароль в .env внутри программы — в счёт', async () => {
+    expect((await build({ 'dist/index.html': '', 'dist/server/index.js': `"${KEY}"` })).verdict).toBe('yes');
+    expect((await build({ [`${APP}/Resources/.env`]: 'A=1\nDB_PASSWORD=Zk8vQ2pLr9\n' })).verdict).toBe('no'); // leak-ok
+  });
+  it('учебный ключ Supabase, один на всех, — не находка', async () => {
+    const demo = [Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url'), Buffer.from('{"iss":"supabase-demo","role":"service_role","exp":1983812996}').toString('base64url'), 'q7Rk2vLp9TzXw4Nc8BmHs3JdFg6YuEaV1oPi5C'].join('.');
+    expect((await build({ 'dist/index.html': `"${demo}"` }, { '.env.example': `KEY=${demo}\n` })).verdict).toBe('yes');
+  });
+  it('служебный ключ Supabase найден и в истории git, обычный — нет', async () => {
+    expect((await one({ 'src/db.ts': `const k = '${jwt('service_role')}';\n` }, 'Б1'))?.verdict).toBe('no');
+    expect((await one({ 'src/db.ts': `const k = '${jwt('anon')}';\n` }, 'Б1'))?.verdict).not.toBe('no');
+    expect(hideSecrets(`x ${jwt('service_role')} y`)).toBe('x [ключ Supabase service_role скрыт] y');
   });
 });
 
@@ -227,19 +284,31 @@ describe('части, которые используют друг друга', 
 describe('правила агента', () => {
   it('длина считается вместе с подключёнными файлами', async () => {
     const lines = (n: number): string => Array.from({ length: n }, (_, i) => `- правило ${i}`).join('\n');
-    expect((await one({ 'CLAUDE.md': `${lines(100)}\n@docs/more.md\n`, 'docs/more.md': lines(80) }, 'Г3'))?.verdict).toBe('yes');
-    expect((await one({ 'CLAUDE.md': `${lines(100)}\n@docs/more.md\n`, 'docs/more.md': lines(120) }, 'Г3'))?.verdict).toBe('no');
-    expect((await one({ 'a.ts': '' }, 'Г3'))?.verdict).toBe('no');
+    expect((await one({ 'CLAUDE.md': `${lines(100)}\n@docs/more.md\n`, 'docs/more.md': lines(80) }, 'Г1'))?.verdict).toBe('yes');
+    expect((await one({ 'CLAUDE.md': `${lines(100)}\n@docs/more.md\n`, 'docs/more.md': lines(120) }, 'Г1'))?.verdict).toBe('no');
+    expect((await one({ 'a.ts': '' }, 'Г1'))?.verdict).toBe('no');
   });
-  it('нет файла правил — «нет» по всем четырём; есть — решает исполнитель', async () => {
-    const all = ['Г1', 'Г2', 'Г3', 'Г4'];
+  it('правила в одном файле, а другой к нему только отсылает словами — «нет»; подключён через @ — «да»', async () => {
+    const main = '- правило один\n- правило два\n';
+    const of = (claude: string): Promise<Fact | null> => one({ 'AGENTS.md': main, 'CLAUDE.md': claude }, 'Г1');
+    expect((await of('Прочитай AGENTS.md\n'))?.verdict).toBe('no');
+    expect((await of('Прочитай AGENTS.md\n'))?.why).toContain('@AGENTS.md');
+    for (const t of ['@AGENTS.md\n', main]) expect([t, (await of(t))?.verdict]).toEqual([t, 'yes']);
+  });
+  it('подключение через третий файл видно, пустой файл — это «правил нет»', async () => {
+    const main = '- правило один\n- правило два\n- правило три\n';
+    expect((await one({ 'AGENTS.md': main, 'GEMINI.md': '@AGENTS.md\n', 'CLAUDE.md': '@GEMINI.md\n' }, 'Г1'))?.verdict).toBe('yes');
+    expect((await one({ 'CLAUDE.md': '\n' }, 'Г1'))?.verdict).toBe('no');
+  });
+  it('нет файла правил — «нет» по обеим; есть — о проверке своей работы решает исполнитель', async () => {
+    const all = ['Г1', 'Г4'];
     const bare = await facts(repo({ 'README.md': 'Проверка: `npm test`\n' }), all);
     for (const id of all) expect([id, bare.get(id)?.verdict]).toEqual([id, 'no']);
-    const has = await facts(repo({ 'AGENTS.md': 'Проверка: `npm test`\n' }), all);
-    for (const id of ['Г1', 'Г4']) expect([id, has.get(id)]).toEqual([id, null]);
+    const has = await facts(repo({ 'package.json': '{"scripts":{"test":"tsc"}}', 'AGENTS.md': 'Проверка: `npm test`\n' }), all);
+    expect([has.get('Г1')?.verdict, has.get('Г4')]).toEqual(['yes', null]);
   });
   it('правила отдельной папкой или ссылкой — не «нет»: решает исполнитель', async () => {
-    const all = ['Г1', 'Г2', 'Г3', 'Г4'];
+    const all = ['Г1', 'Г4'];
     for (const f of ['.claude/rules/code.md', '.cursor/rules/a.mdc']) for (const v of (await facts(repo({ [f]: '- правило' }), all)).values()) expect([f, v]).toEqual([f, null]);
     const d = repo({ 'a.ts': '' });
     for (const v of (await compute(all, { git, repo: { dir: d, ref: 'HEAD' }, dir: d, files: list(d), left: ['CLAUDE.md'], net: null, now: Date.now() })).values()) expect(v).toBeNull();
@@ -248,8 +317,8 @@ describe('правила агента', () => {
   });
   it('устаревшие пути и команды', async () => {
     const files = { 'package.json': '{"scripts":{"check":"tsc"}}', 'src/a.ts': '' };
-    expect((await one({ ...files, 'CLAUDE.md': 'Запусти `npm run check`, смотри `src/a.ts`\n' }, 'Г2'))?.verdict).toBe('yes');
-    const f = await one({ ...files, 'CLAUDE.md': 'Запусти `npm run lint`, смотри `src/old.ts`\n' }, 'Г2');
+    expect((await one({ ...files, 'CLAUDE.md': 'Запусти `npm run check`, смотри `src/a.ts`\n' }, 'Г1'))?.verdict).toBe('yes');
+    const f = await one({ ...files, 'CLAUDE.md': 'Запусти `npm run lint`, смотри `src/old.ts`\n' }, 'Г1');
     expect(f?.verdict).toBe('almost');
     expect(f?.why).toContain('src/old.ts');
   });

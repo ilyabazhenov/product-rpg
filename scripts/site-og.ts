@@ -1,6 +1,7 @@
-/** Картинки для ссылок и иконки сайта в site/assets. Нужны Google Chrome и ImageMagick: npx vite-node scripts/site-og.ts */
+/** Картинки для ссылок, иконки и снимок приложения для сайта в site/assets. Нужны Google Chrome и ImageMagick: npx vite-node scripts/site-og.ts */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { draw, TRUTH, VIEW } from '../site/look.ts';
 import { en } from '../site/text/en.ts';
@@ -25,3 +26,9 @@ await page.setContent(`<style>body{margin:0;background:#f0ab3c}</style>${icon}`)
 await page.screenshot({ path: 'site/assets/touch.png' });
 await browser.close();
 execFileSync('magick', ['site/assets/touch.png', '-define', 'icon:auto-resize=32,16', 'site/assets/favicon.ico']);
+/** Снимок приложения: целиком и, для телефона, только герой с подписями. */
+const SHOT = 'docs/images/hero.png';
+execFileSync('magick', [SHOT, '-resize', '2000x', '-define', 'webp:method=6', '-quality', '82', 'site/assets/app.webp']);
+execFileSync('magick', [SHOT, '-crop', '860x720+168+920', '+repage', '-define', 'webp:method=6', '-quality', '84', 'site/assets/app-phone.webp']);
+/** По этому отпечатку тест узнаёт, что снимок в docs обновили, а сайт — нет. */
+writeFileSync('site/assets/app.json', `${JSON.stringify({ from: createHash('sha256').update(readFileSync(SHOT)).digest('hex').slice(0, 16) })}\n`);

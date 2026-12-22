@@ -20,7 +20,7 @@ export function checks(p: Page): string {
     <div class="group-pic"><svg viewBox="${CROP[g.stat]}" aria-hidden="true"><use href="#hero"/></svg></div>
     <div class="group-text"><h2>${g.name}<span>${g.gear}</span></h2>
     <p class="prove"><b>${c.prove}.</b> ${c.how[g.stat]}</p>
-    <ol>${list.map((x, i) => `<li${x.wound ? ' class="is-danger"' : ''}><span class="n">${i + 1}</span>${esc(p.lang === 'ru' ? x.title : CHECKS_EN[x.id]!)}${x.wound ? ` <em>${c.danger}</em>` : ''}</li>`).join('')}</ol></div>
+    <ol>${list.map((x, i) => `<li${x.wound ? ' class="is-danger"' : ''}><span class="n">${i + 1}</span>${esc(p.lang === 'ru' ? x.title : CHECKS_EN[x.id]!)}${x.wound ? ` <em>${c.danger}</em>` : ''} <small class="weight">${c.weight} ${x.weight}</small></li>`).join('')}</ol></div>
   </section>`;
   }).join('\n');
   const danger = CHECKS.filter((x) => x.wound).length;

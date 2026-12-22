@@ -1,4 +1,4 @@
-import { ASSESSED_STATS, checksOf } from './checks.ts';
+import { ASSESSED_STATS, checkById, checksOf } from './checks.ts';
 import { STATS, type Answers, type Stat, type Verdict } from './types.ts';
 
 export interface StatLevel {
@@ -13,6 +13,11 @@ export interface StatLevel {
 
 export const POINTS: Record<Verdict, number> = { yes: 1, almost: 0.5, no: 0, unknown: 0, na: 0 };
 
+/** Вес проверки. Убранная из списка весит единицу: её вес мы больше не знаем. */
+export const weightOf = (id: string): number => checkById(id)?.weight ?? 1;
+/** Сколько уровня не хватает из-за ответа: вес × недоказанное. По этому числу и стоят задания. */
+export const lostBy = (id: string, v: Verdict): number => (v === 'na' ? 0 : weightOf(id) * (1 - POINTS[v]));
+
 /** Одной формы владельца для уровня мало: пока характеристику не оценивали, его числа ждут. */
 const studied = (stat: Stat, answers: Answers): boolean => checksOf(stat).some((c) => answers[c.id] !== undefined && answers[c.id]!.judge.by !== 'owner');
 
@@ -26,8 +31,8 @@ export function statLevel(stat: Stat, answers: Answers): StatLevel {
   for (const c of checks) {
     const v = answers[c.id]?.verdict ?? 'unknown';
     if (v === 'na') continue;
-    applicable += 1;
-    sum += POINTS[v];
+    applicable += c.weight;
+    sum += c.weight * POINTS[v];
     if (v === 'unknown') unknown += 1;
     if (v === 'no' && c.wound) wounds.push(c.id);
   }
@@ -36,7 +41,7 @@ export function statLevel(stat: Stat, answers: Answers): StatLevel {
 
 export interface HeroLevel {
   stats: Record<Stat, StatLevel>;
-  /** Из 100: доля доказанного среди всех подходящих проверок. null — герой не изучен. */
+  /** Из 100: доля доказанного среди всех подходящих проверок с учётом веса. null — герой не изучен. */
   level: number | null;
   /** Проверки без ответа, вместе с характеристиками, которые ещё не оценивали. */
   unknown: number;
@@ -45,15 +50,17 @@ export interface HeroLevel {
   wounds: string[];
 }
 
-const verdictsOf = (stats: readonly Stat[], answers: Answers): Verdict[] => stats.flatMap((s) => { const known = studied(s, answers); return checksOf(s).map((c) => (known ? answers[c.id]?.verdict : undefined) ?? 'unknown'); }).filter((v) => v !== 'na');
+interface Vote { v: Verdict; w: number }
+const votesOf = (stats: readonly Stat[], answers: Answers): Vote[] => stats.flatMap((s) => { const known = studied(s, answers); return checksOf(s).map((c): Vote => ({ v: (known ? answers[c.id]?.verdict : undefined) ?? 'unknown', w: c.weight })); }).filter((x) => x.v !== 'na');
+const weigh = (votes: readonly Vote[]): number => votes.reduce((a, x) => a + x.w, 0);
 /** 100 — только когда доказано всё: 99,5 до сотни не округляем. */
-function share(verdicts: readonly Verdict[]): number {
-  const sum = verdicts.reduce((a, v) => a + POINTS[v], 0);
-  return sum === verdicts.length ? 100 : Math.min(99, Math.round((sum * 100) / verdicts.length));
+function share(votes: readonly Vote[]): number {
+  const [sum, all] = [votes.reduce((a, x) => a + x.w * POINTS[x.v], 0), weigh(votes)];
+  return sum === all ? 100 : Math.min(99, Math.round((sum * 100) / all));
 }
 
-/** Сколько проверок в счёте уровня героя. */
-export const inCount = (answers: Answers): number => verdictsOf(STATS, answers).length;
+/** Сумма весов проверок в счёте уровня героя. */
+export const inCount = (answers: Answers): number => weigh(votesOf(STATS, answers));
 
 /**
  * Уровень героя считаем по самим проверкам, а не по уровням характеристик: каждая доказанная видна в числе.
@@ -61,11 +68,11 @@ export const inCount = (answers: Answers): number => verdictsOf(STATS, answers).
  */
 export function heroLevel(answers: Answers): HeroLevel {
   const list = STATS.map((s) => statLevel(s, answers));
-  const verdicts = verdictsOf(STATS, answers);
+  const votes = votesOf(STATS, answers);
   return {
     stats: Object.fromEntries(list.map((l) => [l.stat, l])) as Record<Stat, StatLevel>,
-    level: list.some((l) => l.level !== null) ? share(verdicts) : null,
-    unknown: verdicts.filter((v) => v === 'unknown').length,
+    level: list.some((l) => l.level !== null) ? share(votes) : null,
+    unknown: votes.filter((x) => x.v === 'unknown').length,
     awaitTrial: STATS.flatMap((s) => checksOf(s)).filter((c) => (c.stat === 'tst' || c.by === 'trial') && !answers[c.id]).length,
     wounds: list.flatMap((l) => l.wounds),
   };
@@ -77,7 +84,7 @@ export function heroLevel(answers: Answers): HeroLevel {
  */
 export function unassessed(l: HeroLevel, answers: Answers): { stats: Stat[]; rest: number } | null {
   const stats = l.level === null ? [] : ASSESSED_STATS.filter((s) => l.stats[s].level === null && !l.stats[s].na);
-  return stats.length > 0 ? { stats, rest: share(verdictsOf(STATS.filter((s) => !stats.includes(s)), answers)) } : null;
+  return stats.length > 0 ? { stats, rest: share(votesOf(STATS.filter((s) => !stats.includes(s)), answers)) } : null;
 }
 
 /** Каким станет уровень, если эти проверки получат «да». */

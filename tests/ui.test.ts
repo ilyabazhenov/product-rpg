@@ -77,13 +77,13 @@ describe('слова и числа', () => {
 describe('полоса характеристики', () => {
   const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(checksOf(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds(stat, statLevel(stat, a), a); };
   it('непроверенное занимает свою долю из десяти делений, а не деление на проверку', () => {
-    expect(ends('stk', ['yes', 'yes', 'yes', 'unknown', 'unknown'])).toEqual([6, 6, 10]);
-    expect(ends('stk', ['yes', 'yes', 'yes', 'no', 'unknown'])).toEqual([6, 6, 8]);
-    expect(ends('stk', ['na', 'na', 'na', 'na', 'na'])).toEqual([0, 0, 0]);
+    expect(ends('stk', ['yes', 'yes', 'yes', 'unknown'])).toEqual([6, 6, 10]);
+    expect(ends('stk', ['yes', 'yes', 'no', 'unknown'])).toEqual([5, 5, 8]);
+    expect(ends('stk', ['na', 'na', 'na', 'na'])).toEqual([0, 0, 0]);
     expect(barEnds('stk', statLevel('stk', {}), {})).toEqual([0, 0, 10]);
   });
   it('при любых ответах ранение и непроверенное видны, а «нет» не прячется', () => {
-    for (const stat of STATS) for (let n = 0; n < 5 ** checksOf(stat).length; n += checksOf(stat).length > 6 ? 97 : 7) {
+    for (const stat of STATS) for (let n = 0; n < 5 ** checksOf(stat).length; n += checksOf(stat).length > 8 ? 1_009 : checksOf(stat).length > 6 ? 97 : 7) {
       const v = checksOf(stat).map((_, i) => (['yes', 'almost', 'no', 'unknown', 'na'] as const)[Math.floor(n / 5 ** i) % 5]!);
       const [on, wound, unknown] = ends(stat, v) as [number, number, number];
       const seen = [wound > on, unknown > wound, unknown <= 10, unknown < 10];

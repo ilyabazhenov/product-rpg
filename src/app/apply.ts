@@ -78,14 +78,16 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
   for (const stat of STATS) {
     const i = hero.changes.findLastIndex((c) => c.stat === stat);
     const prev = hero.changes[i];
-    // Проверку убрали: прежний уровень считался вместе с ней, и видел человек его.
+    // Проверку убрали или сменили вес: прежний уровень считался по-старому, и видел человек его.
     const gone = o.said === 'rules' ? cut(stat, was) : [];
-    const [from, to] = [gone.length > 0 && prev ? prev.to : before.stats[stat].level, after.stats[stat].level];
+    const [from, to] = [o.said === 'rules' && prev ? prev.to : before.stats[stat].level, after.stats[stat].level];
     const reason = why(stat, was, hero.answers, o.seen, o.said);
     if (gone.length > 0) reason.items = [...(reason.items ?? []), ...gone];
     // Уровень героя двигает и то, от чего целый уровень характеристики не сдвинулся.
     moved.push(...(reason.items ?? []));
     if (from === to) continue;
+    // Ответы прежние, а уровень другой: сменился только вес.
+    if (o.said === 'rules' && !reason.items) reason.items = [];
     const row: Change = { at, stat, from, to, note: o.note, ...reason };
     const joined = o.rejoin && prev?.note === NEW_RULES && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
     if (joined !== undefined) hero.changes.splice(i, 1);

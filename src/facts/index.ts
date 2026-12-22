@@ -1,10 +1,12 @@
-import { needRules, rules, realRules, safeSettings, short } from './agents.ts';
-import { fixesWithTests, giants, readCode } from './code.ts';
-import { abandoned, behind, freshness, hasAny, pinned, readDeps } from './deps.ts';
+import { goodRules, needRules, rules, safeSettings } from './agents.ts';
+import { fixesWithTests } from './code.ts';
+import { behind, freshness, hasAny, pinned, readDeps } from './deps.ts';
 import { MODEL_CHECKS, modelUse, noModel } from './models.ts';
 import { readPackages } from './packages.ts';
 import { platformSupported } from './platforms.ts';
 import { homePaths } from './portable.ts';
+import { keysInBuild, withBuild } from './shipped.ts';
+export { UNREAD } from './shipped.ts';
 import { secrets } from './secrets.ts';
 import type { Fact, FactInput } from './types.ts';
 import { vulnerable } from './vulns.ts';
@@ -14,36 +16,34 @@ export { MODEL_CHECKS } from './models.ts';
 export type { Fact, FactInput, Net } from './types.ts';
 
 /** Проверки о библиотеках: программа отвечает на них по спискам и блокировкам, исполнитель не нужен. */
-export const LIBRARY_CHECKS = ['Б2', 'Т1', 'Т2', 'Т3', 'Т4'] as const;
+export const LIBRARY_CHECKS = ['Б2', 'Т1', 'Т2', 'Т4'] as const;
+/** Ответы, которые программа обновит сама, когда сменятся их условия. */
+export const OFFLINE = ['Б1', 'Г1'] as const;
+export const RECOUNTED = [...LIBRARY_CHECKS, ...OFFLINE] as const;
 /** Проверки, на которые отвечает расчёт. */
-export const COMPUTED = ['Б1', 'Б2', 'А5', 'Т1', 'Т2', 'Т3', 'Т4', 'К7', 'Г1', 'Г4', 'Г2', 'Г3', 'Г9', 'П5', ...MODEL_CHECKS] as const;
+export const COMPUTED = ['Б1', 'Б2', 'Т1', 'Т2', 'Т4', 'К7', 'Г1', 'Г4', 'Г9', 'П5', ...MODEL_CHECKS] as const;
 /** Проверки исполнителя, на которые без файла правил отвечает расчёт: «нет». */
-export const NEED_RULES: readonly string[] = ['Г1', 'Г4'];
+export const NEED_RULES: readonly string[] = ['Г4'];
 export type Computed = (typeof COMPUTED)[number];
 
 /** Считает только нужное: читать всю историю ради одной проверки правил незачем. */
 export async function compute(ids: readonly string[], x: FactInput): Promise<Map<string, Fact | null>> {
   const want = new Set(ids);
   const once = <T>(f: () => Promise<T>): (() => Promise<T>) => { let p: Promise<T> | undefined; return () => (p ??= f()); };
-  const code = once(() => readCode(x));
   const deps = once(() => readDeps(x));
   const more = once(async () => readPackages(x, hasAny(await deps())));
   const fresh = once(async () => freshness(x, await deps()));
   const rule = once(() => rules(x));
   const model = once(async () => noModel(await modelUse(x)));
   const all: Record<Computed, () => Promise<Fact | null>> = {
-    Б1: () => secrets(x),
+    Б1: async () => withBuild(await secrets(x), await keysInBuild(x)),
     Б2: async () => vulnerable(x, await deps(), await more()),
-    А5: async () => giants(await code()),
     Т1: async () => platformSupported(x, await deps(), await more()),
     Т2: async () => behind(await deps(), await fresh(), await more()),
-    Т3: async () => abandoned(x, await deps(), await fresh(), await more()),
     Т4: async () => pinned(await deps(), await more()),
     К7: () => fixesWithTests(x),
-    Г1: async () => needRules(x, await rule()),
+    Г1: async () => goodRules(x, await rule()),
     Г4: async () => needRules(x, await rule()),
-    Г2: async () => realRules(x, await rule()),
-    Г3: async () => short(x, await rule()),
     Г9: () => safeSettings(x),
     П5: () => homePaths(x),
     ...(Object.fromEntries(MODEL_CHECKS.map((id) => [id, model])) as Record<(typeof MODEL_CHECKS)[number], typeof model>),

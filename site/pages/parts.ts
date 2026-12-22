@@ -100,9 +100,10 @@ ${jsonLd(p)}
   <a class="logo" href="${home}" aria-label="${esc(t.nav.home)}">${mark}<span>${word}</span></a>
   <nav aria-label="${t.nav.label}">
     <a href="${pathOf(p, 'checks')}"${on('checks')}>${t.nav.checks}</a>
-    <a href="${pathOf(p, 'tests')}"${on('tests')}>${t.nav.tests}</a>
+    <a href="${p.id === 'home' ? '#how' : `${home}#how`}">${t.nav.how}</a>
     <a href="${p.id === 'home' ? '#faq' : `${home}#faq`}">${t.nav.faq}</a>
   </nav>
+  <a class="lang repo" href="${SITE.repo}">${t.nav.repo}</a>
   <a class="lang" href="${link(p, PATHS[other][p.id === 'notFound' ? 'home' : p.id])}" hreflang="${other}" lang="${other}" aria-label="${t.other}">${t.otherShort}</a>
 </header>
 <main id="main">

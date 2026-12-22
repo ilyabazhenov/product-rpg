@@ -7,6 +7,7 @@ import { answersOf, whyTitle, whyUnder } from '../why.ts';
 /** Почему уровень стал таким: какие ответы сменились и из-за чего. Свёрнут, пока не нажмут. */
 export function WhyChanged({ change }: { change: Change }) {
   const items = change.items ?? [];
+  if (items.length === 0) return <p className="pr-muted">{whyTitle(change)}</p>;
   return (
     <details className="pr-why">
       <summary><span><b>{whyTitle(change)}</b><small>{whyUnder(change)}</small></span><small>{answersOf(items.length)}</small><Icon name="chevronRight" /></summary>

@@ -1,11 +1,11 @@
 import { STATS, type Stat } from '../../src/core/types.ts';
-import { SITE } from '../config.ts';
+import { RUN, SITE } from '../config.ts';
 import { FIGHTER, floor, GEAR, SHINY, TRUTH, wall } from '../look.ts';
-import { COPY, esc, face, figure, pathOf, shell, type Page } from './parts.ts';
+import { COPY, esc, face, figure, link, pathOf, shell, type Page } from './parts.ts';
 
 /** Клетки примера: y — доказано, a — почти, n — нет, u — не проверено, w — ранение. Строка — характеристика. */
 export const GRID: Record<Stat, string> = {
-  sec: 'wyynuayu', arm: 'yuynyyau', tst: 'yynaun', ui: 'yyayyu', sp: 'uynun', rel: 'ynyuna', arc: 'yynyu', stk: 'yyayn', agt: 'ynyyua', prt: 'nyyu', ai: 'ynuayun', use: 'yunnyuu',
+  sec: 'wyyaunyua', arm: 'yuyynyauuy', tst: 'yynaun', ui: 'yyayyu', sp: 'uynun', rel: 'ynyuna', arc: 'yynu', stk: 'yyan', agt: 'ynua', prt: 'nyyu', ai: 'ynuayun', use: 'yunyu',
 };
 const KIND = { y: 'yes', a: 'almost', n: 'no', u: 'unknown', w: 'wound' } as const;
 
@@ -15,6 +15,19 @@ export function home(p: Page): string {
   const first = t.gear.items[0]!;
   const hero = `<section class="stage" data-lens>
   <h1><span class="say-l">${h.left}</span> <span class="say-r">${h.right}</span></h1>
+  <div class="stage-floor">
+    <div class="pitch"><p class="pitch-main">${h.pitch}</p><p class="lead">${h.lead}</p></div>
+    <div class="stage-go">
+      ${SITE.download ? `<a class="btn" href="${SITE.download}">${h.download}</a>` : ''}
+      <a class="btn${SITE.download ? ' btn-line' : ''}" href="#hero-builder">${h.cta}</a>
+      <p class="note">${h.ctaNote}</p>
+      ${SITE.download ? '' : `<a class="go" href="${RUN[p.lang]}">${h.run}</a>`}
+    </div>
+    <div class="stage-find needs-js" role="group" aria-label="${h.lens}">
+      <p class="note"><span class="hints"><span class="for-mouse">${h.hintMouse}.</span><span class="for-touch">${h.hintTouch}.</span> </span><span data-lens-count>${h.found(1, h.finds.length)}</span></p>
+      <div>${h.finds.map((f, i) => `<button type="button" data-find="${f.stat}"${i === 0 ? ' class="is-found" aria-pressed="true"' : ' aria-pressed="false"'}>${f.name}</button>`).join('')}</div>
+    </div>
+  </div>
   <div class="stage-fig">
     ${figure(SHINY, 'sh', h.alt, 'shiny')}
     <div class="glass-bg" aria-hidden="true"></div>
@@ -25,17 +38,39 @@ export function home(p: Page): string {
     <div class="said-face">${face('checking')}</div>
     <p data-lens-said aria-live="polite"><b>${h.finds[0]!.name}</b>${h.finds[0]!.text}</p>
   </div>
-  <div class="stage-floor">
-    <p class="lead">${h.lead}</p>
-    <div class="stage-go">
-      ${SITE.download ? `<a class="btn" href="${SITE.download}">${h.download}</a>` : ''}
-      <a class="btn${SITE.download ? ' btn-line' : ''}" href="#hero-builder">${h.cta}</a>
-      <p class="note">${h.ctaNote}${SITE.download ? '' : ` ${h.status}.`}</p>
-    </div>
-    <div class="stage-find needs-js" role="group" aria-label="${h.lens}">
-      <p class="note"><span class="hints"><span class="for-mouse">${h.hintMouse}.</span><span class="for-touch">${h.hintTouch}.</span> </span><span data-lens-count>${h.found(1, h.finds.length)}</span></p>
-      <div>${h.finds.map((f, i) => `<button type="button" data-find="${f.stat}"${i === 0 ? ' class="is-found" aria-pressed="true"' : ' aria-pressed="false"'}>${f.name}</button>`).join('')}</div>
-    </div>
+</section>`;
+
+  const w = t.how;
+  const full = link(p, '/assets/app.webp');
+  const how = `<section class="how" id="how">
+  <div class="wide">
+    <h2>${w.title}</h2>
+    <figure class="shot">
+      <a href="${full}"><picture><source media="(max-width: 760px)" srcset="${link(p, '/assets/app-phone.webp')}" width="860" height="720"><img src="${full}" width="2000" height="1367" loading="lazy" alt="${esc(`${w.alt}. ${w.open}`)}"></picture></a>
+      <figcaption class="note">${w.caption}</figcaption>
+    </figure>
+    <ol class="steps">${w.steps.map((x) => `<li><h3>${x.h}</h3><p>${x.p}</p></li>`).join('')}</ol>
+    <p class="note limits">${w.limits}</p>
+  </div>
+</section>`;
+
+  const v = t.versus;
+  const versus = `<section class="versus">
+  <div class="wide">
+    <h2>${v.title}</h2>
+    <p class="lead">${v.intro}</p>
+    <table>
+      <thead><tr><th scope="col"><span class="vh">${v.label}</span></th><th scope="col">${v.chat}</th><th scope="col">${v.app}</th></tr></thead>
+      <tbody>${v.rows.map((r) => `<tr><th scope="row">${r.what}</th><td data-by="${v.chat}">${r.chat}</td><td data-by="${v.app}">${r.app}</td></tr>`).join('')}</tbody>
+    </table>
+  </div>
+</section>`;
+
+  /** Есть готовая сборка — звать к исходникам незачем. */
+  const run = SITE.download ? '' : `<section class="run">
+  <div class="wide">
+    <div><h2>${t.run.title}</h2><p class="lead">${t.run.text}</p></div>
+    <div class="run-go"><a class="btn" href="${RUN[p.lang]}">${t.run.cta}</a><a class="go" href="${SITE.repo}">${t.run.code}</a></div>
   </div>
 </section>`;
 
@@ -115,7 +150,7 @@ export function home(p: Page): string {
 </section>`;
 
   const b = t.build;
-  const build = `<section class="build" id="hero-builder" data-build style="--wall:${wall('blue')};--floor:${floor('blue')}">
+  const build = `<section class="build" id="hero-builder" data-build data-run="${SITE.download ?? RUN[p.lang]}" data-run-text="${SITE.download ? h.download : t.build.run}" style="--wall:${wall('blue')};--floor:${floor('blue')}">
   <div class="build-fig" data-build-fig>${figure({ beast: 'raccoon', hue: 'blue', levels: {}, mode: 'fog' }, 'bl', b.alt)}</div>
   <div class="build-ask">
     <h2>${b.title}</h2>
@@ -141,5 +176,5 @@ export function home(p: Page): string {
   </div>
 </section>`;
 
-  return shell(p, [hero, cuts, gear, proof, trial, quest, build, self, faq].join('\n'));
+  return shell(p, [hero, how, versus, proof, quest, trial, gear, build, run, cuts, self, faq].join('\n'));
 }

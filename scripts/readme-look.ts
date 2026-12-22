@@ -134,7 +134,7 @@ const cell = (kind: string, w: number, h: number): string => `<i style="flex:non
 
 function task(lang: Lang, phone: boolean): string {
   const t = COPY[lang].quest;
-  const [w, h, gap] = phone ? [19, 16, 3] : [34, 18, 5];
+  const [w, h, gap] = phone ? [15, 16, 3] : [27, 18, 5];
   const rows = COPY[lang].gear.items.map((g) => `<span style="font-size:14px;line-height:1.3">${g.name}</span><span style="display:flex;gap:${gap}px">${[...GRID[g.stat]].map((c) => cell(c, w, h)).join('')}</span>`).join('');
   const legend = ([['y', 'yes'], ['a', 'almost'], ['n', 'no'], ['u', 'unknown'], ['w', 'wound']] as const).map(([c, k]) => `<span class="s" style="display:inline-flex;gap:6px;align-items:center">${cell(c, 18, 12)}${t.legend[k]}</span>`).join('');
   const grid = `<div style="background:${PAPER};border-radius:14px;padding:${phone ? '16px' : '18px 20px'}"><div style="display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:6px ${phone ? 8 : 14}px;align-items:center">${rows}</div><div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:14px">${legend}</div></div>`;

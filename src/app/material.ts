@@ -26,6 +26,8 @@ export interface Part {
   head: string | null;
   /** Снимок сделан с диска, а не из коммита. */
   fromDisk: boolean;
+  /** Папка или репозиторий, откуда снимок. */
+  snapFrom: string;
   /** Есть незакоммиченное, и оно попало в снимок. */
   dirty: boolean;
 }
@@ -127,7 +129,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       const fromDisk = !repo.git || (work !== undefined && !work.ref);
       const snap = fromDisk ? await snapshotFolder(g.git, repo.dir, repo.git, to) : await snapshotCommit(g.git, repo, to);
       parts.push({
-        source, sub, fromDisk, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
+        source, sub, fromDisk, snapFrom: repo.dir, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
         dirty: fromDisk && repo.git && ((await workPrint(g.git, repo.dir)) ?? '') !== '',
       });
     }
@@ -135,6 +137,8 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
     const folders = hero.sources.flatMap((s) => (s.kind === 'folder' ? [s.path] : []));
     const github = [...new Set(hero.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : [])))];
     const input = (p: Part) => ({
+      // Сборка лежит рядом с работой, а если там её нет — в папке продукта.
+      builds: [...(p.fromDisk ? [p.snapFrom] : []), ...(p.source.kind === 'folder' ? [p.source.path] : [])],
       git: g.git, repo: p.repo ? { dir: p.repo.dir, ref: p.repo.ref } : null, dir: p.snap.dir, files: p.snap.files, left: p.snap.left, net, now, ...(o.signal ? { signal: o.signal } : {}),
     });
     const names: string[] = [];
@@ -146,12 +150,16 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK } : null,
       ...(i === 0 && o.notes ? { notes: o.notes } : {}),
     })));
+    // Версию называют метки: у части без меток её начало лишь прикинуто.
+    let since: Prepared['version'];
     ready.forEach((r, i) => {
       names.push(...r.files.map((f) => under(parts[i]!.sub, f)));
       if (r.lastUi && (!fresh.ui || Date.parse(r.lastUi) > Date.parse(fresh.ui))) fresh.ui = r.lastUi;
+      if (r.version && (!since || Number(r.version.tagged) > Number(since.tagged) || (r.version.tagged === since.tagged && Date.parse(r.version.at) > Date.parse(since.at)))) since = r.version;
       if (r.lastCode && (!fresh.code || Date.parse(r.lastCode) > Date.parse(fresh.code))) fresh.code = r.lastCode;
     });
 
+    if (since) { const s = since as NonNullable<Prepared['version']>; fresh.version = s.at; if (!s.tagged) fresh.guessed = true; }
     // Даты нет хоть у одной части с моделью — свежесть замера не доказать.
     const ai = ready.flatMap((r) => (r.lastAi === undefined ? [] : [r.lastAi]));
     if (ai.length > 0 && !ai.includes(null)) fresh.ai = (ai as string[]).sort((a, b) => Date.parse(b) - Date.parse(a))[0]!;
@@ -189,7 +197,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({
-        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}),
+        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}), ...(fresh.version ? { version: fresh.version, ...(fresh.guessed ? { guessed: true } : {}) } : {}),
         parts: parts.map((p) => ({ name: lastName(p.source), dir: p.sub, note: p.snap.commit ? `коммит ${p.snap.commit.slice(0, 10)} от ${p.snap.date.slice(0, 10)}` : 'рабочая папка, вместе с незакоммиченным' })),
       }),
       async facts(ids) {
