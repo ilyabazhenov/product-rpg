@@ -49,7 +49,7 @@ export function project(w: World, name: string, files: Record<string, string | B
 }
 
 export const hero = (id: string, more: Partial<Hero>): Hero => ({
-  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', beast: 'owl', hue: 'violet', sources: [], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: null,
+  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'violet', sources: [], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: null,
   assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
 });
 export function seed(w: World, heroes: Hero[], settings: object = { welcomed: true, net: false, last: { runner: 'claude', model: 'opus', effort: 'medium' } }): void {

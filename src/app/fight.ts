@@ -4,7 +4,7 @@ import type { Attack, Effort, Hero, Trial, Work } from '../contract/state.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor, kitOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
 import { isTest } from '../core/files.ts';
 import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
@@ -311,7 +311,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
 /** Проверки, где ответ даёт чтение тестов, а не запуск. Сбой чтения бой не отменяет. */
 async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answers: Answer[]; seen: Map<string, Compared>; error: string | null }> {
   try {
-    const tst = await answer(c, h, 'tst', kitOf(h.type).of('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
+    const tst = await answer(c, h, 'tst', kitFor(h).of('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
     const arc = await answer(c, h, 'arc', ['А2'], x, m);
     if (tst.summary) h.summaries.tst = hideSecrets(tst.summary);
     return { answers: [...tst.answers, ...arc.answers], seen: new Map([...tst.seen, ...arc.seen]), error: null };

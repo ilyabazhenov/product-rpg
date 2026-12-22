@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { HeroView, Scene } from '../../contract/state.ts';
-import { TYPE_NAMES } from '../../core/names.ts';
-import { hasTests } from '../../core/checks.ts';
+import { STAGE_NAMES, TYPE_NAMES } from '../../core/names.ts';
+import { hasTests, kitFor } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, type Place } from '../app.ts';
 import { day } from '../format.ts';
@@ -73,12 +73,12 @@ function Stage({ hero, stat, scenes, healing, hit }: { hero: HeroView; stat: Sta
       <Land beast={hero.beast} />
       <header className="pr-plate">
         <span className="pr-plate-name"><h1 tabIndex={-1} data-title title={hero.name}>{hero.name}</h1><span title={hero.about || undefined}>{hero.about || TYPE_NAMES[hero.type]}</span></span>
-        <span className="pr-plate-level" title={checked ? H.checkedAt(day(checked)) : undefined}><span><strong>{level ?? '?'}</strong> {level === null ? H.fresh : H.level}</span>{growth && <small className={`is-${growth.kind}`}>{growth.text}</small>}</span>
+        <span className="pr-plate-level" title={checked ? H.checkedAt(day(checked)) : undefined}><span><strong>{level ?? '?'}</strong> {level === null ? H.fresh : H.level}</span><small className="pr-for">{STAGE_NAMES[hero.stage].toLowerCase()}</small>{growth && <small className={`is-${growth.kind}`}>{growth.text}</small>}</span>
       </header>
       {level !== null && <Path hero={hero} wide={wide} />}
       <div className="pr-scene-room">
         <div className={`pr-scene-box ${hit ? `is-${hit}` : ''}`}>
-          <Figure look={old} className={`pr-scene-figure ${healing ? 'is-healing' : ''} ${parts} ${stat ? `is-pick-${stat}` : ''}`} {...(hasGear(hero.type) ? { onPart: onStat } : {})} />
+          <Figure look={old} className={`pr-scene-figure ${healing ? 'is-healing' : ''} ${parts} ${stat ? `is-pick-${stat}` : ''}`} {...(hasGear(hero.type) ? { onPart: (s) => { if (kitFor(hero).stats.includes(s)) onStat(s); } } : {})} />
           {callouts && <Callouts hero={hero} levels={old.levels} wounds={old.wounds} stat={stat} onStat={onStat} />}
           <span className="pr-scene-target"><svg className="pr-arrow" viewBox="0 0 46 10" aria-hidden="true"><path d="M46 5H8M14 1L4 5l10 4Z" fill="currentColor" stroke="currentColor" strokeWidth="2" /></svg></span>
         </div>

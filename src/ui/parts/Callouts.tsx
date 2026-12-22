@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { HeroView } from '../../contract/state.ts';
+import { kitFor } from '../../core/checks.ts';
 import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
 import type { Stat } from '../../core/types.ts';
 import type { Levels } from '../figure/knight.ts';
@@ -48,7 +49,8 @@ export function Callouts({ hero, levels, wounds, stat, onStat }: { hero: HeroVie
     return () => o.disconnect();
   }, []);
   // Вещи, которой ещё нет на рисунке, линия не показывает.
-  const drawn = LABELS.filter((l) => hero.level.level !== null && hero.level.stats[l.stat].level !== null).map((l) => ({ ...l, to: at(pointOf(l.stat, levels, wounds.includes(l.stat))) }));
+  const labels = LABELS.filter((l) => kitFor(hero).stats.includes(l.stat));
+  const drawn = labels.filter((l) => hero.level.level !== null && hero.level.stats[l.stat].level !== null).map((l) => ({ ...l, to: at(pointOf(l.stat, levels, wounds.includes(l.stat))) }));
   const lines = m ? drawn.flatMap((l) => { const s = m.starts[l.stat]; return s ? [{ stat: l.stat, d: `M${s.name} ${s.y}H${s.edge}L${l.to[0] * m.size / 100} ${l.to[1] * m.size / 100}` }] : []; }) : [];
   return (
     <div className="pr-callouts" ref={ref}>
@@ -57,7 +59,7 @@ export function Callouts({ hero, levels, wounds, stat, onStat }: { hero: HeroVie
         {lines.map((l) => <path key={l.stat} d={l.d} data-line={l.stat} className={stat === l.stat ? 'is-on' : ''} />)}
       </svg>
       {drawn.map((l) => <i key={l.stat} aria-hidden="true" data-dot={l.stat} className={`pr-dot ${stat === l.stat ? 'is-on' : ''}`} style={{ left: `${l.to[0]}%`, top: `${l.to[1]}%` }} />)}
-      {LABELS.map((l) => {
+      {labels.map((l) => {
         const v = hero.level.stats[l.stat];
         return (
           <button key={l.stat} type="button" data-stat={l.stat} className={`pr-gear is-${l.side}`} style={{ top: l.low ? `min(${l.top}%, calc(100% - ${l.low}px))` : `${l.top}%` }} aria-pressed={stat === l.stat} aria-label={T.hero.gear(GEAR_NAMES[l.stat], STAT_NAMES[l.stat], v.na ? T.verdicts.na : v.level === null ? T.verdicts.unknown : `${v.level} из 10`)} onClick={() => onStat(l.stat)}>

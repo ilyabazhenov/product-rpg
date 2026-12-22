@@ -4,7 +4,7 @@ import { FACTS_DIR } from './evidence.ts';
 import { POINTS, statLevel } from './levels.ts';
 import { STAT_LETTERS } from './names.ts';
 import { sameText } from './refute.ts';
-import { STATS, type Answer, type Answers, type Check, type Stat, type Verdict } from './types.ts';
+import { STAGES, STATS, type Answer, type Answers, type Check, type Stage, type Stat, type Verdict } from './types.ts';
 
 /** Почему сменился ответ. Имена остаются в файлах героев: старое не переиспользуем. */
 export const CAUSES = ['said', 'form', 'proved', 'rules', 'strict', 'trial', 'split', 'lost', 'code', 'search', 'missed', 'learned', 'data', 'judge', 'unsure', 'again', 'cut'] as const;
@@ -22,8 +22,8 @@ export type CodeState = (typeof CODE)[number];
 /** Причины, которые знает сам сценарий: искать их не нужно. */
 export type Said = 'said' | 'form' | 'rules';
 export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: Cause }
-/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок. */
-export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[] }
+/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок или, если есть `stage`, их набор: продукт теперь для неё. */
+export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage }
 
 /** Чем нынешний код отличается от того, по которому дан прежний ответ. */
 export interface Compared { /** null — сравнить нельзя. */ changed: readonly string[] | null; /** Найденное сейчас исключение было и в прежнем коде. */ old: boolean; /** Правка задела файлы, по которым считает программа. Нет — неизвестно, по каким. */ near?: boolean }
@@ -143,7 +143,7 @@ export const isItem = (x: unknown): x is ChangeItem => isObj(x) && typeof x.chec
 export function savedChanges(v: unknown): Change[] {
   return (Array.isArray(v) ? v : []).flatMap((c: unknown): Change[] => {
     if (!isObj(c) || typeof c.at !== 'string' || typeof c.note !== 'string' || !(STATS as readonly unknown[]).includes(c.stat) || !isLevel(c.from) || !isLevel(c.to)) return [];
-    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note };
+    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note, ...((STAGES as readonly unknown[]).includes(c.stage) ? { stage: c.stage as Stage } : {}) };
     const items = Array.isArray(c.items) ? c.items.slice(0, 20) : [];
     if (Array.isArray(c.items) && items.length === 0) return [{ ...row, items: [] }];
     if (items.length === 0 || !items.every(isItem)) return [row];

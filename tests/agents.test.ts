@@ -29,7 +29,7 @@ const ans = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Record<s
 });
 const idOf = (name: string): string => `hero-${Buffer.from(name).toString('hex').slice(0, 30)}`;
 const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
-  version: 1, id: idOf(id), name: id, about: '', type: 'app', beast: 'owl', hue: 'violet', sources: [{ id: 's', kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: AT,
+  version: 1, id: idOf(id), name: id, about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'violet', sources: [{ id: 's', kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: AT,
   assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
 });
 const ON = { welcomed: true, net: false, agents: true };
@@ -280,6 +280,16 @@ describe('что получает агент', () => {
     const done = await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [{ ...trial, attacks: [{ ...attack, defended: true }] }] })]);
     expect((await (await user(done.sock, d)).tool('list_tasks')).text).toContain('заданий нет');
   });
+  it('ступень понизили — взятое задание агент по-прежнему видит, ответов формы в нём нет', async () => {
+    const d = repo();
+    const quest = (key: string): Quest => ({ id: `q-${key}`, plan: { key, checks: [key], title: `Задание ${key}`, why: 'Нет в коде', wound: false, gains: [] }, text: 'Мой черновик', state: 'sent', openedAt: AT, base: {} });
+    const e = await start([make('Раз', d, { stage: 'me', answers: { ...ans('И8', 'yes'), ...ans('И7', 'no'), ...ans('Ц7', 'na', { judge: { by: 'owner' }, why: 'Слова из формы' }) }, tasks: [quest('И7'), quest('Ц7')] })]);
+    const u = await user(e.sock, d);
+    const all = [(await u.tool('list_tasks')).text, (await u.tool('get_task', { task: 'И7' })).text, (await u.tool('get_task', { task: 'Ц7' })).text].join('\n');
+    expect(all).toMatch(/Ключ: И7\. Уже в работе/);
+    expect(all).not.toMatch(/Слова из формы|черновик/);
+    expect((await u.tool('get_hero')).text).toContain('из 100 для себя');
+  });
   it('от связки осталась одна проверка — она «уже в работе», как и в окне', async () => {
     const d = repo();
     const quest: Quest = { id: 'q', plan: { key: 'Б2+Т1', checks: ['Б2', 'Т1'], title: 'x', why: '', wound: false, gains: [] }, text: 'x', state: 'failed', openedAt: AT, base: {} };
@@ -328,7 +338,7 @@ describe('что получает агент', () => {
   it('всё засчитано, кроме формы владельца, — для агента это 100', async () => {
     const d = repo();
     const e = await start([make('Раз', d, { answers: Object.assign({}, ...KIT.checks.filter((c) => c.by !== 'owner').map((c) => ans(c.id, 'yes'))) as Record<string, Answer> })]);
-    expect((await (await user(e.sock, d)).tool('get_hero')).text).toContain('уровень 100 из 100, проверок без ответа: 0');
+    expect((await (await user(e.sock, d)).tool('get_hero')).text).toContain('уровень 100 из 100 для всех, проверок без ответа: 0');
   });
   it('чужой герой не выдаёт себя путём: ни в словах агента, ни в тексте своего героя', async () => {
     const [d, far] = [repo(), repo()];
@@ -365,7 +375,7 @@ describe('что получает агент', () => {
   it('у исследования свои имена характеристик, «Польза» видна: формы владельца у него нет', async () => {
     const d = repo();
     const ids = kitOf('doc').checks.map((c) => c.id);
-    const e = await start([make('Книга', d, { type: 'doc', answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: `Причина ${id}` }))) as Record<string, Answer> })]);
+    const e = await start([make('Книга', d, { type: 'doc', stage: 'all', answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: `Причина ${id}` }))) as Record<string, Answer> })]);
     const u = await user(e.sock, d);
     const all = (await u.tool('get_hero')).text;
     for (const x of ['Изложение 0', 'Достоверность 0', 'Польза 0', 'Причина Ц70']) expect(all).toContain(x);

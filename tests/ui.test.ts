@@ -93,12 +93,12 @@ describe('слова и числа', () => {
 });
 
 describe('полоса характеристики', () => {
-  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(KIT.of(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds({ type: 'app', answers: a }, stat, statLevel(KIT, stat, a)); };
+  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(KIT.of(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds({ type: 'app', stage: 'all', answers: a }, stat, statLevel(KIT, stat, a)); };
   it('непроверенное занимает свою долю из десяти делений, а не деление на проверку', () => {
     expect(ends('stk', ['yes', 'yes', 'yes', 'unknown'])).toEqual([6, 6, 10]);
     expect(ends('stk', ['yes', 'yes', 'no', 'unknown'])).toEqual([5, 5, 8]);
     expect(ends('stk', ['na', 'na', 'na', 'na'])).toEqual([0, 0, 0]);
-    expect(barEnds({ type: 'app', answers: {} }, 'stk', statLevel(KIT, 'stk', {}))).toEqual([0, 0, 10]);
+    expect(barEnds({ type: 'app', stage: 'all', answers: {} }, 'stk', statLevel(KIT, 'stk', {}))).toEqual([0, 0, 10]);
   });
   it('при любых ответах ранение и непроверенное видны, а «нет» не прячется', () => {
     for (const stat of STATS) for (let n = 0; n < 5 ** KIT.of(stat).length; n += KIT.of(stat).length > 8 ? 1_009 : KIT.of(stat).length > 6 ? 97 : 7) {
@@ -171,7 +171,7 @@ describe('переходы', () => {
   const walk = (...all: Place[]): Place => all.reduce(enter);
   const stats: Place = { at: 'hero', id };
   const trials: Place = { at: 'hero', id, tab: 'trials' };
-  const seen = { heroes: [{ id, type: 'app' }] as HeroView[] };
+  const seen = { heroes: [{ id, type: 'app', stage: 'all' }] as HeroView[] };
   it('вкладка есть у каждого экрана героя, кроме настроек', () => {
     const of: [Place, string | null][] = [[stats, 'stats'], [{ at: 'hero', id, stat: 'sec' }, 'stats'], [trials, 'trials'], [{ at: 'assess', id }, 'stats'], [{ at: 'run', id }, 'stats'], [{ at: 'quest', id, quest: 'q' }, 'quests'], [{ at: 'trial', id }, 'trials'], [{ at: 'tune', id }, null], [{ at: 'armory' }, null], [{ at: 'add' }, null], [{ at: 'settings' }, null]];
     for (const [p, tab] of of) expect([p.at, tabOf(p)]).toEqual([p.at, tab]);
@@ -273,7 +273,7 @@ describe('Оружейная', () => {
     expect([of('me'), of('circle'), of('all')]).toEqual([[['И8', 'Б2'], 0, 1], [['И8', 'Б2'], 0, 1], [['И8', 'Ц1', 'Б2'], 1, 1]]);
   });
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
-    id: 'h', type: 'app', name: 'Демо', tasks: [], left: null, quests: [], ...more,
+    id: 'h', type: 'app', stage: 'all', name: 'Демо', tasks: [], left: null, quests: [], ...more,
     level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
   const taken = (key: string, more: Partial<TaskView> = {}): TaskView => ({ id: `q-${key}`, plan: task(key), text: '', state: 'sent', openedAt: null, works: [], ...more });
@@ -436,6 +436,14 @@ describe('путь героя', () => {
     const [first, mixed] = dotsOf([step(18, null, 17), step(8, 17, 20, { note: 'Задание', title: 'Записать откат', items: [item('Б1', true)] }), step(8, 20, 13, { at: at(8, 1), note: 'Новые условия', items: [item('И1', false, false)] })], now);
     expect(dotText(first!, now)).toEqual({ title: '3 декабря: путь начался с 17', lines: [] });
     expect(dotText(mixed!, now)).toEqual({ title: '13 декабря: 17 → 13', lines: ['Задание «Записать откат»: Безопасность', 'Условия проверки изменились: Интерфейс. В прогресс не входит'] });
+  });
+  it('смену ступени в тот же день называем первой и ни с чем не смешиваем', () => {
+    const staged = step(1, 40, 31, { note: 'Теперь для своих', stage: 'circle', of: 90 });
+    const only = dotsOf([step(9, null, 40), staged], now).at(-1)!;
+    expect(dotText(only, now).lines).toEqual(['Теперь для своих: сменился набор проверок. В прогресс не входит']);
+    // Работа за тот же день объяснена целиком: «оценили впервые» здесь было бы неправдой.
+    const both = dotsOf([step(9, null, 40), staged, step(1, 31, 32, { of: 100, items: [item('И1', true)] })], now).at(-1)!;
+    expect(dotText(both, now).lines).toEqual(['Теперь для своих: сменился набор проверок. В прогресс не входит', 'Ваша работа: Интерфейс']);
   });
   it('первая оценка вместе с работой названа отдельно', () => {
     const [dot] = dotsOf([step(1, 0, 18, { items: [item('И1', true)] })], now);

@@ -2,7 +2,7 @@ import type { Evidence, Verdict } from './types.ts';
 
 /** Что владелец знает о пользователях: в коде этого нет. Пустое число — «не знаю», а не ноль. */
 export interface Usage {
-  /** Делает для себя: проверки о чужих людях не подходят. */
+  /** Делает для себя: проверки о чужих людях не подходят. Не вопрос формы: программа ставит по ступени героя. */
   own: boolean;
   /** Бесплатный по замыслу. */
   free: boolean;
@@ -84,7 +84,7 @@ export function savedUsage(v: unknown): Usage | null {
   return { ...u, ...Object.fromEntries(bad.map((k) => [k, k === 'from' ? '' : null])) };
 }
 
-export const isBlank = (u: Usage): boolean => !u.own && !u.free && u.at === null && u.from === '' && COUNTS.every((k) => u[k] === null);
+export const isBlank = (u: Usage): boolean => !u.free && u.at === null && u.from === '' && COUNTS.every((k) => u[k] === null);
 
 export interface Word { verdict: Verdict; why: string; evidence: Evidence[] }
 

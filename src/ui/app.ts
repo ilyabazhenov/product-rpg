@@ -8,9 +8,9 @@ declare global { interface Window { prpg: Bridge } }
 
 export type Place =
   | { at: 'armory' } | { at: 'add' } | { at: 'settings'; /** Раздел; без него — «Исполнители». */ part?: 'data' | 'agents' | 'about' }
-  | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab; /** Для кого показать «Задания»; без неё — для всех. */ stage?: Stage }
+  | { at: 'hero'; id: string; stat?: Stat; tab?: HeroTab; /** Для кого показать «Задания»; без неё — ступень героя. */ stage?: Stage }
   /** `from` — откуда открыли; ставит `enter`, экраны его не передают. */
-  | { at: 'assess'; id: string; stats?: Stat[]; from?: Place } | { at: 'run'; id: string; from?: Place } | { at: 'quest'; id: string; /** Номер задания. */ quest: string; from?: Place } | { at: 'trial'; id: string; fresh?: boolean; /** Какой из прошлых боёв открыть; без него — последний. */ trial?: string; from?: Place } | { at: 'tune'; id: string; from?: Place };
+  | { at: 'assess'; id: string; stats?: Stat[]; /** Спросить только о том, на что ответа ещё не было. */ missing?: true; from?: Place } | { at: 'run'; id: string; from?: Place } | { at: 'quest'; id: string; /** Номер задания. */ quest: string; from?: Place } | { at: 'trial'; id: string; fresh?: boolean; /** Какой из прошлых боёв открыть; без него — последний. */ trial?: string; from?: Place } | { at: 'tune'; id: string; from?: Place };
 
 export interface ToastSpec { text: string; tone: 'info' | 'danger' | 'success'; action?: { label: string; run: () => void }; /** Одинаковые сливаются. Обычно это сам текст, но у двух убранных заданий он может совпасть. */ key?: string }
 

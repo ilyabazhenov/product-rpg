@@ -1,8 +1,8 @@
-import { kitOf, weightOf } from './checks.ts';
+import { kitFor, kitOf, weightOf } from './checks.ts';
 import { levelAfter, statLevel } from './levels.ts';
-import type { Answers, HeroType } from './types.ts';
+import type { Answers, HeroType, Stage } from './types.ts';
 
-export interface Pupil { id: string; type: HeroType; answers: Answers }
+export interface Pupil { id: string; type: HeroType; stage: Stage; answers: Answers }
 export interface Teacher { id: string; type: HeroType; answers: Answers; mayTeach: boolean }
 export interface Lesson { key: string; check: string; pupil: string; teacher: string; wound: boolean; gain: number }
 
@@ -13,7 +13,7 @@ const proven = (a: Answers[string] | undefined): boolean =>
 /** Уроки ученика: сначала закрывающие ранение, потом более важные. Один урок на умение. */
 export function lessons(pupil: Pupil, others: readonly Teacher[]): Lesson[] {
   const out: Lesson[] = [];
-  const kit = kitOf(pupil.type);
+  const kit = kitFor(pupil);
   for (const c of kit.checks) {
     if (!c.transferable || pupil.answers[c.id]?.verdict !== 'no') continue;
     const teacher = others.find((t) => t.id !== pupil.id && t.mayTeach && kitOf(t.type).get(c.id) !== undefined && proven(t.answers[c.id]));

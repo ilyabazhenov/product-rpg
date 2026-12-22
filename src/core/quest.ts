@@ -49,7 +49,8 @@ const isOpen = (a: Answer | undefined): a is Answer => a !== undefined && (a.ver
 
 /** Что задание даст при нынешних ответах. */
 export function gainsOf(kit: Kit, ids: readonly string[], answers: Answers): Gain[] {
-  const stats = [...new Set(ids.map((id) => kit.get(id)!.stat))];
+  // Взятое задание могло остаться от ступени выше: в уровень оно тогда не идёт.
+  const stats = [...new Set(ids.flatMap((id) => kit.get(id)?.stat ?? []))];
   return stats.flatMap((stat) => {
     const from = statLevel(kit, stat, answers).level;
     const to = levelAfter(kit, stat, answers, ids);

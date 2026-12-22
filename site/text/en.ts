@@ -31,7 +31,7 @@ export const en: Copy = {
       { h: 'See the weak spots', p: 'In about half an hour you see what is proven, what is broken and what couldn’t be checked.' },
       { h: 'Fix the one that matters most', p: 'A ready-made task opens in Claude Code, or you copy it into another agent. A fresh check shows whether the fix worked.' },
     ],
-    limits: 'Websites, extensions, bots, libraries, slide decks and research have their own checks. You get three scores: for yourself, for a small circle and for everyone.',
+    limits: 'Websites, extensions, bots, libraries, slide decks and research have their own checks. You choose who the product is for — yourself, a small circle or everyone — and the app picks the checks to match.',
   },
   versus: {
     title: 'Why not just ask Claude to “check my project”?',

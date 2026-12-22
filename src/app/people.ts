@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import type { Candidate, Draft, Hero, RepoSource, Source } from '../contract/state.ts';
-import { BEASTS, HERO_TYPES, HUES } from '../core/types.ts';
+import { BEASTS, HERO_TYPES, HUES, STAGES } from '../core/types.ts';
 import { isDirectory, readText, walk } from '../platform/files.ts';
 import { claudeProjects, isTemporary } from '../sources/claudeProjects.ts';
 import { detectType } from '../sources/detect.ts';
@@ -99,12 +99,12 @@ const cut = (s: unknown, max: number): string => (typeof s === 'string' ? s.trim
 export async function add(c: Ctx, d: Draft): Promise<string> {
   const name = cut(d.name, 60);
   if (!name) throw new Error('Дайте герою имя');
-  if (!HERO_TYPES.includes(d.type) || !BEASTS.includes(d.beast) || !HUES.includes(d.hue)) throw new Error('Неверный облик героя');
+  if (!HERO_TYPES.includes(d.type) || !STAGES.includes(d.stage) || !BEASTS.includes(d.beast) || !HUES.includes(d.hue)) throw new Error('Неверный облик героя');
   if (!Array.isArray(d.sources) || d.sources.length === 0) throw new Error('Выберите папку или репозиторий');
   const sources = d.sources.map((s) => cleanSource(s));
   for (const s of sources) claim(c, s);
   const h: Hero = {
-    version: 1, id: id(), name, about: cut(d.about, 120), type: d.type, beast: d.beast, hue: d.hue, sources, createdAt: new Date().toISOString(), answers: {}, summaries: {}, unreleased: false,
+    version: 1, id: id(), name, about: cut(d.about, 120), type: d.type, stage: d.stage, beast: d.beast, hue: d.hue, sources, createdAt: new Date().toISOString(), answers: {}, summaries: {}, unreleased: false,
     assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
   };
   c.heroes.set(h.id, h);

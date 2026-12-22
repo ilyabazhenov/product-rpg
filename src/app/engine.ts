@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { STOPPED, type Api } from '../contract/api.ts';
 import type { AppState, Candidate, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
 import { isStale, OUTDATED } from '../core/change.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor, kitOf } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
-import { heroLevel, readiness } from '../core/levels.ts';
+import { heroLevel } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
 import { gainsOf, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
@@ -31,7 +31,7 @@ import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './
 import { startAssess } from './study.ts';
 import { bringBack, check, closedBy, copyOut, drop, edit, freeAttack, lessonsOf, noLessons, renewTasks, reopen, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { createRefresher } from './refresh.ts';
-import { canRetype, recount, retype, setUsage } from './usage.ts';
+import { alignStage, readyOf, canRetype, recount, restage, retype, setUsage } from './usage.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
 import { preview } from './where.ts';
@@ -113,7 +113,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   apis.load();
 
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
-  for (const h of list) if (trackRules(h, () => renew(h))) void store.saveHero(h).catch((e: unknown) => console.error(message(e)));
+  for (const h of list) if ([trackRules(h, () => renew(h)), alignStage(h)].some(Boolean)) void store.saveHero(h).catch((e: unknown) => console.error(message(e)));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
   for (const h of list) wake(h, 'приложение закрыли');
   await removeDir(join(o.dataDir, 'snapshots'));
@@ -121,11 +121,11 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
 
   function view(h: Hero): HeroView {
     const { version: _, tasks, ...rest } = h;
-    const kit = kitOf(h.type);
+    const kit = kitFor(h);
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return {
-      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(kit, h.answers), ready: readiness(kit, h.answers), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
+      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(kit, h.answers), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews, 
       // Прирост считаем заново: другое задание могли уже засчитать.
       tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) }, works: c.works.get(q.id) ?? [] })),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
@@ -236,6 +236,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async updateHero(id, p) {
       const h = hero(c, id);
       if (p.type !== undefined && p.type !== h.type) { free(h); retype(h, p.type); }
+      if (p.stage !== undefined && p.stage !== h.stage) { free(h); restage(h, p.stage); }
       if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
       if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
       if (typeof p.mayTeach === 'boolean') h.mayTeach = p.mayTeach;
@@ -306,11 +307,11 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     },
     async reload(id) { loadCopies(c, hero(c, id), true); },
     async download(id, sourceId, parent) { downloadTo(c, hero(c, id), sourceId, parent); },
-    async assess(id, stats, by, agreed) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed); },
+    async assess(id, stats, by, agreed, missing) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, missing === true); },
     async resume(id, by) {
       const h = hero(c, id);
       if (!h.left) throw new Error('Продолжать нечего');
-      startAssess(c, h, h.left.stats, by ?? h.left.by, false);
+      startAssess(c, h, h.left.stats, by ?? h.left.by, false, h.left.missing === true);
     },
     async forgetLeft(id) { const h = hero(c, id); free(h); h.left = null; await c.save(h); },
     async stop(jobId) { const j = c.jobs.get(jobId); if (j) { j.view.stopping = true; j.stop.abort(); c.changed(); } },

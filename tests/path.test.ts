@@ -14,7 +14,7 @@ const KIT = kitOf('app');
 const NOW = Date.now();
 const BY = { by: 'model', runner: 'claude', model: 'opus', effort: 'high' } as const;
 const reply = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id, verdict, why: '', evidence: [{ kind: 'quote', file: 'src/a.ts', line: 1, quote: 'x', status: 'verified' }], judge: BY, at: new Date().toISOString(), checkVersion: 1, ...more });
-const make = (more: Partial<Hero> = {}): Hero => ({ version: 1, id: 'hero-path', name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [], createdAt: new Date(NOW).toISOString(), answers: {}, summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more });
+const make = (more: Partial<Hero> = {}): Hero => ({ version: 1, id: 'hero-path', name: 'Демо', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [], createdAt: new Date(NOW).toISOString(), answers: {}, summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more });
 const all = (stat: (typeof KIT.assessed)[number], verdict: Verdict): Answer[] => KIT.of(stat).filter((k) => k.by !== 'owner').map((k) => reply(k.id, verdict));
 const O = { scene: false, note: 'Оценка', title: '' };
 const seen = (ids: string[], changed: string[] | null): Map<string, Compared> => new Map(ids.map((id) => [id, { changed, old: true }]));

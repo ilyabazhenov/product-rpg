@@ -308,7 +308,7 @@ describe('подключение', () => {
 
     const d = repo({ 'package.json': '{"name":"demo"}', 'src/sum.ts': 'export const sum = 1;\n' });
     await e.api.saveSettings({ net: false });
-    const hero = await e.api.addHero({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path: d, remote: null }] });
+    const hero = await e.api.addHero({ name: 'Демо', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path: d, remote: null }] });
     const by = { runner: id, model: 'fake', effort: 'default' };
     await expect(e.api.assess(hero, ['arc'], by, false)).rejects.toThrow('прочитает DeepSeek');
     await e.api.assess(hero, ['arc'], by, true);
@@ -339,7 +339,7 @@ describe('подключение', () => {
     const id = await e.api.addApi({ name: 'x', url: s.url, key: '', model: 'fake' });
     const d = repo({ 'package.json': '{"name":"demo"}', 'src/sum.ts': 'export const sum = 1;\n', 'CLAUDE.md': '- правило\n'.repeat(300) });
     await e.api.saveSettings({ net: false });
-    const hero = await e.api.addHero({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path: d, remote: null }] });
+    const hero = await e.api.addHero({ name: 'Демо', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path: d, remote: null }] });
     await e.api.assess(hero, ['agt'], { runner: id, model: 'fake', effort: 'default' }, true);
     await e.idle();
     const q = quests(e.api);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HeroView } from '../../contract/state.ts';
-import { kitOf } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { EMPTY_USAGE, USAGE_TEXT, usageErrors, type Usage as Data } from '../../core/usage.ts';
 import { useApp } from '../app.ts';
 import { calendar, isoDay, plural } from '../format.ts';
@@ -27,7 +27,7 @@ function toData(f: Form): Data {
 
 function line(u: Data): string {
   const n = [
-    u.own ? U.own : null, u.weeks === null ? null : U.weeksOf(u.weeks), u.active === null ? null : U.people(plural(u.active, 'человек', 'человека', 'человек')), u.paid === null ? null : U.payments(plural(u.paid, 'оплата', 'оплаты', 'оплат')),
+    u.weeks === null ? null : U.weeksOf(u.weeks), u.active === null ? null : U.people(plural(u.active, 'человек', 'человека', 'человек')), u.paid === null ? null : U.payments(plural(u.paid, 'оплата', 'оплаты', 'оплат')),
     u.free ? U.free : null,
   ].filter((x): x is string => x !== null);
   const text = n.length > 0 ? n.join(', ') : U.little;
@@ -48,7 +48,7 @@ export function Usage({ hero, open, onOpen }: { hero: HeroView; /** 0 — свё
   return (
     <section ref={box} className={`pr-known ${open ? '' : 'is-closed'}`} aria-label={U.title}>
       {open ? <Edit hero={hero} onDone={() => onOpen(false)} /> : (
-        <><div><h3>{U.title}</h3><p className="pr-muted">{hero.usage ? line(hero.usage) : U.invite(kitOf(hero.type).get('Ц9') !== undefined)}{hero.usage && fresh ? ` ${U.waits}` : ''}</p></div><Button size="sm" onClick={() => onOpen(true)}>{hero.usage ? U.edit : U.fill}</Button></>
+        <><div><h3>{U.title}</h3><p className="pr-muted">{hero.usage ? line(hero.usage) : hero.stage === 'me' ? U.inviteOwn : U.invite(kitFor(hero).get('Ц9') !== undefined)}{hero.usage && fresh ? ` ${U.waits}` : ''}</p></div><Button size="sm" onClick={() => onOpen(true)}>{hero.usage ? U.edit : U.fill}</Button></>
       )}
     </section>
   );
@@ -56,12 +56,12 @@ export function Usage({ hero, open, onOpen }: { hero: HeroView; /** 0 — свё
 
 function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
   const { ask } = useApp();
-  const [f, setF] = useState<Form>(() => toForm(hero.usage ?? EMPTY_USAGE));
+  const [f, setF] = useState<Form>(() => toForm({ ...(hero.usage ?? EMPTY_USAGE), own: hero.stage === 'me' }));
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const set = (p: Partial<Form>): void => setF((x) => ({ ...x, ...p }));
   /** Спрашиваем только то, на что у продукта есть проверка: библиотекой не платят, а возвратов у неё не видно. */
-  const kit = kitOf(hero.type);
+  const kit = kitFor(hero);
   const [pays, back] = [kit.get('Ц9') !== undefined, kit.get('Ц5') !== undefined];
   const data = toData(f);
   const errors = usageErrors(data, Date.now());
@@ -79,7 +79,6 @@ function Edit({ hero, onDone }: { hero: HeroView; onDone: () => void }) {
     <form ref={form} noValidate onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
       <h3>{U.title}</h3>
       <p className="pr-muted">{U.about}</p>
-      <Check checked={f.own} onChange={(own) => set({ own })} hint={U.ownHint}>{U.ownLabel}</Check>
       {f.own ? back && input('weeks', U.weeks, U.weeksHint) : (
         <>
           <div className="pr-known-grid">{input('active', U.active, U.activeHint)}{pays && !f.free && input('paid', U.paid, U.paidHint)}</div>

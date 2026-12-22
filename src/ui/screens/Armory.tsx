@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { HeroView } from '../../contract/state.ts';
-import { kitOf } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { useApp, useShow } from '../app.ts';
 import { ago, changedHeroes } from '../changed.ts';
 import { about, estimate, plural } from '../format.ts';
@@ -40,7 +40,7 @@ function CheckChanged() {
     <Menu
       trigger={({ open, toggle, id }) => <Button size="sm" icon="refresh" iconRight="chevronDown" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggle}>{A.changed(list.length)}</Button>}
       items={list.map(({ hero, editedAt, studiedAt }, i) => ({
-        id: hero.id, label: hero.name, sub: A.edits(ago(editedAt), ago(studiedAt)), hint: about(estimate(hero, kitOf(hero.type).assessed.length)), lead: <Face hero={hero} size={32} />,
+        id: hero.id, label: hero.name, sub: A.edits(ago(editedAt), ago(studiedAt)), hint: about(estimate(hero, kitFor(hero).assessed.length)), lead: <Face hero={hero} size={32} />,
         ...(i === 0 ? { heading: A.changedTitle } : {}), onSelect: () => go({ at: 'assess', id: hero.id }),
       }))}
     />

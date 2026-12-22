@@ -1,5 +1,5 @@
 import type { AppState, HeroView } from '../contract/state.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor } from '../core/checks.ts';
 import { day, jobOf, sinceText } from './format.ts';
 
 const DAY = 86_400_000;
@@ -13,7 +13,7 @@ export interface Changed { hero: HeroView; /** Последний коммит. 
  */
 function studiedAt(h: HeroView): string | null {
   if (h.assessedAt === null) return null;
-  const read = kitOf(h.type).assessed.flatMap((s) => h.runs.filter((r) => r.reason === 'assess' && r.stats.includes(s)).at(-1)?.at ?? []);
+  const read = kitFor(h).assessed.flatMap((s) => h.runs.filter((r) => r.reason === 'assess' && !r.missing && r.stats.includes(s)).at(-1)?.at ?? []);
   return read.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? h.assessedAt;
 }
 

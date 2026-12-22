@@ -1,5 +1,5 @@
 import type { AppState, HeroView } from '../contract/state.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor } from '../core/checks.ts';
 import type { Place } from './app.ts';
 import { jobOf } from './format.ts';
 import { T } from './texts.ts';
@@ -44,7 +44,7 @@ export function nameOf(p: Place, state: Pick<AppState, 'heroes'>): string {
   const N = T.places;
   if (p.at !== 'hero') return N[p.at];
   const hero = state.heroes.find((h) => h.id === p.id);
-  return p.stat && hero ? kitOf(hero.type).names[p.stat] : N[p.tab ?? 'stats'];
+  return p.stat && hero ? kitFor(hero).names[p.stat] : N[p.tab ?? 'stats'];
 }
 
 /** Место, которого больше нет, заменяем ближайшим живым. Живое возвращается как есть. */
@@ -53,6 +53,8 @@ export function valid(p: Place, state: Pick<AppState, 'heroes' | 'jobs'>): Place
   const hero = state.heroes.find((h) => h.id === p.id);
   if (!hero) return { at: 'armory' };
   const job = jobOf(state.jobs, p.id);
+  // Сменили ступень — характеристики в наборе могло не остаться.
+  if (p.at === 'hero' && p.stat && !kitFor(hero).stats.includes(p.stat)) return { at: 'hero', id: p.id };
   if (p.at === 'run' && !job) return { at: 'hero', id: p.id };
   if (p.at === 'quest' && !hero.tasks.some((q) => q.id === p.quest)) return { at: 'hero', id: p.id, tab: 'quests' };
   // Бой начался: вернёмся к нему или к его итогу, а не к новой ставке.

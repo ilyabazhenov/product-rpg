@@ -38,6 +38,7 @@ describe('весь круг', () => {
     const name = r.page.getByLabel('Название');
     await name.fill('Мой продукт');
     await button(r, 'Приложение').click();
+    await button(r, 'Для всех').click();
     await button(r, 'Добавить и изучить').click();
     // Без согласия код никто не читает.
     expect(await button(r, 'Начать оценку').isDisabled()).toBe(true);
@@ -422,8 +423,8 @@ describe('окно', () => {
     await button(r, 'Заполнить').focus();
     await keys.press('Enter');
     // Фокус уже в форме: дальше только клавиши.
-    expect(await r.page.evaluate(() => (document.activeElement as HTMLInputElement).type)).toBe('checkbox');
-    await keys.press('Tab'); await keys.type('пять');
+    expect(await r.page.evaluate(() => (document.activeElement as HTMLInputElement).type)).toBe('text');
+    await keys.type('пять');
     await keys.press('Tab'); await keys.type('4');
     await keys.press('Enter');
     await text(r, 'Нужно целое число от 0').waitFor();
@@ -446,7 +447,7 @@ describe('окно', () => {
     expect(await r.page.getByLabel('Оплат за 90 дней').inputValue()).toBe('4');
     // Форма уже открыта: кнопка возвращает к ней.
     await button(r, 'Изменить данные').click();
-    await r.page.waitForFunction(() => (document.activeElement as HTMLInputElement).type === 'checkbox');
+    await r.page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
     await r.page.keyboard.press('Escape');
     await button(r, 'Изменить', true).waitFor();
     expect(await r.page.locator('.pr-known form').count()).toBe(0);
@@ -505,6 +506,21 @@ describe('окно', () => {
     expect(await tasks.count()).toBeGreaterThan(mine);
     await r.page.locator('.pr-notice').filter({ hasText: 'Ещё не проверено' }).getByRole('button').click();
     await button(r, 'Начать оценку').waitFor();
+  });
+
+  it('задание от ступени выше открывается и убирается, а уровня не обещает', async () => {
+    const w = world('above');
+    const plan = { key: 'И7', checks: ['И7'], title: 'Проверить контраст', why: 'Нет', wound: false, gains: [] };
+    seed(w, [hero('demo', { name: 'Демо', stage: 'me', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString(), tasks: [{ id: 'q-1', plan, text: 'Задание', state: 'sent', openedAt: new Date().toISOString(), base: {} }] })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    await button(r, /^Задания/).click();
+    expect(await r.page.locator('.pr-whom').count()).toBe(0);
+    await r.page.locator('.pr-quests button').filter({ hasText: 'Проверить контраст' }).click();
+    await button(r, 'Всё равно проверить').waitFor();
+    expect(await r.page.locator('.pr-closes').count()).toBe(0);
+    await r.page.getByRole('button', { name: /^Убрать/ }).first().click();
+    await expect.poll(async () => (await state(r)).heroes[0]!.tasks.length).toBe(0);
   });
 
   it('линии подписей: начинаются у слова и приходят на свою вещь в любом окне', async () => {
@@ -573,7 +589,7 @@ describe('окно', () => {
     await line.waitFor();
     expect(await dots.count()).toBe(3);
     expect(await line.locator('circle.is-rule').count()).toBe(2);
-    expect(await r.page.locator('.pr-plate-level small').innerText()).toMatch(/^без роста 5 недель$/);
+    expect(await r.page.locator('.pr-plate-level small:not(.pr-for)').innerText()).toMatch(/^без роста 5 недель$/);
     await button(r, /^Прокачать/).click();
     await button(r, 'Начать в Claude Code').click();
     await text(r, 'Чат открыт').waitFor();

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
+import { STAGE_NAMES } from '../../core/names.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import checking from '../brand/checking.svg';
@@ -73,6 +74,7 @@ export function HeroInfo({ hero }: { hero: HeroView }) {
     <>
       <b>{hero.name}</b>
       <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? A.stale : A.level}</small></span>
+      {level !== null && <small>{STAGE_NAMES[hero.stage].toLowerCase()}</small>}
       {job ? <Busy job={job} /> : (
         <>
           {growth && <small className={`pr-growth is-${growth.kind}`}>{growth.text}</small>}

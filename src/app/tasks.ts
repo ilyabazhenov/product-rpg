@@ -1,5 +1,5 @@
 import type { Attack, CheckPhase, Effort, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
-import { kitOf, type Kit } from '../core/checks.ts';
+import { kitFor, kitOf, type Kit } from '../core/checks.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
@@ -58,7 +58,7 @@ function show(c: Ctx, h: Hero, q: Quest): string {
 
 export function showQuest(c: Ctx, h: Hero, key: string): string {
   const kit = kitOf(h.type);
-  const plan = quests(kit, h.answers).find((q) => q.key === key) ?? (kit.get(key) ? questFor(kit, [key], h.answers) : undefined);
+  const plan = quests(kitFor(h), h.answers).find((q) => q.key === key) ?? (kit.get(key) ? questFor(kit, [key], h.answers) : undefined);
   if (!plan || plan.checks.some((id) => kit.get(id)?.by === 'owner')) throw new Error(GONE);
   // «Научить тесты замечать поломку» — это всегда конкретная пробитая атака.
   if (key === 'К6') {
@@ -150,9 +150,13 @@ export interface OpenTask { plan: QuestPlan; text: string; /** Его уже д�
 export function openTasks(h: Hero): OpenTask[] {
   const taken = takenBy(h.tasks);
   const kit = kitOf(h.type);
-  return quests(kit, h.answers).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
+  const mine = kitFor(h);
+  // Взятое задание могло остаться от ступени выше: в уровень не идёт, но агент его ещё делает.
+  const open = Object.fromEntries(Object.entries(h.answers).filter(([, a]) => a.judge.by !== 'owner'));
+  const apart = h.tasks.filter((q) => inWork(q) && !q.attackId && !q.plan.checks.some((id) => mine.get(id))).map((q): OpenTask => ({ plan: { ...q.plan, gains: [] }, text: questText(kit, h.name, q.plan, open), taken: true }));
+  return [...quests(mine, h.answers).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
     ? [{ plan, text: questText(kit, h.name, plan, h.answers), taken: taken(plan) }]
-    : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, taken: h.tasks.some((q) => inWork(q) && q.attackId === a.id) }; })));
+    : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, taken: h.tasks.some((q) => inWork(q) && q.attackId === a.id) }; }))), ...apart];
 }
 
 export function showAttack(c: Ctx, h: Hero, attackId: string): string {
@@ -165,7 +169,7 @@ export function showAttack(c: Ctx, h: Hero, attackId: string): string {
 /** Уроки от других героев владельца. */
 export function lessonsOf(c: Ctx, h: Hero): LessonView[] {
   const others = [...c.heroes.values()].map((t) => ({ id: t.id, type: t.type, answers: t.answers, mayTeach: t.mayTeach }));
-  return lessons({ id: h.id, type: h.type, answers: h.answers }, others).map((l: Lesson): LessonView => {
+  return lessons({ id: h.id, type: h.type, stage: h.stage, answers: h.answers }, others).map((l: Lesson): LessonView => {
     const check = kitOf(h.type).get(l.check)!;
     const t = c.heroes.get(l.teacher)!;
     return { key: l.key, check: l.check, title: check.title, todo: check.todo, teacher: t.id, teacherName: t.name, why: t.answers[l.check]!.why, wound: l.wound, gain: l.gain, stat: check.stat };

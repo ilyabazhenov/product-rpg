@@ -1,6 +1,5 @@
 import type { HeroView, Job, TaskView } from '../contract/state.ts';
-import { kitOf } from '../core/checks.ts';
-import { needed } from '../core/levels.ts';
+import { kitFor, kitOf, needed } from '../core/checks.ts';
 import { inWork, plain, takenBy, type QuestPlan } from '../core/quest.ts';
 import type { Stage, Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
@@ -13,7 +12,7 @@ const A = T.armory;
 export interface Line { key: string; hero: HeroView; title: string; why: string; gain: string; wound: boolean; label: string; to: Place; rank: number; show?: string }
 
 /** Весь прирост задания: одна работа часто поднимает несколько характеристик. */
-export const gains = (hero: Pick<HeroView, 'type'>, q: QuestPlan): string => q.gains.filter((g) => g.to > g.from).map((g) => `${kitOf(hero.type).names[g.stat]} ${g.from} → ${g.to}`).join(', ');
+export const gains = (hero: Pick<HeroView, 'type' | 'stage'>, q: QuestPlan): string => q.gains.filter((g) => g.to > g.from).map((g) => `${kitFor(hero).names[g.stat]} ${g.from} → ${g.to}`).join(', ');
 
 /** Правили, но в работу ещё не отдали. */
 export const isDraft = (q: TaskView): boolean => q.state === 'open' && q.edited === true;
@@ -56,7 +55,7 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const job = jobOf(jobs, hero.id);
   const rows = rowsOf(hero);
   if (job) add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: 0, to: watchAt(job) });
-  else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => kitOf(hero.type).names[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
+  else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => kitFor(hero).names[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
   // Перепроверка задания уже стоит первой строкой.
   const working = rows.working.filter((q) => q.id !== job?.quest);
   const rank = working.some((q) => q.works.length > 0) ? 1 : 2;
@@ -72,5 +71,5 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
 /** Сначала раненые, потом слабые. Те, что ещё не оценивали, — в конце, неподходящие — последними. */
 export const weakFirst = (hero: HeroView): Stat[] => {
   const of = (s: Stat): number => { const l = hero.level.stats[s]; return l.na ? 101 : l.level === null ? 100 : l.level - (l.wounds.length > 0 ? 50 : 0); };
-  return [...kitOf(hero.type).stats].sort((a, b) => of(a) - of(b));
+  return [...kitFor(hero).stats].sort((a, b) => of(a) - of(b));
 };

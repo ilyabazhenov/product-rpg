@@ -1,5 +1,5 @@
 import type { AppState, Effort, HeroView, Job, RunnerView, UpdateView } from '../contract/state.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor } from '../core/checks.ts';
 import { POINTS, type StatLevel } from '../core/levels.ts';
 import type { Answer, Judge, Stat } from '../core/types.ts';
 import { T } from './texts.ts';
@@ -7,9 +7,9 @@ import { T } from './texts.ts';
 const DAY = 86_400_000;
 
 /** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Каждая проверка занимает долю по своему весу. */
-export function barEnds(h: Pick<HeroView, 'type' | 'answers'>, stat: Stat, l: StatLevel): [number, number, number] {
+export function barEnds(h: Pick<HeroView, 'type' | 'stage' | 'answers'>, stat: Stat, l: StatLevel): [number, number, number] {
   if (l.level === null) return [0, 0, l.na ? 0 : 10];
-  const votes = kitOf(h.type).of(stat).map((c) => ({ id: c.id, w: c.weight, v: h.answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
+  const votes = kitFor(h).of(stat).map((c) => ({ id: c.id, w: c.weight, v: h.answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
   const weigh = (f: (x: (typeof votes)[number]) => number): number => votes.reduce((a, x) => a + f(x), 0);
   const all = weigh((x) => x.w);
   const end = (n: number): number => Math.round((n * 10) / all);
@@ -96,10 +96,11 @@ export const doneOf = (job: Job): number => job.stats.filter((s) => s.state === 
 export const partOf = (job: Job): number | null => (job.kind === 'assess' && job.stats.length > 0 ? doneOf(job) / job.stats.length : job.done);
 
 /** Сколько займёт оценка: по прошлым запускам, а без них — около четырёх минут на характеристику. */
-export function estimate(hero: HeroView, stats: number): number {
-  const runs = hero.runs.filter((r) => r.reason === 'assess' && r.stats.length > 0).slice(-3);
+/** `part` — какую долю проверок спросят, если не все. */
+export function estimate(hero: HeroView, stats: number, part = 1): number {
+  const runs = hero.runs.filter((r) => r.reason === 'assess' && !r.missing && r.stats.length > 0).slice(-3);
   const one = runs.length ? runs.reduce((a, r) => a + r.ms / r.stats.length, 0) / runs.length : 4 * 60_000;
-  return one * stats;
+  return one * stats * part;
 }
 
 /** Записи до появления `asked` полны, если в них девять характеристик: столько их тогда оценивал исполнитель. */
@@ -108,7 +109,7 @@ const OLD_FULL = 9;
 export interface Usual { from: number; to: number; runs: number }
 /** Сколько минут шли такие же оценки у всех героев: тот же исполнитель, модель, усилие и число характеристик. Брошенные и со сбоем не в счёт. */
 export function usual(heroes: readonly HeroView[], by: Effort, stats: number): Usual | null {
-  const same = heroes.flatMap((h) => h.runs).filter((r) => r.reason === 'assess' && r.stats.length === stats && (r.asked ?? OLD_FULL) === stats
+  const same = heroes.flatMap((h) => h.runs).filter((r) => r.reason === 'assess' && !r.missing && r.stats.length === stats && (r.asked ?? OLD_FULL) === stats
     && r.by?.runner === by.runner && r.by.model === by.model && r.by.effort === by.effort);
   const last = same.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5).map((r) => Math.max(1, Math.round(r.ms / 60_000)));
   return last.length ? { from: Math.min(...last), to: Math.max(...last), runs: last.length } : null;

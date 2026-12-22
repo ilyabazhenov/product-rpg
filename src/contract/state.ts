@@ -4,7 +4,7 @@ import type { Growth, Step } from '../core/path.ts';
 import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
-import type { Answers, ApiId, Beast, HeroType, Hue, RunnerId, Stat, Verdict } from '../core/types.ts';
+import type { Answers, ApiId, Beast, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
 
 export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
 export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null }
@@ -22,6 +22,8 @@ export interface RunRecord {
   stats: Stat[];
   /** Сколько характеристик просили: `stats` — только готовые. В старых записях нет. */
   asked?: number;
+  /** Спрашивали только о том, на что ответа не было: остальное не перечитывали. */
+  missing?: true;
   input: number;
   output: number;
   usd: number | null;
@@ -99,6 +101,8 @@ export interface Hero {
   name: string;
   about: string;
   type: HeroType;
+  /** Для кого продукт: по этой ступени берём набор проверок. */
+  stage: Stage;
   beast: Beast;
   hue: Hue;
   sources: Source[];
@@ -130,7 +134,7 @@ export interface Hero {
   /** Что известно о пользователях, со слов владельца. Лежит только на этом Mac: исполнителю, в задание и в журнал не попадает. */
   usage: Usage | null;
   /** Характеристики, которые осталось оценить после остановки. */
-  left: { stats: Stat[]; by: Effort; why: string; until: string | null } | null;
+  left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Спрашивали только недостающее. */ missing?: true } | null;
 }
 
 export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded';
@@ -290,7 +294,7 @@ export interface Candidate {
   heroId: string | null;
 }
 
-export interface Draft { name: string; about: string; type: HeroType; beast: Beast; hue: Hue; sources: Source[] }
+export interface Draft { name: string; about: string; type: HeroType; stage: Stage; beast: Beast; hue: Hue; sources: Source[] }
 
 export interface FilePreview { file: string; line: number; lines: string[]; from: number; path: string | null }
 export type { Gain, Verdict };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
-import { kitOf, titleOf } from '../../core/checks.ts';
+import { kitFor, kitOf, titleOf } from '../../core/checks.ts';
 import { levelAfter } from '../../core/levels.ts';
 import { isPaper } from '../../core/names.ts';
 import type { Stat } from '../../core/types.ts';
@@ -32,7 +32,7 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
   const look = lookOf(hero);
   const shown = after ? { ...look, mode: 'ok' as const, levels: { ...look.levels, [stat]: after.level }, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;
-  return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(kitOf(hero.type).names[stat])}</small></span>;
+  return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(kitFor(hero).names[stat])}</small></span>;
 }
 
 function Works({ works, value, onPick }: { works: Work[]; value: string | null; onPick: (p: string) => void }) {
@@ -95,10 +95,11 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   useLook(sent);
   if (!q) return null;
   const draft = isDraft(q);
+  // Взятое задание могло остаться от ступени выше: проверку ищем среди всех, а уровень оно тогда не двигает.
   const kit = kitOf(hero.type);
-
+  const mine = kitFor(hero);
   const stat = kit.get(q.plan.checks[0]!)!.stat;
-  const to = q.attackId ? null : levelAfter(kit, stat, hero.answers, q.plan.checks);
+  const to = q.attackId || !q.plan.checks.some((c) => mine.get(c)) ? null : levelAfter(mine, stat, hero.answers, q.plan.checks);
   const left = hero.level.stats[stat].wounds.filter((w) => !q.plan.checks.includes(w));
   // Что дало задание: шаг пути, записанный этой проверкой.
   const step = q.state === 'done' ? hero.path.findLast((s) => (q.run ? s.run === q.run : q.saidAt ? s.at === q.saidAt : s.title === q.plan.title && s.at >= (q.openedAt ?? ''))) : undefined;

@@ -1,6 +1,7 @@
 import { CAUSES, isItem, type ChangeItem } from './cause.ts';
 import { weightOf } from './checks.ts';
 import { POINTS } from './levels.ts';
+import { STAGES, type Stage } from './types.ts';
 
 /**
  * `own` — ответ сменила работа над кодом. Остальное двигает линию, но прогрессом не считается.
@@ -8,7 +9,7 @@ import { POINTS } from './levels.ts';
  */
 export interface PathItem extends ChangeItem { own?: true; w?: number }
 /** Шаг пути героя: уровень из 100 до и после. `of` — сумма весов проверок в счёте, по ней видно долю одной. Готовый прогресс не храним: правило можно поправить и для прошлого. */
-export interface Step { at: string; from: number | null; to: number | null; note: string; title: string; run?: string; of: number; items: PathItem[] }
+export interface Step { at: string; from: number | null; to: number | null; note: string; title: string; run?: string; /** Продукт теперь для неё: сменился набор проверок, а не ответы. */ stage?: Stage; of: number; items: PathItem[] }
 
 export const DAY = 86_400_000;
 /** За сколько дней считаем прогресс и сколько дней показывает линия. */
@@ -103,6 +104,6 @@ export function savedPath(v: unknown): Step[] {
     if (!isObj(s) || !isText(s.at, 40) || Number.isNaN(Date.parse(s.at)) || !isLevel(s.from) || !isLevel(s.to) || !isText(s.note, 200) || !isText(s.title, 200)) return [];
     if (typeof s.of !== 'number' || !Number.isInteger(s.of) || s.of < 1 || !Array.isArray(s.items) || s.items.length > 200 || !s.items.every(isItem)) return [];
     const items = s.items.map((x: ChangeItem & { own?: unknown; w?: unknown }): PathItem => ({ check: x.check, from: x.from, to: x.to, cause: CAUSES.includes(x.cause) ? x.cause : 'unsure', ...(x.own === true ? { own: true } : {}), ...(x.w === 2 || x.w === 3 ? { w: x.w } : {}) }));
-    return [{ at: s.at, from: s.from, to: s.to, note: s.note, title: s.title, ...(isText(s.run, 60) ? { run: s.run } : {}), of: s.of, items }];
+    return [{ at: s.at, from: s.from, to: s.to, note: s.note, title: s.title, ...(isText(s.run, 60) ? { run: s.run } : {}), ...((STAGES as readonly unknown[]).includes(s.stage) ? { stage: s.stage as Stage } : {}), of: s.of, items }];
   }));
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HeroView } from '../../contract/state.ts';
-import { kitOf } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { useApp, useShow } from '../app.ts';
 import { Button } from '../kit/Button.tsx';
 import { inWork } from '../../core/quest.ts';
@@ -26,8 +26,8 @@ export function Lessons({ hero }: { hero: HeroView }) {
           return (
             <li key={l.key}>
               {teacher && <span className="pr-lesson-pic" style={hueOf(teacher.hue)}><Figure look={lookOf(teacher)} crop="-26 -34 290 190" /></span>}
-              <div><small>{L.by(l.teacherName)} · {kitOf(hero.type).names[l.stat]}</small><h3>{l.title}</h3><p>{L.proof}: {l.why}</p>
-                <div className="pr-row">{(l.gain > 0 || l.wound) && <Gain>{l.wound ? L.heal : `${kitOf(hero.type).names[l.stat]} ${L.gain(l.gain)}`}</Gain>}<Button size="sm" onClick={() => void show(hero, 'showLesson', l.key)}>{L.learn}</Button>{mine && <em className="pr-tag">{T.hero.working}</em>}</div></div>
+              <div><small>{L.by(l.teacherName)} · {kitFor(hero).names[l.stat]}</small><h3>{l.title}</h3><p>{L.proof}: {l.why}</p>
+                <div className="pr-row">{(l.gain > 0 || l.wound) && <Gain>{l.wound ? L.heal : `${kitFor(hero).names[l.stat]} ${L.gain(l.gain)}`}</Gain>}<Button size="sm" onClick={() => void show(hero, 'showLesson', l.key)}>{L.learn}</Button>{mine && <em className="pr-tag">{T.hero.working}</em>}</div></div>
             </li>
           );
         })}

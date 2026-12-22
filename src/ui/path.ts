@@ -109,6 +109,9 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
   const own = items.filter((x) => x.own);
   const rest = items.filter((x) => !x.own);
   const lines: string[] = [];
+  // Другой набор проверок двигает линию сам по себе: называем его отдельно и первым.
+  const staged = d.steps.findLast((s) => s.stage);
+  if (staged) lines.push(`${P.staged(staged.note)}. ${P.apart}`);
   if (own.length > 0) {
     const names = [...new Set(d.steps.filter((s) => s.items.some((x) => x.own)).map((s) => (s.title === '' ? P.work : s.title === s.note ? s.title : P.task(s.title))))];
     lines.push(said(names.join(', '), own));
@@ -118,8 +121,8 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
     const { causes, wait } = headline({ from: d.from / 10, to: d.from / 10 + way, items: rest });
     lines.push(`${said(big(wait ? T.why.wait : [...new Set(causes.map((c) => T.why.main[c]))].join(T.why.and)), rest)}. ${P.apart}`);
   }
-  else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every(whole)) lines.push(`${P.first}. ${P.apart}`);
-  if (items.length === 0) lines.push([...new Set(d.steps.map((s) => s.note))].join(', '));
+  else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every((s) => s.stage !== undefined || whole(s))) lines.push(`${P.first}. ${P.apart}`);
+  if (lines.length === 0) lines.push([...new Set(d.steps.map((s) => s.note))].join(', '));
   return { title: d.from === d.to ? P.same(when, d.to) : P.move(when, d.from, d.to), lines };
 }
 

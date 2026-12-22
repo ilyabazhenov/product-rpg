@@ -1,4 +1,4 @@
-import type { ApiId, HeroType, Stat, Verdict } from '../core/types.ts';
+import type { ApiId, HeroType, Stage, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
 import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView, WaitKind } from './state.ts';
 
@@ -34,7 +34,7 @@ export interface Api {
   inspectRepo(link: string, kind?: 'repo' | 'type'): Candidate;
 
   addHero(draft: Draft): string;
-  updateHero(id: string, patch: { name?: string; /** Только пока героя не изучали: ответы одного типа другому не подходят. */ type?: HeroType; about?: string; mayTeach?: boolean; chats?: boolean; testCommand?: string }): void;
+  updateHero(id: string, patch: { name?: string; /** Только пока героя не изучали: ответы одного типа другому не подходят. */ type?: HeroType; /** Для кого продукт: набор проверок станет другим, ответы останутся. */ stage?: Stage; about?: string; mayTeach?: boolean; chats?: boolean; testCommand?: string }): void;
   addSource(id: string, source: Source): void;
   removeSource(id: string, sourceId: string): void;
   moveFolder(id: string, sourceId: string, path: string): void;
@@ -46,7 +46,8 @@ export interface Api {
   reload(id: string): void;
   download(id: string, sourceId: string, parent: string): void;
 
-  assess(id: string, stats: Stat[], by: Effort, allowReader: boolean): void;
+  /** `missing` — только проверки, на которые ответа ещё не было. */
+  assess(id: string, stats: Stat[], by: Effort, allowReader: boolean, missing?: boolean): void;
   resume(id: string, by: Effort | null): void;
   forgetLeft(id: string): void;
   stop(jobId: string): void;

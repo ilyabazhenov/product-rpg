@@ -1,10 +1,10 @@
 import type { Hero } from '../contract/state.ts';
 import { cut, explain, join, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept } from '../core/change.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor, kitOf } from '../core/checks.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
 import { glue, keep, marked, moving, type PathItem, type Step } from '../core/path.ts';
-import type { Answer, Evidence, Flaw, Probe } from '../core/types.ts';
+import type { Answer, Evidence, Flaw, Probe, Stage } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 
 interface TrackOptions {
@@ -20,6 +20,8 @@ interface TrackOptions {
   /** Проверки, которые сменила работа: сделанное задание и бой по новому коду. */
   mine?: ReadonlySet<string>;
   title?: string;
+  /** Сменили, для кого продукт: другой набор проверок, а не ответы. */
+  stage?: Stage;
 }
 
 export interface ApplyOptions extends TrackOptions {
@@ -54,7 +56,7 @@ function why(...a: Parameters<typeof explain>): ReturnType<typeof explain> { try
 
 /** Шаг пути: уровень героя целиком. Начинается там, где человек видел его в прошлый раз. */
 function walk(hero: Hero, before: number | null, to: number | null, items: PathItem[], at: string, o: TrackOptions): void {
-  const step: Step = { at, from: null, to, note: o.note, title: hideSecrets(o.title ?? '').slice(0, 200), ...(o.run ? { run: o.run } : {}), of: Math.max(1, inCount(kitOf(hero.type), hero.answers)), items };
+  const step: Step = { at, from: null, to, note: o.note, title: hideSecrets(o.title ?? '').slice(0, 200), ...(o.run ? { run: o.run } : {}), ...(o.stage ? { stage: o.stage } : {}), of: Math.max(1, inCount(kitFor(hero), hero.answers)), items };
   // Пути ещё нет: новые условия двинули уровень раньше, чем мы начали его записывать.
   if (hero.path.length === 0 && (before === null || o.said === 'rules')) { if (to !== null) hero.path = [{ ...step, items: [] }]; return; }
   if (hero.path.length === 0) hero.path = [{ at, from: null, to: before, note: START, title: '', of: step.of, items: [] }];
@@ -70,10 +72,10 @@ function walk(hero: Hero, before: number | null, to: number | null, items: PathI
 
 /** Единственное место, где пишется история уровней: выполнить изменение ответов и записать, что сдвинулось и почему. */
 export function track(hero: Hero, o: TrackOptions, change: () => void): { before: HeroLevel; after: HeroLevel } {
-  const kit = kitOf(hero.type);
   const was = { ...hero.answers };
-  const before = heroLevel(kit, was);
+  const before = heroLevel(kitFor(hero), was);
   change();
+  const kit = kitFor(hero);
   const after = heroLevel(kit, hero.answers);
   const at = new Date().toISOString();
   const moved: ChangeItem[] = [];
@@ -81,16 +83,16 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
     const i = hero.changes.findLastIndex((c) => c.stat === stat);
     const prev = hero.changes[i];
     // Проверку убрали или сменили вес: прежний уровень считался по-старому, и видел человек его.
-    const gone = o.said === 'rules' ? cut(kit, stat, was) : [];
+    const gone = o.said === 'rules' ? cut(kitOf(hero.type), stat, was) : [];
     const [from, to] = [o.said === 'rules' && prev ? prev.to : before.stats[stat].level, after.stats[stat].level];
-    const reason = why(kit, stat, was, hero.answers, o.seen, o.said);
+    const reason: ReturnType<typeof why> = o.stage ? { items: [] } : why(kit, stat, was, hero.answers, o.seen, o.said);
     if (gone.length > 0) reason.items = [...(reason.items ?? []), ...gone];
     // Уровень героя двигает и то, от чего целый уровень характеристики не сдвинулся.
     moved.push(...(reason.items ?? []));
     if (from === to) continue;
     // Ответы прежние, а уровень другой: сменился только вес.
     if (o.said === 'rules' && !reason.items) reason.items = [];
-    const row: Change = { at, stat, from, to, note: o.note, ...reason };
+    const row: Change = { at, stat, from, to, note: o.note, ...reason, ...(o.stage ? { stage: o.stage } : {}) };
     const joined = o.rejoin && prev?.note === NEW_RULES && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
     if (joined !== undefined) hero.changes.splice(i, 1);
     if (joined !== null) hero.changes.push(joined ?? row);
@@ -107,13 +109,16 @@ export function trackRules(hero: Hero, change: () => void): boolean {
   return hero.changes.at(-1) !== last || hero.path.at(-1) !== step;
 }
 
+/** Положить ответы на место прежних. `gone` — ответы формы, которых больше нет: под ними мог лежать другой. */
+export function put(hero: Hero, answers: readonly Answer[], gone: readonly string[] = [], quest?: boolean): void {
+  for (const id of gone) { const was = hero.answers[id]?.before; if (was) hero.answers[id] = was; else delete hero.answers[id]; }
+  for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], safeAnswer(a), quest);
+}
+
 /** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */
 export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): void {
-  const { before, after } = track(hero, o, () => {
-    for (const id of o.gone ?? []) { const was = hero.answers[id]?.before; if (was) hero.answers[id] = was; else delete hero.answers[id]; }
-    for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], safeAnswer(a), o.quest);
-  });
-  for (const stat of kitOf(hero.type).stats) {
+  const { before, after } = track(hero, o, () => put(hero, answers, o.gone, o.quest));
+  for (const stat of kitFor(hero).stats) {
     const [b, n] = [before.stats[stat], after.stats[stat]];
     const healed = b.wounds.filter((w) => !n.wounds.includes(w) && hero.answers[w]?.verdict !== 'unknown');
     if (o.scene && ((n.level ?? 0) > (b.level ?? 0) || healed.length > 0)) hero.scenes.push({ stat, from: b.level, to: n.level, healed, title: o.title });

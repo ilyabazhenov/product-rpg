@@ -6,15 +6,15 @@ import ext from '../../checks/ext.json' with { type: 'json' };
 import lib from '../../checks/lib.json' with { type: 'json' };
 import web from '../../checks/web.json' with { type: 'json' };
 import { PAPER_NAMES, STAT_NAMES } from './names.ts';
-import { HERO_TYPES, STATS, type Check, type HeroType, type Stat } from './types.ts';
+import { HERO_TYPES, STAGES, STATS, type Check, type HeroType, type Stage, type Stat } from './types.ts';
 
-/** Набор проверок одного типа продукта. */
+/** Набор проверок одного типа продукта, весь или до выбранной ступени. */
 export interface Kit {
   type: HeroType;
   checks: readonly Check[];
   /** Характеристики, у которых есть проверки. */
   stats: readonly Stat[];
-  /** Из них оценивает исполнитель: «Тесты» ждут испытания. */
+  /** Из них оценивает исполнитель: «Тесты» ждут испытания, а на часть отвечает только форма владельца. */
   assessed: readonly Stat[];
   /** У слайдов и документов характеристики зовутся по-своему, ключи те же. */
   names: Readonly<Record<Stat, string>>;
@@ -22,11 +22,14 @@ export interface Kit {
   get(id: string): Check | undefined;
 }
 
+/** Нужна ли проверка на этой ступени: каждая включает предыдущие. */
+export const needed = (c: Pick<Check, 'from'>, stage: Stage): boolean => STAGES.indexOf(c.from) <= STAGES.indexOf(stage);
+
 function kit(type: HeroType, checks: readonly Check[]): Kit {
   const byId = new Map(checks.map((c) => [c.id, c]));
   const byStat = new Map(STATS.map((s) => [s, checks.filter((c) => c.stat === s)]));
   const stats = STATS.filter((s) => byStat.get(s)!.length > 0);
-  return { type, checks, stats, assessed: stats.filter((s) => s !== 'tst'), names: PAPER_NAMES[type] ?? STAT_NAMES, of: (s) => byStat.get(s)!, get: (id) => byId.get(id) };
+  return { type, checks, stats, assessed: stats.filter((s) => s !== 'tst' && byStat.get(s)!.some((c) => c.by !== 'owner')), names: PAPER_NAMES[type] ?? STAT_NAMES, of: (s) => byStat.get(s)!, get: (id) => byId.get(id) };
 }
 
 /** Что тип вправе изменить у общей проверки. Название, вес и характеристика у номера одни на всех: по ним ответ узнают без набора. `version` прибавляется к общей. */
@@ -47,7 +50,11 @@ function listOf(file: { use: string[]; own: unknown; fit: unknown }): Check[] {
 
 const LISTS: Record<HeroType, readonly Check[]> = { app: app.checks as Check[], web: listOf(web), ext: listOf(ext), bot: listOf(bot), lib: listOf(lib), deck: listOf(deck), doc: listOf(doc) };
 const KITS = Object.fromEntries(HERO_TYPES.map((t) => [t, kit(t, LISTS[t])])) as Record<HeroType, Kit>;
+const STAGED = Object.fromEntries(HERO_TYPES.map((t) => [t, Object.fromEntries(STAGES.map((s) => [s, kit(t, LISTS[t].filter((c) => needed(c, s)))]))])) as Record<HeroType, Record<Stage, Kit>>;
 
+/** Набор героя: проверки его типа до выбранной ступени. По нему идут оценка, уровень и задания. */
+export const kitFor = (h: { type: HeroType; stage: Stage }): Kit => STAGED[h.type][h.stage];
+/** Все проверки типа. Нужны там, где ответ или задание могли остаться от другой ступени. */
 export const kitOf = (type: HeroType): Kit => KITS[type];
 /** Есть чем драться: у слайдов и документов тестов нет, а значит, нет и испытаний. */
 export const hasTests = (type: HeroType): boolean => KITS[type].stats.includes('tst');

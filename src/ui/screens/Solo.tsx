@@ -1,6 +1,6 @@
 import type { HeroView } from '../../contract/state.ts';
 import { isPaper } from '../../core/names.ts';
-import { kitOf } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { useApp } from '../app.ts';
 import { jobOf, levelText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -31,7 +31,7 @@ export function Solo({ hero }: { hero: HeroView }) {
                 <ul className="pr-solo-stats">
                   {weakFirst(hero).map((s) => {
                     const l = hero.level.stats[s];
-                    return <li key={s}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: s })}><b>{kitOf(hero.type).names[s]}{l.wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(l)}</strong><Bar hero={hero} stat={s} /><Icon name="chevronRight" /></button></li>;
+                    return <li key={s}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: s })}><b>{kitFor(hero).names[s]}{l.wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(l)}</strong><Bar hero={hero} stat={s} /><Icon name="chevronRight" /></button></li>;
                   })}
                 </ul>
               </>

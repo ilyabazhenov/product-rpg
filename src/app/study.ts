@@ -1,5 +1,6 @@
 import type { Effort, Hero, Trial } from '../contract/state.ts';
-import { kitOf, withModel } from '../core/checks.ts';
+import { kitFor, kitOf, withModel } from '../core/checks.ts';
+import { unasked } from '../core/levels.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { originalOf } from '../core/files.ts';
@@ -140,19 +141,21 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   return { answers: stamped(kept), summary: r.summary, unreleased: r.unreleased, asked: true, seen };
 }
 
-export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean): void {
-  const kit = kitOf(h.type);
-  const list = kit.assessed.filter((s) => stats.includes(s));
-  if (list.length === 0) throw new Error('Выберите хотя бы одну характеристику');
+export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean, missing = false): void {
+  const kit = kitFor(h);
+  const open = new Set(unasked(kit, h.answers).map((k) => k.stat));
+  const list = kit.assessed.filter((s) => stats.includes(s) && (!missing || open.has(s)));
+  if (list.length === 0) throw new Error(missing ? 'Ответы есть на все проверки' : 'Выберите хотя бы одну характеристику');
   if (h.sources.length === 0) throw new Error('У героя нет ни одного источника');
   allow(c, h, by, agreed);
-  startJob(c, 'assess', h.id, by, list, (r) => run(c, h, list, by, r));
+  startJob(c, 'assess', h.id, by, list, (r) => run(c, h, list, by, r, missing));
 }
 
-async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Running): Promise<void> {
+async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Running, missing: boolean): Promise<void> {
+  const only = missing ? { missing: true as const } : {};
   const started = Date.now();
   // Записано до начала: если приложение закроют, останется «Продолжить».
-  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null };
+  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...only };
   c.settings.last = by;
   await Promise.all([c.save(h), c.store.saveSettings(c.settings)]);
   let m: Material | null = null;
@@ -168,7 +171,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     const { left, error } = await pool(stats, runnerOf(c, by.runner).atOnce ?? AT_ONCE, async (stat) => {
       if (r.stop.signal.aborted) throw new Error('Остановлено');
       progress(c, r, stat, { state: 'running', step: 'читает проект' });
-      const ids = kitOf(h.type).of(stat).filter((k) => k.by !== 'trial').map((k) => k.id);
+      const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (!missing || !h.answers[k.id])).map((k) => k.id);
       const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material, signal: r.stop.signal, onStep: (step) => stepped(c, r, stat, step), onNote: (step) => progress(c, r, stat, { step }) };
       try {
         const a = await answer(c, h, stat, ids, x, material);
@@ -176,9 +179,11 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         apply(h, a.answers, { scene: false, note: 'Оценка', title: '', seen: a.seen, run: r.view.id });
         // Узнали, что версия не выходила, или форму сохранили посреди оценки.
         recount(h, Date.now(), true, r.view.id);
-        if (a.summary) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked) delete h.summaries[stat];
-        h.assessedHeads[stat] = material.heads;
-        h.assessedAt = new Date().toISOString();
+        // Часть проверок о характеристике целиком не скажет: прежние слова, коммиты и день оценки остаются.
+        const whole = !missing || h.assessedHeads[stat] === undefined;
+        if (a.summary && (whole || !h.summaries[stat])) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked && whole) delete h.summaries[stat];
+        if (whole) h.assessedHeads[stat] = material.heads;
+        if (!missing || h.assessedAt === null) h.assessedAt = new Date().toISOString();
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
         done.push(stat);
         progress(c, r, stat, { state: 'done', step: null });
@@ -190,12 +195,12 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       }
     });
     const why = error?.message ?? r.view.stats.find((s) => s.state === 'failed')?.note ?? 'Оценка не закончена';
-    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null } : null;
+    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...only } : null;
   } catch (e) {
     h.left = { ...h.left!, why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
   } finally {
     await m?.dispose();
-    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...spent.total() });
+    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...only, ...spent.total() });
     h.runs = h.runs.slice(-60);
     await c.save(h);
   }

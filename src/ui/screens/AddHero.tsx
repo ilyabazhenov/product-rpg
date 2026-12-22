@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STOPPED } from '../../contract/api.ts';
 import type { Candidate, Source, WaitKind } from '../../contract/state.ts';
-import { kitOf } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { ROLE_NAMES, TYPE_NAMES } from '../../core/names.ts';
-import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue } from '../../core/types.ts';
+import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue, type Stage } from '../../core/types.ts';
 import { messageOf, useApp } from '../app.ts';
 import { day, shortPath, size } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -12,6 +12,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { Chips, Head, Hint, Proof, TopBar } from '../parts/common.tsx';
 import { Figure, hueOf, Land, sample } from '../parts/Figure.tsx';
 import { cancelWait, WaitLine } from '../parts/Waits.tsx';
+import { Whom } from '../parts/Whom.tsx';
 import { T } from '../texts.ts';
 
 const A = T.add;
@@ -55,7 +56,7 @@ function Rows({ list, chosen, onPick }: { list: Candidate[]; chosen: string | nu
   );
 }
 
-interface Form { name: string; about: string; type: HeroType; typeBy: string | null; /** Тип ещё узнаём; выбранный руками не трогаем. */ typing: boolean; beast: Beast; hue: Hue; sources: Candidate[] }
+interface Form { name: string; about: string; type: HeroType; typeBy: string | null; /** Тип ещё узнаём; выбранный руками не трогаем. */ typing: boolean; /** Не выбрана — добавить нельзя: набор проверок решает владелец. */ stage: Stage | null; beast: Beast; hue: Hue; sources: Candidate[] }
 
 /** Начатая карточка переживает уход на другой экран. */
 let draft: Form | null = null;
@@ -72,6 +73,8 @@ export function AddHero() {
   /** Что читаем и откуда попросили: слева, чтобы начать, или в карточке, чтобы добавить. */
   const [look, setLook] = useState<{ kind: 'folder' | 'repo'; more: boolean } | null>(null);
   const added = useRef(false);
+  /** В низком окне выбор «для кого» ниже края: надпись у кнопок ведёт к нему. */
+  const whom = useRef<HTMLElement>(null);
   useEffect(() => { draft = added.current ? null : form; }, [form]);
   useEffect(() => () => { cancelWait('folder'); cancelWait('repo'); cancelWait('type'); }, []);
   const gh = state.github;
@@ -91,7 +94,7 @@ export function AddHero() {
     setTaken(null);
     const used = new Set(state.heroes.map((h) => h.hue));
     const hues = HUES.filter((h) => !used.has(h));
-    setForm({ name: c.name, about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
+    setForm({ name: c.name, stage: null, about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
   };
   const run = async (kind: 'folder' | 'repo', what: string, more: boolean, then: (c: Candidate) => void): Promise<void> => {
     if (look) return;
@@ -118,14 +121,16 @@ export function AddHero() {
     window.prpg.call('inspectRepo', c.source.repo, 'type').then((x) => found({ type: x.type, typeBy: x.typeBy }), () => found({}));
   };
   const add = async (study: boolean): Promise<void> => {
-    if (!form) return;
+    if (!form?.stage) return;
     setBusy(true);
-    const r = await ask('addHero', { name: form.name, about: form.about, type: form.type, beast: form.beast, hue: form.hue, sources: form.sources.map((s) => s.source) });
+    const r = await ask('addHero', { name: form.name, about: form.about, type: form.type, stage: form.stage, beast: form.beast, hue: form.hue, sources: form.sources.map((s) => s.source) });
     setBusy(false);
     if (r) { added.current = true; draft = null; }
     if (r) go(study ? { at: 'assess', id: r.value } : { at: 'hero', id: r.value });
   };
   const join = async (c: Candidate): Promise<void> => { if (await ask('addSource', c.heroId!, c.source)) { toast({ text: A.joined(heroName(c.heroId)), tone: 'success' }); go({ at: 'hero', id: c.heroId! }); } };
+  const kit = form && kitFor({ type: form.type, stage: form.stage ?? 'all' });
+  const why = form?.stage === null ? T.ready.need : null;
   const chosen = form?.sources[0] ?? taken;
   const owner = state.heroes.find((h) => h.id === taken?.heroId);
   // Подключать есть что, только если папки у героя ещё нет: она заменит копию с GitHub.
@@ -169,7 +174,7 @@ export function AddHero() {
               : <Proof mood="checking" quiet><h2>{look ? T.waits[look.kind] : A.choose}</h2><p>{A.chooseText}</p></Proof>}
           </section>
         )}
-        {form && (
+        {form && kit && (
           <>
             <section className="pr-form">
               <Field label={A.name}>{({ id }) => <TextInput id={id} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
@@ -178,6 +183,7 @@ export function AddHero() {
                 <Head level={3} title={A.type} hint={form.typing ? <WaitLine kind="type" /> : form.typeBy ? A.typeBy(form.typeBy) : undefined} />
                 <Chips label={A.type} value={form.type} onPick={(type) => setForm({ ...form, type, typeBy: null, typing: false })} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
               </section>
+              <section ref={whom}><Whom type={form.type} value={form.stage} onPick={(stage) => setForm({ ...form, stage })} /></section>
               <section>
                 <Head level={3} title={A.sources} />
                 <div className="pr-box">
@@ -199,11 +205,12 @@ export function AddHero() {
               </section>
               <section>
                 <Head level={3} title={A.grows} hint={A.growsHint} />
-                <ul className="pr-tags" style={hueOf(form.hue)}>{kitOf(form.type).stats.map((s) => <li key={s}>{kitOf(form.type).names[s]}</li>)}</ul>
+                <ul className="pr-tags" style={hueOf(form.hue)}>{kit.stats.map((s) => <li key={s}>{kit.names[s]}</li>)}</ul>
               </section>
               <div className="pr-foot">
-                <Button variant="primary" disabled={busy || !form.name.trim()} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim()} onClick={() => void add(false)}>{A.addOnly}</Button>
-                <small>{form.sources.some((s) => s.source.kind === 'repo') ? A.noteRepo : A.note}</small>
+                <Button variant="primary" disabled={busy || !form.name.trim() || why !== null} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim() || why !== null} onClick={() => void add(false)}>{A.addOnly}</Button>
+                {why && <Button size="sm" variant="ghost" onClick={() => { whom.current?.scrollIntoView({ block: 'center' }); whom.current?.querySelector('button')?.focus(); }}>{why}</Button>}
+                <small>{why ? null : (form.sources.some((s) => s.source.kind === 'repo') ? A.noteRepo : A.note)}</small>
               </div>
             </section>
             <aside className="pr-look" style={hueOf(form.hue)} aria-label={A.look}>

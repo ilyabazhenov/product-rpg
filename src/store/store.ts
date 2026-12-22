@@ -5,7 +5,7 @@ import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/sta
 import { savedChanges } from '../core/cause.ts';
 import { savedPath } from '../core/path.ts';
 import { about } from '../core/quest.ts';
-import { BEASTS, HERO_TYPES, HUES, type HeroType } from '../core/types.ts';
+import { BEASTS, HERO_TYPES, HUES, STAGES, type HeroType, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 
 /** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
@@ -54,7 +54,7 @@ function readHero(v: unknown, id: string): Hero | null {
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
-  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
   // Облик, которого мы не знаем, уронил бы рисунок.
   return { ...h, beast: BEASTS.includes(h.beast) ? h.beast : BEASTS[0], hue: HUES.includes(h.hue) ? h.hue : HUES[0] };
 }

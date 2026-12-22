@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { hasTests, kitOf } from '../../core/checks.ts';
+import { hasTests, kitFor } from '../../core/checks.ts';
+import { unasked } from '../../core/levels.ts';
 import { isPaper } from '../../core/names.ts';
 import { isApi, type Stat } from '../../core/types.ts';
 import { useApp, useHero } from '../app.ts';
@@ -13,12 +14,15 @@ import { T } from '../texts.ts';
 
 const A = T.assess;
 
-export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
+export function Assess({ id, stats, missing }: { id: string; stats?: Stat[]; missing?: true }) {
   const { state, go, ask } = useApp();
   const hero = useHero(id)!;
-  const kit = kitOf(hero.type);
+  const kit = kitFor(hero);
+  /** Осталось спросить; во всей оценке не нужно. */
+  const lacks = missing ? unasked(kit, hero.answers) : [];
+  const list = missing ? kit.assessed.filter((s) => lacks.some((c) => c.stat === s)) : kit.assessed;
   const [by, setBy] = useState(() => hero.left?.by ?? firstEffort(state));
-  const [want, setWant] = useState<readonly Stat[]>(() => stats ?? kit.assessed);
+  const [want, setWant] = useState<readonly Stat[]>(() => list.filter((s) => !stats || stats.includes(s)));
   const [agreed, setAgreed] = useState(false);
   const [chats, setChats] = useState(hero.chats ?? false);
   const vendor = vendorOf(state, by.runner);
@@ -26,10 +30,12 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const job = jobOf(state.jobs, id);
   const why = (job ? T.run[job.kind] : null) ?? effortProblem(state, by) ?? (want.length === 0 ? A.needStat : !known && !agreed ? A.needConsent : null);
-  const time = usual(state.heroes, { ...by, model: by.model.trim() }, want.length);
+  const asked = lacks.filter((c) => want.includes(c.stat)).length;
+  const time = missing ? null : usual(state.heroes, { ...by, model: by.model.trim() }, want.length);
+  const part = missing ? asked / Math.max(1, want.flatMap((s) => kit.of(s)).filter((c) => c.by !== 'owner' && c.by !== 'trial').length) : 1;
   const start = async (): Promise<void> => {
     if (folder && chats !== hero.chats && !(await ask('updateHero', id, { chats }))) return;
-    if (await ask('assess', id, [...want], { ...by, model: by.model.trim() }, agreed || known)) go({ at: 'run', id });
+    if (await ask('assess', id, [...want], { ...by, model: by.model.trim() }, agreed || known, missing)) go({ at: 'run', id });
   };
   const run = hero.runs.filter((r) => r.by && r.reason === 'assess' && r.stats.length > 0).at(-1);
   return (
@@ -43,9 +49,9 @@ export function Assess({ id, stats }: { id: string; stats?: Stat[] }) {
         {!known && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor, isPaper(hero.type))}</Check>}
       </section>
       <section className="pr-aside">
-        <Head level={3} title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length))) : undefined} />
-        <div className="pr-aside-list">{kit.assessed.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(kit.assessed.filter((x) => (x === s ? v : want.includes(x))))}>{kit.names[s]}</Check>)}</div>
-        {hasTests(hero.type) && <p className="pr-muted">{A.tests}</p>}
+        <Head level={3} title={A.what} hint={want.length ? (time ? usualText(time) : about(estimate(hero, want.length, part))) : undefined} />
+        <div className="pr-aside-list">{list.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(list.filter((x) => (x === s ? v : want.includes(x))))}>{kit.names[s]}</Check>)}</div>
+        {missing ? <p className="pr-muted">{A.only(plural(asked, ...T.hero.checkForms))}</p> : hasTests(hero.type) && <p className="pr-muted">{A.tests}</p>}
         <p className="pr-muted">{run ? A.last(modelName(run.by!, state.runners), day(run.at)) : A.first}</p>
       </section>
       <div className="pr-foot">
@@ -84,7 +90,8 @@ export function Run({ id }: { id: string }) {
   if (!job) return null;
   const done = job.stats.filter((s) => s.state === 'done').length;
   const passed = now - Date.parse(job.startedAt);
-  const time = job.by && usual(state.heroes, job.by, job.stats.length);
+  // О недостающем спрашивают меньше: обычное время полной оценки к нему не подходит.
+  const time = !hero.left?.missing && job.by && usual(state.heroes, job.by, job.stats.length);
   const begun = job.stats.some((s) => s.state !== 'waiting');
   return (
     <main className="pr-form">
@@ -101,7 +108,7 @@ export function Run({ id }: { id: string }) {
               return (
                 <li key={s.stat} className={`is-${s.state}`}>
                   <span className="pr-progress-mark" aria-hidden="true">{s.state === 'running' && <i className="hx-spin" />}</span>
-                  <b>{kitOf(hero.type).names[s.stat]}</b>
+                  <b>{kitFor(hero).names[s.stat]}</b>
                   <span title={s.state === 'running' && s.step?.includes('/') ? s.step : undefined}>{s.state === 'failed' ? s.note ?? T.run.states.failed : s.state === 'running' ? shortPath(s.step ?? T.run.states.running) : T.run.states[s.state]}</span>
                   <small className="tnum">{took && s.state === 'running' && s.steps > 0 ? `${plural(s.steps, ...T.run.reads)} · ${took}` : took}</small>
                   <strong>{s.state === 'done' && l !== null ? l : ''}</strong>

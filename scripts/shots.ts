@@ -2,7 +2,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hero } from '../src/contract/state.ts';
-import { kitOf } from '../src/core/checks.ts';
+import { kitFor, kitOf } from '../src/core/checks.ts';
 import type { Cause, ChangeItem } from '../src/core/cause.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { Answer, Stat, Verdict } from '../src/core/types.ts';
@@ -58,8 +58,8 @@ const list = [
   make('d', 'helper', { name: 'Помощник', beast: 'imp', hue: 'red' }),
   make('b', 'calendar', { name: 'Календарь', beast: 'hare', hue: 'teal', assessedAt: day(45), answers: { ...sample('b'), ...more('agt', 3), ...more('prt', 3), ...noModel, ...more('use', 1) }, usage: { own: true, free: false, weeks: 4, active: null, paid: null, started: null, returned: null, at: day(1).slice(0, 10), from: '' } }),
   hero('tickets', { name: 'Билеты', beast: 'bear', hue: 'orange', sources: [{ id: 'src-tickets', kind: 'folder', path: project(w, 'tickets', files), remote: null }], createdAt: day(1) }),
-  hero('talk', { name: 'Доклад совету', type: 'deck', beast: 'raccoon', hue: 'pink', sources: [{ id: 'src-talk', kind: 'folder', path: project(w, 'talk', { 'talk.pptx': TALK }), remote: null }], createdAt: day(2), assessedAt: day(0), readers: ['claude'], answers: papers }),
-  hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
+  hero('talk', { name: 'Доклад совету', type: 'deck', stage: 'all', beast: 'raccoon', hue: 'pink', sources: [{ id: 'src-talk', kind: 'folder', path: project(w, 'talk', { 'talk.pptx': TALK }), remote: null }], createdAt: day(2), assessedAt: day(0), readers: ['claude'], answers: papers }),
+  hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', stage: 'all', beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
 ];
 for (const n of ['page-viewer', 'backup', 'shop', 'quiz-bot']) project(w, n, n.includes('viewer') ? { 'manifest.json': '{"manifest_version":3}' } : files);
 seed(w, list);
@@ -128,6 +128,7 @@ await page.locator('.pr-quests button').nth(1).click(); await page.waitForTimeou
 rmSync(join(w.bin, 'hold')); await tab('Характеристики'); await page.getByRole('button', { name: 'Проверить заново' }).waitFor({ timeout: 60_000 });
 await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');
 await page.getByRole('button', { name: 'Настроить героя' }).click(); await shot('12-tune');
+await page.getByRole('button', { name: 'Для своих' }).click(); await shot('12-tune-stage'); await page.getByRole('button', { name: 'Отменить' }).click();
 await open('Календарь'); await shot('13-stale');
 await page.locator('.pr-stats:not(.pr-ready) li').last().scrollIntoViewIfNeeded(); await shot('13c-no-ai'); await gear('ИИ'); await page.locator('.pr-answer').first().click(); await shot('13d-no-ai-stat'); await back(); await gear('Польза'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13j-use-own');
 await open('Планировщик'); await shot('13e-lantern'); await gear('ИИ'); await shot('13f-ai'); await back(); await gear('Польза'); await shot('13g-use'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13h-use-form'); await page.getByLabel('Пользовались за 30 дней').fill('много'); await page.getByRole('button', { name: 'Сохранить' }).click(); await shot('13i-use-error'); await page.getByRole('button', { name: 'Отменить' }).click(); await back(); await gear('Переносимость'); await shot('13a-bag');
@@ -145,6 +146,7 @@ await page.getByRole('switch', { name: 'Видеть всех героев' }).c
 await page.getByRole('button', { name: /^О программе/ }).click(); await shot('16d-settings-about');
 await page.locator('.pr-rail-item').nth(-2).click(); await page.waitForTimeout(800); await shot('17-add');
 await page.locator('.pr-item').first().click(); await shot('18-add-form');
+await page.getByRole('button', { name: 'Для своих' }).click(); await shot('18-add-stage');
 await page.getByRole('button', { name: 'GitHub', exact: true }).click(); await shot('19-github');
 await open('Билеты'); await page.getByRole('button', { name: /^Изучить/ }).first().click();
 await page.locator('.pr-form .pr-check').filter({ hasText: 'Anthropic' }).locator('input').check();
@@ -176,3 +178,18 @@ seed(alone, [hero('recorder', { name: 'Диктофон', beast: 'fox', hue: 'ye
 const solo = await launch(alone, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
 await solo.page.locator('.pr-solo-stats').waitFor(); await solo.page.screenshot({ path: join(dir, '22-solo.png') });
 await solo.close();
+// Для кого продукт: герой «для себя», его «Польза» и задания, переход выше.
+const mine = world(`shots-stage-${scheme}`);
+const own = Object.fromEntries(Object.entries(sample('c')).filter(([id]) => kitFor({ type: 'app', stage: 'me' }).get(id)));
+const other = { beast: 'owl' as const, hue: 'green' as const, assessedAt: day(0) };
+seed(mine, [hero('recorder', { name: 'Диктофон', beast: 'fox', hue: 'yellow', stage: 'me', answers: own, assessedAt: day(0) }), hero('notes', { name: 'Заметки для всей семьи и друзей', stage: 'circle', answers: sample('b'), ...other })]);
+const st = await launch(mine, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
+const snap = async (n: string): Promise<void> => { await st.page.waitForTimeout(300); await st.page.screenshot({ path: join(dir, `${n}.png`) }); };
+await st.page.locator('.pr-hero-col').first().waitFor(); await snap('23-stage-armory');
+await st.page.locator('.pr-hero-col').filter({ hasText: 'Диктофон' }).click(); await snap('23a-stage-me');
+await st.page.locator('.pr-stats:not(.pr-ready) button').filter({ hasText: 'Польза' }).click(); await snap('23b-stage-use'); await st.page.locator('.pr-back').click();
+await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Задания' }).click(); await snap('23c-stage-quests');
+await st.page.getByRole('button', { name: 'Настроить героя' }).click(); await st.page.getByRole('button', { name: 'Для всех' }).click(); await snap('23d-stage-change');
+await st.page.getByRole('button', { name: 'Сменить', exact: true }).click(); await st.page.waitForTimeout(400); await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Характеристики' }).click(); await snap('23e-stage-up');
+await st.page.locator('.pr-notice').getByRole('button', { name: 'Оценить' }).click(); await snap('23f-stage-assess');
+await st.close();

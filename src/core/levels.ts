@@ -1,5 +1,5 @@
-import { weightOf, type Kit } from './checks.ts';
-import { STAGES, STATS, type Answers, type Check, type Stage, type Stat, type Verdict } from './types.ts';
+import { kitFor, weightOf, type Kit } from './checks.ts';
+import { STAGES, STATS, type Answers, type Check, type HeroType, type Stage, type Stat, type Verdict } from './types.ts';
 
 export interface StatLevel {
   stat: Stat;
@@ -16,8 +16,12 @@ export const POINTS: Record<Verdict, number> = { yes: 1, almost: 0.5, no: 0, unk
 /** Сколько уровня не хватает из-за ответа: вес × недоказанное. По этому числу и стоят задания. */
 export const lostBy = (id: string, v: Verdict): number => (v === 'na' ? 0 : weightOf(id) * (1 - POINTS[v]));
 
-/** Одной формы владельца для уровня мало: пока характеристику не оценивали, его числа ждут. */
-const studied = (kit: Kit, stat: Stat, answers: Answers): boolean => kit.of(stat).some((c) => answers[c.id] !== undefined && answers[c.id]!.judge.by !== 'owner');
+const read = (kit: Kit, stat: Stat, answers: Answers): boolean => kit.of(stat).some((c) => answers[c.id] !== undefined && answers[c.id]!.judge.by !== 'owner');
+/** Одной формы владельца для уровня мало: пока характеристику не оценивали, его числа ждут. Отвечает только форма — ждут первой оценки героя. */
+const studied = (kit: Kit, stat: Stat, answers: Answers): boolean => {
+  const checks = kit.of(stat);
+  return checks.length > 0 && checks.every((c) => c.by === 'owner') ? kit.assessed.some((s) => read(kit, s, answers)) : read(kit, stat, answers);
+};
 
 export function statLevel(kit: Kit, stat: Stat, answers: Answers): StatLevel {
   const checks = kit.of(stat);
@@ -76,9 +80,6 @@ export function heroLevel(kit: Kit, answers: Answers): HeroLevel {
   };
 }
 
-/** Нужна ли проверка на этой ступени: каждая включает предыдущие. */
-export const needed = (c: Pick<Check, 'from'>, stage: Stage): boolean => STAGES.indexOf(c.from) <= STAGES.indexOf(stage);
-
 /** Готовность продукта к одной ступени. «Не подходит» не считается ни в одном числе. */
 export interface Readiness {
   stage: Stage;
@@ -92,21 +93,22 @@ export interface Readiness {
   wounds: string[];
 }
 
-/** Готовность для себя, для своих и для всех. Последняя — это и есть уровень героя. Не изучен — пусто. */
-export function readiness(kit: Kit, answers: Answers): Readiness[] {
-  const list = kit.stats.map((s) => statLevel(kit, s, answers));
-  if (!list.some((l) => l.level !== null)) return [];
-  // Изучена ли характеристика, решает весь набор, а не ступень: иначе «Польза» для себя никогда не была бы изучена.
-  const all = votesOf(kit, kit.stats, answers);
-  const hurt = new Set(list.flatMap((l) => l.wounds));
-  return STAGES.map((stage) => {
-    const votes = all.filter((x) => needed(x.c, stage));
+/** Готовность для себя, для своих и для всех, каждая по набору своей ступени: у выбранной это и есть уровень героя. Не изучен — пусто. */
+export function readiness(type: HeroType, answers: Answers): Readiness[] {
+  const list = STAGES.map((stage): Readiness & { known: boolean } => {
+    const kit = kitFor({ type, stage });
+    const votes = votesOf(kit, kit.stats, answers);
+    const l = heroLevel(kit, answers);
     return {
-      stage, level: votes.length === 0 ? null : share(votes), total: votes.length, open: votes.filter((x) => x.v !== 'yes').length,
-      unknown: votes.filter((x) => x.v === 'unknown').map((x) => x.c.id), wounds: votes.filter((x) => hurt.has(x.c.id)).map((x) => x.c.id),
+      stage, known: l.level !== null, level: votes.length === 0 ? null : share(votes), total: votes.length, open: votes.filter((x) => x.v !== 'yes').length,
+      unknown: votes.filter((x) => x.v === 'unknown').map((x) => x.c.id), wounds: l.wounds,
     };
   });
+  return list.some((r) => r.known) ? list.map(({ known: _, ...r }) => r) : [];
 }
+
+/** О чём ещё ни разу не спрашивали: герой перешёл на ступень выше или в наборе появились проверки. Испытание и форма владельца не в счёт. */
+export const unasked = (kit: Kit, answers: Answers): Check[] => kit.checks.filter((c) => kit.assessed.includes(c.stat) && c.by !== 'owner' && c.by !== 'trial' && !answers[c.id]);
 
 /**
  * Характеристики, которые ещё ни разу не оценивали, и уровень по остальным: по нему видно, что герой не стал хуже.

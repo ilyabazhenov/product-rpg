@@ -6,10 +6,14 @@ const at = (d: number, h = 12): string => new Date(2026, 11, d, h).toISOString()
 const NOW = new Date(2026, 11, 22, 15).getTime();
 const run = (iso: string, more: Partial<RunRecord> = {}): RunRecord => ({ id: 'r', reason: 'assess', at: iso, ms: 1, by: null, stats: ['sec'], input: 0, output: 0, usd: null, ...more });
 const view = (id: string, assessedAt: string | null, commits: (string | null)[], more: Partial<HeroView> = {}): HeroView =>
-  ({ id, type: 'app', assessedAt, left: null, runs: [], sourceViews: commits.map((lastCommitAt) => ({ lastCommitAt })), ...more }) as unknown as HeroView;
+  ({ id, type: 'app', stage: 'all', assessedAt, left: null, runs: [], sourceViews: commits.map((lastCommitAt) => ({ lastCommitAt })), ...more }) as unknown as HeroView;
 const ids = (heroes: HeroView[], jobs: Job[] = []): string[] => changedHeroes({ heroes, jobs }).map((x) => x.hero.id);
 
 describe('изменившиеся герои', () => {
+  it('спросили только недостающее — остальное посчитано по старому коду', () => {
+    const runs = [run(at(10)), run(at(20), { missing: true })];
+    expect(ids([view('a', at(10), [at(15)], { runs })])).toEqual(['a']);
+  });
   it('берём тех, у кого коммит новее оценки, и свежие правки ставим первыми', () => {
     expect(ids([view('old', at(20), [at(19)]), view('b', at(10), [at(18)]), view('a', at(19), [at(3), at(21), null])])).toEqual(['a', 'b']);
   });

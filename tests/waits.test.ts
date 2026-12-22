@@ -74,7 +74,7 @@ async function engine(github: Github, dir = tmp(), runner = claude()): Promise<T
   return { ...e, ...own, dir, now, hero: own.view, waits: async () => (await now()).waits.map((w) => w.kind) };
 }
 const quiet = (e: Test) => expect.poll(() => e.waits(), { timeout: 10_000 }).toEqual([]);
-const draft = (path: string, remote: string | null = null): Draft => ({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote }] });
+const draft = (path: string, remote: string | null = null): Draft => ({ name: 'Демо', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote }] });
 const said = (p: Promise<unknown>): Promise<string> => p.then(() => 'ответ', (e: Error) => e.message);
 const BY: Effort = { runner: 'claude', model: 'opus', effort: 'high' };
 /** Герой с заданием в работе, где уже есть что проверять. */

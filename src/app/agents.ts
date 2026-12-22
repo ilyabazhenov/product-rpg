@@ -1,10 +1,10 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import type { AgentsView, Hero } from '../contract/state.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor } from '../core/checks.ts';
 import { heroLevel, type HeroLevel } from '../core/levels.ts';
 import { AGENT_MARK, evidenceLine } from '../core/quest.ts';
-import { isPaper } from '../core/names.ts';
+import { isPaper, STAGE_NAMES } from '../core/names.ts';
 import type { Answer, Check, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { clientName, session } from '../mcp/protocol.ts';
@@ -53,22 +53,22 @@ function paged(head: string, items: readonly string[], page: number): string {
 }
 
 /** Ответы из формы владельца агенту не отдаём совсем: даже «нет» выдаёт, сколько у продукта пользователей. */
-const shown = (h: Hero): { c: Check; a: Answer }[] => kitOf(h.type).checks.flatMap((c) => { const a = h.answers[c.id]; return a && c.by !== 'owner' && a.judge.by !== 'owner' ? [{ c, a }] : []; });
+const shown = (h: Hero): { c: Check; a: Answer }[] => kitFor(h).checks.flatMap((c) => { const a = h.answers[c.id]; return a && c.by !== 'owner' && a.judge.by !== 'owner' ? [{ c, a }] : []; });
 /** Уровень тоже считаем без них, будто эти проверки продукту не подходят: по точному числу и остальным ответам их можно вычислить. */
 function levelOf(h: Hero): HeroLevel {
   const open = new Map(shown(h).map(({ a }) => [a.id, a]));
   const hidden = (c: Check): Answer => ({ id: c.id, verdict: 'na', why: '', evidence: [], judge: { by: 'owner' }, at: '', checkVersion: c.version });
-  return heroLevel(kitOf(h.type), Object.fromEntries(kitOf(h.type).checks.flatMap((c) => { const a = open.get(c.id) ?? (c.by === 'owner' || h.answers[c.id] ? hidden(c) : null); return a ? [[c.id, a]] : []; })));
+  return heroLevel(kitFor(h), Object.fromEntries(kitFor(h).checks.flatMap((c) => { const a = open.get(c.id) ?? (c.by === 'owner' || h.answers[c.id] ? hidden(c) : null); return a ? [[c.id, a]] : []; })));
 }
 
 function levelLine(h: Hero): string {
   const l = levelOf(h);
-  return l.level === null ? 'ещё не изучен' : `уровень ${l.level} из 100, проверок без ответа: ${l.unknown}, ранений: ${l.wounds.length}. Проверки, на которые отвечает сам владелец, сюда не входят, поэтому в ProductRPG уровень может быть другим`;
+  return l.level === null ? 'ещё не изучен' : `уровень ${l.level} из 100 ${STAGE_NAMES[h.stage].toLowerCase()}, проверок без ответа: ${l.unknown}, ранений: ${l.wounds.length}. Проверки, на которые отвечает сам владелец, сюда не входят, поэтому в ProductRPG уровень может быть другим`;
 }
 
 function heroText(h: Hero, args: Args): string {
   const l = levelOf(h);
-  const { names, stats: all } = kitOf(h.type);
+  const { names, stats: all } = kitFor(h);
   // «Польза» держится на форме владельца. У слайдов и документов формы нет, и скрывать нечего.
   const stats = all.filter((s) => s !== 'use' || isPaper(h.type));
   if (args.stat !== undefined && !stats.some((s) => names[s] === args.stat)) throw new Error(`У «${h.name}» нет характеристики «${args.stat}». Есть: ${stats.map((s) => names[s]).join(', ')}`);
@@ -89,7 +89,7 @@ function tasksText(h: Hero, page: number): string {
   const list = openTasks(h);
   if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет. ${levelOf(h).level === null ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
   return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Полный текст даёт get_task.`, list.map(({ plan: q, taken }, i) => {
-    const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && g.to > g.from).map((g) => `${kitOf(h.type).names[g.stat]} с ${g.from} до ${g.to}`);
+    const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && g.to > g.from).map((g) => `${kitFor(h).names[g.stat]} с ${g.from} до ${g.to}`);
     return [`${i + 1}. ${q.title}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${taken ? '. Уже в работе' : ''}`, `  ${q.why}`, ...(gains.length ? [`  Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }

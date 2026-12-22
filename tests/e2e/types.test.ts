@@ -1,7 +1,7 @@
 import { symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { kitOf } from '../../src/core/checks.ts';
+import { kitFor, kitOf } from '../../src/core/checks.ts';
 import type { HeroType } from '../../src/core/types.ts';
 import { g, pptx } from '../helpers.ts';
 import { failed, launch, plan, project, seed, world, type Running, type World } from './world.ts';
@@ -13,12 +13,15 @@ const text = (r: Running, t: string | RegExp) => r.page.getByText(t).first();
 const hero = async (r: Running) => (await r.page.evaluate(() => window.prpg.call('state'))).heroes[0]!;
 
 /** Добавить из списка, согласиться и дождаться уровня. */
-async function study(w: World, type: string, consent: string): Promise<Running> {
+async function study(w: World, type: string, consent: string, stage = 'Для всех'): Promise<Running> {
   seed(w, []);
   const r = open = await launch(w);
   await r.page.keyboard.press('Meta+n');
   await r.page.locator('.pr-item').first().click();
   await button(r, type).click();
+  // Пока не сказали, для кого продукт, добавить его нельзя.
+  expect(await button(r, 'Добавить и изучить').isDisabled()).toBe(true);
+  await button(r, stage).click();
   await button(r, 'Добавить и изучить').click();
   await r.page.locator('.pr-form .pr-check').filter({ hasText: consent }).locator('input').check();
   await button(r, 'Начать оценку').click();
@@ -53,6 +56,35 @@ describe('другие типы в окне', () => {
     await r.page.locator('.pr-check').filter({ hasText: 'Разрешаю запускать' }).locator('input').check();
     await button(r, 'Начать испытание').click();
     await text(r, 'Отбито 1 из 1').waitFor({ timeout: 90_000 });
+    expect(g(dir, 'status', '--porcelain')).toBe('');
+  });
+
+  it('для себя: оценка короче, уровень о ней, переход выше спрашивает только недостающее', async () => {
+    const w = world('stage');
+    const dir = project(w, 'talk', { 'talk.pptx': pptx([{ title: 'Просим 3 млн', text: ['Выручка выросла вдвое'] }]) });
+    plan(w, { file: 'talk.pptx.md', quote: 'Выручка выросла вдвое', answers: { '*': { verdict: 'почти', why: 'Сказано не везде' } } });
+    const r = await study(w, 'Презентация', 'Слайды и документы «', 'Для себя');
+    const me = kitFor({ type: 'deck', stage: 'me' });
+    const one = await hero(r);
+    expect([one.stage, Object.keys(one.answers).sort()]).toEqual(['me', me.checks.map((c) => c.id).sort()]);
+    await r.page.locator('.pr-for').filter({ hasText: 'для себя' }).waitFor();
+    const rows = r.page.locator('.pr-ready button');
+    expect(await rows.nth(2).innerText()).toContain('Не проверялось');
+    await rows.nth(1).click();
+    await r.page.getByRole('group', { name: 'Для кого' }).getByRole('button', { name: 'Для своих' }).click();
+    await text(r, /Уровень сменится: \d+ → \d+/).waitFor();
+    expect((await hero(r)).stage).toBe('me');
+    await button(r, 'Сменить').click();
+    await r.page.locator('.pr-for').filter({ hasText: 'для своих' }).waitFor();
+    await r.page.locator('.pr-back').click();
+    await button(r, 'Характеристики').click();
+    await button(r, 'Оценить').click();
+    await text(r, 'Спросим только о том').waitFor();
+    await button(r, 'Начать оценку').click();
+    await text(r, 'Следующее задание').waitFor({ timeout: 90_000 });
+    const two = await hero(r);
+    expect(Object.keys(two.answers).length).toBe(kitFor({ type: 'deck', stage: 'circle' }).checks.length);
+    for (const c of me.checks) expect(two.answers[c.id]).toEqual(one.answers[c.id]);
     expect(g(dir, 'status', '--porcelain')).toBe('');
   });
 

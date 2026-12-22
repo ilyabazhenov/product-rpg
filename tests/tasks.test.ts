@@ -51,7 +51,7 @@ async function engine(runner: Runner = fake(), dir = tmp(), github = noGithub): 
 }
 const answer = (id: string, verdict: Verdict = 'no'): Answer => ({ id, verdict, why: `Нет ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: new Date().toISOString(), checkVersion: KIT.get(id)!.version });
 const hero = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
-  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', summaries: {}, unreleased: false, assessedAt: '2026-12-02T10:00:00.000Z',
+  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', summaries: {}, unreleased: false, assessedAt: '2026-12-02T10:00:00.000Z',
   answers: Object.fromEntries(['И8', 'И2', 'И3'].map((c) => [c, answer(c)])), assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: ['claude'], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
 });
 const seed = (dir: string, h: Hero | (Omit<Hero, 'tasks'> & { quest: unknown; tasks?: unknown })): void => put(dir, { [`heroes/${h.id}.json`]: JSON.stringify(h) });
@@ -216,7 +216,7 @@ describe('несколько в работе', () => {
   });
   it('чужой и неизвестный номер — ошибка, у другого героя ничего не меняется', async () => {
     const { e, id } = await one();
-    const other = await e.api.addHero({ name: 'Другой', about: '', type: 'app', beast: 'fox', hue: 'red', sources: [{ id: 'x', kind: 'folder', path: repo(), remote: null }] });
+    const other = await e.api.addHero({ name: 'Другой', about: '', type: 'app', stage: 'all', beast: 'fox', hue: 'red', sources: [{ id: 'x', kind: 'folder', path: repo(), remote: null }] });
     const q = await e.api.showQuest(id, 'И8');
     await e.api.startQuest(id, q);
     for (const [h, n] of [[other, q], [id, 'q-нет']] as const) {
