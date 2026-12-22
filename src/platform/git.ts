@@ -17,12 +17,6 @@ export interface Git {
   text(dir: string, args: readonly string[], opts?: RunOptions): Promise<string | null>;
 }
 
-/** Тот же git, но каждую его команду прерывает `signal`. Прерванная похожа на отказ: перед записью результата сигнал надо проверить. */
-export function stoppable(git: Git, signal: AbortSignal): Git {
-  const more = (o: RunOptions = {}): RunOptions => ({ signal, ...o });
-  return Object.assign((dir: string, args: readonly string[], o?: RunOptions) => git(dir, args, more(o)), { text: (dir: string, args: readonly string[], o?: RunOptions) => git.text(dir, args, more(o)) });
-}
-
 export function createGit(programs: Programs): Git {
   const raw = async (dir: string, args: readonly string[], opts: RunOptions): Promise<RunResult> => {
     const file = await programs.find('git');

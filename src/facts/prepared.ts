@@ -231,7 +231,7 @@ async function site(x: FactInput, github: string[]): Promise<string | null> {
   const urls = await productUrls(x, [...github, ...(await releaseRepos(x, github))]);
   const list = [...urls].slice(0, 20);
   if (list.length === 0) return null;
-  const ok = await Promise.all(list.map(([u]) => urlAnswers(u, x.signal)));
+  const ok = await Promise.all(list.map(([u]) => urlAnswers(u)));
   return `# Адреса продукта из его описания\n\nЧужие адреса (лицензии, примеры, библиотеки) не проверялись.\n\n${list.map(([u, f], i) => `- ${u} — ${ok[i] ? 'отвечает' : 'не отвечает'} (из ${f})`).join('\n')}\n`;
 }
 

@@ -1,6 +1,5 @@
 import type { ApiId } from '../core/types.ts';
 import { isOwn, serviceUrl } from '../platform/http.ts';
-import { until } from '../platform/until.ts';
 import { ANSWER, createReader, fit, jsonIn, READ_TOOLS } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
 import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
@@ -41,6 +40,12 @@ const SLIPS = 3;
 const FEW = 12;
 const OUTPUT = 50_000;
 const EFFORTS: readonly string[] = ['low', 'medium', 'high'];
+
+const until = <T>(job: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((ok, no) => {
+  const stop = (): void => no(signal.reason as Error);
+  if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+  job.then(ok, no).finally(() => signal.removeEventListener('abort', stop));
+});
 
 /** Убрать старые результаты чтения, кроме последних `keep`; false — убирать уже нечего. */
 function squeeze(messages: Message[], keep: number): boolean {
@@ -85,11 +90,10 @@ export function createApi(o: ApiOptions): Runner {
   return {
     id: o.id,
     atOnce: isOwn(o.url) ? AT_ONCE : CLOUD_AT_ONCE,
-    async status(stop): Promise<RunnerStatus> {
+    async status(): Promise<RunnerStatus> {
       const base = (): RunnerStatus => ({ id: o.id, state: 'ready', version: null, pays: o.needsKey ? 'key' : null, note: null, until: null, freeModel: true, ...models() });
-      const ended = (ms: number): AbortSignal => AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
-      const locked = ended(o.patience ?? 8_000);
-      try { known = await listModels(await link(locked, () => o.late?.()), ended(8_000)) ?? known; } catch (e) {
+      const locked = AbortSignal.timeout(o.patience ?? 8_000);
+      try { known = await listModels(await link(locked, () => o.late?.()), AbortSignal.timeout(8_000)) ?? known; } catch (e) {
         if (e === locked.reason) return { ...base(), state: 'offline', note: 'Mac ждёт разрешения на доступ к ключу. Введите пароль от Mac и нажмите «Всегда разрешать»' };
         return { ...base(), state: e instanceof RunnerError && e.kind === 'login' ? 'login' : 'offline', note: e instanceof Error ? e.message : `${o.name} не отвечает` };
       }

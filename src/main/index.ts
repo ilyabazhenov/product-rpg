@@ -103,7 +103,6 @@ function serveWindow(): void {
   });
   handle('prpg:checkUpdate', () => updates!.check());
   handle('prpg:downloadUpdate', () => updates!.download());
-  handle('prpg:cancelUpdate', () => updates!.cancel());
   handle('prpg:installUpdate', () => updates!.install());
   handle('prpg:copy', (text) => { if (typeof text === 'string') clipboard.writeText(text); });
 }

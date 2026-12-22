@@ -1,7 +1,7 @@
 import type { Hero, Quest, SourceView, Work } from '../contract/state.ts';
 import { exists } from '../platform/files.ts';
 import { contains, hasCommit, headOf, isGit, landed, workPrint, worktrees, type Repo } from '../sources/repo.ts';
-import { bound, folders, message, type Ctx } from './context.ts';
+import { folders, message, type Ctx } from './context.ts';
 import { problemOf } from './download.ts';
 import { repoOf } from './material.ts';
 
@@ -12,7 +12,7 @@ const remoteAsked = new Map<string, { at: number; behind: number }>();
 const REMOTE_MS = 5 * 60_000;
 
 /** На GitHub есть коммит, которого нет в папке. */
-async function behind(c: Ctx, repo: string, dir: string, signal?: AbortSignal): Promise<number> {
+async function behind(c: Ctx, repo: string, dir: string): Promise<number> {
   const was = remoteAsked.get(repo);
   if (was && Date.now() - was.at < REMOTE_MS) return was.behind;
   remoteAsked.set(repo, { at: Date.now(), behind: was?.behind ?? 0 });
@@ -22,13 +22,12 @@ async function behind(c: Ctx, repo: string, dir: string, signal?: AbortSignal): 
     const top = (Array.isArray(list) ? list : []).filter(isObj).find((b) => b.name === info.branch);
     const sha = isObj(top?.commit) ? String(top.commit.sha) : null;
     const n = sha && !(await hasCommit(c.git, dir, sha)) ? 1 : 0;
-    signal?.throwIfAborted();
     remoteAsked.set(repo, { at: Date.now(), behind: n });
     return n;
-  } catch { return was?.behind ?? 0; }
+  } catch { return 0; }
 }
 
-async function sourceView(c: Ctx, h: Hero, id: string, web: boolean, signal?: AbortSignal): Promise<SourceView> {
+export async function sourceView(c: Ctx, h: Hero, id: string): Promise<SourceView> {
   const s = h.sources.find((x) => x.id === id)!;
   const base: SourceView = { id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 };
   if (s.kind === 'repo') {
@@ -42,7 +41,7 @@ async function sourceView(c: Ctx, h: Hero, id: string, web: boolean, signal?: Ab
   if (!(await isGit(c.git, s.path))) return { ...base, git: false };
   const head = await headOf(c.git, { dir: s.path, git: true, ref: 'HEAD' });
   if (!head) return { ...base, problem: 'empty', note: 'В проекте ещё нет коммитов' };
-  return { ...base, lastCommitAt: head.at, behind: s.remote && web ? await behind(c, s.remote, s.path, signal) : 0 };
+  return { ...base, lastCommitAt: head.at, behind: s.remote && c.settings.net ? await behind(c, s.remote, s.path) : 0 };
 }
 
 export interface Place { head: string | null; print: string | null }
@@ -68,10 +67,9 @@ export async function worked(c: Ctx, q: Quest, w: Work | null): Promise<boolean>
 }
 
 /** Копии проекта и ветки, где после открытия задания что-то изменилось. */
-async function findWorks(c: Ctx, h: Hero, web: boolean): Promise<Work[]> {
+export async function findWorks(c: Ctx, h: Hero): Promise<Work[]> {
   const q = h.quest;
-  // При проверке смотрим ещё раз: с тех пор как экран открыли, работу могли дополнить.
-  if (!q?.openedAt || (q.state !== 'sent' && q.state !== 'failed' && q.state !== 'checking')) return [];
+  if (!q?.openedAt || (q.state !== 'sent' && q.state !== 'failed')) return [];
   const since = Date.parse(q.openedAt);
   const out: Work[] = [];
   for (const s of folders(h)) {
@@ -89,7 +87,7 @@ async function findWorks(c: Ctx, h: Hero, web: boolean): Promise<Work[]> {
   }
   for (const s of h.sources) {
     const repo = s.kind === 'repo' ? s.repo : s.remote;
-    if (!repo || !web) continue;
+    if (!repo || !c.settings.net) continue;
     const list = await c.github.read(`repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=10`).catch(() => null);
     for (const p of (Array.isArray(list) ? list : []).filter(isObj)) {
       const ref = isObj(p.head) && isObj(p.head.repo) && p.head.repo.full_name === repo ? String(p.head.ref) : null;
@@ -116,22 +114,14 @@ export async function settleWork(c: Ctx, h: Hero): Promise<boolean> {
   return changed;
 }
 
-/** Обновить всё, что видно по папкам одного героя. `web: false` — GitHub не спрашивать. Прервали — остаётся прежнее. */
-export async function look(c: Ctx, h: Hero, signal: AbortSignal, web = c.settings.net): Promise<void> {
-  const b = bound(c, signal);
+/** Обновить всё, что видно по папкам одного героя. */
+export async function look(c: Ctx, h: Hero): Promise<void> {
   for (const s of h.sources) {
-    try {
-      const v = await sourceView(b, h, s.id, web, signal);
-      if (signal.aborted) return;
-      c.sourceViews.set(s.id, v);
-    } catch (e) {
-      if (signal.aborted) return;
+    try { c.sourceViews.set(s.id, await sourceView(c, h, s.id)); } catch (e) {
       c.sourceViews.set(s.id, { id: s.id, problem: problemOf(e), note: message(e), lastCommitAt: null, git: true, behind: 0 });
     }
   }
-  const works = await findWorks(b, h, web).catch(() => []);
-  if (signal.aborted) return;
-  c.works.set(h.id, works);
+  c.works.set(h.id, await findWorks(c, h).catch(() => []));
   if (await settleWork(c, h).catch(() => false)) await c.save(h);
 }
 

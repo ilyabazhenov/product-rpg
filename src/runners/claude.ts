@@ -74,7 +74,7 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
     return p;
   };
 
-  const status = async (signal?: AbortSignal): Promise<RunnerStatus> => {
+  const status = async (): Promise<RunnerStatus> => {
     const base: RunnerStatus = {
       id: 'claude', state: 'missing', version: null, pays: null, until: null, freeModel: true,
       note: 'Установите Claude Code и войдите в него командой claude в терминале',
@@ -83,10 +83,9 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
     const file = await programs.find('claude');
     if (!file) return base;
     const e = await env(file);
-    const o = { env: e, timeoutMs: 20_000, ...(signal ? { signal } : {}) };
     const [v, auth] = await Promise.all([
-      tryRun(file, ['--version'], o),
-      tryRun(file, ['auth', 'status'], o),
+      tryRun(file, ['--version'], { env: e, timeoutMs: 20_000 }),
+      tryRun(file, ['auth', 'status'], { env: e, timeoutMs: 20_000 }),
     ]);
     const version = /\d+\.\d+\.\d+/.exec(v.stdout)?.[0] ?? null;
     if (!version) return { ...base, note: 'Программа claude найдена, но не запускается' };

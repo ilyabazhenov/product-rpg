@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { STOPPED } from '../../contract/api.ts';
-import type { Candidate, Source, WaitKind } from '../../contract/state.ts';
+import type { Candidate, Source } from '../../contract/state.ts';
 import { ROLE_NAMES, STAT_NAMES, TYPE_NAMES } from '../../core/names.ts';
 import { BEASTS, HERO_TYPES, HUES, STATS, type Beast, type HeroType, type Hue } from '../../core/types.ts';
 import { messageOf, useApp } from '../app.ts';
@@ -10,7 +9,6 @@ import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Chips, Head, Hint, Proof, TopBar } from '../parts/common.tsx';
 import { Figure, hueOf, Land, sample } from '../parts/Figure.tsx';
-import { cancelWait, WaitLine } from '../parts/Waits.tsx';
 import { T } from '../texts.ts';
 
 const A = T.add;
@@ -22,18 +20,16 @@ const place = (s: Source): string => (s.kind === 'folder' ? shortPath(s.path) : 
 const keyOf = (s: Source): string => (s.kind === 'folder' ? s.path : s.repo.toLowerCase());
 const pick = <V,>(list: readonly V[], seed: string): V => list[[...seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length]!;
 
-/** `kind` — чем показать ход и что прервать, если с экрана ушли. */
-function useList(kind: WaitKind, load: () => Promise<Candidate[]>, on: boolean): { list: Candidate[] | null; error: string | null; again: () => void } {
+function useList(load: () => Promise<Candidate[]>, on: boolean): { list: Candidate[] | null; error: string | null; again: () => void } {
   const [list, setList] = useState<Candidate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!on || (list && n === 0)) return;
     let live = true;
-    let busy = true;
     setError(null);
-    load().then((l) => { if (live) setList(l); }, (e: unknown) => { if (live) { setError(messageOf(e)); setList([]); } }).finally(() => { busy = false; });
-    return () => { live = false; if (busy) cancelWait(kind); };
+    load().then((l) => { if (live) setList(l); }, (e: unknown) => { if (live) { setError(messageOf(e)); setList([]); } });
+    return () => { live = false; };
   }, [on, n]); // eslint-disable-line react-hooks/exhaustive-deps
   return { list, error, again: () => { setList(null); setN((x) => x + 1); } };
 }
@@ -64,18 +60,15 @@ export function AddHero() {
   const [tab, setTab] = useState<Tab>('mac');
   const [all, setAll] = useState(false);
   const [find, setFind] = useState('');
-  const [form, setForm] = useState<Form | null>(draft && { ...draft, typing: false });
+  const [form, setForm] = useState<Form | null>(draft);
   const [taken, setTaken] = useState<Candidate | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** Что читаем и откуда попросили: слева, чтобы начать, или в карточке, чтобы добавить. */
-  const [look, setLook] = useState<{ kind: 'folder' | 'repo'; more: boolean } | null>(null);
   const added = useRef(false);
   useEffect(() => { draft = added.current ? null : form; }, [form]);
-  useEffect(() => () => { cancelWait('folder'); cancelWait('repo'); cancelWait('type'); }, []);
   const gh = state.github;
-  const mac = useList('claude', () => window.prpg.call('claudeProjects'), tab === 'mac');
-  const repos = useList('repos', () => window.prpg.call('repos'), tab === 'github' && gh.state === 'ready');
+  const mac = useList(() => window.prpg.call('claudeProjects'), tab === 'mac');
+  const repos = useList(() => window.prpg.call('repos'), tab === 'github' && gh.state === 'ready');
   const now = tab === 'mac' ? mac : repos;
   const list = useMemo(() => {
     const q = find.trim().toLowerCase();
@@ -92,14 +85,8 @@ export function AddHero() {
     const hues = HUES.filter((h) => !used.has(h));
     setForm({ name: c.name, about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
   };
-  const run = async (kind: 'folder' | 'repo', what: string, more: boolean, then: (c: Candidate) => void): Promise<void> => {
-    if (look) return;
-    setBusy(true); setLook({ kind, more });
-    const r = await (kind === 'folder' ? ask('inspectFolder', what) : ask('inspectRepo', what));
-    setBusy(false); setLook(null);
-    if (r) then(r.value);
-  };
-  const folder = async (more: boolean, then: (c: Candidate) => void): Promise<void> => { const path = await window.prpg.pickFolder(); if (path) await run('folder', path, more, then); };
+  const run = async (job: () => Promise<{ value: Candidate } | undefined>, then: (c: Candidate) => void): Promise<void> => { setBusy(true); const r = await job(); setBusy(false); if (r) then(r.value); };
+  const folder = async (then: (c: Candidate) => void): Promise<void> => { const path = await window.prpg.pickFolder(); if (path) await run(() => ask('inspectFolder', path), then); };
   const more = (c: Candidate): void => {
     if (c.heroId) { toast({ text: A.taken(heroName(c.heroId)), tone: 'danger' }); return; }
     setLink(null);
@@ -113,8 +100,7 @@ export function AddHero() {
     choose(c, look);
     if (!look || c.source.kind !== 'repo') return;
     const found = (x: Partial<Form>): void => setForm((f) => (f?.typing && f.sources[0] && keyOf(f.sources[0].source) === ours ? { ...f, ...x, typing: false } : f));
-    cancelWait('type');
-    window.prpg.call('inspectRepo', c.source.repo, 'type').then((x) => found({ type: x.type, typeBy: x.typeBy }), () => found({}));
+    window.prpg.call('inspectRepo', c.source.repo).then((x) => found({ type: x.type, typeBy: x.typeBy }), () => found({}));
   };
   const add = async (study: boolean): Promise<void> => {
     if (!form) return;
@@ -139,18 +125,17 @@ export function AddHero() {
             {(['mac', 'github'] as const).map((t) => <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? 'is-on' : ''} onClick={() => { setTab(t); setAll(false); setFind(''); }}>{A[t]}</button>)}
           </div>
           {tab === 'mac'
-            ? <Button icon="folder" disabled={busy} onClick={() => void folder(false, (c) => choose(c))}>{A.pick}</Button>
-            : <form className="pr-row" onSubmit={(e) => { e.preventDefault(); if (isLink) void run('repo', find, false, (c) => choose(c)); }}>
+            ? <Button icon="folder" onClick={() => void folder((c) => choose(c))}>{A.pick}</Button>
+            : <form className="pr-row" onSubmit={(e) => { e.preventDefault(); if (isLink) void run(() => ask('inspectRepo', find), (c) => choose(c)); }}>
                 <TextInput aria-label={A.find} placeholder={A.find} value={find} onChange={(e) => setFind(e.target.value)} />
                 {isLink && <Button type="submit" disabled={busy}>{A.addLink}</Button>}
               </form>}
-          {look && !look.more && <WaitLine kind={look.kind} />}
-          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note">{state.waits.some((w) => w.kind === 'runners') ? <WaitLine kind="runners" /> : <p>{gh.note ? <Hint text={gh.note} /> : T.stopped}</p>}<p>{A.linkOnly}</p>{!state.waits.some((w) => w.kind === 'runners') && <Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button>}</div>}
+          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note"><p>{gh.note ? <Hint text={gh.note} /> : T.run.looking}</p><p>{A.linkOnly}</p><Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button></div>}
           {(tab === 'mac' || gh.state === 'ready') && (
             <>
               <h2 className="pr-cap">{tab === 'mac' ? A.fromClaude : A.repos}</h2>
-              {now.list === null && <WaitLine kind={tab === 'mac' ? 'claude' : 'repos'} />}
-              {now.error && <div className="pr-note"><p>{now.error === STOPPED ? T.stopped : tab === 'mac' ? A.claudeFailed : now.error}</p><Button size="sm" icon="refresh" onClick={now.again}>{A.retry}</Button></div>}
+              {now.list === null && <p className="pr-muted"><span className="hx-spin" /> {A.searching}</p>}
+              {now.error && <div className="pr-note"><p>{tab === 'mac' ? A.claudeFailed : now.error}</p><Button size="sm" icon="refresh" onClick={now.again}>{A.retry}</Button></div>}
               {now.list !== null && !now.error && list.length === 0 && <p className="pr-muted">{tab === 'mac' ? A.noClaude : A.noRepos}</p>}
               <Rows list={all ? list : list.slice(0, SHOWN)} chosen={chosen ? keyOf(chosen.source) : null} onPick={tab === 'mac' ? choose : pickRepo} />
               <div className="pr-add-more">
@@ -165,7 +150,7 @@ export function AddHero() {
           <section className="pr-add-none">
             {taken
               ? <Proof mood="checking" quiet action={<>{joins && <Button variant="primary" onClick={() => void join(taken)}>{A.joinTo(heroName(taken.heroId))}</Button>}<Button variant={joins ? 'secondary' : 'primary'} onClick={() => go({ at: 'hero', id: taken.heroId! })}>{A.openHero}</Button></>}><h2>{taken.name}</h2><p>{A.taken(heroName(taken.heroId))}{joins ? `. ${A.joinText}` : ''}</p></Proof>
-              : <Proof mood="checking" quiet><h2>{look ? T.waits[look.kind] : A.choose}</h2><p>{A.chooseText}</p></Proof>}
+              : <Proof mood="checking" quiet><h2>{busy ? A.looking : A.choose}</h2><p>{A.chooseText}</p></Proof>}
           </section>
         )}
         {form && (
@@ -174,7 +159,7 @@ export function AddHero() {
               <Field label={A.name}>{({ id }) => <TextInput id={id} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
               <Field label={A.about} hint={A.aboutHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} value={form.about} maxLength={120} onChange={(e) => setForm({ ...form, about: e.target.value })} />}</Field>
               <section>
-                <Head level={3} title={A.type} hint={form.typing ? <WaitLine kind="type" /> : form.typeBy ? A.typeBy(form.typeBy) : undefined} />
+                <Head level={3} title={A.type} hint={form.typing ? A.typeLooking : form.typeBy ? A.typeBy(form.typeBy) : undefined} />
                 <Chips label={A.type} value={form.type} onPick={(type) => setForm({ ...form, type, typeBy: null, typing: false })} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
               </section>
               <section>
@@ -188,12 +173,11 @@ export function AddHero() {
                     </div>
                   ))}
                   {link === null
-                    ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={busy} onClick={() => void folder(true, more)}>{A.folder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={busy} onClick={() => setLink('')}>{A.repo}</Button></div>
-                    : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); void run('repo', link, true, more); }}>
+                    ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={busy} onClick={() => void folder(more)}>{A.folder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={busy} onClick={() => setLink('')}>{A.repo}</Button></div>
+                    : <form className="pr-box-row" onSubmit={(e) => { e.preventDefault(); void run(() => ask('inspectRepo', link), more); }}>
                         <TextInput autoFocus aria-label={A.linkLabel} placeholder="github.com/owner/name" value={link} onChange={(e) => setLink(e.target.value)} />
-                        <Button type="submit" disabled={busy || !link.trim()}>{A.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => { cancelWait('repo'); setLink(null); }} />
+                        <Button type="submit" disabled={busy || !link.trim()}>{A.addLink}</Button><Button variant="ghost" icon="x" label={T.cancel} tipAlign="end" onClick={() => setLink(null)} />
                       </form>}
-                  {look?.more && <div className="pr-box-row"><WaitLine kind={look.kind} /></div>}
                 </div>
               </section>
               <section>

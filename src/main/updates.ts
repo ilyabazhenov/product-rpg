@@ -16,19 +16,14 @@ export const VERIFY_WAIT = 5 * 60_000;
 /** Программа должна закрыться сразу. Не закрылась — установка не удалась. */
 export const INSTALL_WAIT = 30_000;
 
-/** Сколько новая загрузка ждёт, пока уберётся отменённая. */
-export const LEAVE_WAIT = 5_000;
-
-export interface Download { done: Promise<void>; over: Promise<unknown>; cancel: () => void }
-
 /** Что нужно от обновлятора. Настоящий — в `updater.ts`. */
 export interface Updater {
   /** Номер версии из ленты. */
   check(): Promise<{ version: string; /** Подходит ли она этой macOS. */ fits: boolean }>;
   /** Забыть зависшую проверку: иначе следующая вернула бы её же. */
   drop(): void;
-  /** Скачать найденное. `done` — файл на диске, подпись после этого сверяет macOS; `over` — обновлятор закончил совсем, и после отмены тоже. */
-  download(onPercent: (n: number) => void): Download;
+  /** Скачать найденное. Обещание выполнено, когда файл на диске; подпись после этого сверяет macOS. */
+  download(onPercent: (n: number) => void): { done: Promise<void>; cancel: () => void };
   /** macOS сверила подпись: можно ставить. */
   onReady(f: () => void): void;
   onError(f: (e: unknown) => void): void;
@@ -100,11 +95,6 @@ export class Updates {
   private wait: NodeJS.Timeout | null = null;
   private tried: number | null = null;
   private quick = 0;
-  /** Номер последней проверки: ответ отменённой новой не достаётся. */
-  private asked = 0;
-  private job: Download | null = null;
-  /** Версия, от загрузки которой отказались: сами её больше не качаем, пока открыта программа. */
-  private declined: string | null = null;
   private readonly d: UpdatesDeps;
 
   constructor(d: UpdatesDeps) {
@@ -142,34 +132,22 @@ export class Updates {
     if (!this.d.updater || !this.resting) return;
     this.tried = this.now;
     this.move({ phase: 'checking', failed: null });
-    const mine = this.asked += 1;
     let found: Awaited<ReturnType<Updater['check']>>;
-    try { found = await within(this.d.updater.check(), CHECK_WAIT); } catch (e) {
-      if (mine !== this.asked) return;
-      if (e instanceof Late) this.d.updater.drop();
-      if (this.in('checking')) this.fail(e);
-      return;
-    }
-    // Пока спрашивали, могли отменить или дозрело скачанное раньше.
-    if (mine !== this.asked || !this.in('checking')) return;
+    try { found = await within(this.d.updater.check(), CHECK_WAIT); } catch (e) { if (e instanceof Late) this.d.updater.drop(); if (this.in('checking')) this.fail(e); return; }
+    // Пока спрашивали, могло дозреть скачанное раньше.
+    if (!this.in('checking')) return;
     const next = found.version;
     if (!isVersion(next)) { this.fail(new Error('номер версии')); return; }
     const checkedAt = new Date(this.now).toISOString();
     if (!newer(next, this.d.current)) { this.move({ phase: 'current', next: null, checkedAt }); return; }
     this.move({ phase: 'found', next, checkedAt });
     if (!found.fits) { this.fail(new Unfit()); return; }
-    if (next !== this.declined && await this.d.auto().catch(() => false)) await this.download();
+    if (await this.d.auto().catch(() => false)) await this.download();
   }
 
   async download(): Promise<void> {
     if (!this.d.updater || !this.in('found')) return;
-    this.declined = null;
     this.move({ phase: 'loading', percent: 0, failed: null });
-    // Пока отменённая загрузка не убралась, обновлятор вернул бы её же.
-    const old = this.job;
-    const mine = this.asked += 1;
-    if (old) await within(old.over, LEAVE_WAIT).catch(() => undefined);
-    if (mine !== this.asked || !this.in('loading')) return;
     const alive = (): void => this.waitFor(STALL, () => { this.fail(new Stuck()); job.cancel(); });
     // Ход приходит чаще, чем меняется целый процент.
     const job = this.d.updater.download((n) => {
@@ -178,29 +156,12 @@ export class Updates {
       const percent = Math.max(0, Math.min(100, Math.floor(n)));
       if (percent !== this.v.percent) this.move({ percent });
     });
-    this.job = job;
     alive();
-    try { await job.done; } catch (e) { if (this.job === job && this.in('loading', 'verifying')) this.fail(e); return; }
+    try { await job.done; } catch (e) { if (this.in('loading', 'verifying')) this.fail(e); return; }
     // Подпись могла сойтись раньше, чем пришёл этот ответ.
-    if (this.job !== job || !this.in('loading')) return;
+    if (!this.in('loading')) return;
     this.move({ phase: 'verifying' });
     this.waitFor(VERIFY_WAIT, () => this.fail(new Stuck()));
-  }
-
-  /** Прервать проверку или загрузку. Если macOS уже забрала файл, остановить её нельзя: тогда честно скажем, что версия готова. */
-  cancel(): void {
-    if (this.in('checking')) {
-      this.asked += 1;
-      this.d.updater?.drop();
-      this.move({ phase: this.v.next ? 'found' : this.v.checkedAt ? 'current' : 'idle' });
-    } else if (this.in('loading', 'verifying')) {
-      this.asked += 1;
-      this.stopWait();
-      this.declined = this.v.next;
-      // Сначала фаза: сбой, которым отмена закончится, ошибкой уже не считается.
-      this.move({ phase: 'found', percent: 0 });
-      this.job?.cancel();
-    }
   }
 
   /** Поставить готовое сейчас. Занятость проверяем здесь, а не только в окне. */

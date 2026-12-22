@@ -139,13 +139,13 @@ function Command({ text }: { text: string }) {
   return <button type="button" className={`pr-cmd ${done ? 'is-done' : ''}`} aria-label={`${T.copy}: ${text}`} title={done ? T.copied : T.copy} onClick={() => void window.prpg.copy(text).then(() => setDone(true), () => toast({ text: T.copyFailed, tone: 'danger' }))}>{text}<Icon name={done ? 'check' : 'copy'} size={12} /></button>;
 }
 
-/** Что сейчас идёт у героя. Смотреть подробнее негде — остановить можно здесь же. */
+/** Что сейчас идёт у героя: ход, отмена загрузки. */
 export function JobNote({ job, onWatch }: { job: Job; onWatch?: () => void }) {
   const { ask } = useApp();
   const ready = job.kind === 'assess' ? `: ${T.run.progress(doneOf(job), job.stats.length)}` : '';
   return (
     <div className="pr-notice is-busy"><span className="hx-spin" /><p>{T.run[job.kind]}{ready}{job.note ? `. ${job.note}` : ''}{job.done !== null ? ` ${Math.round(job.done * 100)}%` : ''}</p>
-      {job.kind === 'download' || !onWatch ? <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button> : <Button size="sm" onClick={onWatch}>{T.armory.watch}</Button>}</div>
+      {job.kind === 'download' ? <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button> : onWatch && <Button size="sm" onClick={onWatch}>{T.armory.watch}</Button>}</div>
   );
 }
 
