@@ -193,7 +193,7 @@ describe('модель по API', () => {
     expect((await api(s.url).ask(ask(tmp()))).json).toEqual({ ok: 'да' });
     expect(results(s.chats()[2]!)[1]).toContain('ok: поле пропущено');
     // Оборванные аргументы в историю не возвращаем: сервис их не примет.
-    expect(JSON.stringify(s.chats()[1]!.body!.messages)).not.toContain('обор');
+    expect(s.chats()[1]!.body!.messages[2]).toMatchObject({ role: 'assistant', tool_calls: [{ function: { name: 'answer', arguments: '{}' } }] });
     const never = await service(() => ({ text: 'не буду' }));
     await expect(api(never.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'format' });
     expect(never.chats().length).toBeLessThan(6);

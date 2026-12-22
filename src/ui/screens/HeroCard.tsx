@@ -48,7 +48,7 @@ function Notices({ hero }: { hero: HeroView }) {
       {job && <JobNote job={job} onWatch={() => go(watchAt(job))} />}
       {bad.map((s) => <div key={s.id} className="pr-notice is-bad"><Icon name="alert" /><p>{problemText(s)}{hero.assessedAt ? `. ${T.sourceStays}` : ''}</p>{!job && hero.sources.some((x) => x.id === s.id && x.kind === 'repo') && <Button size="sm" icon="refresh" onClick={() => void ask('reload', hero.id)}>{H.load}</Button>}<Button size="sm" variant="ghost" onClick={() => go({ at: 'tune', id: hero.id })}>{H.tune}</Button></div>)}
       {!job && hero.left && (
-        <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {hero.left.stats.map((s) => kitFor(hero).names[s]).join(', ')}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
+        <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {H.leftStats(hero.left.stats.map((s) => kitFor(hero).names[s]).join(', '))}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
           <Button size="sm" onClick={() => void ask('resume', hero.id, null).then((r) => { if (r) go({ at: 'run', id: hero.id }); })}>{H.resume}</Button>
           <Button size="sm" variant="ghost" onClick={() => go({ at: 'assess', id: hero.id, stats: hero.left!.stats, ...(hero.left!.missing ? { missing: true } : {}) })}>{H.resumeOther}</Button>
           <Button size="sm" variant="ghost" icon="x" label={H.forget} tipAlign="end" onClick={() => void ask('forgetLeft', hero.id)} /></div>

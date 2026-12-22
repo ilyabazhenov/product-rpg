@@ -4,6 +4,7 @@ import { until } from '../platform/until.ts';
 import { ANSWER, createReader, fit, jsonIn, READ_TOOLS } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
 import { LATE, UNFIT } from './failure.ts';
+import { namesIn, objectIn, whereBroken } from './mend.ts';
 import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 export interface ApiOptions {
@@ -25,9 +26,6 @@ export interface ApiOptions {
   turns?: number;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const parse = (s: string): unknown => { try { return JSON.parse(s) as unknown; } catch { return undefined; } };
-
 const HOW = `Как работать: у тебя есть инструменты list_files, search и read_file, они читают только этот снимок. Прочитай всё, что нужно для точного ответа; за один ход можно вызвать несколько инструментов. Других возможностей нет.
 Когда закончишь, сдай весь ответ одним вызовом инструмента ${ANSWER}. Обычным текстом не отвечай.`;
 const CLOSE = `Время на чтение вышло. Сдай ответ сейчас одним вызовом ${ANSWER}. Чего не успел проверить, отметь как неизвестное.`;
@@ -36,6 +34,7 @@ const GONE = '[Этот результат убран, чтобы освобод
 /** Облачный сервис держит все характеристики сразу: оценка идёт столько, сколько самая долгая из них. */
 const CLOUD_AT_ONCE = 11;
 const TURNS = 90;
+const READ_NAMES = namesIn(READ_TOOLS);
 /** Сколько раз прощаем ответ не по форме внутри одного вопроса. */
 const SLIPS = 3;
 /** Больше стольких моделей кнопками не показать. */
@@ -106,6 +105,7 @@ export function createApi(o: ApiOptions): Runner {
       // Знак — примерно треть токена; один ответ инструментов не должен занять всё окно.
       const room = Math.min(OUTPUT, window ? Math.floor(window * 0.6) : OUTPUT);
       const tools = [...READ_TOOLS, { type: 'function', function: { name: ANSWER, description: 'Сдать готовый ответ. Вызывается один раз, в самом конце.', parameters: a.schema } }];
+      const names = namesIn(a.schema);
       const messages: Message[] = [{ role: 'system', content: `${a.system}\n\n${HOW}` }, { role: 'user', content: a.prompt }];
       let spent: Usage = { ...NO_USAGE, turns: 0 };
       const pay = (u: Usage): void => { spent = addUsage(spent, u); };
@@ -130,9 +130,10 @@ export function createApi(o: ApiOptions): Runner {
           }
         }
       };
-      const slip = (why: string): string => {
+      /** `tell` — для человека, когда модели нужны подробности: в них куски её ответа. */
+      const slip = (why: string, tell = why): string => {
         slips += 1;
-        if (slips > SLIPS) throw new RunnerError('format', `${UNFIT}. Что не так: ${why.slice(0, 200)}`);
+        if (slips > SLIPS) throw new RunnerError('format', `${UNFIT}. Что не так: ${tell.slice(0, 200)}`);
         return why;
       };
       const accept = (v: unknown): { json: unknown } | { bad: string } => {
@@ -151,7 +152,7 @@ export function createApi(o: ApiOptions): Runner {
           if (t.model) model = t.model;
 
           if (t.calls.length === 0) {
-            const said = jsonIn(t.text);
+            const said = jsonIn(t.text, names);
             const got = said === undefined ? null : accept(said);
             if (got && 'json' in got) return done(got.json);
             // Пустое сообщение часть сервисов в истории не примет.
@@ -162,15 +163,19 @@ export function createApi(o: ApiOptions): Runner {
           messages.push(t.message);
           const max = Math.min(room, Math.max(6_000, Math.floor((room * 3) / t.calls.length)));
           let final: { json: unknown } | null = null;
-          const results = await Promise.all(t.calls.map(async (c): Promise<string> => {
-            const args = parse(c.args || '{}');
+          const results = await Promise.all(t.calls.map(async (c, i): Promise<string> => {
+            const args = objectIn(c.args || '{}', c.name === ANSWER ? names : READ_NAMES);
+            // Починенное модель должна видеть в истории таким, каким мы его выполнили.
+            const sent = (t.message.tool_calls as { function: { arguments: string } }[])[i]!.function;
+            if (args && sent.arguments === '{}') sent.arguments = JSON.stringify(args);
             if (c.name === ANSWER) {
-              const got = isObj(args) ? accept(args) : { bad: t.finish === 'length' ? 'ответ оборвался на середине, пиши короче' : 'это не JSON' };
+              const cut = t.finish === 'length';
+              const got = args ? accept(args) : { bad: cut ? 'ответ оборвался на середине, пиши короче' : whereBroken(c.args) };
               if ('json' in got) { final ??= got; return 'Принято'; }
-              return `Ответ не принят. Исправь и сдай снова целиком: ${slip(got.bad)}`;
+              return `Ответ не принят. Исправь и сдай снова целиком: ${slip(got.bad, args || cut ? got.bad : 'в ответе испорчен JSON')}`;
             }
             if (closing > 0) return CLOSE;
-            return isObj(args) ? reader.run(c.name, args, max) : 'Ошибка: аргументы не разобрать, нужен JSON';
+            return args ? reader.run(c.name, args, max) : `Ошибка: аргументы не разобрать, ${whereBroken(c.args)}`;
           }));
           if (final) return done((final as { json: unknown }).json);
           t.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i]! }));

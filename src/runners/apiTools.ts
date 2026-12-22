@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { inside, isDirectory, readText, walk } from '../platform/files.ts';
 import { run } from '../platform/process.ts';
+import { objectIn } from './mend.ts';
 import { STEP_SEARCH } from './types.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -168,9 +169,9 @@ export function fit(v: unknown, s: Schema, bad: string[], at = ''): unknown {
 }
 
 /** Ответ, который модель написала текстом, а не инструментом. */
-export function jsonIn(text: string): unknown {
+export function jsonIn(text: string, names: ReadonlySet<string>): unknown {
   const t = text.replace(/<think>[\s\S]*?<\/think>/g, '');
   const a = t.indexOf('{');
   const b = t.lastIndexOf('}');
-  return a >= 0 && b > a ? parse(t.slice(a, b + 1)) : undefined;
+  return a >= 0 && b > a ? objectIn(t.slice(a, b + 1), names) : undefined;
 }
