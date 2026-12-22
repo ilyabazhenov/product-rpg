@@ -2,7 +2,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { createRoot } from 'react-dom/client';
 import { STOPPED } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
-import { AppContext, messageOf, useHero, type App, type Place, type ToastSpec } from './app.ts';
+import { AppContext, messageOf, moved, useHero, type App, type Place, type ToastSpec } from './app.ts';
 import { Button } from './kit/Button.tsx';
 import { HeroFrame } from './parts/HeroFrame.tsx';
 import { Rail } from './parts/Rail.tsx';
@@ -41,7 +41,7 @@ function HeroRoom({ place }: { place: Extract<Place, { id: string }> }) {
   const hero = useHero(place.id)!;
   return (
     <HeroFrame hero={hero} place={place}>
-      {place.at === 'hero' ? <HeroCard {...place} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
+      {place.at === 'hero' ? <HeroCard {...place} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen key={place.quest} {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
     </HeroFrame>
   );
 }
@@ -71,8 +71,9 @@ function Root() {
 
   const toast = useCallback((t: ToastSpec) => {
     const id = next.current++;
-    setToasts((all) => [{ ...t, id }, ...all.filter((x) => x.text !== t.text)].slice(0, 3));
+    setToasts((all) => [{ ...t, id }, ...all.filter((x) => (x.key ?? x.text) !== (t.key ?? t.text))].filter((x, i) => i < 3 || x.key !== undefined));
   }, []);
+  useEffect(moved, [raw]);
   const go = useCallback((p: Place) => { if ('id' in p) setLast(p.id); setPlace((now) => enter(now, p)); }, []);
   const back = useCallback(() => setPlace(before), []);
   /** Где оставили каждого героя. Помним, пока открыта программа. */
@@ -106,10 +107,11 @@ function Root() {
   const id = 'id' in place ? place.id : null;
   const stat = place.at === 'hero' ? place.stat : undefined;
   const tab = place.at === 'hero' ? place.tab : undefined;
+  const quest = place.at === 'quest' ? place.quest : undefined;
   const part = place.at === 'settings' ? place.part : undefined;
   useEffect(() => { for (const e of document.querySelectorAll('main, .pr-card-side')) e.scrollTo(0, 0); }, [place]);
   // Новый экран начинается с заголовка: иначе фокус теряется вместе с нажатой кнопкой.
-  useEffect(() => { if (document.activeElement === document.body || !document.activeElement) document.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true }); }, [place.at, id, stat, tab, part]);
+  useEffect(() => { if (document.activeElement === document.body || !document.activeElement) document.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true }); }, [place.at, id, stat, tab, quest, part]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

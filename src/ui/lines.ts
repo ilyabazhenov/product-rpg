@@ -1,38 +1,71 @@
-import type { HeroView, Job } from '../contract/state.ts';
+import type { HeroView, Job, TaskView } from '../contract/state.ts';
 import { STAT_NAMES } from '../core/names.ts';
-import type { QuestPlan } from '../core/quest.ts';
+import { inWork, type QuestPlan } from '../core/quest.ts';
 import { STATS, type Stat } from '../core/types.ts';
-import { questOf, type Place } from './app.ts';
-import { doneOf, jobOf } from './format.ts';
+import type { Place } from './app.ts';
+import { doneOf, jobOf, plural } from './format.ts';
 import { T } from './texts.ts';
 
 const A = T.armory;
 
-/** Строка «Куда вложить силы». `take` — задание ещё не взято, его возьмём по нажатию. */
-export interface Line { key: string; hero: HeroView; title: string; why: string; gain: string; wound: boolean; label: string; to: Place; rank: number; take?: string }
+/** Строка «Куда вложить силы». `show` — ключ предложения: задание соберём по нажатию. */
+export interface Line { key: string; hero: HeroView; title: string; why: string; gain: string; wound: boolean; label: string; to: Place; rank: number; show?: string }
 
 /** Весь прирост задания: одна работа часто поднимает несколько характеристик. */
 export const gains = (q: QuestPlan): string => q.gains.filter((g) => g.to > g.from).map((g) => `${STAT_NAMES[g.stat]} ${g.from} → ${g.to}`).join(', ');
 
-/** Дела героя по порядку: что идёт, что прервалось, задание в работе, остальные задания. */
+/** Правили, но в работу ещё не отдали. */
+export const isDraft = (q: TaskView): boolean => q.state === 'open' && q.edited === true;
+/** Не урок и не пробитая атака: такое задание — то же, что предложение из списка. */
+const plain = (q: TaskView): boolean => !q.lesson && !q.attackId;
+
+export interface Rows {
+  working: TaskView[];
+  offers: { plan: QuestPlan; draft: boolean }[];
+  /** Черновики, чьего предложения в списке нет: урок, атака или проверка уже пройдена. */
+  drafts: TaskView[];
+  count: number;
+}
+
+/** Все строки вкладки «Задания». Предложение уходит, когда оно само или все его проверки уже в работе; урок его не прячет. */
+export function rowsOf(hero: HeroView): Rows {
+  const working = hero.tasks.filter(inWork);
+  const own = working.filter(plain);
+  const taken = new Set(own.flatMap((q) => q.plan.checks));
+  const offers = hero.quests.filter((q) => !q.checks.every((c) => taken.has(c)) && !own.some((x) => x.plan.key === q.key)).map((plan) => ({ plan, draft: hero.tasks.some((q) => isDraft(q) && plain(q) && q.plan.key === plan.key) }));
+  const drafts = hero.tasks.filter((q) => isDraft(q) && !(plain(q) && offers.some((o) => o.plan.key === q.plan.key)));
+  return { working, offers, drafts, count: working.length + offers.length + drafts.length };
+}
+
+/** Что с заданием в работе: проверяем, не засчитано, где видны изменения. */
+export function workText(q: TaskView): string {
+  if (q.state === 'checking') return T.run.recheck;
+  if (q.state === 'failed') return [T.quest.failed, q.reason].filter(Boolean).join('. ');
+  const seen = q.works.length > 1 ? T.quest.seenMany(q.works.length) : q.works[0] ? T.quest.seenIn(q.works[0].label) : T.quest.noWork;
+  return [q.reason, seen].filter(Boolean).join('. ');
+}
+
+/** Экран, где видно идущую работу. */
+export const watchAt = (job: Job): Place =>
+  job.kind === 'recheck' && job.quest !== null ? { at: 'quest', id: job.heroId, quest: job.quest } : job.kind === 'trial' ? { at: 'trial', id: job.heroId } : job.kind === 'assess' ? { at: 'run', id: job.heroId } : { at: 'hero', id: job.heroId };
+
+/** Дела героя по порядку: что идёт, что прервалось, задания в работе, остальные задания. */
 export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const out: Line[] = [];
   const add = (key: string, line: Omit<Line, 'key' | 'hero'>): void => { out.push({ key: `${hero.id}:${key}`, hero, ...line }); };
   const job = jobOf(jobs, hero.id);
-  const q = questOf(hero);
-  if (job) {
-    add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: 0,
-      to: job.kind === 'trial' ? { at: 'trial', id: hero.id } : job.kind === 'recheck' ? { at: 'quest', id: hero.id } : job.kind === 'assess' ? { at: 'run', id: hero.id } : { at: 'hero', id: hero.id } });
-  } else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => STAT_NAMES[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
+  const rows = rowsOf(hero);
+  if (job) add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: 0, to: watchAt(job) });
+  else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => STAT_NAMES[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
   // Перепроверка задания уже стоит первой строкой.
-  if (q && job?.kind !== 'recheck') add('quest', { title: q.plan.title, why: q.reason ?? (hero.works.length ? T.quest.seen : q.state === 'sent' ? T.quest.sent : q.plan.why), gain: gains(q.plan), wound: q.plan.wound, label: hero.works.length ? A.check : T.open, to: { at: 'quest', id: hero.id }, rank: hero.works.length ? 1 : 2 });
-  // Начатое задание одним нажатием не подменяем, а во время проверки новое не взять: оба раза ведём к списку.
-  const held = job !== undefined || (q !== null && (q.state !== 'open' || q.edited === true));
-  for (const next of hero.quests) {
-    if (q && !q.lesson && q.plan.key === next.key) continue;
-    add(next.key, { title: next.title, why: next.why, gain: gains(next), wound: next.wound, rank: next.wound ? 3 : 4,
-      ...(held ? { label: A.toQuests, to: { at: 'hero', id: hero.id, tab: 'quests' } } : { label: T.open, to: { at: 'quest', id: hero.id }, take: next.key }) });
-  }
+  const working = rows.working.filter((q) => q.id !== job?.quest);
+  const rank = working.some((q) => q.works.length > 0) ? 1 : 2;
+  const [q] = working;
+  // Несколько — одной строкой: иначе они вытеснили бы совет, с чего начать.
+  if (working.length > 1) add('working', { title: A.working(plural(working.length, ...A.taskForms)), why: working.map((x) => x.plan.title).join('; '), gain: '', wound: working.some((x) => x.plan.wound), label: A.toQuests, to: { at: 'hero', id: hero.id, tab: 'quests' }, rank });
+  else if (q) add('quest', { title: q.plan.title, why: workText(q), gain: gains(q.plan), wound: q.plan.wound, label: q.works.length ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
+  for (const { plan } of rows.offers) add(plan.key, { title: plan.title, why: plan.why, gain: gains(plan), wound: plan.wound, rank: plan.wound ? 3 : 4, label: T.open, to: { at: 'hero', id: hero.id, tab: 'quests' }, show: plan.key });
+  for (const d of rows.drafts) add(d.id, { title: d.plan.title, why: d.plan.why, gain: gains(d.plan), wound: d.plan.wound, rank: d.plan.wound ? 3 : 4, label: T.open, to: { at: 'quest', id: hero.id, quest: d.id } });
   return out;
 }
 

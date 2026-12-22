@@ -58,9 +58,9 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
   </picture>
 </p>
 
-## One task at a time
+## Where to start
 
-Out of 70 answers the app picks one task, starting with whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
+Out of 70 answers the app picks the task to start with: first whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
 <p align="center">
   <picture>

@@ -4,12 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEngine, type Engine } from '../src/app/engine.ts';
 import { createWaits } from '../src/app/waits.ts';
 import { STOPPED } from '../src/contract/api.ts';
-import type { AppState, Draft, Effort, HeroView, WaitKind } from '../src/contract/state.ts';
+import type { AppState, Draft, Effort, WaitKind } from '../src/contract/state.ts';
 import { createGit, stoppable as stoppableGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import type { Runner } from '../src/runners/types.ts';
 import { createGithub, GithubError, type Github, type RepoInfo } from '../src/sources/github.ts';
 import { commit, program, repo, tmp } from './helpers.ts';
+import { quests, type Quests } from './quests.ts';
 
 const programs = createPrograms();
 /** Работа, которая сама не кончится: только по сигналу. */
@@ -64,12 +65,13 @@ function hub() {
 const claude = (status?: Runner['status']): Runner => ({ id: 'claude', status: status ?? (async () => ({ id: 'claude', state: 'ready', version: '1', pays: 'subscription', note: null, until: null, models: [], freeModel: true })), ask: async () => { throw new Error('не звали'); } });
 const open: Engine[] = [];
 afterEach(async () => { vi.unstubAllEnvs(); for (const e of open.splice(0)) await e.close(); });
-type Test = Engine & { dir: string; now(): Promise<AppState>; hero(id: string): Promise<HeroView>; waits(): Promise<WaitKind[]> };
+type Test = Engine & Quests & { dir: string; now(): Promise<AppState>; hero: Quests['view']; waits(): Promise<WaitKind[]> };
 async function engine(github: Github, dir = tmp(), runner = claude()): Promise<Test> {
   const e = await createEngine({ dataDir: dir, programs, onState: () => undefined, runners: { claude: runner, codex: { ...claude(), id: 'codex', status: async () => ({ ...(await claude().status()), id: 'codex' }) } }, github });
   open.push(e);
   const now = (): Promise<AppState> => e.api.state();
-  return { ...e, dir, now, hero: async (id) => (await now()).heroes.find((h) => h.id === id)!, waits: async () => (await now()).waits.map((w) => w.kind) };
+  const own = quests(e.api);
+  return { ...e, ...own, dir, now, hero: own.view, waits: async () => (await now()).waits.map((w) => w.kind) };
 }
 const quiet = (e: Test) => expect.poll(() => e.waits(), { timeout: 10_000 }).toEqual([]);
 const draft = (path: string, remote: string | null = null): Draft => ({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote }] });
@@ -78,7 +80,7 @@ const BY: Effort = { runner: 'claude', model: 'opus', effort: 'high' };
 /** Герой с заданием в работе, где уже есть что проверять. */
 async function sent(e: Test, name: string): Promise<{ id: string; dir: string }> {
   const dir = repo({ 'src/a.ts': 'export const a = 1;\n' }); const id = await e.api.addHero(draft(dir, name));
-  await e.api.takeQuest(id, 'Р4'); await e.api.startQuest(id); commit(dir, { 'src/b.ts': 'export const b = 1;\n' }); await quiet(e); await e.api.refreshHeroes();
+  await e.show(id, 'Р4'); await e.start(id); commit(dir, { 'src/b.ts': 'export const b = 1;\n' }); await quiet(e); await e.api.refreshHeroes();
   return { id, dir };
 }
 
@@ -126,18 +128,18 @@ describe('сценарии', () => {
   it('«Проверить задание» отвечает сразу, хотя GitHub молчит; проверку видно и можно остановить', async () => {
     const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ net: true });
     const { id } = await sent(e, 'me/check'); const { path } = (await e.hero(id)).works[0]!; s.stuck = true;
-    const began = Date.now(); await e.api.checkQuest(id, path, BY, true); expect(Date.now() - began).toBeLessThan(1_000);
+    const began = Date.now(); await e.check(id, path, BY, true); expect(Date.now() - began).toBeLessThan(1_000);
     await expect.poll(async () => (await e.now()).jobs[0]).toMatchObject({ kind: 'recheck', note: 'Смотрю, что изменилось' }); expect((await e.hero(id)).quest!.state).toBe('checking');
     await e.api.stop((await e.now()).jobs[0]!.id); await e.idle();
     expect((await e.hero(id)).quest).toMatchObject({ state: 'sent', reason: 'Вы остановили проверку' }); expect((await e.hero(id)).works[0]!.path).toBe(path);
   });
   it('отменили начало задания — оно осталось невзятым', async () => {
-    const { github } = hub(); const e = await engine(github); const id = await e.api.addHero(draft(repo())); await quiet(e); await e.api.takeQuest(id, 'Р4');
-    for (const ask of [() => e.api.startQuest(id), () => e.api.copyQuest(id)]) {
+    const { github } = hub(); const e = await engine(github); const id = await e.api.addHero(draft(repo())); await quiet(e); await e.show(id, 'Р4');
+    for (const ask of [() => e.start(id), () => e.copy(id)]) {
       const job = said(ask()); await e.api.cancelWait('start'); expect(await job).toBe(STOPPED);
       await new Promise((r) => setTimeout(r, 200)); expect((await e.hero(id)).quest).toMatchObject({ state: 'open', openedAt: null });
     }
-    expect(await e.api.startQuest(id)).toMatch(/^claude:/); expect((await e.hero(id)).quest!.state).toBe('sent');
+    expect(await e.start(id)).toMatch(/^claude:/); expect((await e.hero(id)).quest!.state).toBe('sent');
   });
   it('папка: чтение прерывается, источник у героя прежний', async () => {
     const { github } = hub(); const e = await engine(github); const dir = repo(); const id = await e.api.addHero(draft(dir)); await quiet(e); const own = (await e.hero(id)).sources[0]!.id;

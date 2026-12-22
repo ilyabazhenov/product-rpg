@@ -27,9 +27,16 @@ function sameUpdate(answers: Answers): boolean {
   return lines.length > 0 && lines.every((l) => { const m = /^(\S+) \S+ → /.exec(l); return m !== null && named.has(m[1]!.toLowerCase()); });
 }
 
+/** По чему узнаём то же задание: ключ плана, атака и учитель урока. Одинаковых у героя не бывает. */
+export const about = (q: { plan: Pick<QuestPlan, 'key'>; attackId?: string; lesson?: { teacher: string } }): string => [q.plan.key, q.attackId ?? '', q.lesson?.teacher ?? ''].join('|');
+
+/** Отдано в работу и ещё не засчитано. */
+export const inWork = (q: { state: string }): boolean => q.state === 'sent' || q.state === 'checking' || q.state === 'failed';
+
 const isOpen = (a: Answer | undefined): a is Answer => a !== undefined && (a.verdict === 'no' || a.verdict === 'almost');
 
-function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
+/** Что задание даст при нынешних ответах. */
+export function gainsOf(ids: readonly string[], answers: Answers): Gain[] {
   const stats = [...new Set(ids.map((id) => checkById(id)!.stat))];
   return stats.flatMap((stat) => {
     const from = statLevel(stat, answers).level;

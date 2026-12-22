@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Result } from '../../contract/api.ts';
 import type { Attack, HeroView, Trial, TrialProgress } from '../../contract/state.ts';
-import { questOf, useApp, useHero, useTake } from '../app.ts';
+import { useApp, useHero, useShow } from '../app.ts';
 import { about, duration, jobOf, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { inWork } from '../../core/quest.ts';
 import { Check, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
 import { Acts, Back, useFrame, type Hit } from '../parts/HeroFrame.tsx';
 import { counts, FIGHT, Pips } from '../parts/Pips.tsx';
@@ -68,15 +69,14 @@ function Replay({ trial, onHit, onEnd }: { trial: Trial; onHit: (h: Hit) => void
 const Aside = ({ list, open }: { list: Attack[]; open?: boolean }) => (list.length === 0 ? null : <details className="pr-history pr-fold" open={open}><summary>{R.skipped}: {list.length}</summary><ul>{list.map((a) => <li key={a.id}><span>{a.title}</span><small>{a.by ?? R[a.outcome]}</small></li>)}</ul></details>);
 
 function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Trial; onReplay: () => void; onAgain: () => void }) {
-  const { ask, go } = useApp();
-  const takeQuest = useTake();
-  const now = questOf(hero);
+  const { ask } = useApp();
+  const show = useShow();
   const { blocked, of } = scoreOf(trial);
   const last = hero.trials.at(-1)?.id === trial.id;
   const missed = trial.attacks.filter((a) => a.outcome === 'missed');
   const aside = trial.attacks.filter((a) => !counts(a));
   const others = [...hero.trials].reverse().filter((t) => !t.refused && t.id !== trial.id && scoreOf(t).of === FIGHT);
-  if (trial.refused) return <Proof mood="unknown" action={<Button variant="primary" onClick={onAgain}>{R.again}</Button>}><h2>{R.refused}</h2><p>{trial.refused}</p>{hero.quests.some((q) => q.checks.includes('К1')) && <Button size="sm" onClick={() => void takeQuest(hero, 'takeQuest', 'К1')}>{R.quest}</Button>}</Proof>;
+  if (trial.refused) return <Proof mood="unknown" action={<Button variant="primary" onClick={onAgain}>{R.again}</Button>}><h2>{R.refused}</h2><p>{trial.refused}</p>{hero.quests.some((q) => q.checks.includes('К1')) && <Button size="sm" onClick={() => void show(hero, 'showQuest', 'К1')}>{T.hero.openQuest}</Button>}</Proof>;
   const off = Math.abs(blocked - trial.bet);
   if (of === 0) return <><Proof mood="unknown" action={<Button variant="primary" onClick={onAgain}>{R.again}</Button>}><h2>{R.empty}</h2><p>{R.emptyText}</p></Proof><Aside list={aside} open /></>;
   return (
@@ -86,8 +86,8 @@ function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Tr
       <p className="pr-muted">{[R.tests(String(trial.tests)), duration(trial.ms), trial.flaky.length ? R.flaky(trial.flaky.join(', ')) : null].filter(Boolean).join('. ')}</p>
       {missed.length === 0 ? <Proof mood="proven"><p>{R.clear}</p></Proof> : (
         <section><Head title={R.broke} hint={plural(missed.length, 'место', 'места', 'мест')} />
-          <ul className="pr-quests">{missed.map((a) => <li key={a.id}><div><span className={`pr-mark is-${a.defended ? 'ok' : 'bad'}`}><Icon name={a.defended ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{a.title}</b><code>{a.file}</code></span>
-            {a.defended ? <small>{R.defended}</small> : last && <><Button variant="ghost" size="sm" tip={R.disputeTip} tipAlign="end" onClick={() => void ask('disputeAttack', hero.id, a.id)}>{R.dispute}</Button>{now?.attackId === a.id ? <Button size="sm" onClick={() => go({ at: 'quest', id: hero.id })}>{T.hero.openQuest}</Button> : <Button size="sm" onClick={() => void takeQuest(hero, 'takeAttack', a.id)}>{R.quest}</Button>}</>}</div></li>)}</ul></section>
+          <ul className="pr-quests">{missed.map((a) => <li key={a.id}><div><span className={`pr-mark is-${a.defended ? 'ok' : 'bad'}`}><Icon name={a.defended ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{a.title}</b><code>{a.file}</code>{hero.tasks.some((q) => inWork(q) && q.attackId === a.id) && <span className="pr-notes"><em className="pr-tag">{T.hero.working}</em></span>}</span>
+            {a.defended ? <small>{R.defended}</small> : last && <><Button variant="ghost" size="sm" tip={R.disputeTip} tipAlign="end" onClick={() => void ask('disputeAttack', hero.id, a.id)}>{R.dispute}</Button><Button size="sm" onClick={() => void show(hero, 'showAttack', a.id)}>{T.hero.openQuest}</Button></>}</div></li>)}</ul></section>
       )}
       <Aside list={aside} />
       {others.length > 0 && <details className="pr-history pr-fold"><summary>{R.bets}</summary><ul>{others.map((t) => <li key={t.id}><span>{R.betLine(t.bet, scoreOf(t).blocked)}</span></li>)}</ul></details>}

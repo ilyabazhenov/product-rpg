@@ -1,13 +1,13 @@
 import type { CSSProperties } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { ASSESSED_STATS } from '../../core/checks.ts';
-import { useApp, useTake } from '../app.ts';
+import { useApp, useShow } from '../app.ts';
 import { ago, changedHeroes } from '../changed.ts';
 import { about, estimate, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Menu } from '../kit/Menu.tsx';
-import { linesOf } from '../lines.ts';
+import { linesOf, rowsOf } from '../lines.ts';
 import { Gain, Head, HeroInfo, Proof, TopBar } from '../parts/common.tsx';
 import { Face, Figure, hueOf, lookOf } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
@@ -49,7 +49,7 @@ function CheckChanged() {
 
 export function Armory({ last }: { last: string | null }) {
   const { state, update, go, ask } = useApp();
-  const takeQuest = useTake();
+  const show = useShow();
   // Герой один — показываем его подробно. Несколько — по одному делу на каждого.
   const solo = state.heroes.length === 1 ? state.heroes[0]! : null;
   const all = state.heroes.map((h) => linesOf(h, state.jobs));
@@ -85,11 +85,11 @@ export function Armory({ last }: { last: string | null }) {
                     {!solo && <Face hero={l.hero} />}
                     <span className="pr-line-main"><b>{l.wound && <Icon name="alert" size={14} className="pr-wound-icon" label={T.hero.wound} />}{l.title}</b><span>{!solo && <><em>{l.hero.name}.</em> </>}{l.why}</span></span>
                     {l.gain && <Gain>{l.gain}</Gain>}
-                    <Button variant={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => (l.take ? void takeQuest(l.hero, 'takeQuest', l.take) : go(l.to))}>{l.label}</Button>
+                    <Button variant={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => (l.show ? void show(l.hero, 'showQuest', l.show) : go(l.to))}>{l.label}</Button>
                   </li>
                 ))}
               </ul>
-              {solo && solo.quests.length > 0 && all[0]!.length > lines.length && <Button variant="ghost" size="sm" iconRight="chevronRight" className="pr-work-more" onClick={() => go({ at: 'hero', id: solo.id, tab: 'quests' })}>{A.allQuests(solo.quests.length)}</Button>}
+              {solo && rowsOf(solo).count > 0 && all[0]!.length > lines.length && <Button variant="ghost" size="sm" iconRight="chevronRight" className="pr-work-more" onClick={() => go({ at: 'hero', id: solo.id, tab: 'quests' })}>{A.allQuests(rowsOf(solo).count)}</Button>}
               {state.leftovers.length > 0 && <div className="pr-quiet"><span>{A.leftovers(plural(state.leftovers.length, 'копия', 'копии', 'копий'))}</span><Button variant="ghost" size="sm" icon="trash" disabled={state.waits.some((w) => w.kind === 'cleanup')} onClick={() => void ask('removeLeftovers')}>{A.removeLeftovers}</Button></div>}
             </section>
           </>

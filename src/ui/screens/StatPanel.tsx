@@ -3,11 +3,12 @@ import type { HeroView } from '../../contract/state.ts';
 import { checkById, checksOf } from '../../core/checks.ts';
 import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
-import { questOf, useApp, useTake } from '../app.ts';
+import { useApp, useShow } from '../app.ts';
 import { day, judgeName, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
+import { inWork } from '../../core/quest.ts';
 import { WhyChanged } from '../parts/Change.tsx';
 import { Bar, Chips, Proof } from '../parts/common.tsx';
 import { Back } from '../parts/HeroFrame.tsx';
@@ -50,7 +51,7 @@ export function Dispute({ hero, check, answer, onDone, hint = S.disputeWhyHint }
 
 function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; check: Check; answer: Answer | undefined; wound: boolean; main: string | null; onData: () => void }) {
   const { ask, go } = useApp();
-  const takeQuest = useTake();
+  const show = useShow();
   const [open, setOpen] = useState(false);
   const [arguing, setArguing] = useState(false);
   const v = answer?.verdict ?? 'unknown';
@@ -62,7 +63,7 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
   ].filter((x): x is string => !!x) : [];
   const { flaws, rest, listed } = answer ? parts(answer) : { flaws: [], rest: [], listed: false };
   const quest = v === 'no' || v === 'almost';
-  const mine = questOf(hero)?.plan.checks.includes(check.id) ?? false;
+  const mine = hero.tasks.find((q) => inWork(q) && q.plan.checks.includes(check.id));
   // На такую проверку отвечает только бой: заданием «проверь» её не закрыть.
   const byTrial = check.by === 'trial' && !check.reads && v === 'unknown';
   return (
@@ -83,7 +84,7 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
           {flaws.length === 0 && (rest.length > 0 || !own) && <Proofs hero={hero} list={rest} own={own} />}
           {own ? <div className="pr-row"><Button size="sm" onClick={onData}>{T.usage.editData}</Button></div> : arguing ? <Dispute hero={hero} check={check} answer={answer} onDone={() => setArguing(false)} /> : (
             <div className="pr-row">
-              {mine ? <Button size="sm" onClick={() => go({ at: 'quest', id: hero.id })}>{T.hero.openQuest}</Button> : quest && <Button size="sm" onClick={() => void takeQuest(hero, 'takeQuest', check.id)}>{S.quest}</Button>}
+              {mine ? <Button size="sm" onClick={() => go({ at: 'quest', id: hero.id, quest: mine.id })}>{T.hero.openQuest}</Button> : quest && <Button size="sm" onClick={() => void show(hero, 'showQuest', check.id)}>{T.hero.openQuest}</Button>}
               {byTrial && <Button size="sm" onClick={() => go({ at: 'trial', id: hero.id, fresh: true })}>{T.hero.toTrial}</Button>}
               {answer.before ? <Button variant="ghost" size="sm" icon="undo" onClick={() => void ask('undispute', hero.id, check.id)}>{S.undispute}</Button> : <Button variant="ghost" size="sm" onClick={() => setArguing(true)}>{S.dispute}</Button>}
             </div>

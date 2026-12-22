@@ -1,23 +1,47 @@
 import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
-import type { ApiLink, Hero, Settings } from '../contract/state.ts';
+import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
 import { savedChanges } from '../core/cause.ts';
 import { savedPath } from '../core/path.ts';
+import { about } from '../core/quest.ts';
 import { BEASTS, HUES } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 
 export const FORMAT = 1;
 const ID = /^[a-z0-9-]{8,40}$/;
 
-const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'path' | 'scenes' | 'quest' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
-  about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], quest: null, trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
+const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'path' | 'scenes' | 'tasks' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
+  about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
 const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, apis: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const STATES: readonly QuestState[] = ['open', 'sent', 'checking', 'failed', 'done'];
+const isWord = (v: unknown): v is string => typeof v === 'string' && v !== '';
+const maybe = (v: unknown, type: 'string' | 'boolean'): boolean => v === undefined || typeof v === type;
+
+function isTask(v: unknown): v is Quest {
+  if (!isObj(v) || !isWord(v.id) || typeof v.text !== 'string' || !isObj(v.base) || !STATES.includes(v.state as QuestState) || !isObj(v.plan)) return false;
+  const { plan: p, lesson: l } = v;
+  return isWord(p.key) && isWord(p.title) && maybe(p.why, 'string') && Array.isArray(p.checks) && p.checks.length > 0 && p.checks.every(isWord) && Array.isArray(p.gains) && p.gains.every(isObj)
+    && (v.openedAt === null || maybe(v.openedAt, 'string')) && maybe(v.reason, 'string') && maybe(v.attackId, 'string') && (l === undefined || (isObj(l) && isWord(l.teacher) && isWord(l.check))) && (v.gaps === undefined || isObj(v.gaps));
+}
+
+/** Задания из файла. Негодная запись выпадает одна. Прежняя версия хранила одно задание в `quest`; открытое без правок взятым не было. */
+function savedTasks(tasks: unknown, quest: unknown): Quest[] {
+  let out: Quest[] = [];
+  for (const q of [...(Array.isArray(tasks) ? (tasks as unknown[]) : []), quest]) {
+    if (!isTask(q) || (q.state === 'open' && q.edited !== true)) continue;
+    // Засчитанное уступает такому же, взятому заново в прежней версии.
+    if (q.state !== 'done') out = out.filter((x) => x.state !== 'done' || about(x) !== about(q));
+    if (!out.some((x) => x.id === q.id || about(x) === about(q))) out.push({ ...q, openedAt: q.openedAt ?? null });
+  }
+  return out;
+}
 
 /** Файл из будущей версии не читаем и не перезаписываем. */
 export class NewerFormat extends Error {}
@@ -27,7 +51,8 @@ function readHero(v: unknown, id: string): Hero | null {
   if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${String(v.name)} сохранён более новой версией ProductRPG`);
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string') return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
-  const h: Hero = { ...structuredClone(EMPTY), ...(v as unknown as Hero), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const { quest, ...rest } = v;
+  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
   // Облик, которого мы не знаем, уронил бы рисунок.
   return { ...h, beast: BEASTS.includes(h.beast) ? h.beast : BEASTS[0], hue: HUES.includes(h.hue) ? h.hue : HUES[0] };
 }

@@ -6,6 +6,7 @@ import { ASSESSED_STATS, checkById, checksOf } from '../src/core/checks.ts';
 import type { Cause, ChangeItem } from '../src/core/cause.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { Answer, Stat, Verdict } from '../src/core/types.ts';
+import { g } from '../tests/helpers.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
 
 const [dir = '.e2e/shots', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
@@ -82,7 +83,7 @@ await page.locator('.pr-hunt summary').first().click(); await page.locator('.pr-
 for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: checkById(id)!.title }).click();
 const wounded = page.locator('.pr-answers > li').filter({ hasText: checkById('Б11')!.title });
 await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
-await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Взять задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
+await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Открыть задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
 for (const [n, t] of [['05-quests', 'Задания'], ['06-lessons', 'Уроки'], ['07-trials', 'Испытания']] as const) { await tab(t); await shot(n); }
 await page.locator('.pr-quests button').first().click(); await shot('08-trial-result');
 await page.getByRole('button', { name: 'Новое испытание' }).click(); await page.waitForTimeout(600); await shot('09-bet');
@@ -107,12 +108,24 @@ rmSync(join(w.bin, 'hold')); await page.getByText('Нашлись исключе
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), 'export const x = 2;\n');
 plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('10e-quest-done'); plan(w, {});
-await back(); await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');
+// Два задания в работе: список, «Характеристики», Оружейная, выбор места и второе задание, пока проверяют первое.
+await tab('Задания');
+for (const n of [0, 1]) { await page.locator('section:last-of-type > .pr-quests button').first().click(); if (n === 1) await page.getByLabel('Задание для Claude Code').fill('Мой текст'); await page.getByRole('button', { name: 'Скопировать задание' }).click(); await page.getByRole('button', { name: 'Продолжить в Claude Code' }).waitFor(); await tab('Задания'); }
+await page.locator('section:last-of-type > .pr-quests button').last().click(); await page.getByLabel('Задание для Claude Code').fill('Черновик'); await page.waitForTimeout(800); await shot('10k-quest-draft'); await tab('Задания');
+g(join(w.projects, 'recorder'), 'worktree', 'add', '-q', '-b', 'fix', join(w.projects, 'recorder-fix'));
+for (const d of ['recorder', 'recorder-fix']) writeFileSync(join(w.projects, d, 'src', 'two.ts'), 'export const y = 1;\n');
+await page.getByText('Вижу изменения в 2 местах').first().waitFor({ timeout: 30_000 }); await shot('10l-quests-working');
+await tab('Характеристики'); await shot('10m-hero-working'); await home(); await shot('10n-armory-working'); await open('Диктофон'); await tab('Задания');
+await page.locator('.pr-quests button').first().click(); await page.getByRole('radio').first().scrollIntoViewIfNeeded(); await shot('10o-quest-pick');
+writeFileSync(join(w.bin, 'hold'), ''); await page.getByRole('radio').first().check(); await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.locator('.pr-steps').waitFor(); await tab('Задания'); await shot('10p-quests-checking');
+await page.locator('.pr-quests button').nth(1).click(); await page.waitForTimeout(300); await shot('10q-quest-busy');
+rmSync(join(w.bin, 'hold')); await tab('Характеристики'); await page.getByRole('button', { name: 'Проверить заново' }).waitFor({ timeout: 60_000 });
+await page.getByRole('button', { name: 'Проверить заново' }).click(); await shot('11-assess');
 await page.getByRole('button', { name: 'Настроить героя' }).click(); await shot('12-tune');
 await open('Календарь'); await shot('13-stale');
 await page.locator('.pr-stats li').last().scrollIntoViewIfNeeded(); await shot('13c-no-ai'); await gear('ИИ'); await page.locator('.pr-answer').first().click(); await shot('13d-no-ai-stat'); await back(); await gear('Польза'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13j-use-own');
 await open('Планировщик'); await shot('13e-lantern'); await gear('ИИ'); await shot('13f-ai'); await back(); await gear('Польза'); await shot('13g-use'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13h-use-form'); await page.getByLabel('Пользовались за 30 дней').fill('много'); await page.getByRole('button', { name: 'Сохранить' }).click(); await shot('13i-use-error'); await page.getByRole('button', { name: 'Отменить' }).click(); await back(); await gear('Переносимость'); await shot('13a-bag');
-await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Взять задание' }).click(); await shot('13b-bag-quest');
+await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Открыть задание' }).click(); await shot('13b-bag-quest');
 await open('Билеты'); await shot('14-fresh');
 await open('Путеводитель'); await shot('15-web');
 await page.locator('.pr-rail-item').last().click(); await shot('16-settings');

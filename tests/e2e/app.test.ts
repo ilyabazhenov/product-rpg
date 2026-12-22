@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, wri
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { asar, commit, g, put } from '../helpers.ts';
-import { checksOf } from '../../src/core/checks.ts';
+import { checkById, checksOf } from '../../src/core/checks.ts';
 import { heroLevel } from '../../src/core/levels.ts';
 import type { Answers } from '../../src/core/types.ts';
 import { failed, hero, launch, plan, project, sample, seed, world, type Running, type World } from './world.ts';
@@ -57,7 +57,7 @@ describe('весь круг', () => {
     await button(r, /^Плащ/).click();
     await r.page.locator('.pr-answer').first().click();
     await text(r, 'Удаление идёт сразу, без вопроса').waitFor();
-    await button(r, 'Взять задание').click();
+    await button(r, 'Открыть задание').click();
     await r.page.getByLabel('Задание для Claude Code').waitFor();
     await button(r, 'Начать в Claude Code').click();
     await text(r, 'Чат открыт').waitFor();
@@ -167,7 +167,7 @@ describe('весь круг', () => {
     await button(r, 'Пересмотреть бой').click();
     await text(r, 'Удар 1 из 12').waitFor();
     await button(r, 'Сразу к итогу').click();
-    await button(r, 'Взять задание').click();
+    await button(r, 'Открыть задание').click();
     await r.page.getByLabel('Задание для Claude Code').waitFor();
     expect(g(dir, 'status', '--porcelain')).toBe('');
     expect(existsSync(join(w.data, 'trials')) ? readdirSync(join(w.data, 'trials')) : []).toEqual([]);
@@ -175,46 +175,148 @@ describe('весь круг', () => {
 });
 
 describe('ничего не теряется', () => {
-  it('задание в работе открывается, а не начинается заново; другое откладывает его, и его можно вернуть; набранное сохраняется', async () => {
+  it('открыть задание — только прочитать; набранное сохраняется черновиком, а правки и работу можно убрать и вернуть', async () => {
     const w = world('keep');
     const dir = project(w, 'demo', APP);
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: new Date().toISOString(), readers: ['claude'] })]);
     const r = await start(w);
-    const quest = async () => (await state(r)).heroes[0]!.quest!;
+    const tasks = async () => (await state(r)).heroes[0]!.tasks;
+    const kept = async () => (await tasks()).filter((q) => q.edited || q.state !== 'open').map((q) => q.state);
+    const quests = async (): Promise<void> => { await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Задания' }).waitFor(); };
     await text(r, 'Демо').click();
     await button(r, 'Задания').click();
     const rows = r.page.locator('.pr-quests button');
-    await rows.nth(0).click();
+    const all = await rows.count();
+    // Два подряд: ни уведомления, ни «Убрать», в работе ничего.
+    for (const n of [0, 1]) {
+      await rows.nth(n).click();
+      await r.page.getByLabel('Задание для Claude Code').waitFor();
+      expect(await button(r, /^Убрать/).count()).toBe(0);
+      await button(r, 'Все задания').click();
+      await quests();
+    }
+    expect(await r.page.locator('.hx-toast').count()).toBe(0);
+    expect([await kept(), await rows.count(), await text(r, 'В работе').count()]).toEqual([[], all, 0]);
     const field = r.page.getByLabel('Задание для Claude Code');
+    const title = await rows.nth(0).locator('b').innerText();
+    await rows.nth(0).click();
     await field.fill('Мой текст задания');
     // Уходим сразу: полсекунды на запись ещё не прошло.
     await r.page.keyboard.press('Meta+,');
     await button(r, /^Исполнители/).waitFor();
-    await expect.poll(async () => (await quest()).text).toBe('Мой текст задания');
-    const first = (await quest()).id;
+    await expect.poll(async () => (await tasks()).find((q) => q.edited)?.text).toBe('Мой текст задания');
     await r.page.keyboard.press('Escape');
     await text(r, 'Демо').click();
     await button(r, 'Задания').click();
-    await rows.filter({ hasText: 'В работе' }).click();
+    // Другое задание черновик не трогает.
+    await rows.nth(1).click();
+    expect(await field.inputValue()).not.toBe('Мой текст задания');
+    await button(r, 'Все задания').click();
+    await rows.filter({ hasText: 'Есть ваши правки' }).click();
     expect(await field.inputValue()).toBe('Мой текст задания');
-    expect((await quest()).id).toBe(first);
-    await r.page.keyboard.press('Tab');
-    await r.page.keyboard.press('Escape');
-    await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Задания' }).waitFor();
-    await rows.filter({ hasNotText: 'В работе' }).first().click();
-    await text(r, 'Прошлое задание отложено').waitFor();
-    expect((await quest()).id).not.toBe(first);
+    // Дописали и сразу убрали: вернётся с последним словом, а ошибок нет.
+    await field.fill('Мой текст задания, дописал');
+    await button(r, 'Убрать правки').click();
+    await quests();
+    expect(await text(r, 'Есть ваши правки').count()).toBe(0);
+    await rows.nth(0).click();
+    expect(await field.inputValue()).toContain('Задание ProductRPG');
     await button(r, 'Вернуть').click();
-    await expect.poll(async () => (await quest()).id).toBe(first);
-    expect((await quest()).text).toBe('Мой текст задания');
+    await expect.poll(() => field.inputValue()).toBe('Мой текст задания, дописал');
+    expect(await r.page.locator('.hx-toast--danger').count()).toBe(0);
     // Скопировать — тоже начать: иначе сделанное нечем проверить.
     await button(r, 'Скопировать задание').click();
-    await expect.poll(async () => (await quest()).state).toBe('sent');
+    await expect.poll(kept).toEqual(['sent']);
     await button(r, 'Убрать задание').click();
     // Открывали из заданий — туда и вернулись.
-    await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Задания' }).waitFor();
+    await quests();
+    expect(await kept()).toEqual([]);
     await button(r, 'Вернуть').click();
-    await expect.poll(async () => (await state(r)).heroes[0]!.quest?.id).toBe(first);
+    await expect.poll(kept).toEqual(['sent']);
+    await r.page.getByRole('heading', { name: title }).waitFor();
+  });
+
+  it('печатали, пока задание начинается, — набранное не пропало; убрали урок и такое же задание — вернуть можно оба', async () => {
+    const w = world('typing');
+    const dir = project(w, 'demo', APP);
+    const answers = sample('c');
+    const lesson = { id: 'q-lesson', plan: { key: 'И8', checks: ['И8'], title: checkById('И8')!.todo, why: 'Нет', wound: false, gains: [] }, text: 'Урок', state: 'sent' as const, openedAt: new Date().toISOString(), base: {}, lesson: { teacher: 'hero-x', check: 'И8' } };
+    const { lesson: _, ...plain } = lesson;
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers, assessedAt: new Date().toISOString(), readers: ['claude'], tasks: [lesson, { ...plain, id: 'q-plain' }] })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    await button(r, 'Задания').click();
+    const rows = r.page.locator('.pr-quests button');
+    for (const n of [2, 1]) {
+      await expect.poll(async () => (await state(r)).heroes[0]!.tasks.length).toBe(n);
+      // Правый край первой строки закрыт уведомлением о прошлом.
+      await rows.first().click({ position: { x: 40, y: 20 } });
+      await button(r, 'Убрать задание').click();
+      await r.page.locator('.pr-tabs nav [aria-current=page]').waitFor();
+    }
+    const undo = r.page.getByRole('button', { name: 'Вернуть' });
+    expect(await undo.count()).toBe(2);
+    await undo.first().click();
+    await undo.first().click();
+    await expect.poll(async () => (await state(r)).heroes[0]!.tasks.map((q) => q.id).sort()).toEqual(['q-lesson', 'q-plain']);
+    await button(r, 'Все задания').click();
+    await rows.last().click();
+    const field = r.page.getByLabel('Задание для Claude Code');
+    await field.waitFor();
+    await field.press('Meta+a');
+    const words = 'Печатаю без остановки, пока программа обходит папки';
+    await Promise.all([
+      field.pressSequentially(words, { delay: 40 }),
+      r.page.evaluate(async () => { const h = (await window.prpg.call('state')).heroes[0]!; await window.prpg.call('startQuest', h.id, h.tasks.at(-1)!.id); }),
+    ]);
+    await expect.poll(async () => (await state(r)).heroes[0]!.tasks.find((q) => q.text === words)?.state).toBe('sent');
+    expect(await field.inputValue()).toBe(words);
+  });
+
+  it('два задания в работе: видны в списке и одной строкой, пока одно проверяют, другое читается, а место выбирает человек', async () => {
+    const w = world('two');
+    plan(w, { file: 'src/new.ts', quote: 'export const n', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
+    const dir = project(w, 'demo', APP);
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: new Date().toISOString(), readers: ['claude'] })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    await button(r, 'Задания').click();
+    const work = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: 'В работе' }) }).locator('.pr-quests button');
+    const rest = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: 'Куда вложить силы' }) }).locator('.pr-quests button');
+    const count = await rest.count();
+    for (const n of [1, 2]) {
+      await rest.nth(0).click();
+      await button(r, n === 1 ? 'Начать в Claude Code' : 'Скопировать задание').click();
+      await button(r, 'Продолжить в Claude Code').waitFor();
+      await button(r, 'Все задания').click();
+      await expect.poll(() => work.count()).toBe(n);
+    }
+    expect(await rest.count()).toBe(count - 2);
+    expect(await r.page.locator('.pr-tabs nav [data-count]').getAttribute('data-count')).toBe(String(count));
+    await button(r, 'Характеристики').click();
+    await text(r, 'В работе 2 задания').waitFor();
+    await button(r, 'К заданиям').click();
+    // Изменения в папке и в копии: чьи они, спрашиваем.
+    const copy = join(w.projects, 'demo-fix');
+    g(dir, 'worktree', 'add', '-q', '-b', 'fix', copy);
+    writeFileSync(join(dir, 'src/new.ts'), 'export const n = 1;\n');
+    writeFileSync(join(copy, 'src/new.ts'), 'export const n = 2;\n');
+    await r.page.evaluate(() => window.prpg.call('refreshHeroes'));
+    await work.filter({ hasText: 'Вижу изменения в 2 местах' }).first().click();
+    await text(r, 'В работе ещё 1 задание: изменения могли сделать и по нему. Выберите, где сделано это.').waitFor();
+    expect(await button(r, 'Проверить работу').isEnabled()).toBe(false);
+    await r.page.getByRole('radio').nth(1).check();
+    writeFileSync(join(w.bin, 'hold'), '');
+    await button(r, 'Проверить работу').click();
+    await r.page.locator('.pr-steps').waitFor();
+    await button(r, 'Все задания').click();
+    await work.nth(1).click();
+    await r.page.getByLabel('Задание для Claude Code').waitFor();
+    await text(r, 'Герой занят: проверить можно, когда он освободится').waitFor();
+    expect([await r.page.locator('.pr-steps').count(), await button(r, 'Проверить работу').isEnabled()]).toEqual([0, false]);
+    rmSync(join(w.bin, 'hold'));
+    await expect.poll(async () => (await state(r)).jobs, { timeout: 60_000 }).toEqual([]);
+    expect((await state(r)).heroes[0]!.tasks.map((q) => q.state).sort()).toEqual(['done', 'sent']);
   });
 
   it('остановленное испытание не показывает прошлый бой как новый', async () => {
@@ -424,7 +526,7 @@ describe('окно', () => {
     await back.click(); await r.page.keyboard.press('Escape');
     await button(r, 'Испытания').click(); await same('Испытания');
     await r.page.locator('.pr-quests button').first().click(); await same('Испытания');
-    await button(r, 'Взять задание').click(); await r.page.getByLabel('Задание для Claude Code').waitFor(); await same('Задания');
+    await button(r, 'Открыть задание').click(); await r.page.getByLabel('Задание для Claude Code').waitFor(); await same('Задания');
     expect(await back.innerText()).toBe('Испытание');
     await r.page.keyboard.press('Escape'); await text(r, 'Старый удар').waitFor(); await same('Испытания');
     expect(await back.innerText()).toBe('Все испытания');

@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Effort, HeroView, Quest, Work } from '../../contract/state.ts';
+import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
 import { checkById } from '../../core/checks.ts';
 import { STAT_NAMES } from '../../core/names.ts';
 import { levelAfter } from '../../core/levels.ts';
 import type { Stat } from '../../core/types.ts';
-import { useApp, useAutosave, useHero } from '../app.ts';
+import { useApp, useAutosave, useHero, useLook } from '../app.ts';
 import { back } from '../places.ts';
 import { jobOf, modelName, plural, tilde } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { isDraft, rowsOf } from '../lines.ts';
 import { CheckCard } from '../parts/CheckCard.tsx';
 import { Check, CopyButton, Head, Proof } from '../parts/common.tsx';
 import { Figure, lookOf } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
-import { Acts, Back } from '../parts/HeroFrame.tsx';
+import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { flawsOf, restOf } from '../proofs.ts';
 import { T } from '../texts.ts';
@@ -44,7 +45,7 @@ function Works({ works, value, onPick }: { works: Work[]; value: string | null; 
 }
 
 /** Что именно перепроверяют. Ответы здесь прежние, поэтому красного нет: исправлено ли, ещё не знаем. */
-function Checking({ hero, quest: q }: { hero: HeroView; quest: Quest }) {
+function Checking({ hero, quest: q }: { hero: HeroView; quest: TaskView }) {
   const found = q.attackId ? 0 : q.plan.checks.reduce((n, c) => n + (hero.answers[c]?.verdict === 'yes' ? 0 : flawsOf(hero.answers[c]).flaws.length), 0);
   const row = (key: string, title: string, why: string | undefined, ok = false) => <li key={key}><span className={`pr-mark ${ok ? 'is-ok' : ''}`}><Icon name={ok ? 'check' : 'todo'} label={ok ? T.verdicts.yes : Q.waits} /></span><span className="pr-answer-main"><b>{title}</b><span>{why}</span></span></li>;
   return (
@@ -60,11 +61,13 @@ function Checking({ hero, quest: q }: { hero: HeroView; quest: Quest }) {
   );
 }
 
-export function QuestScreen({ id }: { id: string }) {
+export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const { state, place: here, go, ask, toast } = useApp();
   const hero = useHero(id)!;
-  const q = hero.quest;
-  const job = jobOf(state.jobs, id);
+  const q = hero.tasks.find((x) => x.id === quest) ?? null;
+  const busy = jobOf(state.jobs, id);
+  /** Проверка именно этого задания. Другая работа героя читать и править его не мешает. */
+  const job = busy?.quest === quest ? busy : undefined;
   const [text, setText] = useState(q?.text ?? '');
   const [work, setWork] = useState<string | null>(null);
   const [other, setOther] = useState<Effort | null>(null);
@@ -72,51 +75,75 @@ export function QuestScreen({ id }: { id: string }) {
   const starting = state.waits.some((w) => w.kind === 'start');
   const [arguing, setArguing] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
+  const wide = useWide();
+  /** Задание убираем: сохранять набранное уже некуда. */
+  const leaving = useRef(false);
   // Кнопка проверки внизу, а ход и итог — вверху: без этого их не видно.
   useEffect(() => { if (q?.state === 'checking' || q?.state === 'failed' || q?.state === 'done') main.current?.scrollTo({ top: 0 }); }, [q?.state]);
   const sent = q?.state === 'sent' || q?.state === 'failed';
-  useEffect(() => { setText(q?.text ?? ''); setArguing(null); }, [q?.id, q?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setArguing(null), [q?.state]);
+  /** Каким задание пришло в прошлый раз. Набрали что-то ещё, пока оно начиналось, — набранное не затираем, оно сохранится само. */
+  const came = useRef(q?.text ?? '');
+  useEffect(() => {
+    const [was, now] = [came.current, q?.text ?? ''];
+    came.current = now;
+    setText((t) => (t === was ? now : t));
+  }, [q?.text]);
   const mayEdit = q !== null && q.state !== 'checking' && q.state !== 'done';
-  const keep = useAutosave(text, mayEdit ? q.text : text, (v) => void ask('editQuest', id, v));
+  const keep = useAutosave(text, mayEdit ? q.text : text, (v) => { if (!leaving.current) void ask('editQuest', id, quest, v); });
   // Пока задание в работе, следим за папкой: изменения должны появиться сами.
-  useEffect(() => { if (!sent) return; const look = (): void => { window.prpg.call('refreshHeroes').catch(() => undefined); }; look(); const t = setInterval(look, 8_000); return () => clearInterval(t); }, [sent]);
+  useLook(sent);
   if (!q) return null;
+  const draft = isDraft(q);
 
   const stat = checkById(q.plan.checks[0]!)!.stat;
   const to = q.attackId ? null : levelAfter(stat, hero.answers, q.plan.checks);
   const left = hero.level.stats[stat].wounds.filter((w) => !q.plan.checks.includes(w));
   // Что дало задание: шаг пути, записанный этой проверкой.
-  const step = q.state === 'done' ? hero.path.findLast((s) => s.title === q.plan.title && s.at >= (q.openedAt ?? '')) : undefined;
+  const step = q.state === 'done' ? hero.path.findLast((s) => (q.run ? s.run === q.run : q.saidAt ? s.at === q.saidAt : s.title === q.plan.title && s.at >= (q.openedAt ?? ''))) : undefined;
   const got = [step && step.from !== null && step.to !== null && step.from !== step.to ? Q.level(step.from, step.to) : '', q.plan.wound && !hero.level.stats[stat].wounds.some((c) => q.plan.checks.includes(c)) ? Q.healed : ''].filter(Boolean).join(' ');
-  const checking = job?.kind === 'recheck';
+  const checking = job !== undefined;
   const reason = q.reason && !q.attackId ? restOf(q.reason, q.plan.checks.flatMap((c) => [hero.answers[c]?.why ?? '', ofProgram(hero.answers[c])?.why ?? ''])) : q.reason;
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const repo = hero.sources.find((s) => s.kind === 'repo');
-  const place = hero.works.find((w) => w.path === work)?.path ?? hero.works[0]?.path ?? null;
+  const { works } = q;
+  const others = rowsOf(hero).working.filter((x) => x.id !== q.id).length;
+  // Где чьи изменения, знает только человек: проверка не того места стоит денег.
+  const pick = others > 0 && works.length > 1;
+  const place = works.find((w) => w.path === work)?.path ?? (pick ? null : works[0]?.path ?? null);
   const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
   // Модель нужна не всегда: отбитую атаку и расчёт проверяет программа.
   const asks = !q.attackId && q.plan.checks.some((c) => { const k = checkById(c)!; return k.by === 'model' || k.reads === true; });
   const by = asks ? other ?? judge ?? state.settings.last : null;
   const known = by === null || hero.readers.includes(by.runner);
-  const why = !asks ? null : by === null ? T.assess.needModel : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
-  const save = async (): Promise<boolean> => text === q.text || (await ask('editQuest', id, text)) !== undefined;
+  const why = busy ? Q.busy : pick && place === null ? Q.pick : !asks ? null : by === null ? T.assess.needModel : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
+  const save = async (): Promise<boolean> => text === q.text || (await ask('editQuest', id, quest, text)) !== undefined;
   const start = async (): Promise<void> => {
     if (!(await save())) return;
-    const r = await ask('startQuest', id);
+    const r = await ask('startQuest', id, quest);
     if (!r) return;
     const ok = await window.prpg.openChat(r.value).catch(() => false);
-    toast(ok ? { text: Q.opened, tone: 'success' } : { text: Q.noClaude, tone: 'danger', action: { label: T.copy, run: () => { window.prpg.copy(text).catch(() => toast({ text: T.copyFailed, tone: 'danger' })); } } });
+    // Копируем то, что ушло бы в чат: в поле могли стереть метку, по которой чат не попадает в доказательства.
+    const gone = new URL(r.value).searchParams.get('q') ?? text;
+    toast(ok ? { text: Q.opened, tone: 'success' } : { text: Q.noClaude, tone: 'danger', action: { label: T.copy, run: () => { window.prpg.copy(gone).catch(() => toast({ text: T.copyFailed, tone: 'danger' })); } } });
   };
   const check = async (): Promise<void> => {
     if (!(await save())) return;
-    if (await ask('checkQuest', id, place, by, agreed || known)) { setOther(null); setAgreed(false); }
+    if (await ask('checkQuest', id, quest, place, by, agreed || known)) { setOther(null); setAgreed(false); }
   };
-  const copied = async (): Promise<string | null> => ((await save()) ? (await ask('copyQuest', id))?.value ?? null : null);
+  const copied = async (): Promise<string | null> => ((await save()) ? (await ask('copyQuest', id, quest))?.value ?? null : null);
+  const drop = async (): Promise<void> => {
+    if (!(await save())) return;
+    leaving.current = true;
+    if (!(await ask('dropQuest', id, quest))) { leaving.current = false; return; }
+    toast({ text: (draft ? Q.undrafted : Q.dropped)(q.plan.title), key: quest, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id, quest).then((x) => { if (x) go({ at: 'quest', id, quest }); }) } });
+    go(back(here));
+  };
   const download = async (): Promise<void> => { const parent = await window.prpg.pickFolder(); if (parent && repo && await ask('download', id, repo.id, parent)) go({ at: 'hero', id }); };
 
   return (
     <main className="pr-form" ref={main}>
-      {q.state !== 'checking' && q.state !== 'done' && <Acts><Button variant="ghost" size="sm" tip={Q.dropTip} tipAlign="end" onClick={() => void ask('dropQuest', id).then((r) => { if (r) { toast({ text: Q.dropped, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackQuest', id).then((x) => { if (x) go({ at: 'quest', id }); }) } }); go(back(here)); } })}>{Q.drop}</Button></Acts>}
+      {(sent || draft) && <Acts><Button variant="ghost" size="sm" tip={draft ? Q.undraftTip : Q.dropTip} tipAlign="end" aria-label={draft ? Q.undraft : Q.drop} onClick={() => void drop()}>{!wide ? Q.dropShort : draft ? Q.undraft : Q.drop}</Button></Acts>}
       <Back />
       {q.state !== 'done' && (
         <div><h2 className="pr-title">{q.plan.title}{q.plan.wound && <> <em className="pr-tag is-bad">{T.hero.wound}</em></>}</h2>
@@ -138,7 +165,7 @@ export function QuestScreen({ id }: { id: string }) {
           /* Закрыто с оговоркой: не проверено — не то же, что опасно. */
           const open = q.state === 'done' && a?.verdict === 'unknown';
           // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
-          const argue = q.state === 'failed' && !job && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
+          const argue = q.state === 'failed' && !busy && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
           return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{checkById(c)!.title}</b><span>{listed ? T.stat.flaws(flaws.length) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={checkById(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} /></div>}</li>;
         })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
@@ -149,12 +176,14 @@ export function QuestScreen({ id }: { id: string }) {
 
       {sent && !job && (
         <section>
-          <Head title={hero.works.length ? Q.seen : Q.sent} hint={by && !other ? `${Q.who} ${modelName(by, state.runners)}` : undefined} />
+          <Head title={works.length ? Q.seen : Q.sent} hint={by && !other ? `${Q.who} ${modelName(by, state.runners)}` : undefined} />
           <div className="pr-stack">
-            <Works works={hero.works} value={place} onPick={setWork} />
+            {others > 0 && works.length > 0 && <p className="pr-muted">{Q.others(plural(others, ...T.armory.taskForms), others === 1, pick)}</p>}
+            <Works works={works} value={place} onPick={setWork} />
+            {busy && <p className="pr-muted">{Q.busyLook}</p>}
             {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
             {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
-            <div className="pr-row"><Button variant={hero.works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{hero.works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
+            <div className="pr-row"><Button variant={works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
           </div>
         </section>
       )}
@@ -167,7 +196,7 @@ export function QuestScreen({ id }: { id: string }) {
       )}
       {q.state !== 'done' && !job && (
         <div className="pr-foot">
-          {folder ? <Button variant={sent && hero.works.length ? 'secondary' : 'primary'} disabled={starting} onClick={() => void start()}>{sent ? Q.again : Q.start}</Button> : <Button variant="primary" icon="download" onClick={() => void download()}>{Q.download}</Button>}
+          {folder ? <Button variant={sent && works.length ? 'secondary' : 'primary'} disabled={starting} onClick={() => void start()}>{sent ? Q.again : Q.start}</Button> : <Button variant="primary" icon="download" onClick={() => void download()}>{Q.download}</Button>}
           <CopyButton get={copied} label={Q.copy} /><small>{folder ? Q.note : Q.noFolder}</small>
         </div>
       )}
