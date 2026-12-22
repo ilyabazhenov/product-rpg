@@ -4,13 +4,27 @@ import type { Growth, Step } from '../core/path.ts';
 import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
-import type { Answers, ApiId, Beast, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
+import type { Answers, ApiId, AskKind, Beast, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
 
 export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
 export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null }
 export type Source = FolderSource | RepoSource;
 
 export interface Effort { runner: RunnerId; model: string; effort: string }
+
+/** Расход на разговоры одного вида: только числа. */
+export interface KindSpent {
+  asks: number;
+  ms: number;
+  input: number;
+  output: number;
+  turns: number | null;
+  cached: number | null;
+  /** Первые ходы разговоров: по доле кэша видно, помогает ли общее начало. Исполнитель о ходах не рассказывает — поля нет. */
+  first?: { asks: number; input: number; cached: number | null };
+  /** Сколько разговоров запросили список файлов. */
+  listed?: number;
+}
 
 export interface RunRecord {
   id: string;
@@ -30,6 +44,8 @@ export interface RunRecord {
   /** Сколько раз ответила модель и сколько из `input` взято из кэша. Исполнитель не сказал — null, в старых записях нет. */
   turns?: number | null;
   cached?: number | null;
+  /** Тот же расход по видам разговоров. В старых записях и у испытаний нет. */
+  kinds?: Partial<Record<AskKind, KindSpent>>;
 }
 
 export type { Change };
@@ -165,10 +181,15 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
 }
 
 export type JobKind = 'assess' | 'recheck' | 'trial' | 'download';
+export type StepMode = 'hunt' | 'second';
 export interface StatProgress {
   stat: Stat;
   state: 'waiting' | 'running' | 'done' | 'failed';
   step: string | null;
+  /** Зачем он это смотрит, словами модели: без ключей и в одну строку. Исполнитель не сказал — null. */
+  why: string | null;
+  /** Не первый проход: ищут исключения или спрашивают второе мнение. */
+  mode: StepMode | null;
   note: string | null;
   /** Сколько раз исполнитель обратился к проекту. */
   steps: number;

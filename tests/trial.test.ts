@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { battleAnswer, cleanAnswer } from '../src/app/fight.ts';
@@ -8,7 +8,7 @@ import { copyProject, copyWork } from '../src/sources/repo.ts';
 import { Battle, objection, runTests, summarize, types, type Arena, type TestRun } from '../src/trial/battle.ts';
 import { parseTests } from '../src/trial/parse.ts';
 import { guessTests } from '../src/trial/setup.ts';
-import { g, put, repo, tmp } from './helpers.ts';
+import { commit, g, put, repo, tmp } from './helpers.ts';
 
 const programs = createPrograms();
 const git = createGit(programs);
@@ -68,6 +68,57 @@ describe('копия для испытания', () => {
     expect(g(to, 'remote')).toBe('');
     expect(g(d, 'remote')).toBe('origin');
     expect(g(d, 'status', '--porcelain', '-uall')).toBe(before);
+  });
+  it('источник — ссылка на папку: копия настоящая, проект не тронут', async () => {
+    const d = repo({ 'a.ts': 'one\n' });
+    g(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git');
+    put(d, { 'a.ts': 'правка\n', 'new.ts': 'новый\n' });
+    const link = join(tmp(), 'link');
+    symlinkSync(d, link);
+    for (const copy of [(to: string) => copyProject(git, { dir: link, git: true, ref: 'HEAD' }, to), (to: string) => copyProject(git, { dir: link, git: false, ref: 'HEAD' }, to), (to: string) => copyWork(git, link, to)]) {
+      const to = join(tmp(), 'c');
+      await copy(to);
+      put(to, { 'a.ts': 'поломка\n' });
+      expect([readFileSync(join(d, 'a.ts'), 'utf8'), readFileSync(join(d, 'new.ts'), 'utf8'), g(d, 'remote')]).toEqual(['правка\n', 'новый\n', 'origin']);
+    }
+  });
+  it('рабочая копия внутри проекта в копию не попадает: её git пишет в настоящее хранилище', async () => {
+    const d = repo({ 'a.ts': 'one\n', '.gitignore': '.claude/\nlib/\n' });
+    put(d, { 'lib/i.js': 'lib' });
+    g(d, 'worktree', 'add', '-q', '-b', 'side', join(d, '.claude/worktrees/x'));
+    for (const copy of [(to: string) => copyProject(git, { dir: d, git: true, ref: 'HEAD' }, to), (to: string) => copyWork(git, d, to)]) {
+      const to = join(tmp(), 'c');
+      await copy(to);
+      expect([existsSync(join(to, '.claude/worktrees/x')), existsSync(join(to, 'lib/i.js'))]).toEqual([false, true]);
+    }
+    expect(existsSync(join(d, '.claude/worktrees/x/a.ts'))).toBe(true);
+  });
+  it('испорченное хранилище копии не уводит к чужому, которое лежит выше', async () => {
+    const above = repo();
+    g(above, 'remote', 'add', 'origin', 'https://github.com/a/b.git');
+    const d = tmp();
+    put(d, { 'a.ts': 'one\n', '.git/junk': '' });
+    const to = join(above, 'c');
+    await copyWork(git, d, to);
+    expect(g(above, 'remote')).toBe('origin');
+  });
+  it('ссылка и папка поменялись местами: удаление не уходит по ссылке, файлы коммита на месте', async () => {
+    const shared = tmp();
+    put(shared, { 'notes.md': 'настоящее' });
+    const was = repo({ 'lib/x.ts': 'x\n' });
+    symlinkSync(shared, join(was, 'link'));
+    commit(was, {});
+    // В коммите ссылка, на диске папка с тем же файлом; и наоборот.
+    rmSync(join(was, 'link'));
+    put(was, { 'link/notes.md': 'своё' });
+    rmSync(join(was, 'lib'), { recursive: true });
+    symlinkSync(shared, join(was, 'lib'));
+    const to = join(tmp(), 'c');
+    await copyProject(git, { dir: was, git: true, ref: 'HEAD' }, to);
+    expect(readFileSync(join(shared, 'notes.md'), 'utf8')).toBe('настоящее');
+    expect(lstatSync(join(to, 'link')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(to, 'lib/x.ts'), 'utf8')).toBe('x\n');
+    expect(readdirSync(shared)).toEqual(['notes.md']);
   });
   it('хранилище по ссылкам из копии убирается, настоящее не меняется', async () => {
     const d = repo();

@@ -1,11 +1,11 @@
 import type { ApiId } from '../core/types.ts';
 import { isOwn, serviceUrl } from '../platform/http.ts';
 import { until } from '../platform/until.ts';
-import { ANSWER, createReader, fit, jsonIn, READ_TOOLS } from './apiTools.ts';
+import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
 import { LATE, UNFIT } from './failure.ts';
 import { namesIn, objectIn, whereBroken } from './mend.ts';
-import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
+import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type ModelOption, type Opening, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 export interface ApiOptions {
   id: ApiId;
@@ -34,7 +34,6 @@ const GONE = '[Этот результат убран, чтобы освобод
 /** Облачный сервис держит все характеристики сразу: оценка идёт столько, сколько самая долгая из них. */
 const CLOUD_AT_ONCE = 11;
 const TURNS = 90;
-const READ_NAMES = namesIn(READ_TOOLS);
 /** Сколько раз прощаем ответ не по форме внутри одного вопроса. */
 const SLIPS = 3;
 /** Больше стольких моделей кнопками не показать. */
@@ -108,7 +107,8 @@ export function createApi(o: ApiOptions): Runner {
       const names = namesIn(a.schema);
       const messages: Message[] = [{ role: 'system', content: `${a.system}\n\n${HOW}` }, { role: 'user', content: a.prompt }];
       let spent: Usage = { ...NO_USAGE, turns: 0 };
-      const pay = (u: Usage): void => { spent = addUsage(spent, u); };
+      let opening: Opening | undefined;
+      const pay = (u: Usage): void => { opening ??= { input: u.input, cached: u.cached, listed: false }; spent = addUsage(spent, u); };
       let to: Link;
       let model = a.model;
       let slips = 0;
@@ -141,7 +141,7 @@ export function createApi(o: ApiOptions): Runner {
         const json = fit(v, a.schema, bad);
         return bad.length ? { bad: bad.slice(0, 8).join('; ') } : { json };
       };
-      const done = (json: unknown): Reply => ({ json, model, usage: spent, ms: Date.now() - started });
+      const done = (json: unknown): Reply => ({ json, model, usage: spent, ms: Date.now() - started, ...(opening ? { opening } : {}) });
 
       try {
         to = await link(signal);
@@ -161,10 +161,11 @@ export function createApi(o: ApiOptions): Runner {
             continue;
           }
           messages.push(t.message);
+          if (opening && t.calls.some((c) => c.name === 'list_files')) opening.listed = true;
           const max = Math.min(room, Math.max(6_000, Math.floor((room * 3) / t.calls.length)));
           let final: { json: unknown } | null = null;
           const results = await Promise.all(t.calls.map(async (c, i): Promise<string> => {
-            const args = objectIn(c.args || '{}', c.name === ANSWER ? names : READ_NAMES);
+            const args = c.name === ANSWER ? objectIn(c.args || '{}', names) : readArgs(c.args || '{}');
             // Починенное модель должна видеть в истории таким, каким мы его выполнили.
             const sent = (t.message.tool_calls as { function: { arguments: string } }[])[i]!.function;
             if (args && sent.arguments === '{}') sent.arguments = JSON.stringify(args);
@@ -185,7 +186,7 @@ export function createApi(o: ApiOptions): Runner {
       } catch (e) {
         const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', LATE) : e;
         // Расход хода, прерванного на полуслове, сервис не сообщает: здесь только законченные.
-        if (why instanceof RunnerError && (spent.turns ?? 0) > 0) why.usage = spent;
+        if (why instanceof RunnerError && (spent.turns ?? 0) > 0) { why.usage = spent; if (opening) why.opening = opening; }
         throw why;
       }
     },

@@ -8,9 +8,9 @@ import { kitFor, kitOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
 import { isTest } from '../core/files.ts';
 import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
-import { cloneDir, exists, readText, removeDir } from '../platform/files.ts';
+import { cloneDir, exists, readText, realPath, removeDir } from '../platform/files.ts';
 import { RunnerError } from '../runners/types.ts';
-import { copyProject, copyWork, headOf, plainFiles } from '../sources/repo.ts';
+import { copyProject, copyWork, headOf, plainFiles, safePath } from '../sources/repo.ts';
 import { Battle, install, objection, runTests, summarize, types, type Arena, type Clean, type Typed } from '../trial/battle.ts';
 import { guessTests, type Setup } from '../trial/setup.ts';
 import { apply } from './apply.ts';
@@ -31,6 +31,9 @@ export const lastFight = (h: Hero): Trial | undefined => h.trials.findLast((t) =
 
 export const trialsDir = (dataDir: string): string => join(dataDir, 'trials');
 
+/** Место занято: файл на месте папки или наоборот. Полный диск и запрет сюда не входят, о них надо сказать. */
+const SAME_NAME = new Set(['EISDIR', 'ENOTDIR', 'EEXIST']);
+
 /** Источник, в котором лежат тесты, и команда, которой их запускают в самом проекте. */
 export async function testsOf(c: Ctx, h: Hero): Promise<{ sourceId: string; setup: Setup } | null> {
   let first: { sourceId: string; setup: Setup } | null = null;
@@ -39,16 +42,18 @@ export async function testsOf(c: Ctx, h: Hero): Promise<{ sourceId: string; setu
     if (!(await exists(repo.dir))) continue;
     const bare = s.kind === 'repo';
     const list = repo.git ? await c.git.text(repo.dir, ['ls-tree', '-r', '--name-only', '-z', '--full-tree', repo.ref]) : null;
-    const files = repo.git ? list?.split('\0').filter(Boolean) ?? [] : await plainFiles(repo.dir);
+    const files = repo.git ? list?.split('\0').filter(Boolean).filter(safePath) ?? [] : await plainFiles(repo.dir);
     let setup: Setup;
     if (bare) {
       // В своей копии рабочих файлов нет: выписываем только описания пакетов.
       const tmp = join(trialsDir(c.dataDir), `look-${runId()}`);
       try {
         await mkdir(tmp, { recursive: true });
-        for (const f of files.filter((x) => /(^|\/)package\.json$/.test(x)).slice(0, 30)) {
+        for (const f of files.filter((x) => /(^|\/)package\.json$/.test(x)).sort((a, b) => a.split('/').length - b.split('/').length).slice(0, 30)) {
           const text = await c.git.text(repo.dir, ['show', '--no-textconv', `${repo.ref}:${f}`]);
-          if (text !== null) { await mkdir(join(tmp, f, '..'), { recursive: true }); await writeFile(join(tmp, f), text); }
+          if (text === null) continue;
+          // Имена, которые git различает, а диск Mac нет, вместе не лягут: второе пропустим. Корневое идёт первым.
+          await mkdir(join(tmp, f, '..'), { recursive: true }).then(() => writeFile(join(tmp, f), text)).catch((e: NodeJS.ErrnoException) => { if (!SAME_NAME.has(e.code ?? '')) throw e; });
         }
         setup = await guessTests(tmp, files);
       } finally { await removeDir(tmp); }
@@ -75,11 +80,12 @@ async function field(c: Ctx, h: Hero, r: Running, command: string, work: Work | 
     let files: string[];
     if (place && !place.ref) {
       await copyWork(c.git, place.path, to, r.stop.signal);
-      files = (await c.git.text(place.path, ['ls-files', '-z', '-co', '--exclude-standard']))?.split('\0').filter(Boolean) ?? await plainFiles(to);
+      files = (await c.git.text(place.path, ['ls-files', '-z', '-co', '--exclude-standard']))?.split('\0').filter(Boolean).filter(safePath) ?? await plainFiles(to);
     } else files = await copyProject(c.git, await repoOf(c, h.id, source, place), to, r.stop.signal);
     let setup = await guessTests(to, files);
     if (setup.install && place && source.kind === 'folder' && await borrow(source.path, to, setup, r)) setup = await guessTests(to, files);
-    const arena: Arena = { dir: to, env: await c.programs.env(), command, setup, signal: r.stop.signal, onLine: (l) => trialProgress(c, r, { log: hideSecrets(l).slice(0, 160) }) };
+    // Без своего хранилища git из тестов искал бы чужое в папках выше.
+    const arena: Arena = { dir: to, env: { ...await c.programs.env(), GIT_CEILING_DIRECTORIES: (await realPath(dir)) ?? dir }, command, setup, signal: r.stop.signal, onLine: (l) => trialProgress(c, r, { log: hideSecrets(l).slice(0, 160) }) };
     return { arena, files, dispose, sourceId: source.id };
   } catch (e) { await dispose(); throw e; }
 }

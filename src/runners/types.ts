@@ -1,4 +1,4 @@
-import type { RunnerId } from '../core/types.ts';
+import type { AskKind, RunnerId } from '../core/types.ts';
 
 export type RunnerState = 'ready' | 'missing' | 'login' | 'old' | 'limit' | 'offline';
 
@@ -31,8 +31,10 @@ export interface Ask {
   effort: string;
   timeoutMs: number;
   signal?: AbortSignal;
-  /** Что исполнитель делает сейчас, словами для человека: путь файла в снимке или `STEP_SEARCH`, но не выражение и не команда. */
-  onStep?: (what: string) => void;
+  /** Зачем спрашиваем: по видам считается расход. На сам вопрос не влияет. */
+  kind?: AskKind;
+  /** Что исполнитель делает сейчас, словами для человека: путь файла в снимке или `STEP_SEARCH`, но не выражение и не команда. `why` — зачем, словами самой модели: перед показом её слова чистят. */
+  onStep?: (what: string, why?: string) => void;
 }
 
 export const STEP_SEARCH = 'ищет по коду';
@@ -58,7 +60,9 @@ export const count = (v: unknown): number | null => (typeof v === 'number' && Nu
 export const NO_USAGE: Readonly<Usage> = { input: 0, output: 0, usd: null, turns: null, cached: null };
 const plus = (a: number | null, b: number | null): number | null => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
 export const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, usd: plus(a.usd, b.usd), turns: plus(a.turns, b.turns), cached: plus(a.cached, b.cached) });
-export interface Reply { json: unknown; model: string; usage: Usage; ms: number }
+/** Как начался разговор: первый ход и просил ли исполнитель список файлов. Знает только тот, кто ведёт ходы сам. */
+export interface Opening { input: number; cached: number | null; listed: boolean }
+export interface Reply { json: unknown; model: string; usage: Usage; ms: number; opening?: Opening }
 
 /** setup — сервис не принял выбранное: модель, усилие. Повторять то же самое незачем. */
 export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format' | 'stopped' | 'timeout' | 'failed';
@@ -66,6 +70,7 @@ export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format
 export class RunnerError extends Error {
   /** Что потрачено до сбоя или остановки. Исполнитель не сказал — null. */
   usage: Usage | null = null;
+  opening?: Opening;
   constructor(readonly kind: FailKind, message: string, readonly until: string | null = null) { super(message); }
 }
 

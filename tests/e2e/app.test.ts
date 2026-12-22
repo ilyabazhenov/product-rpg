@@ -736,7 +736,8 @@ describe('окно', () => {
     seed(w, [make('two', 'Второй', 2), make('one', 'Первый', 3), make('three', 'Третий', 1, { left: { stats: ['sec'], by: null, why: 'вы остановили', until: null } })]);
     writeFileSync(join(w.bin, 'hold'), '');
     const r = await start(w, { width: 900, height: 600 });
-    const item = r.page.locator('.pr-rail-item');
+    // Поиск программ на занятом Mac бывает дольше двух секунд, и тогда в полосе есть ещё его кружок.
+    const item = r.page.locator('.pr-rail-item:not(.is-wait)');
     const names = (): Promise<string[]> => item.evaluateAll((all) => all.map((x) => x.getAttribute('aria-label')!.split('. ')[0]!));
     await item.nth(3).waitFor();
     expect(await names()).toEqual(['Оружейная', 'Первый', 'Второй', 'Третий', 'Добавить продукт', 'Настройки']);

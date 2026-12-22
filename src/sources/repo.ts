@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { FACTS_DIR } from '../core/evidence.ts';
+import { dirname, join, relative, sep } from 'node:path';
+import { inFacts } from '../core/evidence.ts';
 import { isOffice } from '../core/files.ts';
 import { isLockFile, LOCK_LIMIT } from '../core/locks.ts';
-import { cloneDir, exists, inside, removeDir, walk } from '../platform/files.ts';
+import { cloneDir, exists, inside, realPath, removeDir, walk } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 
 /** Откуда берём историю: рабочая папка или своя копия без рабочих файлов. */
@@ -63,8 +63,11 @@ async function tree(git: Git, r: Repo): Promise<Entry[]> {
   });
 }
 
-/** Папка с именем наших фактов в проекте — подделка: в снимок не берём на любой глубине. Диск Mac не различает регистр. */
-const safePath = (p: string): boolean => !p.startsWith('/') && !p.split('/').some((x) => x === '..' || x.toLowerCase() === FACTS_DIR);
+/**
+ * Путь из чужого репозитория, по которому можно писать и читать: git хранит и `..`, и такой файл лёг бы вне нашей папки. Списки git пропускаем через неё.
+ * Папка с именем наших фактов в проекте — подделка: в снимок не берём на любой глубине.
+ */
+export const safePath = (p: string): boolean => !p.startsWith('/') && !p.split('/').includes('..') && !inFacts(p);
 const wanted = (e: Entry): boolean => e.mode.startsWith('100') && safePath(e.path) && !isSecretFile(e.path) && !isHeavyFile(e.path) && e.size <= (isLockFile(e.path) ? LOCK_LIMIT : BIG);
 
 /** Снимок коммита: файлы из истории, а не из рабочей папки. Ничего из проекта не запускается. */
@@ -112,7 +115,8 @@ export async function snapshotFolder(git: Git, dir: string, hasGit: boolean, des
     // По ссылке не ходим, но помним о ней, как и в снимке коммита: «файла нет» было бы неправдой.
     if (s?.isSymbolicLink()) { left.push(f); continue; }
     if (!s?.isFile()) continue;
-    if (!wanted({ mode: '100644', size: s.size, path: f })) { left.push(f); continue; }
+    // Папка по пути может оказаться ссылкой наружу.
+    if (!wanted({ mode: '100644', size: s.size, path: f }) || !(await inside(dir, f))) { left.push(f); continue; }
     await mkdir(dirname(join(dest, f)), { recursive: true });
     await copyFile(join(dir, f), join(dest, f));
     files.push(f);
@@ -135,6 +139,15 @@ async function checkout(git: Git, repoDir: string, hash: string, dest: string, o
   } finally { await removeDir(index); }
 }
 
+/** Копия проекта. Папку по ссылке раскрываем: иначе «копией» стала бы та же ссылка, и работа шла бы в настоящем проекте. */
+async function cloneProject(git: Git, dir: string, dest: string, signal?: AbortSignal): Promise<void> {
+  const real = await realPath(dir);
+  if (!real) throw new Error('Папки проекта больше нет');
+  await cloneDir(real, dest, signal);
+  // Рабочие копии внутри проекта пишут в настоящее хранилище: в нашей копии их не держим.
+  for (const w of await worktrees(git, real)) if (w.path.startsWith(real + sep)) await removeDir(join(dest, relative(real, w.path)));
+}
+
 /**
  * Копия для испытания: последний коммит плюс то, что исключено из git (библиотеки, сборки).
  * Незакоммиченное в неё не попадает. Сам проект только читается.
@@ -145,9 +158,9 @@ export async function copyProject(git: Git, r: Repo, dest: string, signal?: Abor
   if (r.git && (await git.text(r.dir, ['rev-parse', '--is-bare-repository']))?.trim() === 'true') {
     await mkdir(dest, { recursive: true });
     await checkout(git, r.dir, head!.hash, dest, null);
-    return (await tree(git, r)).map((e) => e.path);
+    return (await tree(git, r)).map((e) => e.path).filter(safePath);
   }
-  await cloneDir(r.dir, dest, signal);
+  await cloneProject(git, r.dir, dest, signal);
   if (!head) return plainFiles(dest);
   const files = (await tree(git, r)).map((e) => e.path).filter(safePath);
   const known = new Set(files);
@@ -155,8 +168,9 @@ export async function copyProject(git: Git, r: Repo, dest: string, signal?: Abor
   const prefix = (await git.text(r.dir, ['rev-parse', '--show-prefix']))?.trim() ?? '';
   if (prefix) throw new Error('Источник — папка внутри репозитория. Укажите его корень');
   const changed = [...split(await git.text(r.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', head.hash])), ...split(await git.text(r.dir, ['ls-files', '-z', '-o', '--exclude-standard']))];
+  // Сначала убираем, потом выписываем: выписанная ссылка увела бы удаление в настоящую папку. `inside` — запас: проект могли менять, пока он копировался.
+  for (const f of changed) if (!known.has(f) && await inside(dest, dirname(f))) await removeDir(join(dest, f));
   await checkout(git, r.dir, head.hash, dest, changed.filter((f) => known.has(f)));
-  for (const f of changed) if (!known.has(f)) await removeDir(join(dest, f));
   await cutOff(git, dest);
   return files;
 }
@@ -165,7 +179,7 @@ export async function copyProject(git: Git, r: Repo, dest: string, signal?: Abor
 async function isBorrowed(git: Git, dest: string, meta: string): Promise<boolean> {
   if (!(await lstat(meta)).isDirectory()) return true;
   for (const e of await readdir(meta, { withFileTypes: true })) if (e.isSymbolicLink() || e.name === 'commondir') return true;
-  return (await git(dest, ['config', '--includes', '--get', 'core.worktree'])).code !== 1;
+  return (await git(dest, [`--git-dir=${meta}`, 'config', '--includes', '--get', 'core.worktree'])).code !== 1;
 }
 
 /** `.git` файлом — рабочая копия чужого хранилища: команды в ней меняли бы настоящий проект. Адреса отправки тоже убираем. */
@@ -173,12 +187,14 @@ async function cutOff(git: Git, dest: string): Promise<void> {
   const meta = join(dest, '.git');
   if (!(await exists(meta))) return;
   if (await isBorrowed(git, dest, meta)) { await removeDir(meta); return; }
-  for (const n of ((await git.text(dest, ['remote'])) ?? '').split('\n').filter(Boolean)) await git(dest, ['remote', 'remove', n]);
+  // Хранилище называем прямо: испорченное git пропустил бы и взял чужое, из папки выше.
+  const own = `--git-dir=${meta}`;
+  for (const n of ((await git.text(dest, [own, 'remote'])) ?? '').split('\n').filter(Boolean)) await git(dest, [own, 'remote', 'remove', n]);
 }
 
 /** Копия рабочей папки как есть, вместе с незакоммиченным: так проверяем сделанную работу. */
 export async function copyWork(git: Git, dir: string, dest: string, signal?: AbortSignal): Promise<void> {
-  await cloneDir(dir, dest, signal);
+  await cloneProject(git, dir, dest, signal);
   await cutOff(git, dest);
 }
 

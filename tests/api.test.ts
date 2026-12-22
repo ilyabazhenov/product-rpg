@@ -169,6 +169,20 @@ describe('модель по API', () => {
     expect(steps[0]).toBe('src/a.ts');
     expect(steps.at(-1)).toBe('ищет по коду');
   });
+  it('зачем читает — словами модели; не сказала или прислала не строку — чтение идёт как раньше', async () => {
+    const steps: unknown[] = [];
+    const s = await service((n) => (n === 1 ? { calls: [{ name: 'read_file', args: { path: 'src/a.ts', why: ' смотрит числа ' } }, { name: 'search', args: { pattern: 'two', why: 'ищет двойку' } }, { name: 'read_file', args: { path: 'src/a.ts', why: { a: 1 } } }, { name: 'read_file', args: { path: 'src/a.ts' } }] } : answer()));
+    await api(s.url).ask({ ...ask(join(box(), 'hero')), onStep: (what, why) => steps.push([what, why]) });
+    expect(steps).toEqual([['src/a.ts', 'смотрит числа'], ['ищет по коду', 'ищет двойку'], ['src/a.ts', ''], ['src/a.ts', '']]);
+    const said = results(s.chats()[1]!);
+    expect([said[2], said[3]]).toEqual([said[0], said[0]]);
+    // Кавычки в фразе рядом с обратной чертой починить нельзя: теряем фразу, а не поиск.
+    const broken = await service((n) => (n === 1 ? { calls: [{ name: 'search', args: String.raw`{"pattern":"two = \\d+","why":"проверяет "отмену" удаления"}` }] } : answer()));
+    steps.length = 0;
+    await api(broken.url).ask({ ...ask(join(box(), 'hero')), onStep: (what, why) => steps.push([what, why]) });
+    expect(results(broken.chats()[1]!)[0]).toBe('src/a.ts:2:const two = 22;');
+    expect(steps).toEqual([['ищет по коду', '']]);
+  });
   it('токены из кэша понимает и у OpenAI, и у DeepSeek; ноль — это ноль, а не «не сказано»', async () => {
     for (const [usage, cached] of [[{ prompt_tokens_details: { cached_tokens: 60 } }, 120], [{ prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60 }, 80], [{ prompt_tokens_details: { cached_tokens: 0 } }, 0], [{ prompt_tokens_details: null }, null]] as const) {
       const s = await service((n) => (n === 1 ? { calls: [{ name: 'list_files', args: {} }] } : answer()), { usage });
@@ -270,6 +284,15 @@ describe('модель по API', () => {
     await expect(api(odd.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'failed', usage: { input: 200, output: 20, usd: null, turns: 2, cached: null } });
     const none = await service(() => ({ status: 401, error: { message: 'no' } }));
     await expect(api(none.url).ask(ask(tmp()))).rejects.toMatchObject({ usage: null });
+  });
+  it('начало разговора: первый ход и просьба о списке файлов, и при сбое тоже', async () => {
+    const usage = { prompt_cache_hit_tokens: 40 };
+    const s = await service((n) => (n === 1 ? { calls: [{ name: 'read_file', args: { path: 'a' } }] } : n === 2 ? { calls: [{ name: 'list_files', args: {} }] } : answer()), { usage });
+    expect((await api(s.url).ask(ask(tmp()))).opening).toEqual({ input: 100, cached: 40, listed: true });
+    const straight = await service(() => answer());
+    expect((await api(straight.url).ask(ask(tmp()))).opening).toEqual({ input: 100, cached: null, listed: false });
+    const bad = await service((n) => (n === 1 ? { calls: [{ name: 'list_files', args: {} }] } : { status: 401, error: { message: 'no' } }), { usage });
+    await expect(api(bad.url).ask(ask(tmp()))).rejects.toMatchObject({ opening: { input: 100, cached: 40, listed: true } });
   });
   it('состояние: модели, усилия, нет ключа, нет связи', async () => {
     const s = await service(() => answer(), { key: 'secret-key-1', models: [{ id: 'big', name: 'Big', effort: { supported_levels: ['low', 'max'] } }, { id: 'fake' }] });

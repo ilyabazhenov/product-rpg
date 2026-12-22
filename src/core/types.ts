@@ -80,6 +80,9 @@ export type ApiId = `api-${string}`;
 export type RunnerId = 'claude' | 'codex' | ApiId;
 export const isApi = (id: string): id is ApiId => id.startsWith('api-');
 
+/** Зачем шёл разговор с исполнителем: ответ, повтор недоказанного, поиск исключений, его повтор, второе мнение. */
+export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'second';
+
 /** Кто дал ответ. Модель — точное имя из ответа программы, а не слово «Opus». */
 export type Judge =
   | { by: 'program' }

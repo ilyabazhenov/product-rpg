@@ -35,8 +35,6 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-row > .hx-input { flex: 1; width: auto; min-width: 120px; }
 .pr-stack { display: flex; flex-direction: column; gap: 16px; }
 .pr-wait { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg-muted); } .pr-wait > .hx-btn { flex: none; }
-/* Фоновая работа: видна, только если идёт дольше двух секунд. */
-.pr-background { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: calc(100vw - 32px); padding: 4px 4px 4px 14px; border-radius: var(--radius-lg); background: var(--bg-1); box-shadow: var(--shadow-pop); font: 400 14px/20px var(--font-sans); animation: pr-in var(--dur-base) var(--ease-out); }
 .pr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 8px; } .pr-head:has(> h3) { min-height: 20px; }
 .pr-head h3 { font-weight: 500; }
 .pr-head > span { color: var(--fg-muted); font: 400 12px/16px var(--font-sans); }
@@ -84,9 +82,13 @@ details::details-content { block-size: 0; overflow-y: clip; transition: block-si
 @keyframes pr-fade { 0% { --fade-top: 0px; --fade-end: 28px; } 8% { --fade-top: 28px; } 92% { --fade-end: 28px; } 100% { --fade-top: 28px; --fade-end: 0px; } }
 .pr-rail-pic { position: relative; display: block; transition: transform var(--dur-instant) var(--ease-out); } .pr-rail-arc { position: absolute; inset: -4px; width: 44px; height: 44px; transform: rotate(-90deg); } .pr-rail-arc.is-turning { animation: hx-spin 1.4s linear infinite; }
 .pr-rail-dot { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border: 2px solid var(--bg-0); border-radius: 50%; background: var(--lamp); } .is-small .pr-rail-dot { top: -4px; right: -4px; }
-.pr-rail-tip { position: absolute; left: 92px; z-index: 9; max-width: 320px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--tooltip-bg); color: var(--tooltip-fg); box-shadow: var(--shadow-pop); font: 400 12px/16px var(--font-sans); white-space: nowrap; pointer-events: none; transform: translateY(-50%); animation: pr-tip var(--dur-fast) var(--tooltip-delay) var(--ease-out) backwards; }
+.pr-rail-tip { position: absolute; left: 92px; z-index: 9; max-width: 320px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--tooltip-bg); color: var(--tooltip-fg); box-shadow: var(--shadow-pop); font: 400 12px/16px var(--font-sans); white-space: pre; pointer-events: none; transform: translateY(-50%); animation: pr-tip var(--dur-fast) var(--tooltip-delay) var(--ease-out) backwards; }
 .pr-rail-tip.is-now { animation-delay: 0ms; } .pr-rail-tip b { display: block; overflow: hidden; font: 600 14px/20px var(--font-sans); text-overflow: ellipsis; } .pr-rail-tip:has(kbd) b { padding-right: 36px; } .pr-rail-tip kbd { position: absolute; top: 8px; right: 12px; font: 500 12px/20px var(--font-sans); opacity: 0.7; }
 @keyframes pr-tip { from { opacity: 0; } }
+
+/* Фоновая работа: кружок над «+» и карточка сбоку от него. */
+.pr-rail-waits { position: relative; flex: none; } .pr-rail-waits:has(.is-wait) { margin-top: 4px; } .pr-rail-item.is-wait { color: var(--fg); } .pr-rail-item.is-wait .pr-rail-pic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); } .pr-rail-item[aria-expanded='true'] { background: var(--bg-3); }
+.pr-rail-card { position: absolute; top: 50%; left: calc(100% + 10px); display: flex; flex-direction: column; gap: 4px; width: max-content; padding: 8px 8px 8px 14px; border-radius: var(--radius-lg); background: var(--bg-1); box-shadow: var(--shadow-pop); font: 400 14px/20px var(--font-sans); transform: translateY(-50%); animation: pr-tip var(--dur-fast) var(--ease-out); } .pr-rail-card li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
 /* Герой */
 .pr-figure { display: block; width: 100%; height: auto; overflow: visible; }

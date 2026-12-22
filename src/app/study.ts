@@ -14,7 +14,7 @@ import { AT_ONCE } from '../runners/types.ts';
 import { changedFiles, dirtyFiles, showFile } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { askChecks, factAnswer, isFinal, merge, meter, pool, type AskContext } from './assess.ts';
-import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, type Ctx, type Running } from './context.ts';
+import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, turned, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
 import { gather, paperLines, type Material } from './material.ts';
 import { refute } from './refute.ts';
@@ -95,7 +95,6 @@ async function located(a: Answer | undefined, m: Material): Promise<Flaw[]> {
   }));
 }
 
-export const SECOND = 'второе мнение';
 
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
 const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS];
@@ -120,9 +119,9 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
   const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
   const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
-    (x.onNote ?? x.onStep)?.(SECOND);
+    x.onMode?.('second');
     try {
-      return (await askChecks(x, named, ask.filter((k) => doubt.includes(k.id)))).answers;
+      return (await askChecks(x, named, ask.filter((k) => doubt.includes(k.id)), 'second')).answers;
     } catch (e) {
       // Сбой второго мнения не отменяет остальных ответов: спорные останутся прежними. Задание без него не решить.
       if (x.signal.aborted || (quest && isFinal(e))) throw e;
@@ -172,7 +171,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       if (r.stop.signal.aborted) throw new Error('Остановлено');
       progress(c, r, stat, { state: 'running', step: 'читает проект' });
       const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (!missing || !h.answers[k.id])).map((k) => k.id);
-      const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material, signal: r.stop.signal, onStep: (step) => stepped(c, r, stat, step), onNote: (step) => progress(c, r, stat, { step }) };
+      const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
       try {
         const a = await answer(c, h, stat, ids, x, material);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
@@ -186,11 +185,11 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         if (!missing || h.assessedAt === null) h.assessedAt = new Date().toISOString();
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
         done.push(stat);
-        progress(c, r, stat, { state: 'done', step: null });
+        progress(c, r, stat, { state: 'done' });
         await c.save(h);
       } catch (e) {
         // Остановка — не сбой: недочитанное снова ждёт.
-        progress(c, r, stat, r.stop.signal.aborted ? { state: 'waiting', step: null } : { state: 'failed', step: null, note: message(e) });
+        progress(c, r, stat, r.stop.signal.aborted ? { state: 'waiting' } : { state: 'failed', note: message(e) });
         throw e;
       }
     });
@@ -200,7 +199,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     h.left = { ...h.left!, why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
   } finally {
     await m?.dispose();
-    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...only, ...spent.total() });
+    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...only, ...spent.total(), ...spent.kinds() });
     h.runs = h.runs.slice(-60);
     await c.save(h);
   }

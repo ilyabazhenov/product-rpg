@@ -1,9 +1,11 @@
-import { existsSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HeroView } from '../src/contract/state.ts';
 import { RunnerError } from '../src/runners/types.ts';
-import { BY, APP, no, fake, engine, draft, until, print, closeAll } from './appWorld.ts';
+import type { Github } from '../src/sources/github.ts';
+import { BY, APP, no, noGithub, fake, engine, draft, until, print, closeAll } from './appWorld.ts';
 import { library } from './fakeVitest.ts';
 import { commit, g, put, repo, tmp } from './helpers.ts';
 
@@ -167,6 +169,19 @@ describe('испытание', () => {
     expect((await e.view(id)).quest).toMatchObject({ state: 'done' });
     expect(existsSync(join(w, 'node_modules'))).toBe(false);
   }, 120_000);
+  it('git из тестов не находит хранилище, в котором лежат данные программы', async () => {
+    const above = repo();
+    const d = tmp();
+    put(d, APP);
+    const mark = join(tmp(), 'mark');
+    const e = await engine(fake(no), join(above, 'data'));
+    const id = await e.api.addHero(draft(d));
+    await e.api.trial(id, 3, { command: `git rev-parse --show-toplevel > '${mark}' 2>&1; echo end >> '${mark}'; sleep 40`, install: null }, BY, true);
+    await until(async () => existsSync(mark) && readFileSync(mark, 'utf8').includes('end'));
+    await e.api.stop((await e.api.state()).jobs[0]!.id);
+    await e.idle();
+    expect(readFileSync(mark, 'utf8')).toContain('not a git repository');
+  });
   it('остановка посреди боя ничего не оставляет', async () => {
     const d = repo(APP);
     const e = await engine(fake(no));
@@ -178,4 +193,31 @@ describe('испытание', () => {
     expect((await e.view(id)).trials).toEqual([]);
     expect(readdirSync(join(e.dir, 'trials'))).toEqual([]);
   });
+});
+
+it('репозиторий с «..» в путях: подбор команды тестов не пишет вне своей папки и не падает на именах, одинаковых для диска', async () => {
+  const src = repo(APP);
+  // Обычный git такой коммит не сделает: собираем дерево руками. Путь — `a/../../package.json`.
+  const object = (type: string, input: Buffer): string => execFileSync('git', ['-C', src, 'hash-object', '-t', type, '-w', '--stdin', '--literally'], { input, encoding: 'utf8' }).trim();
+  const row = (mode: string, name: string, hash: string): Buffer => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(hash, 'hex')]);
+  const evil = object('blob', Buffer.from('{"name":"evil","scripts":{"test":"evil"}}'));
+  const up = ['..', '..'].reduce((t, name) => object('tree', row('40000', name, t)), object('tree', row('100644', 'package.json', evil)));
+  const good = object('blob', Buffer.from(APP['package.json']));
+  // `Package.json` — папка: git их различает, диск Mac нет.
+  const root = object('tree', Buffer.concat([row('40000', 'Package.json', object('tree', row('100644', 'package.json', evil))), row('40000', 'a', up), row('100644', 'package.json', good)]));
+  g(src, 'update-ref', 'refs/heads/main', g(src, 'commit-tree', root, '-m', 'x'));
+  expect(g(src, 'ls-tree', '-r', '--name-only', 'main').split('\n')).toEqual(['Package.json/package.json', 'a/../../package.json', 'package.json']);
+  const hub: Github = { ...noGithub, repo: async () => ({ name: 'o/r', sizeKb: 1, closed: false, branch: 'main' }) as Awaited<ReturnType<Github['repo']>>,
+    fetch: async (_r, dir) => { mkdirSync(dir, { recursive: true }); g(dir, 'init', '-q', '--bare', '.'); g(dir, '-c', 'transfer.fsckObjects=false', '-c', 'fetch.fsckObjects=false', 'fetch', '-q', src, '+refs/heads/*:refs/heads/*', '+HEAD:refs/prpg/head'); } };
+  const data = tmp();
+  // На этом месте мог бы лежать чужой настоящий файл.
+  put(data, { 'trials/package.json': 'мой' });
+  const e = await engine(fake(no), data, hub);
+  const id = await e.api.addHero(draft('', { sources: [{ id: 'x', kind: 'repo', repo: 'o/r', branch: null, closed: false, sizeKb: 1, fetchedAt: null }] }));
+  await e.idle();
+  expect(await e.api.guessTests(id)).toMatchObject({ command: 'npm test' });
+  expect(readFileSync(join(data, 'trials/package.json'), 'utf8')).toBe('мой');
+  // Отказ диска — не «тестов нет».
+  chmodSync(join(data, 'trials'), 0o500);
+  try { await expect(e.api.guessTests(id)).rejects.toThrow('EACCES'); } finally { chmodSync(join(data, 'trials'), 0o700); }
 });

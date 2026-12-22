@@ -1,6 +1,7 @@
-import type { Effort, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, TrialProgress, Work } from '../contract/state.ts';
+import type { Effort, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, StepMode, TrialProgress, Work } from '../contract/state.ts';
 import { isPaper } from '../core/names.ts';
 import type { RunnerId, Stat } from '../core/types.ts';
+import { hideSecrets } from '../facts/secrets.ts';
 import type { Programs } from '../platform/programs.ts';
 import { explain } from '../platform/trouble.ts';
 import type { Runner } from '../runners/types.ts';
@@ -53,7 +54,7 @@ export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | nul
     stop: new AbortController(), over: Promise.resolve(),
     view: {
       id: `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, heroId, by, startedAt: new Date().toISOString(), stopping: false,
-      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, quest: null, check: null, done: null, note: null,
+      stats: stats.map((stat): StatProgress => ({ stat, state: 'waiting', step: null, why: null, mode: null, note: null, steps: 0, startedAt: null, endedAt: null })), trial: null, quest: null, check: null, done: null, note: null,
     },
   };
   c.jobs.set(r.view.id, r);
@@ -69,14 +70,22 @@ export function progress(c: Ctx, r: Running, stat: Stat, patch: Partial<StatProg
   if (patch.state === 'running') s.startedAt ??= now;
   if (patch.state === 'done' || patch.state === 'failed') s.endedAt = now;
   Object.assign(s, patch);
+  if (s.state !== 'running') Object.assign(s, { step: null, why: null, mode: null });
   c.changed();
 }
 /** Путь называет модель, длина у него может быть любой. */
 const STEP_MAX = 300;
+const WHY_MAX = 120;
+/** Слова модели, прочитавшей чужой код: невидимые знаки убираем, похожее на ключи прячем и только потом режем: разорванный ключ не узнать. */
+const cleanWhy = (why: string | undefined): string | null => hideSecrets((why ?? '').slice(0, 2_000).replace(/\p{Cf}/gu, '').replace(/[\p{C}\s]+/gu, ' ')).trim().slice(0, WHY_MAX) || null;
+/** Что смотрит исполнитель и зачем. */
+export const doing = (what: string, why?: string): Pick<StatProgress, 'step' | 'why'> => ({ step: what.slice(0, STEP_MAX), why: cleanWhy(why) });
+/** Начался другой проход: прежний шаг к нему не относится. */
+export const turned = (mode: StepMode): Pick<StatProgress, 'step' | 'why' | 'mode'> => ({ step: null, why: null, mode });
 /** Исполнитель обратился к проекту: что смотрит и который это раз. */
-export function stepped(c: Ctx, r: Running, stat: Stat, what: string): void {
+export function stepped(c: Ctx, r: Running, stat: Stat, what: string, why?: string): void {
   const s = r.view.stats.find((x) => x.stat === stat);
-  if (s) progress(c, r, stat, { step: what.slice(0, STEP_MAX), steps: s.steps + 1 });
+  if (s) progress(c, r, stat, { ...doing(what, why), steps: s.steps + 1 });
 }
 export function trialProgress(c: Ctx, r: Running, patch: Partial<TrialProgress>): void {
   r.view.trial = { phase: 'copy', clean: 0, attacks: [], current: null, bet: 0, log: '', ...r.view.trial, ...patch };

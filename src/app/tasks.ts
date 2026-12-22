@@ -11,12 +11,11 @@ import { isDirectory } from '../platform/files.ts';
 import { workFiles } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
-import { allow, bound, folders, hero, message, progress, startJob, type Ctx, type Running } from './context.ts';
+import { allow, bound, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
-import { HUNTING } from './refute.ts';
-import { answer, headsOf, SECOND, trialNotes } from './study.ts';
+import { answer, headsOf, trialNotes } from './study.ts';
 import { recount } from './usage.ts';
 import { look, remember, worked } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
@@ -368,13 +367,13 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
         reach(c, r, h, q, r.view.by ? 'read' : 'count');
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
-        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (step) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, { step }); }, onNote: (step) => { if (step === HUNTING) reach(c, r, h, q, 'hunt'); if (step === SECOND) reach(c, r, h, q, 'second'); progress(c, r, stat, { step }); } } : null;
+        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (what, why) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, doing(what, why)); }, onMode: (mode) => { reach(c, r, h, q, mode); progress(c, r, stat, turned(mode)); } } : null;
         const a = await answer(c, h, stat, rest, x, material, true);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         got.push(...a.answers);
         for (const [id, s] of a.seen) seen.set(id, s);
       }
-      progress(c, r, stat, { state: 'done', step: null });
+      progress(c, r, stat, { state: 'done' });
     }
     if (r.stop.signal.aborted) throw new Error('Остановлено');
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
@@ -397,7 +396,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     q.reason = r.stop.signal.aborted ? 'Вы остановили проверку' : message(e);
   } finally {
     await m?.dispose();
-    if (judged.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: judged, ...spent.total() });
+    if (judged.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: judged, ...spent.total(), ...spent.kinds() });
     if (old && q.state === 'failed') q.reason = `${q.reason ?? ''} ${old}`.trim();
     await c.save(h);
   }

@@ -36,7 +36,22 @@ function github(w: World): { hold: (on: boolean, file?: string) => void; running
     running: () => { try { return execFileSync('pgrep', ['-f', join(w.bin, 'gh')], { encoding: 'utf8' }).trim(); } catch { return ''; } },
   };
 }
-const start = async (w: World): Promise<Running> => { open = await launch(w, { width: 900, height: 700 }); open.page.setDefaultTimeout(15_000); return open; };
+/** Герой с папкой и репозиторием: его проверка спрашивает GitHub. */
+const linked = (w: World) => hero('one', { name: 'Первый', sources: [{ id: 'src-one', kind: 'folder', path: project(w, 'demo', { 'a.ts': 'export const a = 1;\n' }), remote: 'me/demo' }] });
+const NET = { welcomed: true, net: true };
+/** Фоновое в полосе: кружок, карточка и отмена в ней. */
+const circle = (r: Running) => r.page.locator('.pr-rail-item.is-wait');
+const card = (r: Running) => r.page.locator('.pr-rail-card');
+const off = (r: Running, what: string) => card(r).getByRole('button', { name: `Отменить: ${what}` });
+const focusedTitle = (r: Running): Promise<boolean> => r.page.evaluate(() => document.activeElement!.matches('[data-title]'));
+/** Всё, что началось при запуске, кончилось, и начался долгий поиск программ. Папки не годятся: ответ GitHub о них помнится несколько минут. */
+const slow = async (r: Running, gh: { hold: (on: boolean, file?: string) => void }): Promise<void> => {
+  await expect.poll(async () => { const s = await state(r); return s.runners.length > 0 && s.waits.length === 0; }, LONG).toBe(true); gh.hold(true, 'gh-user');
+  await r.page.evaluate(() => { window.prpg.call('refreshRunners').catch(() => undefined); }); await expect.poll(async () => (await state(r)).waits.map((x) => x.kind)).toEqual(['runners']);
+};
+const inside = (r: Running): Promise<boolean> => card(r).evaluate((e) => { const b = e.getBoundingClientRect(); return b.right <= innerWidth && b.bottom <= innerHeight && b.left >= 0 && b.top >= 0; });
+const focused = (r: Running): Promise<string | null> => r.page.evaluate(() => document.activeElement!.getAttribute('aria-label'));
+const start = async (w: World, height = 700): Promise<Running> => { open = await launch(w, { width: 900, height }); open.page.setDefaultTimeout(15_000); return open; };
 
 describe('ход и отмена', () => {
   it('новый герой: список и ссылка прерываются, программа gh закрыта, повтор находит', async () => {
@@ -61,17 +76,59 @@ describe('ход и отмена', () => {
     await ask(); await r.page.keyboard.press('Escape'); if (await field.count()) await button(r, 'Оружейная').click(); gh.hold(false);
     await expect.poll(async () => (await state(r)).waits, LONG).toEqual([]); await r.page.waitForTimeout(500); expect((await state(r)).heroes[0]!.sources).toHaveLength(1);
   });
-  it('фоновый опрос: быстрый не мелькает, долгий виден внизу окна и отменяется', async () => {
-    const w = world('waits-back'); const gh = github(w); const dir = project(w, 'demo', { 'a.ts': 'export const a = 1;\n' }); gh.hold(true);
-    seed(w, [hero('one', { name: 'Первый', sources: [{ id: 'src-one', kind: 'folder', path: dir, remote: 'me/demo' }] })], { welcomed: true, net: true }); const r = await start(w);
-    const line = r.page.locator('.pr-background'); await expect.poll(async () => (await state(r)).waits.map((x) => x.kind)).toContain('heroes'); expect(await line.count()).toBe(0);
-    await line.waitFor({ timeout: 5_000 }); expect(await line.innerText()).toContain('Смотрю, что изменилось в папках и на GitHub');
-    // Плашка целиком в окне и ничего нажимаемого не закрывает собой.
-    expect(await line.evaluate((e) => { const b = e.getBoundingClientRect(); return b.right <= innerWidth && b.bottom <= innerHeight && b.left >= 0; })).toBe(true);
-    await shot(r, 'background');
-    await line.getByRole('button', { name: 'Отменить' }).click(); await line.waitFor({ state: 'detached', timeout: 2_000 }); await expect.poll(gh.running).toBe(''); await calm(r);
+  it('фоновый опрос: долгий виден кружком в полосе и отменяется', async () => {
+    const w = world('waits-back'); const gh = github(w); gh.hold(true); seed(w, [linked(w)], NET); const r = await start(w);
+    // Поиск программ при запуске на занятом Mac тоже бывает долгим: ждём, пока останется один опрос.
+    await expect.poll(async () => (await state(r)).waits.map((x) => x.kind), LONG).toEqual(['heroes']);
+    await circle(r).filter({ hasText: 'Сверяю' }).waitFor({ timeout: 5_000 }); expect(await circle(r).getAttribute('aria-label')).toBe('Сверяю. Смотрю, что изменилось в папках и на GitHub'); expect(await circle(r).getAttribute('aria-expanded')).toBe('false');
+    await circle(r).click(); expect(await card(r).innerText()).toContain('Смотрю, что изменилось в папках и на GitHub'); expect(await inside(r)).toBe(true); await shot(r, 'background');
+    await circle(r).click(); await card(r).waitFor({ state: 'detached' }); await circle(r).click();
+    await off(r, 'Смотрю').click(); await circle(r).waitFor({ state: 'detached', timeout: 2_000 }); expect(await card(r).count()).toBe(0); await expect.poll(gh.running).toBe(''); await calm(r);
     // Возврат в окно GitHub снова не тревожит.
     await r.page.evaluate(() => window.prpg.call('refreshHeroes')); expect(gh.running()).toBe('');
+  });
+  it('две работы сразу: один кружок, у каждой своя отмена, фокус не теряется', async () => {
+    const w = world('waits-two'); const gh = github(w); gh.hold(true); gh.hold(true, 'gh-user'); seed(w, [linked(w)], NET); const r = await start(w);
+    await circle(r).filter({ hasText: '2 дела' }).waitFor(LONG); await circle(r).focus(); await r.page.keyboard.press('Enter');
+    expect(await card(r).locator('li').count()).toBe(2); expect(await inside(r)).toBe(true); await shot(r, 'background-two');
+    // С кружка Tab ведёт в карточку, стрелки ходят только по полосе.
+    await r.page.keyboard.press('Tab'); expect(await focused(r)).toBe('Отменить: Смотрю, что изменилось в папках и на GitHub');
+    await r.page.keyboard.press('Enter'); await circle(r).filter({ hasText: 'Ищу' }).waitFor({ timeout: 2_000 }); expect(await focused(r)).toBe('Отменить: Ищу программы на этом Mac'); expect(await card(r).locator('li').count()).toBe(1);
+    await r.page.keyboard.press('Enter'); await circle(r).waitFor({ state: 'detached', timeout: 2_000 }); await expect.poll(gh.running).toBe(''); expect(await focused(r)).toBe('Оружейная');
+    await r.page.keyboard.press('ArrowDown'); expect(await focused(r)).toMatch(/^Первый/); await calm(r);
+  });
+  it('карточка: Esc, другой экран и щелчок мимо закрывают её, сама она не открывается', async () => {
+    const w = world('waits-card'); const gh = github(w); gh.hold(true, 'gh-user'); seed(w, [linked(w)], NET); const r = await start(w);
+    await circle(r).waitFor(LONG); await text(r, 'Первый').click(); await r.page.locator('.pr-frame').waitFor();
+    await circle(r).click(); await r.page.keyboard.press('Escape'); await card(r).waitFor({ state: 'detached' }); expect(await r.page.locator('.pr-frame').count()).toBe(1); expect(await focused(r)).toMatch(/^Ищу/);
+    await circle(r).click(); await card(r).waitFor(); await r.page.keyboard.press('Meta+n'); await r.page.locator('.pr-frame').waitFor({ state: 'detached' }); expect(await card(r).count()).toBe(0);
+    await r.page.keyboard.press('Meta+1'); await r.page.locator('.pr-frame').waitFor(); await circle(r).click(); await card(r).waitFor();
+    // За пустое место шапки окно двигают: пока карточка открыта, щелчок там её закрывает.
+    expect(await r.page.locator('.pr-tabs').evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+    await r.page.locator('.pr-tabs').click({ position: { x: 300, y: 26 } }); await card(r).waitFor({ state: 'detached' });
+    await circle(r).click(); await card(r).waitFor(); gh.hold(false, 'gh-user'); await circle(r).waitFor({ state: 'detached', timeout: 10_000 });
+    gh.hold(true, 'gh-user'); void r.page.evaluate(() => { window.prpg.call('refreshRunners').catch(() => undefined); }); await circle(r).waitFor(LONG); expect(await card(r).count()).toBe(0);
+  });
+  it('работа кончилась сама: подсказка не висит, фокус не теряется и потом не прыгает', async () => {
+    const w = world('waits-end'); const gh = github(w); seed(w, [linked(w)], NET); const r = await start(w); const tip = r.page.locator('.pr-rail-tip');
+    await slow(r, gh); await circle(r).waitFor({ timeout: 5_000 });
+    // У мыши из теста сдвиг всегда нулевой, а полоса такое наведением не считает: событие со сдвигом посылаем сами.
+    await circle(r).evaluate((e) => { e.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, movementX: 5 })); }); await tip.waitFor({ timeout: 3_000 }); expect(await tip.innerText()).toContain('Ищу программы'); await shot(r, 'background-tip');
+    gh.hold(false, 'gh-user'); await circle(r).waitFor({ state: 'detached', timeout: 10_000 }); expect(await tip.count()).toBe(0);
+    await slow(r, gh); await circle(r).waitFor({ timeout: 5_000 }); await circle(r).click(); await off(r, 'Ищу').focus(); gh.hold(false, 'gh-user'); await circle(r).waitFor({ state: 'detached', timeout: 10_000 }); expect(await focused(r)).toBe('Оружейная');
+    // Ушли из полосы щелчком по пустому месту: следующая работа фокус не забирает.
+    await r.page.evaluate(() => { (document.activeElement as HTMLElement).blur(); }); await slow(r, gh); await circle(r).waitFor({ timeout: 5_000 }); expect(await r.page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    // Другой экран с клавиатуры: карточки нет, фокус на заголовке. Другое окно закрывает карточку тоже.
+    await circle(r).click(); await off(r, 'Ищу').focus(); await r.page.keyboard.press('Meta+1'); await r.page.locator('.pr-frame').waitFor(); await card(r).waitFor({ state: 'detached' }); expect(await focusedTitle(r)).toBe(true);
+    await circle(r).click(); await card(r).waitFor(); await r.page.evaluate(() => { window.dispatchEvent(new Event('blur')); }); await card(r).waitFor({ state: 'detached' });
+  });
+  it('много героев в низком окне: быстрое не мелькает, кружок и кнопки под ним видны, верх списка на месте', async () => {
+    const w = world('waits-many'); const gh = github(w); seed(w, [linked(w), ...Array.from({ length: 13 }, (_, i) => hero(`more-${i}`, { name: `Герой ${i}`, createdAt: `2026-12-02T10:00:${10 + i}.000Z` }))], NET);
+    const r = await start(w, 600); const item = r.page.locator('.pr-rail-list .pr-rail-item'); const tops = (): Promise<number[]> => item.evaluateAll((all) => all.slice(0, 4).map((e) => e.getBoundingClientRect().top));
+    await slow(r, gh); expect(await circle(r).count()).toBe(0); const before = await tops(); await circle(r).waitFor({ timeout: 5_000 }); expect(await tops()).toEqual(before); await shot(r, 'background-many');
+    // Каждая кнопка нажимается в своей середине: её ничто не закрывает и край окна не режет.
+    expect(await r.page.locator('.is-wait, .pr-rail-item.is-small').evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return b.bottom <= innerHeight && e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }))).toEqual([true, true, true]);
+    await item.last().click(); await r.page.locator('h1').filter({ hasText: 'Герой 12' }).waitFor();
   });
   it('«Проверить работу»: GitHub молчит, а проверку уже видно и можно остановить', async () => {
     const w = world('waits-check'); const gh = github(w); const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\n' }); plan(w, {});

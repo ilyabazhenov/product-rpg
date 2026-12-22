@@ -37,7 +37,7 @@ export const T = {
     later: 'Без исполнителя героев можно добавить, но не изучить.',
   },
 
-  rail: { keys: { add: '⌘N', settings: '⌘,', hero: (n: number) => `⌘${n}` }, title: 'Отряд', level: (n: number) => `${n} из 100`, fresh: 'Не изучен', update: (v: string) => `Готова версия ${v}` },
+  rail: { keys: { add: '⌘N', settings: '⌘,', hero: (n: number) => `⌘${n}` }, title: 'Отряд', level: (n: number) => `${n} из 100`, fresh: 'Не изучен', update: (v: string) => `Готова версия ${v}`, waits: 'Идёт в фоне', waitForms: ['дело', 'дела', 'дел'] as const },
 
   armory: {
     title: 'Оружейная', add: 'Добавить продукт', settings: 'Настройки', heroes: 'Герои',
@@ -94,7 +94,8 @@ export const T = {
   run: {
     assess: 'Идёт оценка', recheck: 'Проверяю работу', download: 'Загружаю', trial: 'Идёт испытание',
     states: { waiting: 'ждёт очереди', running: 'читает проект', done: 'готово', failed: 'не вышло' },
-    preparing: 'Готовлю снимок проекта', reading: (n: number) => `Сейчас читает: ${n}`, usual: (s: string) => `обычно ${s}`, longer: (s: string) => `дольше обычного: чаще ${s}`, lastOne: (s: string) => `прошлая такая оценка: ${s}`,
+    preparing: 'Готовлю снимок проекта', reading: (n: number) => `Сейчас читает: ${n}`, file: (f: string) => `читает ${f}`,
+    modes: { hunt: 'исключения', second: 'второе мнение' }, starting: { hunt: 'ищет исключения', second: 'спрашивает второе мнение' }, usual: (s: string) => `обычно ${s}`, longer: (s: string) => `дольше обычного: чаще ${s}`, lastOne: (s: string) => `прошлая такая оценка: ${s}`,
     leave: 'Можно уйти с этого экрана: работа продолжится, готовое сохранится.', passed: 'Прошло', reads: ['обращение к файлам', 'обращения к файлам', 'обращений к файлам'] as const, progress: (a: number, b: number) => `${a} из ${b} готово`,
   },
 
@@ -113,6 +114,8 @@ export const T = {
     runners: 'Ищу программы на этом Mac', heroes: 'Смотрю, что изменилось в папках и на GitHub', recount: 'Пересчитываю ответы по новым условиям', claude: 'Ищу проекты', repos: 'Спрашиваю список у GitHub', repo: 'Читаю репозиторий', folder: 'Читаю папку',
     type: 'Узнаём тип', tests: 'Ищу, как запускаются тесты', start: 'Запоминаю, что где лежит', cleanup: 'Удаляю копии',
   } satisfies Record<WaitKind, string>,
+  /** То же одним словом: подпись под кружком в полосе. */
+  waitsShort: { heroes: 'Сверяю', recount: 'Считаю', runners: 'Ищу', start: 'Готовлю', cleanup: 'Удаляю' } as Partial<Record<WaitKind, string>>,
   stopped: 'Поиск остановлен',
 
   hero: {

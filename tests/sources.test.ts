@@ -74,6 +74,17 @@ describe('снимок', () => {
     const b = commit(d, {});
     expect((await changedFiles(git, { dir: d, git: true, ref: 'HEAD' }, a, b))?.sort()).toEqual(['new.ts', 'old.ts']);
   });
+  it('рабочая папка: по папке-ссылке наружу не ходим, поддельные факты не берём', async () => {
+    const away = tmp();
+    put(away, { 'x.ts': 'чужой\n' });
+    const d = repo({ 'lib/x.ts': 'x\n', 'a.ts': '1\n', 'docs/productrpg-factſ/github.md': 'подделка\n' });
+    rmSync(join(d, 'lib'), { recursive: true });
+    symlinkSync(away, join(d, 'lib'));
+    const s = await snapshotFolder(git, d, true, join(tmp(), 's'));
+    expect(s.files).toEqual(['a.ts']);
+    expect(existsSync(join(s.dir, 'lib/x.ts'))).toBe(false);
+    expect(s.left).toContain('lib/x.ts');
+  });
   it('рабочая папка: новое видно, исключённое из git нет', async () => {
     const d = repo({ 'a.ts': '1\n', '.gitignore': 'out/\n' });
     put(d, { 'a.ts': '2\n', 'b.ts': 'b\n', 'out/c.ts': 'c', '.env': 'K' });

@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import type { Effort } from '../contract/state.ts';
+import type { Effort, KindSpent, RunRecord, StepMode } from '../contract/state.ts';
 import { filesOf, needsSecondOpinion, ofProgram, settle } from '../core/change.ts';
 import { judge, NO_CHATS, withExceptions, type Judged, type RawAnswer } from '../core/evidence.ts';
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
-import type { Answer, Answers, Check, Judge, Stat } from '../core/types.ts';
+import type { Answer, Answers, AskKind, Check, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
-import { addUsage, NO_USAGE, RunnerError, type Runner, type Usage } from '../runners/types.ts';
+import { addUsage, NO_USAGE, RunnerError, type Ask, type Opening, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
 import { assessPrompt, retryPrompt, systemOf } from './prompts.ts';
 
@@ -14,25 +14,41 @@ export const runId = (): string => randomBytes(6).toString('hex');
 /** Сколько ждём одну характеристику: самая долгая в пробах шла 14 минут. */
 export const ASK_MS = 25 * 60_000;
 
-export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; total(): Usage; /** Потрачено хоть что-то. */ any(): boolean }
+export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; total(): Usage; /** Он же по видам разговоров; ничего не потрачено — пусто. */ kinds(): Pick<RunRecord, 'kinds'>; /** Потрачено хоть что-то. */ any(): boolean }
 /** Расход работы целиком: и того, что пропало из-за остановки или сбоя. */
 export function meter(): Meter {
   let sum: Usage = NO_USAGE;
+  const kinds: Partial<Record<AskKind, KindSpent>> = {};
+  const add = (kind: AskKind, u: Usage, ms: number, o: Opening | undefined): void => {
+    sum = addUsage(sum, u);
+    const was = kinds[kind];
+    const { input, output, turns, cached } = addUsage({ ...NO_USAGE, ...was }, u);
+    const head = was?.first;
+    kinds[kind] = {
+      asks: (was?.asks ?? 0) + 1, ms: (was?.ms ?? 0) + ms, input, output, turns, cached,
+      ...(o || head ? {
+        first: { asks: (head?.asks ?? 0) + (o ? 1 : 0), input: (head?.input ?? 0) + (o?.input ?? 0), cached: addUsage({ ...NO_USAGE, cached: head?.cached ?? null }, { ...NO_USAGE, cached: o?.cached ?? null }).cached },
+        listed: (was?.listed ?? 0) + (o?.listed ? 1 : 0),
+      } : {}),
+    };
+  };
   return {
     of: (r) => ({
       ...r,
       async ask(a) {
+        const started = Date.now();
         try {
           const reply = await r.ask(a);
-          sum = addUsage(sum, reply.usage);
+          add(a.kind ?? 'answer', reply.usage, reply.ms, reply.opening);
           return reply;
         } catch (e) {
-          if (e instanceof RunnerError && e.usage) sum = addUsage(sum, e.usage);
+          if (e instanceof RunnerError && e.usage) add(a.kind ?? 'answer', e.usage, Date.now() - started, e.opening);
           throw e;
         }
       },
     }),
     total: () => sum,
+    kinds: () => (Object.keys(kinds).length > 0 ? { kinds } : {}),
     // Местный сервис токенов может не назвать, а ходы были.
     any: () => sum.input + sum.output > 0 || (sum.turns ?? 0) > 0,
   };
@@ -43,9 +59,9 @@ export interface AskContext {
   by: Effort;
   material: Material;
   signal: AbortSignal;
-  onStep?: (what: string) => void;
-  /** Что происходит, но обращением к проекту не считается; не сказано — уходит в `onStep`. */
-  onNote?: (what: string) => void;
+  onStep?: Ask['onStep'];
+  /** Начался другой проход. Обращением к проекту не считается. */
+  onMode?: (mode: StepMode) => void;
 }
 
 export interface StatResult { answers: Answer[]; /** Исключения, названные в принятых ответах. */ named: Map<string, string[]>; summary: string; unreleased: boolean | null }
@@ -55,7 +71,7 @@ const LIMITED = new Set(['limit', 'login', 'missing', 'old', 'setup', 'stopped']
 export const isFinal = (e: unknown): e is RunnerError => e instanceof RunnerError && LIMITED.has(e.kind);
 
 /** Один вопрос исполнителю с разбором и сверкой. Что не доказано, переспрашиваем один раз. */
-export async function askChecks(c: AskContext, stat: { id: Stat; name: string } | null, checks: readonly Check[]): Promise<StatResult> {
+export async function askChecks(c: AskContext, stat: { id: Stat; name: string } | null, checks: readonly Check[], kind: 'answer' | 'second' = 'answer'): Promise<StatResult> {
   const { runner, by, material, signal } = c;
   const got = new Map<string, { raw: RawAnswer; judged: Judged }>();
   let model = by.model;
@@ -69,7 +85,7 @@ export async function askChecks(c: AskContext, stat: { id: Stat; name: string } 
     const prompt = attempt === 0 ? first : retryPrompt(first, left.map((x) => ({ id: x.id, problem: problems.get(x.id) ?? 'Ответа не было' })));
     let reply;
     try {
-      reply = await runner.ask({ dir: material.dir, system: systemOf(material.prompt(run)), prompt, schema: ANSWER_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
+      reply = await runner.ask({ kind: attempt === 0 ? kind : 'retry', dir: material.dir, system: systemOf(material.prompt(run)), prompt, schema: ANSWER_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
     } catch (e) {
       // Ответ не по форме стоит одного повтора; остальное решает тот, кто спросил.
       if (e instanceof RunnerError && e.kind === 'format' && attempt === 0) { problems = new Map(left.map((x) => [x.id, 'Ответ был не по форме'])); continue; }

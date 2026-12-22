@@ -73,7 +73,7 @@ export async function walk(root: string, skip: (name: string, dir: boolean) => b
 /** Копия бывает большой, а диск — медленным, но не настолько. */
 const COPY_MS = 30 * 60_000;
 
-/** Копия папки: на APFS мгновенная и без места на диске, иначе обычная. */
+/** Копия папки: на APFS мгновенная и без места на диске, иначе обычная. Копия ссылки — та же ссылка. */
 export async function cloneDir(from: string, to: string, signal?: AbortSignal): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
   if (process.platform === 'darwin') {

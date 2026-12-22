@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useDismiss } from './dismiss.ts';
 import { Icon, type IconName } from './Icon.tsx';
 
 export interface MenuItem {
@@ -47,34 +48,10 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', note }: M
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
+  useDismiss(open, root, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setOpen(false);
-        // The focused item is about to go: the keyboard returns to where it opened the menu.
-        root.current?.querySelector<HTMLButtonElement>('button')?.focus();
-      }
-    };
-    // Another app or window took over: the menu goes, as in macOS.
-    const onBlur = () => setOpen(false);
-    document.addEventListener('mousedown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
-    window.addEventListener('blur', onBlur);
-    // The window's title strip drags the window and gives the page no clicks: while a menu is open
-    // it takes clicks, so a click there closes the menu instead of being lost.
-    document.body.classList.add('hx-menu-open');
     list.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    return () => {
-      document.removeEventListener('mousedown', onDown, true);
-      document.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('blur', onBlur);
-      if (!document.querySelector('.hx-menu')) document.body.classList.remove('hx-menu-open');
-    };
   }, [open]);
 
   const onListKey = (e: React.KeyboardEvent) => {

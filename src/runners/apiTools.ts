@@ -1,24 +1,30 @@
 import { posix } from 'node:path';
 import { inside, isDirectory, readText, walk } from '../platform/files.ts';
 import { run } from '../platform/process.ts';
-import { objectIn } from './mend.ts';
-import { STEP_SEARCH } from './types.ts';
+import { namesIn, objectIn } from './mend.ts';
+import { STEP_SEARCH, type Ask } from './types.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[]): object =>
   ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } } });
 
 export const ANSWER = 'answer';
+/** Для человека, который смотрит на ход оценки. Последним: на сам запрос не влияет. */
+const WHY = { type: 'string', description: 'Зачем, для человека: 3–8 слов по-русски, начни с глагола. Например: проверяет, можно ли отменить удаление. Без кавычек, кода и найденных значений' };
+/** Фраза только для показа: сломалась она — читаем без неё, сам запрос цел. */
+export const readArgs = (raw: string): Record<string, unknown> | undefined => objectIn(raw, READ_NAMES) ?? objectIn(raw.replace(/,\s*"why"\s*:[\s\S]*$/, '}'), READ_NAMES);
 /** Всё, что может модель. Записи, запуска программ и сети среди них нет. */
 export const READ_TOOLS: readonly object[] = [
   tool('list_files', 'Список файлов проекта. Без pattern — все файлы.', { pattern: { type: 'string', description: 'Маска пути: src/**/*.ts или *.md' } }, []),
   tool('search', 'Поиск по содержимому файлов. Возвращает путь, номер строки и строку.', {
-    pattern: { type: 'string', description: 'Регулярное выражение (как в grep -E)' }, files: { type: 'string', description: 'Маска пути, где искать: src/**/*.ts' }, ignore_case: { type: 'boolean' },
-  }, ['pattern']),
+    pattern: { type: 'string', description: 'Регулярное выражение (как в grep -E)' }, files: { type: 'string', description: 'Маска пути, где искать: src/**/*.ts' }, ignore_case: { type: 'boolean' }, why: WHY,
+  }, ['pattern', 'why']),
   tool('read_file', 'Прочитать файл. Каждая строка начинается с её номера и табуляции: в цитату они не входят.', {
-    path: { type: 'string', description: 'Путь от корня проекта' }, from: { type: 'integer', description: 'С какой строки, по умолчанию с первой' }, lines: { type: 'integer', description: 'Сколько строк, по умолчанию 800' },
-  }, ['path']),
+    path: { type: 'string', description: 'Путь от корня проекта' }, from: { type: 'integer', description: 'С какой строки, по умолчанию с первой' }, lines: { type: 'integer', description: 'Сколько строк, по умолчанию 800' }, why: WHY,
+  }, ['path', 'why']),
 ];
+
+const READ_NAMES = namesIn(READ_TOOLS);
 
 /** Второй замок, как у Claude Code: снимок и так делается без этих файлов. */
 const CLOSED = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|p12|key))$/i;
@@ -44,7 +50,7 @@ function fits(dir: string, raw: string): (f: string) => boolean {
 export interface Reader { /** Ответ инструмента не длиннее `max` знаков. */ run(name: string, args: Record<string, unknown>, max: number): Promise<string> }
 
 /** Чтение одной папки. Ошибка — тоже ответ: модель поправится сама. */
-export function createReader(dir: string, signal: AbortSignal, onStep?: (what: string) => void): Reader {
+export function createReader(dir: string, signal: AbortSignal, onStep?: Ask['onStep']): Reader {
   let all: Promise<string[]> | null = null;
   const names = (): Promise<string[]> => (all ??= walk(dir).then((l) => l.filter((f) => !CLOSED.test(f)).sort()));
   const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -64,7 +70,7 @@ export function createReader(dir: string, signal: AbortSignal, onStep?: (what: s
     if (!pattern || pattern.length > 500 || pattern.includes('\n')) return 'Ошибка: нужен pattern в одну строку, не длиннее 500 знаков';
     const m = text(args.files).slice(0, 200);
     const ok = m ? fits(dir, m) : () => true;
-    onStep?.(STEP_SEARCH);
+    onStep?.(STEP_SEARCH, text(args.why));
     const enough = new AbortController();
     const hits: string[] = [];
     let size = 0;
@@ -92,7 +98,7 @@ export function createReader(dir: string, signal: AbortSignal, onStep?: (what: s
     const asked = text(args.path);
     const path = (asked.startsWith(`${dir}/`) ? asked.slice(dir.length + 1) : asked).replace(/^\.\//, '');
     if (!path) return 'Ошибка: нужен path';
-    onStep?.(path);
+    onStep?.(path, text(args.why));
     const real = path.startsWith('/') ? null : await inside(dir, path);
     if (!real) return `Файла ${path} в проекте нет`;
     if (CLOSED.test(path) || CLOSED.test(real)) return 'Этот файл закрыт: в нём могут быть секреты';

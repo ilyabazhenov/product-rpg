@@ -1,4 +1,4 @@
-import type { AppState, Effort, HeroView, Job, RunnerView, UpdateView } from '../contract/state.ts';
+import type { AppState, Effort, HeroView, Job, RunnerView, StatProgress, UpdateView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
 import { POINTS, type StatLevel } from '../core/levels.ts';
 import type { Answer, Judge, Stat } from '../core/types.ts';
@@ -66,6 +66,22 @@ const COMMANDS = /(claude mcp remove --scope user productrpg|claude update|brew 
 /** Текст подсказки по кускам: нечётные — команды терминала. */
 export const commandParts = (text: string): string[] => text.split(COMMANDS);
 export const shortPath = (p: string): string => p.split('/').filter(Boolean).slice(-2).join('/');
+
+/** Файл, который читают сейчас; слова вроде «ищет по коду» — не файл. */
+const stepFile = (s: StatProgress): string | null => (s.step && (s.step.includes('/') || !/\s/.test(s.step)) ? s.step : null);
+/** Зачем смотрит, а не сказано — что делает. Шага ещё не было — null. */
+export function stepNow(s: StatProgress): string | null {
+  const file = stepFile(s);
+  return s.why ?? (file ? T.run.file(shortPath(file)) : s.step);
+}
+/** То же вместе с проходом. */
+export function stepText(s: StatProgress): string {
+  const now = stepNow(s);
+  if (!s.mode) return now ?? T.run.states.running;
+  return now ? `${T.run.modes[s.mode]}: ${now}` : T.run.starting[s.mode];
+}
+/** Подсказка: строка целиком и файл. */
+export const stepTip = (s: StatProgress): string => [stepText(s), stepFile(s)].filter(Boolean).join('\n');
 
 export function modelName(by: Effort, runners: readonly RunnerView[]): string {
   return runners.find((r) => r.id === by.runner)?.models.find((m) => m.id === by.model)?.name ?? by.model;

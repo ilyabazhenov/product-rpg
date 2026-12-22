@@ -5,8 +5,6 @@ import { RunnerError } from '../runners/types.ts';
 import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
 import { refutePrompt, refuteSystemOf } from './prompts.ts';
 
-export const HUNTING = 'ищет исключения';
-
 export interface RefuteOptions {
   /** Проверки, на которые отвечали, с условиями этого типа продукта. */
   checks: ReadonlyMap<string, Check>;
@@ -26,14 +24,14 @@ export async function refute(c: AskContext, answers: readonly Answer[], o: Refut
   const weighOne = (a: Answer, raw: Parameters<typeof weigh>[3], failure = ''): Promise<Weighed> => weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, o.checks.get(a.id)!, material.reader, failure);
   for (let attempt = 0; attempt < 2 && left.length > 0; attempt += 1) {
     const run = runId();
-    c.onNote?.(HUNTING);
+    c.onMode?.('hunt');
     let failure = 'ответ был не по форме';
     try {
       const reply = await runner.ask({
+        kind: attempt === 0 ? 'hunt' : 'hunt-retry',
         dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
         prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: [...(o.named.get(a.id) ?? []), ...(done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`)], prior: o.prior(a.id), problem: done.get(a.id)?.problem ?? null }))),
-        // Путь файла стёр бы слова о том, что идёт поиск.
-        ...(c.onStep ? { onStep: () => c.onStep!(HUNTING) } : {}),
+        ...(c.onStep ? { onStep: c.onStep } : {}),
       });
       const got = new Map(readProbes(reply.json, run, left.map((a) => a.id)).map((p) => [p.id, p]));
       for (const a of left) {

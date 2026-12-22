@@ -114,6 +114,40 @@ describe('оценка', () => {
     await e.idle();
     expect((await e.view(id)).left).toMatchObject({ stats: ['ui', 'sp'], why: 'Вы остановили оценку' });
   });
+  it('ход: зачем смотрит, без ключей и в одну строку; в поиске исключений шаги настоящие, в героя слова не попадают', async () => {
+    const key = `sk-ant-api03-${'a1B2c3D4'.repeat(12)}`; // leak-ok
+    const f = fake(yes);
+    const ask = f.ask.bind(f);
+    const seen: Partial<StatProgress>[] = [];
+    const e = await engine(f);
+    const now = async (): Promise<void> => { const { step, why, mode } = (await e.api.state()).jobs[0]!.stats[0]!; seen.push({ step, why, mode }); };
+    f.ask = async (a) => {
+      await now();
+      a.onStep?.('src/sum.ts', `проверяет\n\u202e сумму ${key.slice(0, 20)}\u200b${key.slice(20)}`);
+      await now();
+      a.onStep?.('ищет по коду', `${'я'.repeat(100)} ${key}`);
+      await now();
+      a.onStep?.('src/sum.ts');
+      await now();
+      return ask(a);
+    };
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.assess(id, ['ui'], BY, true);
+    const live = (await e.api.state()).jobs[0]!;
+    await e.idle();
+    // Ответ и повтор, если он был, идут до поиска исключений.
+    const hunt = seen.slice(-4);
+    expect(seen[0]).toMatchObject({ why: null, mode: null });
+    expect(seen[1]!.step).toBe('src/sum.ts');
+    expect(seen[1]!.why).toMatch(/^проверяет сумму \[.*скрыт/);
+    expect(seen[2]!.why!.length).toBeLessThanOrEqual(120);
+    expect(seen[3]).toEqual({ step: 'src/sum.ts', why: null, mode: null });
+    expect(hunt[0]).toEqual({ step: null, why: null, mode: 'hunt' });
+    expect(hunt[1]).toMatchObject({ step: 'src/sum.ts', why: seen[1]!.why, mode: 'hunt' });
+    expect(JSON.stringify(seen)).not.toContain('sk-ant');
+    expect(live.stats[0]).toMatchObject({ state: 'done', step: null, why: null, mode: null, steps: (seen.length / 4) * 3 });
+    expect(JSON.stringify(await e.view(id))).not.toContain('проверяет сумму');
+  });
   it('ход: шаги и время у каждой характеристики, остановка — не сбой', async () => {
     const f = fake(no);
     const ask = f.ask.bind(f);
@@ -181,6 +215,40 @@ describe('оценка', () => {
     await e.api.assess(id, ['ui'], BY, true);
     await e.idle();
     expect((await e.view(id)).runs).toHaveLength(3);
+  });
+  it('расход разложен по видам разговоров, сумма сходится и после сбоя', async () => {
+    const d = repo(APP);
+    let round = 1;
+    const wrong = (id: string): Record<string, unknown> => ({ ...yes(id), evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'такой строки нет' }] });
+    const f = fake((id, n) => {
+      if (id === 'И1' && n === 1) return wrong(id);
+      if (id === 'И2') return round === 1 ? yes(id) : no(id);
+      return id === 'И8' ? yes(id) : no(id);
+    }, { hunt: (id, n) => (id === 'И8' && n === 1 ? { outcome: 'не успел' } : {}) });
+    const ask = f.ask.bind(f);
+    let lost = false;
+    f.ask = async (a) => {
+      if (lost && a.kind === 'hunt') throw Object.assign(new RunnerError('failed', 'Обрыв связи'), { usage: { input: 70, output: 7, usd: null, turns: 3, cached: 60 }, opening: { input: 20, cached: 5, listed: true } });
+      return { ...await ask(a), opening: { input: 5, cached: 1, listed: a.kind === 'answer' } };
+    };
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(d));
+    const last = async () => { await e.api.assess(id, ['ui'], BY, true); await e.idle(); return (await e.view(id)).runs.at(-1)!; };
+    const summed = (r: Awaited<ReturnType<typeof last>>): void => {
+      const all = Object.values(r.kinds!);
+      for (const k of ['input', 'output', 'turns', 'cached'] as const) expect(all.reduce((n, x) => n + x[k]!, 0), k).toBe(r[k]);
+    };
+    const one = await last();
+    const once = { asks: 1, input: 10, output: 5, turns: 2, cached: 4 };
+    expect(one.kinds).toMatchObject({ answer: { ...once, first: { asks: 1, input: 5, cached: 1 }, listed: 1 }, retry: { ...once, listed: 0 }, hunt: once, 'hunt-retry': once });
+    expect(one.kinds).not.toHaveProperty('second');
+    summed(one);
+    round = 2;
+    lost = true;
+    commit(d, { 'README.md': 'x' });
+    const two = await last();
+    expect(two.kinds).toMatchObject({ answer: once, second: once, hunt: { asks: 1, input: 70, first: { asks: 1, input: 20, cached: 5 }, listed: 1 } });
+    summed(two);
   });
   it('сразу столько вопросов, сколько держит исполнитель, без его слова — три', async () => {
     for (const [atOnce, want] of [[undefined, 3], [11, 9]] as const) {

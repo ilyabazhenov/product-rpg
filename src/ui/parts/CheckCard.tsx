@@ -1,7 +1,7 @@
 import type { CheckProgress, Job } from '../../contract/state.ts';
 import { useApp } from '../app.ts';
 import checking from '../brand/checking.svg';
-import { duration, shortPath } from '../format.ts';
+import { duration, stepNow, stepText, stepTip } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { T } from '../texts.ts';
 import { useNow } from './common.tsx';
@@ -20,19 +20,18 @@ function Steps({ check }: { check: CheckProgress }) {
 
 /** Что происходит прямо сейчас, обычными словами. */
 function nowText(job: Job): string {
-  const step = job.stats.find((s) => s.state === 'running')?.step ?? null;
+  const now = job.stats.find((s) => s.state === 'running');
   if (job.trial) return T.trial.phases[job.trial.phase];
   if (job.note) return `${job.note}${job.done !== null ? `: ${Math.round(job.done * 100)}%` : ''}`;
-  return job.check ? C.now[job.check.at] : step ?? T.run.preparing;
+  return job.check ? C.now[job.check.at] : now ? stepText(now) : T.run.preparing;
 }
 
 /** Герой занят, пока открыто задание: что идёт, сколько уже и как остановить. */
 export function CheckCard({ job }: { job: Job }) {
   const { ask } = useApp();
   const passed = duration(useNow(true) - Date.parse(job.startedAt));
-  const step = job.stats.find((s) => s.state === 'running')?.step;
-  // Путь файла показывает, что работа движется. Читалке экрана он не нужен.
-  const file = (job.check?.at === 'read' || job.check?.at === 'second') && step?.includes('/') ? step : null;
+  const asking = job.check?.at === 'read' || job.check?.at === 'hunt' || job.check?.at === 'second';
+  const now = asking ? job.stats.find((s) => s.state === 'running') : undefined;
   return (
     <div className="pr-checking">
       <div className="pr-checking-top">
@@ -41,7 +40,8 @@ export function CheckCard({ job }: { job: Job }) {
         <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>
       </div>
       {job.check && <Steps check={job.check} />}
-      <div className="pr-checking-now"><p><span role="status">{nowText(job)}</span></p>{file && <code aria-hidden="true" title={file}>{shortPath(file)}</code>}</div>
+      <div className="pr-checking-now"><p><span role="status">{nowText(job)}</span></p>{/* Показывает, что работа движется. Читалке экрана это не нужно. Место держим и без слов: карточка не прыгает. */}
+        {asking && <span className="pr-checking-why" aria-hidden="true" title={now ? stepTip(now) : undefined}>{(now && stepNow(now)) ?? '\u00a0'}</span>}</div>
       <small>{job.check ? C.leave : T.run.leave}</small>
     </div>
   );

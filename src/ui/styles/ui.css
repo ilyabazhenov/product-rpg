@@ -87,8 +87,8 @@ a.hx-btn { text-decoration: none; }
 .hx-menu-hint { flex: none; color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hx-menu-item.has-divider { position: relative; margin-top: 9px; }
 .hx-menu-item.has-divider::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; height: 1px; background: var(--border); }
-/* While a menu is open the title strip takes clicks (see Menu.tsx). */
-.hx-menu-open .pr-top, .hx-menu-open .hx-topbar, .hx-menu-open .hx-sidebar-head { -webkit-app-region: no-drag; }
+/* While a menu is open the title strip takes clicks (see dismiss.ts). */
+.hx-menu-open :is(.pr-top, .pr-tabs, .pr-plate, .pr-rail-top), .hx-menu-open .hx-topbar, .hx-menu-open .hx-sidebar-head { -webkit-app-region: no-drag; }
 
 /* The left edge of a side panel (letter, meeting): drag to change its width */
 .hx-panel-resizer { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 6; width: 8px; cursor: col-resize; touch-action: none; outline: none; -webkit-app-region: no-drag; }

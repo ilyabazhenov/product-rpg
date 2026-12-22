@@ -5,7 +5,7 @@ import { isPaper } from '../../core/names.ts';
 import { isApi, type Stat } from '../../core/types.ts';
 import { useApp, useHero } from '../app.ts';
 import type { Job } from '../../contract/state.ts';
-import { about, day, duration, estimate, jobOf, modelName, plural, shortPath, usual, usualText } from '../format.ts';
+import { about, day, duration, estimate, jobOf, modelName, plural, stepText, stepTip, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Check, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
 import { Acts, Back } from '../parts/HeroFrame.tsx';
@@ -109,7 +109,7 @@ export function Run({ id }: { id: string }) {
                 <li key={s.stat} className={`is-${s.state}`}>
                   <span className="pr-progress-mark" aria-hidden="true">{s.state === 'running' && <i className="hx-spin" />}</span>
                   <b>{kitFor(hero).names[s.stat]}</b>
-                  <span title={s.state === 'running' && s.step?.includes('/') ? s.step : undefined}>{s.state === 'failed' ? s.note ?? T.run.states.failed : s.state === 'running' ? shortPath(s.step ?? T.run.states.running) : T.run.states[s.state]}</span>
+                  <span title={s.state === 'running' ? stepTip(s) : undefined}>{s.state === 'failed' ? s.note ?? T.run.states.failed : s.state === 'running' ? stepText(s) : T.run.states[s.state]}</span>
                   <small className="tnum">{took && s.state === 'running' && s.steps > 0 ? `${plural(s.steps, ...T.run.reads)} · ${took}` : took}</small>
                   <strong>{s.state === 'done' && l !== null ? l : ''}</strong>
                 </li>

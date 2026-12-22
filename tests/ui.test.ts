@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
 import { agentsNote, CLIENTS, configFor, lastText } from '../src/ui/agents.ts';
-import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, partOf, plural, runnersNote, tilde, usual, usualText } from '../src/ui/format.ts';
+import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, partOf, plural, runnersNote, stepText, stepTip, tilde, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import { HUE } from '../src/ui/figure/paint.ts';
 import { land, LAND_HUE } from '../src/ui/figure/scenes.ts';
-import type { AppState, GithubView, HeroView, Job, RunnerView, RunRecord, TaskView, UpdateView, Work } from '../src/contract/state.ts';
+import type { AppState, GithubView, HeroView, Job, RunnerView, RunRecord, StatProgress, TaskView, UpdateView, Work } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
 import { kitFor, kitOf } from '../src/core/checks.ts';
@@ -86,6 +86,17 @@ describe('слова и числа', () => {
     expect(day(new Date(2026, 11, 20, 0, 5).toISOString(), now)).toBe('сегодня');
     expect(day(new Date(2026, 11, 19, 23, 50).toISOString(), now)).toBe('вчера');
     expect(day(new Date(2025, 2, 3).toISOString(), now)).toBe('3 марта 2025');
+  });
+  it('что делает характеристика: намерение, а без него — действие и файл', () => {
+    const s = (p: Partial<StatProgress>): StatProgress => ({ stat: 'ui', state: 'running', step: null, why: null, mode: null, note: null, steps: 0, startedAt: null, endedAt: null, ...p });
+    expect(stepText(s({}))).toBe('читает проект');
+    expect(stepText(s({ step: 'src/ui/screens/HeroCard.tsx' }))).toBe('читает screens/HeroCard.tsx');
+    expect(stepText(s({ step: 'README.md', mode: 'hunt' }))).toBe('исключения: читает README.md');
+    expect(stepText(s({ step: 'ищет по коду', mode: 'second' }))).toBe('второе мнение: ищет по коду');
+    expect(stepText(s({ mode: 'hunt' }))).toBe('ищет исключения');
+    const full = s({ step: 'src/a.ts', why: 'проверяет отмену', mode: 'hunt' });
+    expect(stepTip(full)).toBe('исключения: проверяет отмену\nsrc/a.ts');
+    expect(stepTip(s({ step: 'ищет по коду', why: 'ищет ввод' }))).toBe('ищет ввод');
   });
   it('время и модели', () => {
     expect([duration(5_000), duration(125_000), duration(3_700_000)]).toEqual(['5 с', '2 мин 5 с', '1 ч 1 мин']);
