@@ -73,7 +73,7 @@ export function questFor(kit: Kit, ids: readonly string[], answers: Answers, tit
 }
 
 /**
- * Все задания героя: сначала ранения, потом то, из-за чего уровень теряет больше всего: вес × недоказанное.
+ * Все задания героя: сначала ранения, потом обязательные проверки, доказанные не до конца: они держат «пока рано». Дальше то, из-за чего уровень теряет больше всего: вес × недоказанное.
  * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить.
  */
 export function quests(kit: Kit, answers: Answers): QuestPlan[] {
@@ -92,9 +92,11 @@ export function quests(kit: Kit, answers: Answers): QuestPlan[] {
   for (const id of open) if (left.has(id)) out.push(questFor(kit, [id], answers));
   // Прирост характеристики для порядка не годится: чем меньше в ней проверок, тем он больше.
   const lost = (q: QuestPlan): number => q.checks.reduce((a, id) => a + lostBy(id, answers[id]!.verdict), 0);
+  const must = (q: QuestPlan): boolean => q.checks.some((id) => kit.get(id)!.wound);
   const order = new Map(open.map((id, i) => [id, i]));
   return out.sort((a, b) =>
     Number(b.wound) - Number(a.wound)
+    || Number(must(b)) - Number(must(a))
     || lost(b) - lost(a)
     || order.get(a.checks[0]!)! - order.get(b.checks[0]!)!);
 }

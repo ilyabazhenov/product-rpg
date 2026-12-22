@@ -50,6 +50,8 @@ export interface Api {
   assess(id: string, stats: Stat[], by: Effort, allowReader: boolean, missing?: boolean): void;
   resume(id: string, by: Effort | null): void;
   forgetLeft(id: string): void;
+  /** Вернуть незаконченную оценку, пока приложение открыто. */
+  bringBackLeft(id: string): void;
   stop(jobId: string): void;
 
   dispute(id: string, check: string, verdict: Verdict, why: string): void;
@@ -90,7 +92,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
-  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
   'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
 ];
 

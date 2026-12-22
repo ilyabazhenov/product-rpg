@@ -80,17 +80,13 @@ export function heroLevel(kit: Kit, answers: Answers): HeroLevel {
   };
 }
 
-/** Готовность продукта к одной ступени. «Не подходит» не считается ни в одном числе. */
+/** Уровень, если выбрать эту ступень. «Не подходит» не считается. */
 export interface Readiness {
   stage: Stage;
   /** Из 100, той же формулой, что и уровень. null — на этой ступени ничего не подходит. */
   level: number | null;
-  total: number;
-  /** Ответ не «да»: «нет», «почти» и «неизвестно». С каждой ступенью не меньше, хотя сама готовность может и вырасти. */
-  open: number;
-  /** Из них без ответа: заданием они не станут. */
+  /** Без ответа: заданием они не станут. */
   unknown: string[];
-  wounds: string[];
 }
 
 /** Готовность для себя, для своих и для всех, каждая по набору своей ступени: у выбранной это и есть уровень героя. Не изучен — пусто. */
@@ -98,13 +94,24 @@ export function readiness(type: HeroType, answers: Answers): Readiness[] {
   const list = STAGES.map((stage): Readiness & { known: boolean } => {
     const kit = kitFor({ type, stage });
     const votes = votesOf(kit, kit.stats, answers);
-    const l = heroLevel(kit, answers);
     return {
-      stage, known: l.level !== null, level: votes.length === 0 ? null : share(votes), total: votes.length, open: votes.filter((x) => x.v !== 'yes').length,
-      unknown: votes.filter((x) => x.v === 'unknown').map((x) => x.c.id), wounds: l.wounds,
+      stage, known: heroLevel(kit, answers).level !== null, level: votes.length === 0 ? null : share(votes),
+      unknown: votes.filter((x) => x.v === 'unknown').map((x) => x.c.id),
     };
   });
   return list.some((r) => r.known) ? list.map(({ known: _, ...r }) => r) : [];
+}
+
+/** Обязательные проверки набора — те, где «нет» ранит. «Не подходит» в счёт не идёт. */
+export interface Gate { total: number; no: Check[]; almost: Check[]; unknown: Check[]; /** День самого давнего ответа: перепроверили одну характеристику — остальные отвечены по старому коду. */ since: string | null }
+
+/** Что мешает пользоваться продуктом или отдать его тем, для кого он сделан. Пусты все три списка — ничего. */
+export function gate(kit: Kit, answers: Answers): Gate {
+  const said = (c: Check): Verdict => answers[c.id]?.verdict ?? 'unknown';
+  const must = kit.checks.filter((c) => c.wound && said(c) !== 'na');
+  const of = (v: Verdict): Check[] => must.filter((c) => said(c) === v);
+  const since = must.flatMap((c) => answers[c.id]?.at ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+  return { total: must.length, no: of('no'), almost: of('almost'), unknown: of('unknown'), since };
 }
 
 /** О чём ещё ни разу не спрашивали: герой перешёл на ступень выше или в наборе появились проверки. Испытание и форма владельца не в счёт. */

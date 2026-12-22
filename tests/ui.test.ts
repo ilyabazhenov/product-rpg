@@ -11,10 +11,11 @@ import { land, LAND_HUE } from '../src/ui/figure/scenes.ts';
 import type { AppState, GithubView, HeroView, Job, RunnerView, RunRecord, TaskView, UpdateView, Work } from '../src/contract/state.ts';
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
-import { kitOf } from '../src/core/checks.ts';
-import { statLevel } from '../src/core/levels.ts';
+import { kitFor, kitOf } from '../src/core/checks.ts';
+import { gate, statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
-import { BEASTS, HUES, STATS, type Answer, type Answers, type Stat, type Verdict } from '../src/core/types.ts';
+import { BEASTS, HUES, STATS, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
+import { gateText } from '../src/ui/gate.ts';
 import { linesOf, rowsOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
@@ -501,5 +502,35 @@ describe('агенты', () => {
     expect(lastText(null)).toBe('Пока никто не обращался');
     const note = (agents: boolean, problem: string | null, command: Parameters<typeof agentsNote>[1]) => agentsNote({ settings: { agents } as AppState['settings'], agents: { on: true, problem, last: null } }, command).text;
     expect([note(false, null, null), note(true, 'x', null), note(true, null, null), note(true, null, undefined), note(true, null, at('/a'))]).toEqual(['Выключено', 'Не открылся', 'Нужно внимание', 'Включено', 'Включено']);
+  });
+});
+
+describe('можно ли пользоваться или отдать', () => {
+  const said = (bad: Record<string, Verdict>, o: { stage?: Stage; type?: HeroType; ago?: number; quests?: number } = {}) => {
+    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan) };
+    const kit = kitFor(h);
+    // Давно отвечена одна обязательная, остальные — сегодня.
+    const at = (id: string): string => new Date(Date.now() - (id === 'Б3' ? o.ago ?? 0 : 0) * 86_400_000).toISOString();
+    const answers = Object.fromEntries(kit.checks.map((c) => [c.id, { verdict: bad[c.id] ?? bad['*'] ?? 'yes', at: at(c.id) } as Answer]));
+    const { tone, title, text } = gateText(h, gate(kit, answers));
+    return [tone, title, text];
+  };
+  it('пока рано: ранения, а без них — «почти»', () => {
+    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', '2 ранения, 1 не до конца, 1 без ответа.']);
+    expect(said({ Б5: 'no' }, { stage: 'circle' })).toEqual(['early', 'Отдавать своим пока рано', '1 ранение.']);
+    expect(said({ Б4: 'almost' })[2]).toBe('Ранений не нашли, но 1 обязательная проверка доказана не до конца.');
+    expect(said({ Б4: 'almost', Б3: 'almost', Н4: 'unknown', Н6: 'unknown' }, { stage: 'all' })).toEqual(['early', 'Отдавать всем пока рано', 'Ранений не нашли, но 2 обязательные проверки доказаны не до конца и 2 без ответа.']);
+    expect(said({ '*': 'almost' }, { type: 'deck' })).toEqual(['early', 'Полагаться на это пока рано', 'Ранений не нашли, но 1 обязательная проверка доказана не до конца.']);
+  });
+  it('без ответа — неизвестно, а не «нет»', () => {
+    expect(said({ Н4: 'unknown', Н6: 'unknown', Н10: 'unknown' }, { stage: 'circle' })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Ранений не нашли, но 3 обязательные проверки без ответа.']);
+  });
+  it('можно: число, день самого давнего ответа и задания, если они есть', () => {
+    expect(said({})).toEqual(['ok', 'Можно спокойно пользоваться', 'Все обязательные проверки доказаны: 12.']);
+    expect(said({}, { ago: 1, quests: 2 })[2]).toBe('Все обязательные проверки доказаны: 12. Проверяли вчера. Остальные задания поднимут уровень.');
+    expect(said({}, { stage: 'all', quests: 2 })).toEqual(['ok', 'Можно отдать всем', 'Все обязательные проверки доказаны: 17. Отдельных проверок для незнакомых людей среди них пока нет.']);
+  });
+  it('ни одна обязательная не подходит — так и говорим', () => {
+    expect(said({ '*': 'na' }, { type: 'deck' })).toEqual(['none', 'Обязательных проверок здесь нет', 'Судите по уровню.']);
   });
 });

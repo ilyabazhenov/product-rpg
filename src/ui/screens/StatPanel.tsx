@@ -8,10 +8,10 @@ import { useApp, useShow } from '../app.ts';
 import { day, judgeName, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
-import { Icon, type IconName } from '../kit/Icon.tsx';
+import { Icon } from '../kit/Icon.tsx';
 import { inWork } from '../../core/quest.ts';
 import { WhyChanged } from '../parts/Change.tsx';
-import { Bar, Chips, Proof } from '../parts/common.tsx';
+import { Bar, Chips, MARK, Proof, WOUND_MARK } from '../parts/common.tsx';
 import { Back } from '../parts/HeroFrame.tsx';
 import { Proofs } from '../parts/Proofs.tsx';
 import { parts } from '../proofs.ts';
@@ -19,9 +19,6 @@ import { T } from '../texts.ts';
 import { Usage } from './Usage.tsx';
 
 const S = T.stat;
-const MARK: Record<Verdict, { icon: IconName; tone: string }> = {
-  yes: { icon: 'check', tone: 'ok' }, almost: { icon: 'check', tone: 'half' }, no: { icon: 'x', tone: 'bad' }, unknown: { icon: 'question', tone: '' }, na: { icon: 'minus', tone: 'na' },
-};
 const RANK: Record<Verdict, number> = { no: 1, almost: 2, unknown: 3, yes: 4, na: 5 };
 const GIVEN = ['yes', 'almost', 'no', 'unknown', 'na'] as const;
 
@@ -57,7 +54,7 @@ function Row({ hero, check, answer, wound, main, onData }: { hero: HeroView; che
   const [arguing, setArguing] = useState(false);
   const v = answer?.verdict ?? 'unknown';
   const own = answer?.judge.by === 'owner';
-  const mark = wound ? { icon: 'alert' as const, tone: 'bad' } : MARK[v];
+  const mark = wound ? WOUND_MARK : MARK[v];
   const notes = answer ? [
     answer.judge.by === 'user' && T.judge.user, own && T.judge.owner, answer.uncommitted && S.uncommitted, !own && uncertain(answer) && S.claimed,
     answer.judge.by === 'model' && main !== null && answer.judge.model !== main && S.otherJudge,

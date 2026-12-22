@@ -152,7 +152,7 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   tasks: TaskView[];
   growth: Growth;
   level: HeroLevel;
-  /** Готовность для себя, для своих и для всех; у неизученного пусто. */
+  /** Каким станет уровень на каждой ступени и что на ней без ответа; у неизученного пусто. */
   ready: Readiness[];
   stale: boolean;
   sourceViews: SourceView[];

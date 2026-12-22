@@ -10,7 +10,7 @@ import type { Runner } from '../src/runners/types.ts';
 import { put, tmp } from './helpers.ts';
 
 /** Диск, каким его в тесте не сделать: переполненный и медленный. */
-const disk = vi.hoisted(() => ({ full: false, slow: 0, stuck: false }));
+const disk = vi.hoisted(() => ({ full: false, slow: 0, stuck: false, swap: null as ((from: string, to: string) => void) | null }));
 vi.mock('node:fs/promises', async (real) => {
   const fs = await real<typeof Fs>();
   return {
@@ -20,10 +20,11 @@ vi.mock('node:fs/promises', async (real) => {
       if (disk.full) h.sync = async () => { throw Object.assign(new Error('ENOSPC: no space left on device, fsync'), { code: 'ENOSPC' }); };
       return h;
     },
+    rename: async (...a: Parameters<typeof fs.rename>) => { disk.swap?.(String(a[0]), String(a[1])); return fs.rename(...a); },
     rm: async (...a: Parameters<typeof fs.rm>) => { if (disk.stuck && String(a[0]).includes('src-1')) throw Object.assign(new Error('EACCES: permission denied, rm'), { code: 'EACCES' }); if (String(a[0]).endsWith('snapshots')) await new Promise((r) => setTimeout(r, disk.slow)); return fs.rm(...a); },
   };
 });
-afterEach(() => { disk.full = false; disk.slow = 0; disk.stuck = false; });
+afterEach(() => { disk.full = false; disk.slow = 0; disk.stuck = false; disk.swap = null; });
 
 const off: Runner = { id: 'claude', status: async () => ({ id: 'claude', state: 'missing', version: null, pays: null, note: null, until: null, models: [], freeModel: true }), ask: async () => { throw new Error('нет'); } };
 const start = (dataDir: string, onState: (s: AppState) => void = () => undefined): ReturnType<typeof createEngine> => createEngine({ dataDir, programs: createPrograms(), onState, runners: { claude: off, codex: { ...off, id: 'codex' } } });
@@ -36,6 +37,16 @@ it('на полном диске не остаётся недописанных 
   for (let i = 0; i < 3; i += 1) await expect(writeSafely(join(d, 'a.json'), 'новый')).rejects.toThrow('ENOSPC');
   expect(readdirSync(d)).toEqual(['a.json']);
   expect(readFileSync(join(d, 'a.json'), 'utf8')).toBe('прежний');
+});
+
+it('файл меняется одной заменой: до неё на месте прежний, а новый рядом уже целый', async () => {
+  const file = join(tmp(), 'a.json');
+  await writeSafely(file, 'прежний');
+  const seen: string[][] = [];
+  disk.swap = (from, to) => { seen.push([to, readFileSync(to, 'utf8'), readFileSync(from, 'utf8')]); };
+  await writeSafely(file, 'новый');
+  expect(seen).toEqual([[file, 'прежний', 'новый']]);
+  expect(readFileSync(file, 'utf8')).toBe('новый');
 });
 
 it('проверки сменились, а прежние снимки убираются долго: сценарии поднимаются', async () => {

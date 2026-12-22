@@ -49,9 +49,10 @@ function Screen({ place, last }: { place: Place; last: string | null }) {
 
 function HeroRoom({ place }: { place: Extract<Place, { id: string }> }) {
   const hero = useHero(place.id)!;
+  const why = useState(false);
   return (
     <HeroFrame hero={hero} place={place}>
-      {place.at === 'hero' ? <HeroCard {...place} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen key={place.quest} {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
+      {place.at === 'hero' ? <HeroCard {...place} why={why} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen key={place.quest} {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
     </HeroFrame>
   );
 }

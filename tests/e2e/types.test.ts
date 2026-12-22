@@ -32,7 +32,7 @@ const own = async (r: Running, type: HeroType): Promise<void> => {
   const h = await hero(r);
   expect(h.type).toBe(type);
   expect(Object.keys(h.answers).filter((id) => !kitOf(type).get(id))).toEqual([]);
-  expect(await r.page.locator('.pr-stats:not(.pr-ready) button').allInnerTexts().then((l) => l.length)).toBe(kitOf(type).stats.length);
+  expect(await r.page.locator('.pr-stats button').allInnerTexts().then((l) => l.length)).toBe(kitOf(type).stats.length);
   expect(await r.page.locator('.pr-gear').count()).toBe(0);
 };
 
@@ -68,9 +68,10 @@ describe('другие типы в окне', () => {
     const one = await hero(r);
     expect([one.stage, Object.keys(one.answers).sort()]).toEqual(['me', me.checks.map((c) => c.id).sort()]);
     await r.page.locator('.pr-for').filter({ hasText: 'для себя' }).waitFor();
-    const rows = r.page.locator('.pr-ready button');
-    expect(await rows.nth(2).innerText()).toContain('Не проверялось');
-    await rows.nth(1).click();
+    // О других ступенях экран молчит: их выбирают в настройках.
+    expect(await r.page.locator('.pr-gate').innerText()).toContain('Полагаться на это пока рано');
+    expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для своих|Для всех|отда(ть|вать)/i);
+    await button(r, 'Настроить героя').click();
     await r.page.getByRole('group', { name: 'Для кого' }).getByRole('button', { name: 'Для своих' }).click();
     await text(r, /Уровень сменится: \d+ → \d+/).waitFor();
     expect((await hero(r)).stage).toBe('me');

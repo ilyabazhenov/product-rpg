@@ -12,6 +12,8 @@ import { savedUsage } from '../core/usage.ts';
 export const FORMAT = 2;
 const formatOf = (h: Hero): number => (h.type !== 'app' && Object.keys(h.answers).length > 0 ? 2 : 1);
 const ID = /^[a-z0-9-]{8,40}$/;
+/** Черновик записи, которую оборвали: сам файл героя рядом цел. */
+const CUT = /^[a-z0-9-]{8,40}\.json\.[0-9a-f-]{36}\.tmp$/;
 
 const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'assessedHeads' | 'runs' | 'changes' | 'path' | 'scenes' | 'tasks' | 'trials' | 'mayTeach' | 'readers' | 'chats' | 'testCommand' | 'testConsent' | 'testInstall' | 'usage' | 'left'> = {
   about: '', summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
@@ -84,6 +86,8 @@ export class Store {
 
   async heroes(): Promise<Hero[]> {
     const names = await readdir(join(this.dir, 'heroes')).catch(() => [] as string[]);
+    // Читаем один раз, при запуске: писать в эту папку ещё некому. Не убрался — не беда, уберём в другой раз.
+    for (const n of names.filter((x) => CUT.test(x))) await removeDir(join(this.dir, 'heroes', n)).catch(() => undefined);
     const out: Hero[] = [];
     for (const n of names.filter((x) => x.endsWith('.json'))) {
       const id = n.slice(0, -5);

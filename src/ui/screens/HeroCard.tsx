@@ -40,8 +40,11 @@ function News({ hero, scenes, onDone }: { hero: HeroView; scenes: Scene[]; onDon
 
 /** Что сейчас важнее всего: работа идёт, остановилась, устарело, источник пропал. */
 function Notices({ hero }: { hero: HeroView }) {
-  const { state, go, ask } = useApp();
+  const { state, go, ask, toast } = useApp();
   const job = jobOf(state.jobs, hero.id);
+  const forget = async (): Promise<void> => {
+    if (await ask('forgetLeft', hero.id)) toast({ text: H.forgotten(hero.name), key: `left-${hero.id}`, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackLeft', hero.id) } });
+  };
   const bad = hero.sourceViews.filter((s) => s.problem && !(job?.kind === 'download' && s.problem === 'notLoaded'));
   return (
     <>
@@ -51,7 +54,7 @@ function Notices({ hero }: { hero: HeroView }) {
         <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {H.leftStats(hero.left.stats.map((s) => kitFor(hero).names[s]).join(', '))}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
           <Button size="sm" onClick={() => void ask('resume', hero.id, null).then((r) => { if (r) go({ at: 'run', id: hero.id }); })}>{H.resume}</Button>
           <Button size="sm" variant="ghost" onClick={() => go({ at: 'assess', id: hero.id, stats: hero.left!.stats, ...(hero.left!.missing ? { missing: true } : {}) })}>{H.resumeOther}</Button>
-          <Button size="sm" variant="ghost" icon="x" label={H.forget} tipAlign="end" onClick={() => void ask('forgetLeft', hero.id)} /></div>
+          <Button size="sm" variant="ghost" icon="x" label={H.forget} tipAlign="end" onClick={() => void forget()} /></div>
       )}
     </>
   );
@@ -90,7 +93,10 @@ export function Next({ hero }: { hero: HeroView }) {
   return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(hero, plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(kitFor(hero).names[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div>;
 }
 
-function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) {
+/** Раскрыто ли «Что мешает». Хранит экран выше: этот пересоздаётся при каждом переходе. */
+type Opened = [boolean, (v: boolean) => void];
+
+function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s: Stat) => void }) {
   const kit = kitFor(hero);
   const line = (s: Stat): string => {
     const l = hero.level.stats[s];
@@ -100,7 +106,7 @@ function Stats({ hero, onStat }: { hero: HeroView; onStat: (s: Stat) => void }) 
   };
   return (
     <>
-      <Ready hero={hero} />
+      <Ready hero={hero} open={why[0]} onOpen={why[1]} />
       <Legend />
       <ul className="pr-stats">
         {weakFirst(hero).map((s) => (
@@ -178,7 +184,7 @@ function Fresh({ hero, onStudy }: { hero: HeroView; onStudy: () => void }) {
   );
 }
 
-export function HeroCard({ id, stat, tab = 'stats', stage: asked }: { id: string; stat?: Stat; tab?: HeroTab; stage?: Stage }) {
+export function HeroCard({ id, stat, tab = 'stats', stage: asked, why }: { id: string; stat?: Stat; tab?: HeroTab; stage?: Stage; why: Opened }) {
   const { state, go } = useApp();
   const hero = useHero(id)!;
   const stage = asked && needed({ from: asked }, hero.stage) ? asked : hero.stage;
@@ -200,7 +206,7 @@ export function HeroCard({ id, stat, tab = 'stats', stage: asked }: { id: string
           <>{!busy && !hero.left && <Fresh hero={hero} onStudy={again} />}</>
         ) : (
           <>
-            {stats && <Stats hero={hero} onStat={(s) => go({ at: 'hero', id, stat: s })} />}
+            {stats && <Stats hero={hero} why={why} onStat={(s) => go({ at: 'hero', id, stat: s })} />}
             {tab === 'quests' && <Quests hero={hero} stage={stage} />}
             {tab === 'lessons' && <Lessons hero={hero} />}
             {tab === 'trials' && <Trials hero={hero} />}

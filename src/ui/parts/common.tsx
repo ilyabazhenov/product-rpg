@@ -1,14 +1,14 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
 import { STAGE_NAMES } from '../../core/names.ts';
-import type { Stat } from '../../core/types.ts';
+import type { Stat, Verdict } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import checking from '../brand/checking.svg';
 import proven from '../brand/proven.svg';
 import unknown from '../brand/unknown.svg';
 import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
-import { Icon } from '../kit/Icon.tsx';
+import { Icon, type IconName } from '../kit/Icon.tsx';
 import { barEnds, commandParts, doneOf, homeless, jobOf, partOf } from '../format.ts';
 import { growthText } from '../path.ts';
 import { T } from '../texts.ts';
@@ -32,6 +32,13 @@ export function Proof({ mood, children, quiet, action }: { mood: keyof typeof FA
     </div>
   );
 }
+
+interface Mark { icon: IconName; tone: string }
+/** Знак ответа, один во всей программе. Ранение — «нет» на обязательной проверке. */
+export const MARK: Record<Verdict, Mark> = {
+  yes: { icon: 'check', tone: 'ok' }, almost: { icon: 'check', tone: 'half' }, no: { icon: 'x', tone: 'bad' }, unknown: { icon: 'question', tone: '' }, na: { icon: 'minus', tone: 'na' },
+};
+export const WOUND_MARK: Mark = { icon: 'alert', tone: 'bad' };
 
 /** Десять делений: доказано, ранение, не проверено, остальное. */
 export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: 'lg' }) {

@@ -62,7 +62,7 @@ details::details-content { block-size: 0; overflow-y: clip; transition: block-si
 .pr-fold > summary::before { content: ''; flex: none; width: 6px; height: 6px; margin: 0 2px 0 1px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease-out); } .pr-fold[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 [data-title]:focus { outline: none; }
 /* Выделение одно на всё приложение: наведение — --bg-3 (в списке с выбором — --bg-2), выбранное — --side-active. Рамка фокуса у строк во всю ширину рисуется внутри, чтобы не наезжать на соседей. */
-:is(.pr-stats button, .pr-solo-stats button, .pr-quests li > button, .pr-answer, .pr-flaw, .pr-item, .pr-why summary, .pr-lines .hx-btn):focus-visible { outline-offset: -2px; }
+:is(.pr-stats button, .pr-gate li > button, .pr-solo-stats button, .pr-quests li > button, .pr-answer, .pr-flaw, .pr-item, .pr-why summary, .pr-lines .hx-btn):focus-visible { outline-offset: -2px; }
 .pr-lines li:has(.hx-btn:focus-visible)::before { background: var(--bg-3); }
 .pr-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pr-fatal { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 480px; overflow-wrap: anywhere; }

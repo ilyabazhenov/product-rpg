@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { asar, commit, g, put } from '../helpers.ts';
 import { kitOf } from '../../src/core/checks.ts';
 import { heroLevel } from '../../src/core/levels.ts';
+import type { Hero } from '../../src/contract/state.ts';
 import type { Answers } from '../../src/core/types.ts';
 import { failed, hero, launch, plan, project, sample, seed, world, type Running, type World } from './world.ts';
 
@@ -409,6 +410,71 @@ describe('окно', () => {
     expect(running()).toBe('');
   });
 
+  it('программу убили посреди оценки: готовые ответы на месте, остальное продолжается', async () => {
+    const w = world('killed');
+    plan(w, {});
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), readers: ['claude'] })]);
+    // Безопасность модель ещё читает, остальное уже готово.
+    writeFileSync(join(w.bin, 'hold'), 'Б');
+    let r = await start(w);
+    await text(r, 'Демо').click();
+    await button(r, 'Изучить').click();
+    await button(r, 'Начать оценку').click();
+    const saved = (): Hero => JSON.parse(readFileSync(join(w.data, 'heroes/hero-demo.json'), 'utf8')) as Hero;
+    await expect.poll(() => saved().left?.stats, { timeout: 60_000 }).toEqual(['sec']);
+    const had = saved().answers;
+    expect(Object.keys(had).length).toBeGreaterThan(20);
+    const below = (pid: number): number[] => { try { return execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).trim().split('\n').map(Number).flatMap((x) => [x, ...below(x)]); } catch { return []; } };
+    const main = r.app.process();
+    const gone = new Promise((ok) => { main.once('exit', ok); });
+    // Разом всё, что запущено: окно, процесс сценариев и модель. Проститься никто не успевает.
+    for (const pid of [main.pid!, ...below(main.pid!)]) try { process.kill(pid, 'SIGKILL'); } catch { /* уже закрылся вслед за главным */ }
+    await gone;
+    open = null;
+    expect(saved().answers).toEqual(had);
+    rmSync(join(w.bin, 'hold'));
+    r = await start(w);
+    await text(r, 'Демо').click();
+    await text(r, 'Оценка не закончена: Приложение закрыли').waitFor();
+    expect((await state(r)).heroes[0]!.answers).toEqual(had);
+    // «Не продолжать» возвращается из плашки.
+    await button(r, 'Не продолжать').click();
+    await text(r, 'Оценка не закончена').waitFor({ state: 'detached' });
+    await button(r, 'Вернуть').click();
+    await button(r, 'Продолжить').click();
+    await expect.poll(async () => (await state(r)).heroes[0]!.left, { timeout: 60_000 }).toBeNull();
+    const now = (await state(r)).heroes[0]!.answers;
+    expect(now['Б3']!.verdict).toBe('yes');
+    for (const id of Object.keys(had).filter((x) => !x.startsWith('Б'))) expect(now[id]!.at).toBe(had[id]!.at);
+  });
+
+  it('копии от прерванных испытаний: сначала вопрос, отказ и Escape ничего не удаляют', async () => {
+    const w = world('leftovers');
+    plan(w, {});
+    put(w.data, { 'trials/one/a.txt': '1', 'trials/two/a.txt': '1' });
+    seed(w, [hero('demo', { name: 'Демо', answers: sample('b'), assessedAt: new Date().toISOString() }), hero('next', { name: 'Второй' })]);
+    const r = await start(w, { width: 900, height: 600 });
+    const focused = (): Promise<string> => r.page.evaluate(() => document.activeElement?.textContent ?? '');
+    const trials = (): string[] => readdirSync(join(w.data, 'trials')).sort();
+    await button(r, 'Удалить копии').click();
+    await text(r, 'Удалить 2 копии? Вернуть будет нельзя. Сами проекты не тронем.').waitFor();
+    expect(await focused()).toBe('Отменить');
+    await r.page.keyboard.press('Enter');
+    await button(r, 'Удалить копии').waitFor();
+    expect(await focused()).toBe('Удалить копии');
+    await r.page.keyboard.press('Enter');
+    await r.page.keyboard.press('Escape');
+    await button(r, 'Удалить копии').waitFor();
+    // Второй щелчок подряд попадает в «Отменить».
+    await button(r, 'Удалить копии').dblclick();
+    await button(r, 'Удалить копии').waitFor();
+    expect(trials()).toEqual(['one', 'two']);
+    await button(r, 'Удалить копии').click();
+    await button(r, 'Удалить').click();
+    await text(r, 'Остались копии').waitFor({ state: 'detached' });
+    expect(trials()).toEqual([]);
+  });
+
   it('«Польза»: форма с клавиатуры, ошибка у поля, новый уровень, числа переживают перезапуск', async () => {
     const w = world('usage');
     const like = sample('c')['И8']!;
@@ -472,7 +538,7 @@ describe('окно', () => {
     await r.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(900, 600));
     await expect.poll(() => gear.count()).toBe(0);
     await button(r, 'Характеристики').click();
-    const stats = r.page.locator('.pr-stats:not(.pr-ready) button');
+    const stats = r.page.locator('.pr-stats button');
     expect(await stats.count()).toBe(12);
     await stats.last().focus();
     await r.page.keyboard.press('Enter');
@@ -485,17 +551,42 @@ describe('окно', () => {
     expect(await r.opened()).toEqual([]);
   });
 
-  it('готовность: строка открывает задания своей ступени, «назад» из задания возвращает к ней', async () => {
+  it('можно ли отдать: «Что мешает» раскрывает список и остаётся раскрытым внутри одного героя', async () => {
+    const w = world('gate');
+    const at = new Date().toISOString();
+    const one = (id: string, name: string, stage: 'me' | 'all') => hero(id, { name, stage, sources: folder(id, project(w, id, APP)), answers: sample('c'), assessedAt: at });
+    seed(w, [one('demo', 'Демо', 'me'), one('other', 'Другой', 'all')]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    const gate = r.page.locator('.pr-gate');
+    expect(await gate.innerText()).toContain('Спокойно пользоваться пока рано');
+    expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для своих|Для всех|отда(ть|вать)/i);
+    const why = gate.getByRole('button', { name: 'Что мешает' });
+    expect(await why.getAttribute('aria-expanded')).toBe('false');
+    await why.focus();
+    await r.page.keyboard.press('Enter');
+    const rows = gate.locator('li button');
+    const n = await rows.count();
+    expect(n).toBeGreaterThan(1);
+    expect(await gate.getByRole('button', { name: 'Свернуть' }).getAttribute('aria-expanded')).toBe('true');
+    const stat = await rows.first().locator('small').innerText();
+    await rows.first().click();
+    await r.page.locator('.pr-stat-title h2').filter({ hasText: stat }).waitFor();
+    await r.page.locator('.pr-back').click();
+    expect(await rows.count()).toBe(n);
+    await button(r, /^Другой/).click();
+    await gate.getByRole('heading', { name: 'Отдавать всем пока рано' }).waitFor();
+    expect(await rows.count()).toBe(0);
+  });
+
+  it('задания своей ступени: «назад» из задания возвращает к выбранной', async () => {
     const w = world('ready');
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString() })]);
     const r = await start(w);
     await text(r, 'Демо').click();
-    const rows = r.page.locator('.pr-ready button');
-    expect(await rows.count()).toBe(3);
-    expect(await rows.nth(2).locator('strong').innerText()).toBe(await r.page.locator('.pr-rail-item[aria-current] .tnum').innerText());
-    await rows.first().click();
+    await button(r, /^Задания/).click();
     const chip = (n: string) => r.page.locator('.pr-whom').getByRole('button', { name: n });
-    expect(await chip('Для себя').getAttribute('aria-pressed')).toBe('true');
+    await chip('Для себя').click();
     const tasks = r.page.locator('.pr-quests button');
     const mine = await tasks.count();
     await tasks.first().click();
@@ -663,7 +754,7 @@ describe('окно', () => {
     await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Уроки' }).waitFor();
     // Повторное нажатие на открытого — к характеристикам.
     await item.nth(2).click();
-    await r.page.locator('.pr-stats:not(.pr-ready)').waitFor();
+    await r.page.locator('.pr-stats').waitFor();
     // Для Tab полоса — одна остановка, внутри ходят стрелки; подсказка есть только пока нужна.
     expect(await r.page.locator('.pr-rail [tabindex="0"]').count()).toBe(1);
     await item.nth(2).focus();
@@ -677,7 +768,7 @@ describe('окно', () => {
     await expect.poll(async () => (await state(r)).jobs.length, { timeout: 60_000 }).toBe(0);
     // Оценка кончилась без нас: хода уже нет, открываются характеристики.
     await item.nth(1).click();
-    await r.page.locator('.pr-stats:not(.pr-ready)').waitFor();
+    await r.page.locator('.pr-stats').waitFor();
     expect(await item.nth(1).locator('.pr-rail-arc').count()).toBe(0);
   });
 

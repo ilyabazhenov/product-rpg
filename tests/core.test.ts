@@ -1,17 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hasTests, kitFor, needed, NO_MODEL, kitOf, withModel } from '../src/core/checks.ts';
+import { hasTests, kitFor, needed, NO_MODEL, kitOf, withModel, type Kit } from '../src/core/checks.ts';
 import { accept, isStale, needsSecondOpinion, settle } from '../src/core/change.ts';
 import { findQuote, judge, type EvidenceReader, type Freshness } from '../src/core/evidence.ts';
 import { ANSWER_SCHEMA, readAnswers, readAttacks, readProbes, REFUTE_SCHEMA } from '../src/core/form.ts';
-import { heroLevel, readiness, statLevel, unassessed, unasked } from '../src/core/levels.ts';
+import { gate, heroLevel, readiness, statLevel, unassessed, unasked, type Gate } from '../src/core/levels.ts';
 import { lessons } from '../src/core/mentor.ts';
 import { evidenceLine, QUEST_MARK, quests, questText } from '../src/core/quest.ts';
 import { STAGE_NAMES, STAT_LETTERS } from '../src/core/names.ts';
 import { checksDoc, DOC_TYPES } from '../scripts/checks-text.ts';
 import { EMPTY_USAGE, OWNER_CHECKS, ownerOnly, readUsage, savedUsage, usageAnswers, usageErrors, type Usage } from '../src/core/usage.ts';
 import { combine, huntable, weigh, type RawProbe } from '../src/core/refute.ts';
-import { HERO_TYPES, STAGES, STATS, type Answer, type Answers, type HeroType, type Stat, type Verdict } from '../src/core/types.ts';
+import { HERO_TYPES, STAGES, STATS, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
 
 const KIT = kitOf('app');
 
@@ -170,6 +170,12 @@ describe('задания', () => {
     // Потери: К4 — 3, И7 — 2, И1 — 1,5, К2 — 1.
     expect(order({ К2: 'no', И7: 'no', К4: 'no', И1: 'almost' })).toEqual(['К4', 'И7', 'И1', 'К2']);
     expect(order({ К4: 'no', И8: 'no' })[0]).toBe('И8');
+  });
+  it('обязательное, доказанное не до конца, идёт сразу после ранений: без него ответ останется «пока рано»', () => {
+    const ok = Object.fromEntries(KIT.checks.map((c) => [c.id, answer(c.id, 'yes')]));
+    const got = quests(KIT, { ...ok, К4: answer('К4', 'no'), И8: answer('И8', 'almost'), Б3: answer('Б3', 'no') });
+    // И8 отнимает 1,5, К4 — 3, но К4 отдать не мешает.
+    expect(got.map((q) => [q.key, q.wound])).toEqual([['Б3', true], ['И8', false], ['К4', false]]);
   });
   it('«неизвестно» заданием не становится', () => {
     for (const q of list) for (const id of q.checks) expect(lo[id]!.verdict).not.toBe('unknown');
@@ -582,21 +588,21 @@ describe('форма владельца', () => {
 describe('готовность для себя, для своих и для всех', () => {
   const all = (v: Verdict): Answers => Object.fromEntries(KIT.checks.map((c) => [c.id, answer(c.id, v)]));
   it('в наборах 32, 56 и 70 проверок', () => {
-    expect(readiness('app', all('no')).map((r) => [r.stage, r.total, r.open])).toEqual([['me', 32, 32], ['circle', 56, 56], ['all', 70, 70]]);
+    expect(readiness('app', all('unknown')).map((r) => [r.stage, r.unknown.length])).toEqual([['me', 32], ['circle', 56], ['all', 70]]);
   });
-  it('последняя готовность — уровень героя, а недоказанного с каждой ступенью не меньше', () => {
+  it('последняя готовность — уровень героя, а без ответа с каждой ступенью не меньше', () => {
     for (const p of Object.keys(raw)) {
       const list = readiness('app', product(p));
       expect(list[2]!.level).toBe(heroLevel(KIT, product(p)).level);
-      expect(list.map((r) => r.open)).toEqual(list.map((r) => r.open).sort((a, b) => a - b));
-      for (const r of list) for (const id of [...r.unknown, ...r.wounds]) expect(needed(KIT.get(id)!, r.stage)).toBe(true);
+      expect(list.map((r) => r.unknown.length)).toEqual(list.map((r) => r.unknown.length).sort((a, b) => a - b));
+      for (const r of list) for (const id of r.unknown) expect(needed(KIT.get(id)!, r.stage)).toBe(true);
     }
   });
   it('«Польза» для себя — одна проверка владельца: её ответ виден, когда героя изучили', () => {
     const own = { Ц5: answer('Ц5', 'yes', { judge: { by: 'owner' } }) };
     const rest = Object.fromEntries(KIT.checks.filter((c) => c.stat !== 'use').map((c) => [c.id, answer(c.id, 'yes')]));
-    expect(readiness('app', { ...rest, ...own })[0]).toMatchObject({ level: 100, open: 0 });
-    expect(readiness('app', rest)[0]).toMatchObject({ level: 96, open: 1, unknown: ['Ц5'] });
+    expect(readiness('app', { ...rest, ...own })[0]).toMatchObject({ level: 100, unknown: [] });
+    expect(readiness('app', rest)[0]).toMatchObject({ level: 96, unknown: ['Ц5'] });
     // Одной формы мало: пока героя не оценивали, уровня нет.
     expect(readiness('app', own)).toEqual([]);
     const me = kitFor({ type: 'app', stage: 'me' });
@@ -624,7 +630,42 @@ describe('готовность для себя, для своих и для вс
   });
   it('«не подходит» не считается, а без оценки готовности нет', () => {
     expect(readiness('app', {})).toEqual([]);
-    expect(readiness('app', { ...all('yes'), М3: answer('М3', 'na') })[0]).toMatchObject({ level: 100, total: 31 });
+    expect(readiness('app', { ...all('yes'), М3: answer('М3', 'na') })[0]).toMatchObject({ level: 100, unknown: [] });
     expect(readiness('app', Object.fromEntries(KIT.checks.map((c) => [c.id, answer(c.id, c.from === 'me' ? 'na' : 'yes')])))[0]!.level).toBeNull();
+  });
+});
+
+describe('обязательные проверки: можно ли пользоваться или отдавать', () => {
+  const kit = (stage: Stage, type: HeroType = 'app') => kitFor({ type, stage });
+  const yes = (k: Kit): Answers => Object.fromEntries(k.checks.map((c) => [c.id, answer(c.id, 'yes')]));
+  const ids = (g: Gate) => [g.no, g.almost, g.unknown].map((l) => l.map((c) => c.id));
+  it('всё «да» — ничего не мешает; «нет», «почти» и пустой ответ мешают каждый по-своему', () => {
+    const me = kit('me');
+    expect(gate(me, yes(me))).toMatchObject({ total: 12, no: [], almost: [], unknown: [] });
+    const { Н4: _, ...rest } = yes(me);
+    expect(ids(gate(me, { ...rest, И8: answer('И8', 'no'), Б3: answer('Б3', 'almost'), Н10: answer('Н10', 'unknown') }))).toEqual([['И8'], ['Б3'], ['Н4', 'Н10']]);
+  });
+  it('необязательное не мешает, «не подходит» не считается', () => {
+    const me = kit('me');
+    expect(me.get('А1')!.wound).toBeUndefined();
+    expect(gate(me, { ...yes(me), А1: answer('А1', 'no'), М3: answer('М3', 'na') })).toMatchObject({ total: 11, no: [], almost: [], unknown: [] });
+  });
+  it('день ответа — самый давний среди обязательных', () => {
+    const me = kit('me');
+    const old = (id: string) => answer(id, 'yes', { at: '2026-01-02T10:00:00Z' });
+    expect(gate(me, { ...yes(me), Б3: old('Б3') }).since).toBe('2026-01-02T10:00:00Z');
+    expect(gate(me, { ...yes(me), А1: old('А1') }).since).not.toBe('2026-01-02T10:00:00Z');
+    expect(gate(me, {}).since).toBeNull();
+  });
+  it('чужая ступень ответа не меняет, а «можно» выше значит «можно» и ниже', () => {
+    const bad = { ...yes(kit('all')), Б5: answer('Б5', 'no') };
+    expect(STAGES.map((s) => ids(gate(kit(s), bad))[0])).toEqual([[], ['Б5'], ['Б5']]);
+    for (const p of Object.keys(raw)) {
+      const [me, circle, whole] = STAGES.map((s) => { const g = gate(kit(s), product(p)); return g.no.length + g.almost.length + g.unknown.length; });
+      expect(me! <= circle! && circle! <= whole!).toBe(true);
+    }
+  });
+  it('обязательная проверка есть у каждого типа на каждой ступени', () => {
+    for (const type of HERO_TYPES) for (const s of STAGES) expect([type, s, gate(kit(s, type), {}).total > 0]).toEqual([type, s, true]);
   });
 });

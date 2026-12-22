@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { kitFor } from '../../core/checks.ts';
 import { useApp, useShow } from '../app.ts';
@@ -47,8 +47,28 @@ function CheckChanged() {
   );
 }
 
+/** Копии от прерванных испытаний. Вернуть их нельзя, поэтому сначала спрашиваем. */
+function Leftovers() {
+  const { state, ask } = useApp();
+  const [sure, setSure] = useState(false);
+  const first = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  // Кнопки сменились: фокус ведём за ними, на безопасную.
+  useEffect(() => { if (asked.current) first.current?.focus(); asked.current = true; }, [sure]);
+  const n = state.leftovers.length;
+  if (n === 0) return null;
+  if (!sure) return <div className="pr-quiet"><span>{A.leftovers(plural(n, 'копия', 'копии', 'копий'))}</span><Button ref={first} variant="ghost" size="sm" icon="trash" disabled={state.waits.some((w) => w.kind === 'cleanup')} onClick={() => setSure(true)}>{A.removeLeftovers}</Button></div>;
+  return (
+    <div className="pr-quiet" role="group" aria-labelledby="pr-leftovers" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSure(false); } }}>
+      <span id="pr-leftovers">{A.sureLeftovers(plural(n, 'копию', 'копии', 'копий'))}</span>
+      {/* «Отменить» встаёт туда, где была «Удалить копии»: второй щелчок подряд ничего не удалит. */}
+      <span className="pr-quiet-acts"><Button variant="danger" size="sm" onClick={() => { setSure(false); void ask('removeLeftovers'); }}>{A.sureRemove}</Button><Button ref={first} variant="ghost" size="sm" onClick={() => setSure(false)}>{T.cancel}</Button></span>
+    </div>
+  );
+}
+
 export function Armory({ last }: { last: string | null }) {
-  const { state, update, go, ask } = useApp();
+  const { state, update, go } = useApp();
   const show = useShow();
   // Герой один — показываем его подробно. Несколько — по одному делу на каждого.
   const solo = state.heroes.length === 1 ? state.heroes[0]! : null;
@@ -90,7 +110,7 @@ export function Armory({ last }: { last: string | null }) {
                 ))}
               </ul>
               {solo && rowsOf(solo).count > 0 && all[0]!.length > lines.length && <Button variant="ghost" size="sm" iconRight="chevronRight" className="pr-work-more" onClick={() => go({ at: 'hero', id: solo.id, tab: 'quests' })}>{A.allQuests(rowsOf(solo).count)}</Button>}
-              {state.leftovers.length > 0 && <div className="pr-quiet"><span>{A.leftovers(plural(state.leftovers.length, 'копия', 'копии', 'копий'))}</span><Button variant="ghost" size="sm" icon="trash" disabled={state.waits.some((w) => w.kind === 'cleanup')} onClick={() => void ask('removeLeftovers')}>{A.removeLeftovers}</Button></div>}
+              <Leftovers />
             </section>
           </>
         )}

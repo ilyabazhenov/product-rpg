@@ -72,7 +72,7 @@ const shot = async (n: string): Promise<void> => { await page.waitForTimeout(250
 const home = (): Promise<void> => page.locator('.pr-rail-item').first().click();
 const open = async (name: string): Promise<void> => { await home(); await page.locator('.pr-hero-col').filter({ hasText: name }).click(); };
 const back = (): Promise<void> => page.locator('.pr-back').click();
-const gear = (stat: string): Promise<void> => page.locator('.pr-stats:not(.pr-ready) button').filter({ hasText: stat }).first().click();
+const gear = (stat: string): Promise<void> => page.locator('.pr-stats button').filter({ hasText: stat }).first().click();
 const tab = (name: string): Promise<void> => page.locator('.pr-tabs nav button').filter({ hasText: name }).click();
 await shot('01-armory');
 await page.locator('.pr-rail-item').nth(3).hover(); await page.waitForTimeout(500); await shot('01a-rail-tip'); await page.mouse.move(600, 5);
@@ -89,7 +89,8 @@ for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter(
 const wounded = page.locator('.pr-answers > li').filter({ hasText: KIT.get('Б11')!.title });
 await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
 await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Открыть задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
-await tab('Характеристики'); await page.locator('.pr-ready button').first().click(); await shot('05a-quests-me'); await page.locator('.pr-card-side .pr-notice').last().scrollIntoViewIfNeeded(); await shot('05b-quests-unknown');
+await tab('Характеристики'); await page.getByRole('button', { name: 'Что мешает' }).click(); await shot('02b-gate-open');
+await tab('Задания'); await page.locator('.pr-whom').getByRole('button', { name: 'Для себя' }).click(); await shot('05a-quests-me'); await page.locator('.pr-card-side .pr-notice').last().scrollIntoViewIfNeeded(); await shot('05b-quests-unknown');
 for (const [n, t] of [['05-quests', 'Задания'], ['06-lessons', 'Уроки'], ['07-trials', 'Испытания']] as const) { await tab(t); await shot(n); }
 await page.locator('.pr-quests button').first().click(); await shot('08-trial-result');
 await page.getByRole('button', { name: 'Новое испытание' }).click(); await page.waitForTimeout(600); await shot('09-bet');
@@ -130,7 +131,7 @@ await page.getByRole('button', { name: 'Проверить заново' }).clic
 await page.getByRole('button', { name: 'Настроить героя' }).click(); await shot('12-tune');
 await page.getByRole('button', { name: 'Для своих' }).click(); await shot('12-tune-stage'); await page.getByRole('button', { name: 'Отменить' }).click();
 await open('Календарь'); await shot('13-stale');
-await page.locator('.pr-stats:not(.pr-ready) li').last().scrollIntoViewIfNeeded(); await shot('13c-no-ai'); await gear('ИИ'); await page.locator('.pr-answer').first().click(); await shot('13d-no-ai-stat'); await back(); await gear('Польза'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13j-use-own');
+await page.locator('.pr-stats li').last().scrollIntoViewIfNeeded(); await shot('13c-no-ai'); await gear('ИИ'); await page.locator('.pr-answer').first().click(); await shot('13d-no-ai-stat'); await back(); await gear('Польза'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13j-use-own');
 await open('Планировщик'); await shot('13e-lantern'); await gear('ИИ'); await shot('13f-ai'); await back(); await gear('Польза'); await shot('13g-use'); await page.getByRole('button', { name: 'Изменить', exact: true }).click(); await shot('13h-use-form'); await page.getByLabel('Пользовались за 30 дней').fill('много'); await page.getByRole('button', { name: 'Сохранить' }).click(); await shot('13i-use-error'); await page.getByRole('button', { name: 'Отменить' }).click(); await back(); await gear('Переносимость'); await shot('13a-bag');
 await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Открыть задание' }).click(); await shot('13b-bag-quest');
 await open('Билеты'); await shot('14-fresh');
@@ -187,7 +188,7 @@ const st = await launch(mine, { width: Number(width), height: Number(height), sc
 const snap = async (n: string): Promise<void> => { await st.page.waitForTimeout(300); await st.page.screenshot({ path: join(dir, `${n}.png`) }); };
 await st.page.locator('.pr-hero-col').first().waitFor(); await snap('23-stage-armory');
 await st.page.locator('.pr-hero-col').filter({ hasText: 'Диктофон' }).click(); await snap('23a-stage-me');
-await st.page.locator('.pr-stats:not(.pr-ready) button').filter({ hasText: 'Польза' }).click(); await snap('23b-stage-use'); await st.page.locator('.pr-back').click();
+await st.page.locator('.pr-stats button').filter({ hasText: 'Польза' }).click(); await snap('23b-stage-use'); await st.page.locator('.pr-back').click();
 await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Задания' }).click(); await snap('23c-stage-quests');
 await st.page.getByRole('button', { name: 'Настроить героя' }).click(); await st.page.getByRole('button', { name: 'Для всех' }).click(); await snap('23d-stage-change');
 await st.page.getByRole('button', { name: 'Сменить', exact: true }).click(); await st.page.waitForTimeout(400); await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Характеристики' }).click(); await snap('23e-stage-up');

@@ -70,6 +70,33 @@ describe('для кого продукт', () => {
     }
   });
 
+  it('«Не продолжать» можно вернуть, пока набор проверок прежний и новой оценки не было', async () => {
+    let limited = true;
+    const f = fake(yes, { fail: (ids) => { if (limited && ids[0]!.startsWith('И')) throw new RunnerError('limit', 'Лимит исчерпан', 'до 18:00'); } });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(repo(APP), { stage: 'me' }));
+    const stop = async (): Promise<void> => { await e.api.assess(id, ['ui', 'sec'], BY, true); await e.idle(); };
+    await stop();
+    const { left, answers } = await e.view(id);
+    expect(left).toMatchObject({ stats: ['ui'], why: 'Лимит исчерпан' });
+    await e.api.forgetLeft(id);
+    expect(await e.view(id)).toMatchObject({ left: null, answers });
+    await e.api.bringBackLeft(id);
+    expect((await e.view(id)).left).toEqual(left);
+    await expect(e.api.bringBackLeft(id)).rejects.toThrow('Вернуть нечего');
+    // Другая ступень — другой набор проверок.
+    await e.api.forgetLeft(id);
+    await e.api.updateHero(id, { stage: 'all' });
+    await expect(e.api.bringBackLeft(id)).rejects.toThrow('Вернуть нечего');
+    // Новая оценка главнее прежнего остатка.
+    await stop();
+    await e.api.forgetLeft(id);
+    limited = false;
+    await stop();
+    await expect(e.api.bringBackLeft(id)).rejects.toThrow('Вернуть нечего');
+    expect((await e.view(id)).left).toBeNull();
+  });
+
   it('недостающее прервали: продолжение спрашивает только его, а на ступени ниже продолжать нечего', async () => {
     let limited = false;
     const f = fake(yes, { fail: (ids) => { if (limited && ids[0]!.startsWith('И')) throw new RunnerError('limit', 'Лимит исчерпан', 'до 18:00'); } });

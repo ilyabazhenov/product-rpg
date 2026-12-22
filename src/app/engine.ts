@@ -205,6 +205,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     leftovers = out;
   }
 
+  /** Оценки, которые решили не продолжать: их можно вернуть, пока приложение открыто. */
+  const forgotten = new Map<string, NonNullable<Hero['left']>>();
   /** Удалённые герои, чьи работы и копии ещё убираются. */
   const leaving = new Map<string, Promise<void>>();
   const free = (h: Hero): void => { if (busy(c, h.id)) throw new Error('Этот герой сейчас занят: дождитесь конца или остановите'); };
@@ -239,8 +241,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async addHero(d) { const id = await add(c, d); seeNow(hero(c, id)); return id; },
     async updateHero(id, p) {
       const h = hero(c, id);
-      if (p.type !== undefined && p.type !== h.type) { free(h); retype(h, p.type); }
-      if (p.stage !== undefined && p.stage !== h.stage) { free(h); restage(h, p.stage); }
+      // Набор проверок другой: прежний остаток оценки к нему не подходит.
+      if (p.type !== undefined && p.type !== h.type) { free(h); retype(h, p.type); forgotten.delete(id); }
+      if (p.stage !== undefined && p.stage !== h.stage) { free(h); restage(h, p.stage); forgotten.delete(id); }
       if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
       if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
       if (typeof p.mayTeach === 'boolean') h.mayTeach = p.mayTeach;
@@ -311,13 +314,22 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     },
     async reload(id) { loadCopies(c, hero(c, id), true); },
     async download(id, sourceId, parent) { downloadTo(c, hero(c, id), sourceId, parent); },
-    async assess(id, stats, by, agreed, missing) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, missing === true); },
+    async assess(id, stats, by, agreed, missing) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, missing === true); forgotten.delete(id); },
     async resume(id, by) {
       const h = hero(c, id);
       if (!h.left) throw new Error('Продолжать нечего');
       startAssess(c, h, h.left.stats, by ?? h.left.by, false, h.left.missing === true);
     },
-    async forgetLeft(id) { const h = hero(c, id); free(h); h.left = null; await c.save(h); },
+    async forgetLeft(id) { const h = hero(c, id); free(h); if (h.left) forgotten.set(id, h.left); h.left = null; await c.save(h); },
+    async bringBackLeft(id) {
+      const h = hero(c, id);
+      free(h);
+      const left = forgotten.get(id);
+      if (!left) throw new Error('Вернуть нечего: с тех пор героя уже оценивали или сменили ему набор проверок');
+      forgotten.delete(id);
+      h.left = left;
+      await c.save(h);
+    },
     async stop(jobId) { const j = c.jobs.get(jobId); if (j) { j.view.stopping = true; j.stop.abort(); c.changed(); } },
     async dispute(id, check, verdict, why) {
       const h = hero(c, id);
