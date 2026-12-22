@@ -372,11 +372,11 @@ describe('поиск исключений', () => {
   const f = (quote: string, harm = false, what = `Место ${quote}`) => ({ what, harm, file: 'a.ts', quote });
   const raw = (outcome: RawProbe['outcome'], more: Partial<RawProbe> = {}): RawProbe => ({ id: 'И8', outcome, places: [{ file: 'a.ts', what: 'удаление' }], flaws: [], fixed: [], why: '', ...more });
   const go = (r: RawProbe | null, first: Verdict = 'yes', o: { named?: number; prior?: (ReturnType<typeof f> & { line?: number })[]; check?: typeof i8 } = {}) => weigh(answer('И8', first), o.named ?? 0, o.prior ?? [], r, o.check ?? i8, reader, 'сбой');
-  it('ищем только после «да» и «почти» модели и только там, где проверка говорит «всё»', () => {
+  it('ищем только после «да» и «почти» модели и только там, где хватает одного пропущенного места', () => {
     expect((['yes', 'almost', 'no', 'unknown', 'na'] as const).filter((v) => huntable(answer('И8', v), i8))).toEqual(['yes', 'almost']);
     expect(huntable(answer('И8', 'yes', { judge: { by: 'program' } }), i8)).toBe(false);
     expect(huntable(answer('А2', 'yes'), KIT.get('А2')!)).toBe(false);
-    expect(KIT.checks.filter((c) => c.hunt).map((c) => c.id).sort()).toEqual(['А1', 'А7', 'Б11', 'Б3', 'Б4', 'Б5', 'И2', 'И3', 'И7', 'И8', 'М3', 'М4', 'М5', 'М8', 'Н10', 'Н7', 'С3'].sort());
+    expect(KIT.checks.filter((c) => c.hunt).map((c) => c.id).sort()).toEqual(['А1', 'А7', 'Б11', 'Б3', 'Б4', 'Б5', 'И2', 'И3', 'И7', 'И8', 'М3', 'М4', 'М5', 'М8', 'Н10', 'Н11', 'Н6', 'Н7', 'С3'].sort());
   });
   it('опасное, строгая проверка и больше трёх — «нет»; до трёх неопасных — «почти»', async () => {
     expect((await go(raw('found', { flaws: [f('remove(all)', true)] }))).answer).toMatchObject({ verdict: 'no', probe: { outcome: 'found', was: 'yes' }, evidence: [{ line: 1, status: 'verified' }, {}] });

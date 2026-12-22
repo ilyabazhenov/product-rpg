@@ -14,7 +14,7 @@ export const CHECKS_EN: Record<string, string> = {
   Р7: 'You can roll back a bad release without losing data', Р8: 'The website, description and help match the current version',
   А1: 'The program’s structure is written down, and the description matches the code', А2: 'A program, not careful reading, enforces the borders between parts', А4: 'External services and the system sit behind their own layer and are replaced in tests',
   А7: 'Every kind of data has one owner',
-  Т1: 'The main platform still gets fixes from its maker', Т2: 'Main libraries are no more than one major version behind', Т4: 'Builds are repeatable: versions are locked', Т6: 'Dependency licenses let you sell the product and are listed in it',
+  Т1: 'The main platform still gets fixes from its maker', Т2: 'Main libraries are no more than one major version behind', Т4: 'Builds are repeatable: versions are locked', Т6: 'Dependency licenses allow shipping the product the way it ships, and it lists them',
   К1: 'Tests and type checking pass on the current code', К2: 'Tests run by themselves, on push or before a release', К4: 'An end-to-end test runs the main flow and checks the result is right', К5: 'Every risky spot has a test', К6: 'Tests notice when the code is broken', К7: 'Fixed bugs are locked in with a test',
   Г1: 'The agent gets the project rules by itself, and they are correct and short', Г4: 'The agent can check its own work and see the result', Г8: 'Dangerous actions are blocked by settings, not by words',
   Г9: 'Shared agent settings grant nothing extra',
