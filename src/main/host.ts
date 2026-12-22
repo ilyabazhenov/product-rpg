@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppState } from '../contract/state.ts';
+import { explain } from '../platform/trouble.ts';
 import { KeyStore } from './keys.ts';
 
 interface KeyRequest { id: number; op: 'get' | 'set' | 'remove'; name: string; value?: string }
@@ -10,9 +11,11 @@ export class Host {
   private child: UtilityProcess | null = null;
   private next = 1;
   private closing = false;
-  private closed: (() => void) | null = null;
+  private closed: ((unsaved: string | null) => void) | null = null;
   private ending: Promise<void> | null = null;
   private jobs = 0;
+  /** Почему последнее не записано, по последнему состоянию. */
+  private unsaved: string | null = null;
   private starts: number[] = [];
   /** Данные не открылись: отвечать нечем, пока пользователь не попробует снова. */
   private fatal: string | null = null;
@@ -20,8 +23,9 @@ export class Host {
   private readonly keys: KeyStore;
   private readonly args: string[];
   private readonly onState: (s: AppState) => void;
+  private readonly note: (text: string) => void;
 
-  constructor(dataDir: string, fakeBin: string, version: string, onState: (s: AppState) => void) { this.args = [dataDir, fakeBin, version]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
+  constructor(dataDir: string, fakeBin: string, version: string, onState: (s: AppState) => void, note: (text: string) => void) { this.note = note; this.args = [dataDir, fakeBin, version]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
 
   /** Идёт ли работа. Спрашиваем сами: о только что начатой присланное состояние ещё не знает. Погибшие сценарии ничем не заняты. */
   busy(): Promise<boolean> {
@@ -31,22 +35,25 @@ export class Host {
 
   private start(): void {
     this.jobs = 0;
+    this.unsaved = null;
     this.starts = [...this.starts.filter((t) => Date.now() - t < 60_000), Date.now()];
-    const child = utilityProcess.fork(join(__dirname, '../engine/index.cjs'), this.args, { serviceName: 'ProductRPG', stdio: 'inherit' });
+    const child = utilityProcess.fork(join(__dirname, '../engine/index.cjs'), this.args, { serviceName: 'ProductRPG', stdio: ['ignore', 'inherit', 'pipe'] });
     this.child = child;
+    child.stderr?.on('data', (b: Buffer) => { process.stderr.write(b); this.note(b.toString('utf8')); });
     const key = async (q: KeyRequest): Promise<void> => {
       const r = await (q.op === 'get' ? this.keys.get(q.name) : q.op === 'set' ? this.keys.set(q.name, q.value ?? '').then(() => null) : this.keys.remove(q.name).then(() => null))
-        .then((value) => ({ ok: true, value }), (e: unknown) => ({ ok: false, value: e instanceof Error ? e.message : String(e) }));
+        .then((value) => ({ ok: true, value }), (e: unknown) => ({ ok: false, value: explain(e) }));
       if (this.child === child) child.postMessage({ type: 'key', id: q.id, ...r });
     };
-    child.on('message', (m: { type: string; id?: number; ok?: boolean; value?: unknown; state?: AppState; message?: string }) => {
+    child.on('message', (m: { type: string; id?: number; ok?: boolean; value?: unknown; state?: AppState; message?: string; unsaved?: string | null }) => {
       if (m.type === 'state') {
         if (this.child !== child) return;
         this.jobs = m.state!.jobs.length;
+        this.unsaved = m.state!.unsaved;
         this.onState(m.state!);
       }
       else if (m.type === 'key') void key(m as unknown as KeyRequest);
-      else if (m.type === 'closed') this.closed?.();
+      else if (m.type === 'closed') this.closed?.(m.unsaved ?? null);
       else if (m.type === 'fatal') { this.fatal = m.message ?? 'Не удалось открыть данные героев'; this.fail(this.fatal); }
       else if (m.type === 'reply') {
         const w = this.waiting.get(m.id!);
@@ -54,11 +61,12 @@ export class Host {
         if (m.ok) w?.resolve(m.value); else w?.reject(new Error(String(m.value)));
       }
     });
-    child.on('exit', () => {
+    child.on('exit', (code) => {
       if (this.child !== child) return;
+      if (!this.closing) this.note(`процесс закрылся сам, код ${code}`);
       this.child = null;
       this.fail('Работа прервалась и запущена заново. Повторите действие');
-      if (this.closing) { this.closed?.(); return; }
+      if (this.closing) { this.closed?.(null); return; }
       if (this.starts.length < 5) this.start();
     });
   }
@@ -93,14 +101,21 @@ export class Host {
     this.start();
   }
 
-  /** Остановить всё запущенное и дождаться записи данных, но не дольше пяти секунд. Второй вызов ждёт первый. */
-  close(): Promise<void> { return (this.ending ??= this.end()); }
-  private async end(): Promise<void> {
+  /** Остановить всё запущенное и дождаться записи данных, но не дольше пяти секунд. Последнее не записалось — решает `again`: пробовать ещё или закрыть так. Второй вызов ждёт первый. */
+  close(again: (why: string) => Promise<boolean>): Promise<void> { return (this.ending ??= this.end(again)); }
+  private async end(again: (why: string) => Promise<boolean>): Promise<void> {
     this.closing = true;
     // Пока ждём, сценарии могут поднять заново: новый процесс не наш.
     const child = this.child;
     if (!child) return;
-    await Promise.race([new Promise<void>((r) => { this.closed = r; child.postMessage({ type: 'close' }); }), new Promise((r) => setTimeout(r, 5_000))]);
+    let why = this.unsaved;
+    const ask = async (): Promise<void> => {
+      // Не ответили в срок — молчание не значит «записано»: остаётся то, что знали.
+      const said = await Promise.race([new Promise<string | null>((r) => { this.closed = r; child.postMessage({ type: 'close' }); }), new Promise<undefined>((r) => { setTimeout(r, 5_000); })]);
+      if (said !== undefined) why = said;
+    };
+    await ask();
+    while (why !== null && this.child === child && await again(why)) await ask();
     child.kill();
   }
 }

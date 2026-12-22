@@ -13,7 +13,7 @@
  * Создаёт его владелец: `xcrun notarytool store-credentials productrpg-notary`. Скрипт знает только имя.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, type Configuration } from 'electron-builder';
@@ -96,12 +96,21 @@ await build({
   },
 });
 
+/**
+ * Обновлятор сравнивает этот номер с версией ядра, а не macOS: у macOS 13 ядро 22. Без него Mac со старой системой
+ * сам поставил бы версию, которая на нём не запустится, и починить её было бы уже нечем.
+ */
+const OLDEST = { macos: '13.0', kernel: '22.0.0' };
+appendFileSync(join(output, 'latest-mac.yml'), `minimumSystemVersion: ${OLDEST.kernel}\n`);
+
 /** Собранное сверяем сразу: без любого из этого обновление или первая установка молча не работают. */
 function checkApp(app: string): void {
   must(existsSync(join(app, 'Contents/Resources/app-update.yml')), 'Внутри нет адреса ленты app-update.yml');
   // Сменится номер программы — установленные копии обновление не примут.
   const id = run('/usr/bin/plutil', '-extract', 'CFBundleIdentifier', 'raw', join(app, 'Contents/Info.plist')).out;
   must(id === (trial ? 'app.productrpg.trial' : 'app.productrpg.desktop'), `Не тот номер программы: ${id}`);
+  const needs = run('/usr/bin/plutil', '-extract', 'LSMinimumSystemVersion', 'raw', join(app, 'Contents/Info.plist')).out;
+  must(needs === OLDEST.macos, `Программе нужна macOS ${needs}, а обновление и README обещают ${OLDEST.macos}: поправьте OLDEST и тексты`);
   const r = run('/usr/bin/codesign', '--verify', '--deep', '--strict', app);
   must(r.ok, `Подпись не сходится: ${r.text}`);
   const helpers = join(app, 'Contents/Frameworks');
@@ -111,9 +120,10 @@ function checkApp(app: string): void {
   }
   // Эту программу запускают агенты. Путь к ней лежит в их настройках, а собирает её swiftc: версию macOS он взял бы от этого Mac.
   const agent = join(app, 'Contents/MacOS/productrpg-mcp');
+  must(existsSync(join(app, 'Contents/Resources/LICENSES.libraries.txt')), 'Внутри нет списка лицензий библиотек');
   must(existsSync(agent) && existsSync(join(app, 'Contents/Resources/mcp.json')), 'Внутри нет productrpg-mcp или mcp.json: агенты не подключатся');
   must(run('/usr/bin/codesign', '--verify', '--strict', agent).ok, 'Подпись productrpg-mcp не сходится');
-  must(/minos 12\.0\b/.test(run('/usr/bin/xcrun', 'vtool', '-show-build', agent).text), 'productrpg-mcp собрана не для macOS 12');
+  must(/minos 13\.0\b/.test(run('/usr/bin/xcrun', 'vtool', '-show-build', agent).text), 'productrpg-mcp собрана не для macOS 13');
   if (notarize) accepted(app, '--type', 'execute');
 }
 /** Mac откроет скачанное без вопросов, и без сети тоже: билет Apple вшит в сам файл. */

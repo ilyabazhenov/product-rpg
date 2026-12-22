@@ -1,0 +1,72 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Draft, Effort } from '../src/contract/state.ts';
+import { createEngine, type Engine } from '../src/app/engine.ts';
+import { createPrograms } from '../src/platform/programs.ts';
+import { RunnerError, type Ask, type Reply, type Runner } from '../src/runners/types.ts';
+import { GithubError, type Github } from '../src/sources/github.ts';
+import { g, tmp } from './helpers.ts';
+import { quests, type Quests } from './quests.ts';
+
+export const programs = createPrograms();
+export const BY: Effort = { runner: 'claude', model: 'opus', effort: 'high' };
+export const APP = {
+  'package.json': '{"type":"module","name":"demo","productName":"Демо","dependencies":{},"scripts":{"test":"vitest run"}}',
+  '.gitignore': 'node_modules\n.env\n', 'CLAUDE.md': '# Правила\n\nЗапуск тестов: `npm test`.\n',
+  'src/sum.ts': 'export const sum = (a: number, b: number): number => a + b;\nexport const quiet = (a: number): number => a * 2;\n',
+  'src/sum.test.ts': "import { expect, it } from 'vitest';\nimport { quiet, sum } from './sum.ts';\nit('складывает', () => expect(sum(2, 3)).toBe(5));\nit('молчит', () => { quiet(1); });\n",
+};
+
+type Asked = { ids: string[]; a: Ask }[];
+/** `hunts` — вопросы «попробуй опровергнуть», отдельно от обычных. */
+export interface Fake extends Runner { asks: Asked; hunts: Asked }
+export type Say = (id: string, n: number) => Record<string, unknown>;
+export const none = { file: null, line: null, quote: null, commit: null, command: null, output: null, date: null, url: null, where: null };
+export const yes = (id: string): Record<string, unknown> => ({ id, verdict: 'да', why: `Есть ${id}`, exceptions: [], evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum' }] });
+export const no = (id: string): Record<string, unknown> => ({ id, verdict: 'нет', why: `Нет ${id}`, exceptions: [], evidence: [{ ...none, kind: 'searched', where: ['src'] }] });
+
+export const clean = (id: string): Record<string, unknown> => ({ id, outcome: 'не нашёл', places: [{ file: 'src/sum.ts', what: 'сложение' }], flaws: [], fixed: [], why: 'Просмотрел' });
+export const flaw = (id: string, harm = 'опасно', quote = 'export const quiet'): Record<string, unknown> => ({ ...clean(id), outcome: 'нашёл', flaws: [{ what: `Не защищено ${id}`, harm, file: 'src/sum.ts', line: 2, quote }] });
+/** Подставной исполнитель: отвечает по списку проверок из вопроса. */
+export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void } = {}): Fake {
+  const seen = new Map<string, number>();
+  const asks: Asked = [];
+  const hunts: Asked = [];
+  return {
+    id: 'claude', asks, hunts,
+    status: async () => ({ id: 'claude', state: 'ready', version: '1', pays: 'subscription', note: null, until: null, models: [], freeModel: true }),
+    async ask(a): Promise<Reply> {
+      const run = /Номер оценки: (\w+)/.exec(a.prompt)![1]!;
+      const ids = [...a.prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!);
+      const hunt = a.prompt.includes('Попробуй опровергнуть');
+      (hunt ? hunts : asks).push({ ids, a });
+      await more.wait?.();
+      if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
+      const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
+      if (hunt) {
+        more.failHunt?.(hunts.length);
+        return reply({ run, checks: ids.map((id) => ({ ...clean(id), ...more.hunt?.(id, hunts.length) })) });
+      }
+      if (ids.length === 0) return reply({ run, attacks: more.attacks?.() ?? [] });
+      more.fail?.(ids, asks.length);
+      return reply({ run, summary: 'Коротко о главном', unreleased: ids.includes('Р2') ? true : null, answers: ids.map((id) => { const n = (seen.get(id) ?? 0) + 1; seen.set(id, n); return say(id, n); }) });
+    },
+  };
+}
+export const noGithub: Github = {
+  status: async () => ({ state: 'missing', login: null }), read: async () => { throw new GithubError('noGh', 'нет gh'); }, repos: async () => [],
+  repo: async () => { throw new GithubError('noGh', 'нет gh'); }, fetch: async () => { throw new GithubError('noGh', 'нет gh'); }, download: async () => undefined,
+};
+
+export const open: Engine[] = [];
+/** Каждый файл проверок зовёт после теста: `afterEach(closeAll)`. */
+export const closeAll = async (): Promise<void> => { for (const e of open.splice(0)) await e.close(); };
+export async function engine(claude: Runner, dataDir = tmp(), github: Github = noGithub): Promise<Engine & Quests & { dir: string }> {
+  const e = await createEngine({ dataDir, programs, onState: () => undefined, runners: { claude }, github });
+  open.push(e);
+  await e.api.saveSettings({ net: false });
+  return { ...e, ...quests(e.api), dir: dataDir };
+}
+export const draft = (path: string, more: Partial<Draft> = {}): Draft => ({ name: 'Демо', about: '', type: 'app', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], ...more });
+export const until = async (f: () => Promise<boolean>): Promise<void> => { for (let i = 0; i < 500 && !(await f()); i += 1) await new Promise((r) => setTimeout(r, 10)); };
+export const print = (d: string): string => g(d, 'status', '--porcelain', '-uall', '--ignored') + g(d, 'rev-parse', 'HEAD') + readFileSync(join(d, 'src/sum.ts'), 'utf8');

@@ -163,6 +163,7 @@ details::details-content { block-size: 0; overflow-y: clip; transition: block-si
 .pr-note { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .pr-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pr-notice p { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.pr-unsaved { flex: none; margin: 16px 24px; }
 .pr-notice.is-bad > .hx-icon, .pr-bad { color: var(--danger); }
 .pr-notice.is-busy > .hx-spin { color: var(--accent); }
 .pr-box { border: 1px solid var(--border); border-radius: var(--radius-lg); }

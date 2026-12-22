@@ -91,6 +91,8 @@ export interface Trial {
   spares: AttackIdea[];
   /** Боя не было: причина. */
   refused?: string;
+  /** Бой был, а прочитать тесты не вышло: причина. Проверки по чтению остались прежними. */
+  unread?: string;
 }
 
 export interface Hero {
@@ -274,6 +276,8 @@ export interface AppState {
   leftovers: { path: string; at: string }[];
   /** Герои, которых не удалось прочитать: файлы на месте, мы их не трогаем. */
   problems: string[];
+  /** Последнее не записалось на диск: почему. Оно цело в памяти, пока открыта программа. null — всё записано. */
+  unsaved: string | null;
 }
 
 export interface Candidate {

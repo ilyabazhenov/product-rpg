@@ -112,9 +112,10 @@ describe('обновление', () => {
       await button(r, 'Перезапустить и обновить').click(); await expect.poll(() => installs(r)).toBe(1);
     } finally { chmodSync(locked, 0o700); }
   });
-  it('лента молчит: говорим через 20 секунд, «Повторить» спрашивает заново', async () => {
+  it('лента молчит: говорим об этом, «Повторить» спрашивает заново', async () => {
     const w = world('update-hang'); seed(w, [hero('one', {})], { welcomed: true, updates: false });
-    const f = await feed(w, '0.1.0', 1); const r = await start(w, f.env);
+    // Настоящие 20 секунд считает `tests/updates.test.ts`, здесь ждём меньше.
+    const f = await feed(w, '0.1.0', 1); const r = await start(w, { ...f.env, PRPG_CHECK_WAIT: '5000' });
     await menu(r); await text(r, 'Не удалось проверить: нет связи с GitHub').waitFor({ timeout: 25_000 });
     await button(r, 'Повторить').click(); await text(r, /^Последняя\. Проверено сегодня/).waitFor({ timeout: 5_000 });
   });

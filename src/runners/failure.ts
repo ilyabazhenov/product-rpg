@@ -1,5 +1,9 @@
 import { RunnerError } from './types.ts';
 
+/** Общее для всех исполнителей. */
+export const LATE = 'Исполнитель не ответил вовремя. Повторите или выберите модель побыстрее';
+export const UNFIT = 'Исполнитель ответил не по форме. Повторите или выберите другую модель';
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const UNITS: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000 };
 
@@ -39,10 +43,10 @@ export function failure(program: string, raw: string): RunnerError {
     return new RunnerError('limit', `Лимит ${program} исчерпан`, untilOf(text));
   }
   if (/not logged in|\/login|please (?:log|sign) in|invalid api key|authentication|unauthori[sz]ed|\b401\b|expired/i.test(text)) {
-    return new RunnerError('login', `В ${program} не выполнен вход`);
+    return new RunnerError('login', `В ${program} не выполнен вход. Запустите ${program} в терминале, войдите и повторите`);
   }
   if (/unknown option|unexpected argument|unrecognized|unknown (?:configuration|field|feature)/i.test(text)) {
     return new RunnerError('old', `Эта версия ${program} не знает нужного запрета. Обновите её`);
   }
-  return new RunnerError('failed', text ? `${program}: ${text.slice(0, 300)}` : `${program} завершился без ответа`);
+  return new RunnerError('failed', `${program} прервал работу. Повторите, а если не поможет, запустите ${program} в терминале: там видно, что ему мешает${text ? `. Он ответил: ${text.slice(0, 300)}` : ''}`);
 }

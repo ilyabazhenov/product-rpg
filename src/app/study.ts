@@ -12,7 +12,7 @@ import { AT_ONCE } from '../runners/types.ts';
 import { changedFiles, dirtyFiles, showFile } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { askChecks, factAnswer, isFinal, merge, meter, pool, type AskContext } from './assess.ts';
-import { allow, message, progress, runnerOf, startJob, stepped, type Ctx, type Running } from './context.ts';
+import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
 import { gather, type Material } from './material.ts';
 import { refute } from './refute.ts';
@@ -150,7 +150,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   // Записано до начала: если приложение закроют, останется «Продолжить».
   h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null };
   c.settings.last = by;
-  await Promise.all([c.save(h), c.store.saveSettings(c.settings)]);
+  await Promise.all([c.save(h), keepChoice(c)]);
   let m: Material | null = null;
   const spent = meter();
   const done: Stat[] = [];

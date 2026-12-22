@@ -98,11 +98,12 @@ export class Store {
     return this.inLine(() => writeSafely(this.file(hero.id), text));
   }
 
-  /** Удалённый герой уходит в `removed`: отмена возвращает его целиком. */
-  removeHero(id: string): Promise<void> {
+  /** Удалённый герой уходит в `removed`: отмена возвращает его целиком. Берём его из памяти: на диске он мог отстать, если запись не удалась. */
+  removeHero(hero: Hero): Promise<void> {
+    const { id } = hero;
+    const text = JSON.stringify(hero, null, 1);
     return this.inLine(async () => {
       const to = join(this.dir, 'removed', `${id}.json`);
-      const text = JSON.stringify(await readJson(this.file(id)));
       await writeSafely(to, text);
       await removeDir(this.file(id));
       await removeDir(`${this.file(id)}.bak`);

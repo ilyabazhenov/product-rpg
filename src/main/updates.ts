@@ -54,6 +54,8 @@ export interface UpdatesDeps {
   revive: () => void;
   changed: (v: UpdateView) => void;
   now?: () => number;
+  /** Вместо `CHECK_WAIT` — только для проверок. */
+  checkWait?: number;
 }
 
 const PART = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
@@ -147,7 +149,7 @@ export class Updates {
     this.move({ phase: 'checking', failed: null });
     const mine = this.asked += 1;
     let found: Awaited<ReturnType<Updater['check']>>;
-    try { found = await within(this.d.updater.check(), CHECK_WAIT); } catch (e) {
+    try { found = await within(this.d.updater.check(), this.d.checkWait ?? CHECK_WAIT); } catch (e) {
       if (mine !== this.asked) return;
       if (e instanceof Late) this.d.updater.drop();
       if (this.in('checking')) this.fail(e);

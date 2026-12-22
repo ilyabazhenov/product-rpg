@@ -5,7 +5,7 @@ import { removeDir } from '../platform/files.ts';
 import type { Programs } from '../platform/programs.ts';
 import { withOwnDir } from '../platform/programs.ts';
 import { run, tryRun, type RunOptions } from '../platform/process.ts';
-import { failure } from './failure.ts';
+import { failure, LATE, UNFIT } from './failure.ts';
 import { count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 const NAME = 'Codex';
@@ -122,7 +122,7 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
           },
         });
         if (r.stopped === 'signal' || a.signal?.aborted) throw failed(new RunnerError('stopped', 'Остановлено'));
-        if (r.stopped === 'timeout') throw failed(new RunnerError('timeout', 'Исполнитель не ответил вовремя'));
+        if (r.stopped === 'timeout') throw failed(new RunnerError('timeout', LATE));
         if (error !== null || last === null) {
           const f = failure(NAME, error ?? (r.stderr || r.stdout));
           if (f.kind === 'limit') lastLimit = { at: Date.now(), until: f.until };
@@ -130,7 +130,7 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
         }
         lastLimit = null;
         const json = parse(last);
-        if (!isObj(json)) throw failed(new RunnerError('format', 'Ответ не по форме'));
+        if (!isObj(json)) throw failed(new RunnerError('format', UNFIT));
         return { json, model: a.model, ms: r.ms, usage };
       } finally { await removeDir(tmp); }
     },

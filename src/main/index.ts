@@ -1,10 +1,13 @@
 import { accessSync, constants, existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { format } from 'node:util';
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
-import { METHODS, type Method } from '../contract/api.ts';
+import { METHODS, NEW_ISSUE, type Method } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
 import { isChatLink } from '../link/link.ts';
 import { exists, readJson } from '../platform/files.ts';
+import { Journal } from '../platform/journal.ts';
+import { explain } from '../platform/trouble.ts';
 import { Host } from './host.ts';
 import { INDEX, isOwnPage, SCHEME, serve } from './scheme.ts';
 import { createUpdater } from './updater.ts';
@@ -21,9 +24,24 @@ const dataDir = (testing && process.env.PRPG_DATA_DIR) || join(app.getPath('appD
 if (testing && process.env.PRPG_DATA_DIR) app.commandLine.appendSwitch('use-mock-keychain');
 app.setPath('userData', join(dataDir, 'window'));
 
+const journal = new Journal(join(dataDir, 'journal.log'));
+const said = console.error.bind(console);
+console.error = (...parts: unknown[]) => { said(...parts); journal.write('программа', format(...parts)); };
+// Только записываем: сам сбой Electron обработает как раньше.
+process.on('uncaughtExceptionMonitor', (e) => journal.write('программа', format(e)));
+/** Показать журнал. Сбоев могло не быть, и файла тогда нет: начинаем его, чтобы было что показать. */
+function showJournal(): void {
+  if (!existsSync(journal.path)) journal.write('программа', 'сбоев не было');
+  if (existsSync(journal.path)) shell.showItemInFolder(journal.path); else shell.showItemInFolder(dataDir);
+}
+const LICENSES = app.isPackaged ? join(process.resourcesPath, 'LICENSES.libraries.txt') : join(__dirname, '../licenses.txt');
+
 let host: Host | null = null;
 let window: BrowserWindow | null = null;
+/** Уже выходим: пишем последнее или спрашиваем, что с ним делать. */
 let quitting = false;
+/** Записано или решено закрыть так: теперь выход не держим. */
+let mayLeave = false;
 let updates: Updates | null = null;
 /** В меню попросили показать обновления, а страница ещё не слушает. */
 let showUpdate = false;
@@ -46,8 +64,10 @@ function open(): void {
   w.webContents.on('did-start-loading', () => { listening = false; });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.webContents.on('console-message', (e) => { if (e.level === 'error') journal.write('окно', `${e.message} (${e.sourceId}:${e.lineNumber})`); });
   let last = 0;
   w.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason !== 'clean-exit') journal.write('окно', `закрылось само: ${d.reason}, код ${d.exitCode}`);
     if (d.reason === 'clean-exit' || w.isDestroyed() || Date.now() - last < 5_000) return;
     last = Date.now();
     w.webContents.reload();
@@ -63,6 +83,7 @@ function menu(): void {
     { label: 'Правка', submenu: [{ role: 'undo', label: 'Отменить' }, { role: 'redo', label: 'Повторить' }, { type: 'separator' }, { role: 'cut', label: 'Вырезать' }, { role: 'copy', label: 'Скопировать' }, { role: 'paste', label: 'Вставить' }, { role: 'selectAll', label: 'Выбрать всё' }] },
     { label: 'Вид', submenu: [{ role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
     { label: 'Окно', submenu: [{ role: 'minimize', label: 'Свернуть' }, { role: 'zoom', label: 'Увеличить' }, { role: 'close', label: 'Закрыть' }] },
+    { role: 'help', label: 'Справка', submenu: [{ label: 'Сообщить о сбое…', click: () => { void shell.openExternal(NEW_ISSUE); } }, { label: 'Показать журнал сбоев', click: showJournal }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(items));
 }
@@ -79,7 +100,7 @@ function handle(channel: string, job: (...a: unknown[]) => unknown): void {
 function serveWindow(): void {
   handle('prpg:call', async (method, args) => {
     if (!METHODS.includes(method as Method) || !Array.isArray(args)) return { ok: false, error: 'Неизвестный запрос' };
-    try { return { ok: true, value: await host!.call(method as string, args) }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+    try { return { ok: true, value: await host!.call(method as string, args) }; } catch (e) { return { ok: false, error: explain(e) }; }
   });
   handle('prpg:pickFolder', async () => {
     const o = { properties: ['openDirectory' as const, 'createDirectory' as const], buttonLabel: 'Выбрать' };
@@ -105,8 +126,11 @@ function serveWindow(): void {
   handle('prpg:downloadUpdate', () => updates!.download());
   handle('prpg:cancelUpdate', () => updates!.cancel());
   handle('prpg:installUpdate', () => updates!.install());
+  handle('prpg:journal', showJournal);
+  // Путь свой, из окна он не приходит. `openPath` отвечает текстом ошибки, пусто — открылось.
+  handle('prpg:licenses', async () => existsSync(LICENSES) && (await shell.openPath(LICENSES)) === '');
   handle('prpg:agent', () => agent());
-  handle('prpg:copy', (text) => { if (typeof text === 'string') clipboard.writeText(text); });
+  handle('prpg:copy', async (text) => { if (typeof text === 'string') await clipboard.writeText(text); });
 }
 
 const tell = (channel: string, value?: unknown): void => { if (window && !window.isDestroyed()) window.webContents.send(channel, value); };
@@ -148,13 +172,20 @@ async function loadUpdater(): Promise<Updater | null> {
   if (fake) { lib.forceDevUpdateConfig = true; lib.updateConfigPath = fake; }
   return createUpdater(lib, autoUpdater, () => new CancellationToken());
 }
+/** Выходим, а последнее не записалось: молча терять оценку нельзя. */
+async function tryAgain(why: string): Promise<boolean> {
+  const o = { type: 'warning' as const, message: 'Последние изменения не записались', detail: `${why}. Если закрыть программу сейчас, они пропадут.`, buttons: ['Записать ещё раз', 'Закрыть без записи'], defaultId: 0, cancelId: 0 };
+  const r = window ? await dialog.showMessageBox(window, o) : await dialog.showMessageBox(o);
+  return r.response === 0;
+}
 async function startUpdates(): Promise<void> {
   updates = new Updates({
     current: app.getVersion(), updater: await loadUpdater().catch((e: unknown) => { console.error('Обновлятор не загрузился:', e); return null; }), readOnly: readOnly(), auto: autoUpdates, busy: async () => (await host?.busy()) ?? false,
-    close: async () => { await host?.close(); },
-    leaving: () => { quitting = true; },
-    revive: () => { quitting = false; host?.restart(); showSettings(); },
+    close: async () => { await host?.close(tryAgain); },
+    leaving: () => { quitting = true; mayLeave = true; },
+    revive: () => { quitting = false; mayLeave = false; host?.restart(); showSettings(); },
     changed: (v) => tell('prpg:update', v),
+    ...(testing && Number(process.env.PRPG_CHECK_WAIT) > 0 ? { checkWait: Number(process.env.PRPG_CHECK_WAIT) } : {}),
   });
   updates.start();
 }
@@ -165,10 +196,12 @@ else {
   app.on('activate', () => { if (!window && host) open(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.on('before-quit', (e) => {
-    if (quitting || !host) return;
+    if (mayLeave || !host) return;
+    // И второй ⌘Q тоже держим: он закрыл бы программу, пока она пишет или спрашивает.
     e.preventDefault();
+    if (quitting) return;
     quitting = true;
-    void host.close().finally(() => app.quit());
+    void host.close(tryAgain).finally(() => { mayLeave = true; app.quit(); });
   });
   void app.whenReady().then(async () => {
     protocol.handle(SCHEME, (req) => serve(join(__dirname, '../ui'), req));
@@ -178,7 +211,7 @@ else {
     await startUpdates();
     menu();
     serveWindow();
-    host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', app.getVersion(), send);
+    host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', app.getVersion(), send, (text) => journal.write('работа', text));
     open();
   });
 }

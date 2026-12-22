@@ -18,7 +18,7 @@
 
 ProductRPG — приложение для Mac. Оно показывает каждый ваш продукт героем, измеряет его по 70 проверкам и называет одно место, которое надо починить первым. Подходит для любых проектов, особенно полезно, если код писал ИИ.
 
-**[Скачать для Mac](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg)** · процессор Apple, macOS 12 или новее
+**[Скачать для Mac](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg)** · процессор Apple, macOS 13 или новее
 
 Это ранняя версия: интерфейс только на русском, а проверки готовы только для приложений.
 
@@ -80,7 +80,7 @@ ProductRPG — приложение для Mac. Оно показывает ка
 
 Понадобятся:
 
-- Mac с Apple silicon и macOS 12 или новее;
+- Mac с Apple silicon и macOS 13 или новее;
 - проверяющий: [Claude Code](https://code.claude.com/docs) или Codex с выполненным входом либо модель по API, совместимому с OpenAI, и ваш ключ;
 - по желанию `gh` с выполненным входом, чтобы читать репозитории с GitHub.
 

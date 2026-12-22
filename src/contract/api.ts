@@ -78,6 +78,8 @@ export interface Api {
   guessTests(id: string): { command: string | null; install: string | null; seconds: number | null; why: string | null; /** Команда самого проекта. */ guess: string | null; /** Что ещё запустим: всегда и только вместе с командой проекта. */ extra: { always: string[]; own: string[] } };
   disputeAttack(id: string, attackId: string): void;
   removeLeftovers(): void;
+  /** Записать героев, которые не записались раньше. */
+  saveAgain(): void;
 }
 
 export type Method = keyof Api;
@@ -88,8 +90,12 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
   'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
-  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers',
+  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
 ];
+
+/** Код программы. Сюда же пишут о сбоях. */
+export const REPO = 'https://github.com/ilyabazhenov/product-rpg';
+export const NEW_ISSUE = `${REPO}/issues/new`;
 
 /** Что умеет само окно приложения, без сценариев. */
 export interface Shell {
@@ -98,6 +104,10 @@ export interface Shell {
   openWeb(url: string): Promise<void>;
   reveal(path: string): Promise<void>;
   copy(text: string): Promise<void>;
+  /** Показать журнал сбоев в Finder. */
+  journal(): Promise<void>;
+  /** Открыть список лицензий библиотек. false — в этой сборке его нет. */
+  licenses(): Promise<boolean>;
   /** Программа, через которую к приложению подключаются агенты. null — приложение открыто оттуда, где не останется. */
   agent(): Promise<{ command: string; args: string[] } | null>;
   /** Поднять сценарии заново, когда данные не открылись. */
