@@ -28,8 +28,8 @@
 <link rel="apple-touch-icon" href="../assets/touch.png">
 <link rel="preload" href="../assets/golos-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/golos-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../site.8a927630.css">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Тесты зелёные. А ошибку они заметят?","description":"Зелёные тесты могут ничего не проверять. Как за один вечер узнать это мутационным тестированием: 12 намеренных ошибок, пример кода и готовое задание для Claude Code.","url":"https://ilyabazhenov.github.io/product-rpg/testy/","inLanguage":"ru","dateModified":"2026-12-21","image":"https://ilyabazhenov.github.io/product-rpg/assets/og-ru.png","author":{"@type":"Organization","name":"ProductRPG","url":"https://ilyabazhenov.github.io/product-rpg/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ProductRPG","item":"https://ilyabazhenov.github.io/product-rpg/"},{"@type":"ListItem","position":2,"name":"Проверка тестов","item":"https://ilyabazhenov.github.io/product-rpg/testy/"}]}]}</script>
+<link rel="stylesheet" href="../site.09fd0ff5.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Тесты зелёные. А ошибку они заметят?","description":"Зелёные тесты могут ничего не проверять. Как за один вечер узнать это мутационным тестированием: 12 намеренных ошибок, пример кода и готовое задание для Claude Code.","url":"https://ilyabazhenov.github.io/product-rpg/testy/","inLanguage":"ru","dateModified":"2026-12-22","image":"https://ilyabazhenov.github.io/product-rpg/assets/og-ru.png","author":{"@type":"Organization","name":"ProductRPG","url":"https://ilyabazhenov.github.io/product-rpg/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ProductRPG","item":"https://ilyabazhenov.github.io/product-rpg/"},{"@type":"ListItem","position":2,"name":"Проверка тестов","item":"https://ilyabazhenov.github.io/product-rpg/testy/"}]}]}</script>
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body class="page-tests">
@@ -37,10 +37,11 @@
 <header class="top">
   <a class="logo" href="../" aria-label="ProductRPG, на главную"><svg class="mark" viewBox="20 10 208 208" aria-hidden="true"><path fill-rule="evenodd" d="M66 214V112Q66 48 132 48Q208 48 208 108Q208 168 142 168H112V214ZM118 92H187Q190 101 187 110H118Z" fill="#1b1c1e"/><path d="M56 94Q34 58 68 33Q98 12 136 27Q86 32 65 82Z" fill="#1b1c1e"/></svg><span>Product<b>RPG</b></span></a>
   <nav aria-label="Разделы">
-    <a href="../proverki/">120 проверок</a>
-    <a href="../testy/" aria-current="page">Проверка тестов</a>
+    <a href="../proverki/">70 проверок</a>
+    <a href="../#how">Как работает</a>
     <a href="../#faq">Вопросы</a>
   </nav>
+  <a class="lang repo" href="https://github.com/ilyabazhenov/product-rpg">GitHub</a>
   <a class="lang" href="../en/tests/" hreflang="en" lang="en" aria-label="English">EN</a>
 </header>
 <main id="main">
@@ -73,18 +74,18 @@
 <footer class="end">
   <div class="end-text">
     <p class="end-title">Уровень нельзя получить. Его можно доказать.</p>
-    <a class="btn" href="../#hero-builder">Собрать своего героя</a>
+    <a class="btn" href="../#hero-builder">Проверить продукт за 12 вопросов</a>
   </div>
   <div class="end-proof" data-eyes><svg class="face" viewBox="30 30 196 196" role="img" aria-label="Пруф, барсук с лупой"><circle cx="62" cy="66" r="21" fill="#1b1c1e"/><circle cx="194" cy="66" r="21" fill="#1b1c1e"/><circle cx="62" cy="66" r="10" fill="#b4b1a8"/><circle cx="194" cy="66" r="10" fill="#b4b1a8"/><clipPath id="CB20x10"><path d="M128 44C150 44 170 50 184 64C204 84 206 112 196 138C186 162 160 180 150 200C144 212 137 218 128 218C119 218 112 212 106 200C96 180 70 162 60 138C50 112 52 84 72 64C86 50 106 44 128 44Z"/></clipPath><path d="M128 44C150 44 170 50 184 64C204 84 206 112 196 138C186 162 160 180 150 200C144 212 137 218 128 218C119 218 112 212 106 200C96 180 70 162 60 138C50 112 52 84 72 64C86 50 106 44 128 44Z" fill="#fdfdfc"/><g clip-path="url(#CB20x10)"><path d="M128 40H230V230H128Z" fill="#e6e4de"/><g stroke="#1b1c1e" stroke-width="3" fill="#1b1c1e"><path d="M106 47C92 50 80 56 72 64C62 74 56 86 54 100C56 122 66 138 82 148C96 156 104 168 110 182C114 160 116 140 114 112C113 88 110 66 106 47Z"/><path d="M106 47C92 50 80 56 72 64C62 74 56 86 54 100C56 122 66 138 82 148C96 156 104 168 110 182C114 160 116 140 114 112C113 88 110 66 106 47Z" transform="matrix(-1 0 0 1 256 0)"/></g></g><path d="M76 112Q88 96 100 112" fill="none" stroke="#fdfdfc" stroke-width="6" stroke-linecap="round"/><circle cx="166" cy="108" r="23" fill="#fdfdfc"/><path d="M154 112Q166 96 178 112" fill="none" stroke="#1b1c1e" stroke-width="6" stroke-linecap="round"/><circle cx="166" cy="108" r="24" fill="none" stroke="#e3962c" stroke-width="9"/><path d="M181 130Q188 146 182 164" fill="none" stroke="#e3962c" stroke-width="6" stroke-linecap="round"/><path d="M110 194Q128 184 146 194Q142 212 128 212Q114 212 110 194Z" fill="#1b1c1e"/></svg></div>
   <div class="end-line">
     <span>ProductRPG</span>
-    <a href="../proverki/">120 проверок</a>
+    <a href="../proverki/">70 проверок</a>
     <a href="../testy/">Проверка тестов</a>
     
     <a href="../en/tests/" hreflang="en" lang="en">English</a>
-    <span>Обновлено 21 декабря 2026 г.</span>
+    <span>Обновлено 22 декабря 2026 г.</span>
   </div>
 </footer>
-<script type="module" src="../ru.2dd8c388.js"></script>
+<script type="module" src="../ru.678fba3c.js"></script>
 </body>
 </html>
