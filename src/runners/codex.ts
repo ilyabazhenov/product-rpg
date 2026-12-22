@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { removeDir } from '../platform/files.ts';
 import type { Programs } from '../platform/programs.ts';
 import { withOwnDir } from '../platform/programs.ts';
-import { run, tryRun } from '../platform/process.ts';
+import { run, tryRun, type RunOptions } from '../platform/process.ts';
 import { failure } from './failure.ts';
 import { count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
@@ -48,8 +48,8 @@ const LIMIT_MEMORY = 6 * 3_600_000;
 export function createCodex(programs: Programs, extraArgs: readonly string[] = [], extraEnv: Record<string, string> = {}): Runner {
   const env = async (file: string): Promise<Record<string, string>> => withOwnDir(await programs.env(extraEnv), file);
 
-  async function models(file: string, e: Record<string, string>): Promise<ModelOption[]> {
-    const r = await tryRun(file, ['debug', 'models'], { env: e, timeoutMs: 20_000 });
+  async function models(file: string, o: RunOptions): Promise<ModelOption[]> {
+    const r = await tryRun(file, ['debug', 'models'], o);
     const d = parse(r.stdout);
     const list = isObj(d) && Array.isArray(d.models) ? d.models : Array.isArray(d) ? d : [];
     return list.filter(isObj).filter((m) => m.visibility === 'list' && typeof m.slug === 'string').map((m) => ({
@@ -62,7 +62,7 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
 
   return {
     id: 'codex',
-    async status(): Promise<RunnerStatus> {
+    async status(signal): Promise<RunnerStatus> {
       const base: RunnerStatus = {
         id: 'codex', state: 'missing', version: null, pays: null, until: null, models: [], freeModel: false,
         note: 'Установите Codex и войдите в него командой codex login',
@@ -70,11 +70,12 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
       const file = await programs.find('codex');
       if (!file) return base;
       const e = await env(file);
+      const o = { env: e, timeoutMs: 20_000, ...(signal ? { signal } : {}) };
       const [v, auth, list, help] = await Promise.all([
-        tryRun(file, ['--version'], { env: e, timeoutMs: 20_000 }),
-        tryRun(file, ['login', 'status'], { env: e, timeoutMs: 20_000 }),
-        models(file, e),
-        tryRun(file, ['exec', '--help'], { env: e, timeoutMs: 20_000 }),
+        tryRun(file, ['--version'], o),
+        tryRun(file, ['login', 'status'], o),
+        models(file, o),
+        tryRun(file, ['exec', '--help'], o),
       ]);
       const version = /\d+\.\d+\.\d+/.exec(v.stdout)?.[0] ?? null;
       if (!version) return { ...base, note: 'Программа codex найдена, но не запускается' };

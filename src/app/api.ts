@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { STOPPED } from '../contract/api.ts';
 import type { ApiLink, RunnerView } from '../contract/state.ts';
 import type { ApiId } from '../core/types.ts';
 import { removeDir } from '../platform/files.ts';
 import { serviceUrl } from '../platform/http.ts';
+import { until } from '../platform/until.ts';
 import { createApi } from '../runners/api.ts';
 import { listModels, type ApiModel } from '../runners/apiWire.ts';
 import { OWN_EFFORT, RunnerError, type Runner } from '../runners/types.ts';
@@ -20,6 +22,10 @@ export function memoryKeys(): Keys {
 }
 
 const PROBE_MS = 3 * 60_000;
+/** Сколько ждём Связку ключей: Mac может спрашивать у человека пароль. */
+const KEY_MS = 2 * 60_000;
+/** Сколько после отмены ждём, пока запись ключа уберётся. */
+const CLEAN_MS = 1_000;
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 function cleanKey(v: unknown): string {
   const key = text(v, 1000).replace(/^Bearer\s+/i, '');
@@ -31,7 +37,7 @@ function cleanKey(v: unknown): string {
 export interface Apis {
   /** Исполнители сохранённых подключений. */
   load(): void;
-  view(id: ApiId): Promise<RunnerView>;
+  view(id: ApiId, signal?: AbortSignal): Promise<RunnerView>;
   models(url: string, key: string): Promise<{ url: string; models: { id: string; name: string }[] | null }>;
   add(d: { name: string; url: string; key: string; model: string }): Promise<ApiId>;
   setKey(id: ApiId, key: string): Promise<void>;
@@ -40,7 +46,7 @@ export interface Apis {
 }
 
 export function createApis(c: Ctx, keys: Keys): Apis {
-  /** Идущая проба: одна на приложение. */
+  /** Идущий поиск моделей или проба: один на приложение. */
   let probing: AbortController | null = null;
 
   /** Ключ хранится вместе с адресом: подменили адрес в настройках — ключ туда не уйдёт. */
@@ -54,7 +60,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
     if (!l) throw new Error('Такого подключения уже нет');
     return l;
   };
-  const view = async (id: ApiId): Promise<RunnerView> => { const l = linkOf(id); return { ...(await c.runners.get(id)!.status()), name: l.name, vendor: l.name }; };
+  const view = async (id: ApiId, signal?: AbortSignal): Promise<RunnerView> => { const l = linkOf(id); return { ...(await c.runners.get(id)!.status(signal)), name: l.name, vendor: l.name }; };
   const free = (id: ApiId): void => { if ([...c.jobs.values()].some((j) => j.view.by?.runner === id)) throw new Error('Эта модель сейчас работает: дождитесь конца или остановите'); };
 
   /** Настоящий вопрос на пробном файле: ключ, модель и её умение читать файлы проверяются разом. Кода пользователя здесь нет. */
@@ -79,8 +85,24 @@ export function createApis(c: Ctx, keys: Keys): Apis {
     }
     alive(signal);
   }
-  const alive = (signal: AbortSignal): void => { if (signal.aborted) throw new Error('Остановлено'); };
-  /** Отменить можно до самого сохранения: Связка ключей тоже может ждать ответа человека. */
+  const alive = (signal: AbortSignal): void => { if (signal.aborted) throw new Error(STOPPED); };
+  /** Записать ключ, но не ждать Связку ключей вечно. Отменили или не дождались — опоздавшую запись возвращаем как было. */
+  async function keep(id: ApiId, value: string, signal: AbortSignal): Promise<void> {
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(KEY_MS)]);
+    let undo: (() => Promise<void>) | null = null;
+    try {
+      const was = await until(keys.get(id), limit);
+      const done = keys.set(id, value);
+      undo = () => done.then(() => (was === null ? keys.remove(id) : keys.set(id, was)));
+      await until(done, limit);
+      alive(signal);
+    } catch (e) {
+      await Promise.race([undo?.().catch(() => undefined), new Promise((ok) => setTimeout(ok, CLEAN_MS))]);
+      alive(signal);
+      throw limit.aborted ? new Error('Связка ключей Mac не ответила. Разрешите доступ и попробуйте снова') : e;
+    }
+  }
+  /** Отменить можно до самого сохранения. */
   async function trying<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
     probing?.abort();
     const stop = probing = new AbortController();
@@ -96,7 +118,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
   return {
     load() { for (const l of c.settings.apis) if (!l.removed) c.runners.set(l.id, runner(l)); },
     view,
-    async models(raw, rawKey) {
+    models: (raw, rawKey) => trying(async (signal) => {
       const url = serviceUrl(raw);
       const key = cleanKey(rawKey) || null;
       const name = new URL(url).host;
@@ -104,7 +126,8 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       // Адрес часто дают без /v1: пробуем и так.
       for (const u of /\/v\d+[a-z]*(\/|$)/.test(url) ? [url] : [url, `${url}/v1`]) {
         let list: ApiModel[] | null = null;
-        try { list = await listModels({ name, url: u, key }, AbortSignal.timeout(20_000)); } catch (e) {
+        try { list = await listModels({ name, url: u, key }, AbortSignal.any([signal, AbortSignal.timeout(20_000)])); } catch (e) {
+          alive(signal);
           first ??= e as Error;
           if (e instanceof RunnerError && e.kind === 'login') throw e;
         }
@@ -112,7 +135,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       }
       if (first) throw first;
       return { url, models: null };
-    },
+    }),
     async add(d) {
       const url = serviceUrl(d.url);
       const key = cleanKey(d.key);
@@ -125,8 +148,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       const l: ApiLink = { id: `api-${randomBytes(5).toString('hex')}`, name, url, model, key: key !== '' };
       await trying(async (signal) => {
         await probe(l, key, signal);
-        if (key) await keys.set(l.id, JSON.stringify({ url, key }));
-        if (signal.aborted) await keys.remove(l.id);
+        if (key) await keep(l.id, JSON.stringify({ url, key }), signal);
         alive(signal);
       });
       c.settings.apis = [...c.settings.apis, l];
@@ -139,8 +161,10 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       const l = linkOf(id);
       const key = cleanKey(raw);
       if (!key) throw new Error('Вставьте ключ');
-      await trying((signal) => probe({ ...l, key: true }, key, signal));
-      await keys.set(id, JSON.stringify({ url: l.url, key }));
+      await trying(async (signal) => {
+        await probe({ ...l, key: true }, key, signal);
+        await keep(id, JSON.stringify({ url: l.url, key }), signal);
+      });
       const now = { ...linkOf(id), key: true };
       c.settings.apis = c.settings.apis.map((x) => (x.id === id ? now : x));
       c.runners.set(id, runner(now));

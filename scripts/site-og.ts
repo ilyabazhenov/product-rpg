@@ -29,6 +29,6 @@ execFileSync('magick', ['site/assets/touch.png', '-define', 'icon:auto-resize=32
 /** Снимок приложения: целиком и, для телефона, только герой с подписями. */
 const SHOT = 'docs/images/hero.png';
 execFileSync('magick', [SHOT, '-resize', '2000x', '-define', 'webp:method=6', '-quality', '82', 'site/assets/app.webp']);
-execFileSync('magick', [SHOT, '-crop', '860x720+168+920', '+repage', '-define', 'webp:method=6', '-quality', '84', 'site/assets/app-phone.webp']);
+execFileSync('magick', [SHOT, '-crop', '860x720+192+920', '+repage', '-define', 'webp:method=6', '-quality', '84', 'site/assets/app-phone.webp']);
 /** По этому отпечатку тест узнаёт, что снимок в docs обновили, а сайт — нет. */
 writeFileSync('site/assets/app.json', `${JSON.stringify({ from: createHash('sha256').update(readFileSync(SHOT)).digest('hex').slice(0, 16) })}\n`);

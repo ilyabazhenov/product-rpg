@@ -8,6 +8,7 @@ import { T } from '../texts.ts';
 import { useApp } from '../app.ts';
 import { ApiForm } from './ApiForm.tsx';
 import { Chips, Head } from './common.tsx';
+import { WaitLine } from './Waits.tsx';
 
 const A = T.assess;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -40,7 +41,6 @@ export function effortProblem(s: AppState, by: Effort): string | null {
 
 export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort; onChange: (e: Effort) => void; title?: string }) {
   const { state, ask } = useApp();
-  const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const names = useId();
   const now = state.runners.find((r) => r.id === value.runner);
@@ -49,11 +49,12 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
   // Имя не из списка вписано раньше. Пока программы ищутся, судить об этом рано.
   const typing = own || !now?.models.length || (!known && value.model !== '');
   const efforts = now?.models.find((m) => m.id === value.model)?.efforts ?? now?.models[0]?.efforts ?? EFFORTS;
-  const refresh = (): void => { setBusy(true); void ask('refreshRunners').finally(() => setBusy(false)); };
+  const busy = state.waits.some((w) => w.kind === 'runners');
+  const again = <Button variant="ghost" size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.refresh}</Button>;
   return (
     <>
       <section>
-        <Head level={3} title={title} hint={now && now.state !== 'ready' ? <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={refresh}>{A.refresh}</Button> : undefined} />
+        <Head level={3} title={title} hint={busy && state.runners.length > 0 ? <WaitLine kind="runners" /> : now && now.state !== 'ready' ? again : undefined} />
         <div className="pr-runners" role="radiogroup" aria-label={title}>
           {state.runners.map((r) => {
             const s = stateText(r);
@@ -66,14 +67,14 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
               </label>
             );
           })}
-          {state.runners.length === 0 && <p className="pr-muted"><span className="hx-spin" /> {T.run.looking}</p>}
+          {state.runners.length === 0 && (busy || state.runnersAt === null ? <WaitLine kind="runners" /> : <div className="pr-row"><span className="pr-muted">{T.stopped}</span>{again}</div>)}
         </div>
         {adding ? <ApiForm onClose={() => setAdding(false)} onDone={(id, model) => { setAdding(false); setOwn(false); onChange({ runner: id, model, effort: OWN }); }} />
           : state.runners.length > 0 && <Button className="pr-api-add" variant="ghost" size="sm" icon="plus" onClick={() => setAdding(true)}>{T.api.add}</Button>}
       </section>
       {/* Пока подключают новую, модель и усилие прежнего исполнителя только сбивают. */}
       {!adding && <><section>
-        <Head level={3} title={A.model} hint={now?.models.length ? A.modelHint : busy || !now ? A.findModels : now.state === 'ready' ? A.noModels : undefined} />
+        <Head level={3} title={A.model} hint={now?.models.length ? A.modelHint : busy ? A.findModels : now?.state === 'ready' ? A.noModels : undefined} />
         <div className="pr-row">
           {!!now?.models.length && (
             <Chips<string> label={A.model} value={typing ? '-' : value.model} onPick={(m) => { if (m === '-') { setOwn(true); onChange({ ...value, model: '' }); return; }

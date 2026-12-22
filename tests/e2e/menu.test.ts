@@ -44,7 +44,7 @@ describe('команды в подсказках', () => {
     const command = r.page.locator('.pr-cmd').filter({ hasText: 'codex login' });
     await command.click();
     await expect.poll(() => r.app.evaluate(() => (globalThis as { copied?: string[] }).copied)).toEqual(['codex login']);
-    expect(await command.getAttribute('class')).toContain('is-done');
+    await expect.poll(() => command.getAttribute('class')).toContain('is-done');
     expect(await command.getAttribute('aria-label')).toBe('Скопировать: codex login');
   });
 });

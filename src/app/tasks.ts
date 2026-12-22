@@ -11,13 +11,13 @@ import { isDirectory } from '../platform/files.ts';
 import { workFiles } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
-import { allow, folders, hero, message, progress, startJob, type Ctx, type Running } from './context.ts';
+import { allow, bound, folders, hero, message, progress, startJob, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
 import { answer, headsOf, trialNotes } from './study.ts';
 import { recount } from './usage.ts';
-import { remember, worked } from './watch.ts';
+import { look, remember, worked } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
 
 const newQuest = (plan: QuestPlan, text: string): Quest => ({ id: `q-${Date.now().toString(36)}`, plan, text, state: 'open', openedAt: null, base: {} });
@@ -136,9 +136,11 @@ export async function takeLesson(c: Ctx, h: Hero, key: string): Promise<void> {
 const marked = (h: Hero, text: string): string => (text.includes(QUEST_MARK) ? text : `${QUEST_MARK}: ${h.name}\n\n${text}`.slice(0, 4900));
 
 /** Задание отдали в работу: запоминаем, что где лежало. */
-async function handOver(c: Ctx, h: Hero, q: Quest): Promise<void> {
+async function handOver(c: Ctx, h: Hero, q: Quest, signal: AbortSignal): Promise<void> {
+  const base = await remember(bound(c, signal), h);
+  signal.throwIfAborted();
   q.text = marked(h, q.text);
-  q.base = await remember(c, h);
+  q.base = base;
   q.openedAt = new Date().toISOString();
   // Запоминаем один раз: после неудачной проверки ответ уже другой.
   q.gaps ??= Object.fromEntries(q.plan.checks.flatMap((id) => { const a = ofProgram(h.answers[id]); return a?.verdict === 'no' ? [[id, a.gaps ?? []]] : []; }));
@@ -149,16 +151,16 @@ async function handOver(c: Ctx, h: Hero, q: Quest): Promise<void> {
 }
 
 /** Задание унесут копированием в другую программу: для проверки это такая же работа. */
-export async function copyOut(c: Ctx, h: Hero): Promise<string> {
+export async function copyOut(c: Ctx, h: Hero, signal: AbortSignal): Promise<string> {
   const q = h.quest;
   if (!q) throw new Error('Задание не выбрано');
-  if (q.state === 'open') await handOver(c, h, q);
+  if (q.state === 'open') await handOver(c, h, q, signal);
   else if (q.text !== marked(h, q.text)) { q.text = marked(h, q.text); await c.save(h); }
   return q.text;
 }
 
 /** Открыть задание: отдаём ссылку на чат. */
-export async function start(c: Ctx, h: Hero): Promise<string> {
+export async function start(c: Ctx, h: Hero, signal: AbortSignal): Promise<string> {
   const q = h.quest;
   if (!q) throw new Error('Задание не выбрано');
   const list = folders(h);
@@ -166,7 +168,7 @@ export async function start(c: Ctx, h: Hero): Promise<string> {
   const s = list.find((f) => near.includes(f.id)) ?? list[0];
   if (!s) throw new Error('Сначала скачайте репозиторий в папку: задание открывается в ней');
   if (!(await isDirectory(s.path))) throw new Error(`Папки ${s.path} больше нет. Укажите новую`);
-  await handOver(c, h, q);
+  await handOver(c, h, q, signal);
   return chatLink(s.path, q.text);
 }
 
@@ -187,14 +189,15 @@ export function check(c: Ctx, h: Hero, workPath: string | null, chosen: Effort |
     allow(c, h, by, agreed);
   }
   const stats = [...new Set(q.plan.checks.map((id) => checkById(id)!.stat))];
-  startJob(c, 'recheck', h.id, ask.length > 0 ? by : null, stats, (r) => recheck(c, h, q, work, by, stats, r));
+  startJob(c, 'recheck', h.id, ask.length > 0 ? by : null, stats, (r) => recheck(c, h, q, work, workPath !== null, by, stats, r));
   q.state = 'checking';
   delete q.reason;
 }
 
 const defaultWork = (h: Hero): Work | null => { const f = folders(h)[0]; return f ? { label: f.path, path: f.path, sourceId: f.id, kind: 'folder', committed: false } : null; };
 
-async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort | null, stats: readonly Stat[], r: Running): Promise<void> {
+/** `picked` — работу выбрали из найденных, а не взяли папку героя. */
+async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: boolean, by: Effort | null, stats: readonly Stat[], r: Running): Promise<void> {
   const started = Date.now();
   let m: Material | null = null;
   /** Свежую версию с GitHub взять не вышло: о чём сказать рядом с ответом. */
@@ -203,11 +206,19 @@ async function recheck(c: Ctx, h: Hero, q: Quest, work: Work | null, by: Effort 
   /** Что проверено до конца. Сорвалось — пусто: расход запишем, а судьёй такой запуск не считаем. */
   let judged: Stat[] = [];
   try {
+    r.view.note = 'Смотрю, что изменилось';
     await c.save(h);
+    await look(c, h, r.stop.signal);
+    if (r.stop.signal.aborted) throw new Error('Остановлено');
+    const work = picked ? c.works.get(h.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
+    if (picked && !work) throw new Error('Этой копии проекта уже нет');
     if (work?.kind === 'branch') {
+      r.view.note = `Загружаю ${work.path.replace('#', ', ветка ')}`;
       const [repo] = work.path.split('#');
       await c.github.fetch(repo!, repoDir(c.dataDir, h.id, work.sourceId), { signal: r.stop.signal, onProgress: (n) => { r.view.done = n; c.changed(); } });
     } else old = await refreshCopies(c, h, r);
+    r.view.note = null;
+    r.view.done = null;
     for (const stat of stats) progress(c, r, stat, { state: 'running', step: 'смотрит сделанное' });
     if (q.attackId) {
       const attack = h.trials.flatMap((t) => t.attacks).findLast((a: Attack) => a.id === q.attackId && a.outcome === 'missed');

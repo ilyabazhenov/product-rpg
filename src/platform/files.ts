@@ -66,17 +66,26 @@ export async function walk(root: string, skip: (name: string, dir: boolean) => b
   return out;
 }
 
+/** Копия бывает большой, а диск — медленным, но не настолько. */
+const COPY_MS = 30 * 60_000;
+
 /** Копия папки: на APFS мгновенная и без места на диске, иначе обычная. */
 export async function cloneDir(from: string, to: string, signal?: AbortSignal): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
   if (process.platform === 'darwin') {
-    const r = await tryRun('/bin/cp', ['-cRp', from, to], signal ? { signal } : {});
-    if (r.stopped) throw new Error('Копирование остановлено');
+    const r = await tryRun('/bin/cp', ['-cRp', from, to], { timeoutMs: COPY_MS, ...(signal ? { signal } : {}) });
+    if (r.stopped) throw new Error(r.stopped === 'timeout' ? 'Проект копировался слишком долго' : 'Копирование остановлено');
     if (r.code === 0) return;
     // Часть файлов могла не скопироваться (сокеты, права) — проверяем, что папка есть.
     if (await exists(to)) return;
   }
-  await cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+  const late = Date.now() + COPY_MS;
+  const go = (): boolean => {
+    if (signal?.aborted) throw new Error('Копирование остановлено');
+    if (Date.now() > late) throw new Error('Проект копировался слишком долго');
+    return true;
+  };
+  await cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE, filter: go });
 }
 
 export const removeDir = (p: string): Promise<void> => rm(p, { recursive: true, force: true, maxRetries: 3 });

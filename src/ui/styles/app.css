@@ -34,6 +34,9 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pr-row > .hx-input { flex: 1; width: auto; min-width: 120px; }
 .pr-stack { display: flex; flex-direction: column; gap: 16px; }
+.pr-wait { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg-muted); } .pr-wait > .hx-btn { flex: none; }
+/* Фоновая работа: видна, только если идёт дольше двух секунд. */
+.pr-background { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: calc(100vw - 32px); padding: 4px 4px 4px 14px; border-radius: var(--radius-lg); background: var(--bg-1); box-shadow: var(--shadow-pop); font: 400 14px/20px var(--font-sans); animation: pr-in var(--dur-base) var(--ease-out); }
 .pr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 8px; } .pr-head:has(> h3) { min-height: 20px; }
 .pr-head h3 { font-weight: 500; }
 .pr-head > span { color: var(--fg-muted); font: 400 12px/16px var(--font-sans); }

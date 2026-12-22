@@ -48,6 +48,7 @@ export function QuestScreen({ id }: { id: string }) {
   const [work, setWork] = useState<string | null>(null);
   const [other, setOther] = useState<Effort | null>(null);
   const [agreed, setAgreed] = useState(false);
+  const starting = state.waits.some((w) => w.kind === 'start');
   const [arguing, setArguing] = useState<string | null>(null);
   const now = useNow(job !== undefined);
   const sent = q?.state === 'sent' || q?.state === 'failed';
@@ -94,7 +95,7 @@ export function QuestScreen({ id }: { id: string }) {
       <Back />
       {job ? (
         <Proof mood="checking" action={<Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button>}>
-          <h3>{T.run[job.kind]}</h3><p role="status">{job.trial ? T.trial.phases[job.trial.phase] : job.stats.find((s) => s.state === 'running')?.step}</p><p className="tnum">{T.run.passed} {duration(now - Date.parse(job.startedAt))}</p><p className="pr-muted">{T.run.leave}</p>
+          <h3>{T.run[job.kind]}</h3><p role="status">{job.trial ? T.trial.phases[job.trial.phase] : job.stats.find((s) => s.state === 'running')?.step ?? job.note}{job.done !== null && ` ${Math.round(job.done * 100)}%`}</p><p className="tnum">{T.run.passed} {duration(now - Date.parse(job.startedAt))}</p><p className="pr-muted">{T.run.leave}</p>
         </Proof>
       ) : q.state === 'done' ? (
         <Proof mood="proven" action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
@@ -141,7 +142,7 @@ export function QuestScreen({ id }: { id: string }) {
       )}
       {q.state !== 'done' && !job && (
         <div className="pr-foot">
-          {folder ? <Button variant={sent && hero.works.length ? 'secondary' : 'primary'} onClick={() => void start()}>{sent ? Q.again : Q.start}</Button> : <Button variant="primary" icon="download" onClick={() => void download()}>{Q.download}</Button>}
+          {folder ? <Button variant={sent && hero.works.length ? 'secondary' : 'primary'} disabled={starting} onClick={() => void start()}>{sent ? Q.again : Q.start}</Button> : <Button variant="primary" icon="download" onClick={() => void download()}>{Q.download}</Button>}
           <CopyButton get={copied} label={Q.copy} /><small>{folder ? Q.note : Q.noFolder}</small>
         </div>
       )}

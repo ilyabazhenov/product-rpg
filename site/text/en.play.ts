@@ -100,7 +100,7 @@ export const play: Play = {
     fixed: [
       { q: 'Russian and English have the same content', a: 'A project test compares them', v: 'yes' },
       { q: 'All text except the games shows without scripts', a: 'A project test checks it', v: 'yes' },
-      { q: 'You can download the app', a: 'No ready-made build, but the source is there', v: 'no' },
+      { q: 'You can download the app', a: 'Version 0.1.0 for Macs with Apple silicon', v: 'yes' },
       { q: 'The price is stated', a: 'Not decided yet', v: 'no' },
       { q: 'There are customer reviews', a: 'There are no customers yet', v: 'no' },
       { q: 'Works well with a screen reader', a: 'Nobody has tried it live', v: 'unknown' },

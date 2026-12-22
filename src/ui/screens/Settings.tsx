@@ -9,6 +9,7 @@ import { ApiForm, KeyForm } from '../parts/ApiForm.tsx';
 import { Head, Hint, SwitchRow, TopBar } from '../parts/common.tsx';
 import { stateText } from '../parts/RunnerPicker.tsx';
 import { UpdateRow } from '../parts/Update.tsx';
+import { WaitLine } from '../parts/Waits.tsx';
 import { T } from '../texts.ts';
 import { Lockup } from './Welcome.tsx';
 
@@ -54,8 +55,8 @@ function Runners({ again }: { again: ReactNode }) {
   return (
     <section>
       <Head title={S.runners} hint={again} />
-      {looking ? <p className="pr-muted" role="status"><span className="hx-spin" /> {T.run.looking}</p>
-        : none ? <p className="pr-muted">{S.note.empty}</p>
+      {looking ? null
+        : none ? <p className="pr-muted">{T.stopped}</p>
         : <div className="pr-box">{state.runners.map((r) => <RunnerRow key={r.id} r={r} />)}</div>}
       {adding ? <ApiForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); toast({ text: P.connected, tone: 'success' }); }} />
         : !looking && <Button className="pr-api-add" size="sm" icon="plus" onClick={() => setAdding(true)}>{P.add}</Button>}
@@ -104,10 +105,9 @@ function About() {
 
 export function SettingsScreen({ place }: { place: Extract<Place, { at: 'settings' }> }) {
   const { state, update, go, ask } = useApp();
-  const [busy, setBusy] = useState(false);
   const part: Part = place.part ?? 'runners';
   // Одна проверка и для исполнителей, и для GitHub: кнопка нужна в обоих разделах.
-  const again = <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={() => { setBusy(true); void ask('refreshRunners').finally(() => setBusy(false)); }}>{S.refresh}</Button>;
+  const again = state.waits.some((w) => w.kind === 'runners') ? <WaitLine kind="runners" /> : <Button variant="ghost" size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{S.refresh}</Button>;
   return (
     <>
       <TopBar title={S.title} />

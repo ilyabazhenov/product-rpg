@@ -2,7 +2,7 @@
 export const SITE: { url: string; repo: string; download: string | null; email: string | null; updated: string } = {
   url: 'https://ilyabazhenov.github.io/product-rpg',
   repo: 'https://github.com/ilyabazhenov/product-rpg',
-  download: null,
+  download: 'https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg',
   email: null,
   updated: '2026-12-22',
 };

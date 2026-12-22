@@ -1,6 +1,9 @@
 import type { ApiId, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
-import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView } from './state.ts';
+import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView, WaitKind } from './state.ts';
+
+/** Ответ на запрос, который человек отменил сам: ошибкой его не показываем. */
+export const STOPPED = 'Остановлено';
 
 /** Запросы окна к сценариям. Ошибка приходит текстом для пользователя. */
 export interface Api {
@@ -15,13 +18,17 @@ export interface Api {
   addApi(draft: { name: string; url: string; key: string; model: string }): ApiId;
   setApiKey(id: ApiId, key: string): void;
   removeApi(id: ApiId): void;
-  /** Прервать пробу. */
+  /** Прервать поиск моделей или пробу. */
   cancelApi(): void;
+
+  /** Прервать поиск или опрос этого вида. */
+  cancelWait(kind: WaitKind): void;
 
   claudeProjects(): Candidate[];
   inspectFolder(path: string): Candidate;
   repos(): Candidate[];
-  inspectRepo(link: string): Candidate;
+  /** `kind` — под каким видом показать ход: репозиторий добавляют или только узнают его тип. */
+  inspectRepo(link: string, kind?: 'repo' | 'type'): Candidate;
 
   addHero(draft: Draft): string;
   updateHero(id: string, patch: { name?: string; about?: string; mayTeach?: boolean; chats?: boolean; testCommand?: string }): void;
@@ -73,7 +80,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
-  'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
+  'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
   'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
   'preview', 'seen', 'takeQuest', 'takeLesson', 'takeAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers',
 ];
@@ -91,6 +98,8 @@ export interface Shell {
   update(): Promise<UpdateView>;
   checkUpdate(): Promise<void>;
   downloadUpdate(): Promise<void>;
+  /** Прервать проверку или загрузку обновления. */
+  cancelUpdate(): Promise<void>;
   /** Поставить скачанное и открыться заново. Пока что-то идёт, ничего не делает. */
   installUpdate(): Promise<void>;
 }

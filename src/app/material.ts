@@ -114,7 +114,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
   await mkdir(base, { recursive: true });
   const dir = await mkdtemp(join(base, 's-'));
   const now = o.now ?? Date.now();
-  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p) } : null;
+  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal) } : null;
   const dispose = (): Promise<void> => removeDir(dir);
   try {
     const subs = subdirs(hero.sources);
@@ -190,7 +190,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
         return p ? lineTime(g.git, p.repo!, p.fromDisk ? null : p.head, p.sub ? file.slice(p.sub.length + 1) : file, line, count) : null;
       },
       // Адрес, которого в материале не было, не открываем: в него можно вписать чужое и так вынести наружу.
-      urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u),
+      urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u, o.signal),
     };
 
     return {

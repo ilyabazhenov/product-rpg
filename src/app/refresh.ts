@@ -19,7 +19,7 @@ export interface Refresher { run(): Promise<void>; stop(): Promise<void> }
 
 /**
  * После смены условий пересчитывает ответы, которым не нужна модель: иначе за них пришлось бы платить новой оценкой.
- * Работает молча и только пока герой свободен; начатая пользователем работа важнее.
+ * Работает сам и только пока герой свободен, ход виден в окне; начатая пользователем работа важнее.
  */
 export function createRefresher(c: Ctx): Refresher {
   const later = new Map<string, number>();
@@ -29,18 +29,18 @@ export function createRefresher(c: Ctx): Refresher {
   const able = (): readonly string[] => (c.settings.net ? RECOUNTED : OFFLINE);
   const waits = (h: Hero): boolean => able().some((id) => outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`));
   let going: Promise<void> | null = null;
-  const stopped = new AbortController();
-  const allowed = (): boolean => c.settings.welcomed && c.jobs.size === 0 && !stopped.signal.aborted;
+  let closed = false;
+  const allowed = (signal: AbortSignal): boolean => c.settings.welcomed && c.jobs.size === 0 && !closed && !signal.aborted;
 
-  async function one(h: Hero): Promise<void> {
+  async function one(h: Hero, signal: AbortSignal): Promise<void> {
     // Т1 меняется и без новых условий: сроки поддержки идут. Историю ради остальных лишний раз не читаем.
     const net = c.settings.net;
     const ids = able().filter((id) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
-    const m = await gather(c, h, { net, bare: true, signal: stopped.signal });
+    const m = await gather(c, h, { net, bare: true, signal });
     try {
       const facts = await m.facts(ids);
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
-      if (!allowed() || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
+      if (!allowed(signal) || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
       for (const id of ids) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
       const got = ids.flatMap((id) => { const f = facts.get(id); return f && !f.offline && (outdated(h.answers[id]) || id === 'Т1') ? [{ ...factAnswer(id, f), base: headsOf(m) }] : []; });
       if (got.length === 0) return;
@@ -52,14 +52,21 @@ export function createRefresher(c: Ctx): Refresher {
 
   return {
     run: () => (going ??= (async () => {
-      for (const h of [...c.heroes.values()]) {
-        if (!allowed()) return;
-        if (!waits(h) || h.sources.length === 0 || (later.get(h.id) ?? 0) > Date.now()) continue;
-        later.set(h.id, Date.now() + AGAIN);
-        // Не вышло — ответ так и просит новой оценки, это и видно в карточке.
-        await one(h).catch(() => undefined);
-      }
+      const due = (h: Hero): boolean => waits(h) && h.sources.length > 0 && (later.get(h.id) ?? 0) <= Date.now();
+      const list = [...c.heroes.values()].filter(due);
+      if (list.length === 0 || !c.settings.welcomed || c.jobs.size > 0 || closed) return;
+      let work: Promise<void> = Promise.resolve();
+      await c.waits.run('recount', (signal) => (work = (async () => {
+        for (const h of list) {
+          if (!allowed(signal)) return;
+          later.set(h.id, Date.now() + AGAIN);
+          // Не вышло — ответ так и просит новой оценки, это и видно в карточке.
+          await one(h, signal).catch(() => undefined);
+        }
+      })())).catch(() => { for (const h of list) later.set(h.id, Date.now() + AGAIN); });
+      // Отменённый пересчёт ещё убирает свой снимок.
+      await work;
     })().finally(() => { going = null; })),
-    async stop() { stopped.abort(); await going?.catch(() => undefined); },
+    async stop() { closed = true; c.waits.cancel('recount'); await going?.catch(() => undefined); },
   };
 }

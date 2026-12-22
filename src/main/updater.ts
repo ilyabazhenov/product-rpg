@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events';
+import type { Server } from 'node:http';
 import type { AppUpdater } from 'electron-updater';
 import type { Updater } from './updates.ts';
 
@@ -34,8 +35,18 @@ export function createUpdater(lib: Lib, native: Pick<EventEmitter, 'on'>, token:
       const t = token();
       percent = onPercent;
       // Своё обещание обновлятор выполняет, только когда файл заберёт macOS, а «на диске» сообщает событием.
-      const done = new Promise<void>((ok, no) => { lib.once('update-downloaded', ok); lib.downloadUpdate(t as never).then(() => ok(), no); });
-      return { done, cancel: () => t.cancel() };
+      let over: Promise<unknown> = Promise.resolve();
+      const done = new Promise<void>((ok, no) => { lib.once('update-downloaded', ok); over = lib.downloadUpdate(t as never).then(() => ok(), no); });
+      return {
+        done, over,
+        cancel() {
+          t.cancel();
+          // Скачанное macOS забирает с местного сервера обновлятора: обрываем и его, пока она не забрала. Поле закрытое, как и выше.
+          const { server } = lib as unknown as { server?: Pick<Server, 'close' | 'closeAllConnections'> };
+          server?.close();
+          server?.closeAllConnections();
+        },
+      };
     },
     onReady: (f) => { native.on('update-downloaded', f); },
     onError: (f) => { lib.on('error', f); },

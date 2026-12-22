@@ -11,8 +11,8 @@ export function problemOf(e: unknown): SourceProblem {
 }
 
 /** Имя репозитория могли сменить: GitHub сам ведёт на новое. */
-async function rename(c: Ctx, s: RepoSource): Promise<void> {
-  const info = await c.github.repo(s.repo).catch(() => null);
+async function rename(c: Ctx, s: RepoSource, signal: AbortSignal): Promise<void> {
+  const info = await c.github.repo(s.repo, signal).catch(() => null);
   if (!info) return;
   s.repo = info.name;
   s.sizeKb = info.sizeKb;
@@ -22,7 +22,7 @@ async function rename(c: Ctx, s: RepoSource): Promise<void> {
 async function fetchCopy(c: Ctx, h: Hero, s: RepoSource, r: Running): Promise<void> {
   r.view.note = `Загружаю ${s.repo}`;
   c.changed();
-  await rename(c, s);
+  await rename(c, s, r.stop.signal);
   await c.github.fetch(s.repo, repoDir(c.dataDir, h.id, s.id), { signal: r.stop.signal, onProgress: (n) => { r.view.done = n; c.changed(); } });
   s.fetchedAt = new Date().toISOString();
   c.sourceViews.delete(s.id);

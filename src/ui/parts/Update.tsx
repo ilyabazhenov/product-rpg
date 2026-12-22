@@ -54,7 +54,8 @@ export function UpdateRow({ view: v, jobs = [], children }: { view: UpdateView; 
         </div>
         <div className="pr-row">
           {v.next && ['found', 'loading', 'verifying', 'ready'].includes(v.phase) && <Button variant="ghost" size="sm" onClick={() => web(`tag/v${v.next}`)}>{U.news}</Button>}
-          {['idle', 'checking', 'current'].includes(v.phase) && <Button size="sm" disabled={v.phase === 'checking'} onClick={check}>{U.check}</Button>}
+          {['idle', 'current'].includes(v.phase) && <Button size="sm" onClick={check}>{U.check}</Button>}
+          {['checking', 'loading', 'verifying'].includes(v.phase) && <Button size="sm" onClick={() => void window.prpg.cancelUpdate()}>{T.cancel}</Button>}
           {v.phase === 'found' && <Button variant="primary" size="sm" onClick={() => void window.prpg.downloadUpdate()}>{U.download}</Button>}
           {v.phase === 'ready' && <Button variant="primary" size="sm" disabled={job !== undefined} onClick={() => void window.prpg.installUpdate()}>{U.install}</Button>}
           {v.phase === 'failed' && <><Button variant="ghost" size="sm" onClick={() => web('latest')}>{U.site}</Button><Button size="sm" onClick={check}>{U.retry}</Button></>}

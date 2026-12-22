@@ -18,7 +18,9 @@
 
 ProductRPG is a Mac app that shows each of your products as a hero, measures it with 70 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
 
-This is an early version: you [run it from source](#try-it), the interface is in Russian only, and the checks are ready for apps only.
+**[Download for Mac](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg)** · Apple silicon, macOS 12 or later
+
+This is an early version: the interface is in Russian only, and the checks are ready for apps only.
 
 ## Twelve areas, twelve pieces of gear
 
@@ -70,14 +72,17 @@ Out of 70 answers the app picks one task, starting with whatever could hurt your
 
 ## Try it
 
-Version 0.1.0 has no ready-made download yet. The checks cover apps: you can add websites, extensions, bots and libraries, but there are no checks for them yet. An assessment takes about half an hour and uses the limits of your own subscription or API key.
+[Download ProductRPG.dmg](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg), open it and drag the app to Applications. It is signed and notarized by Apple, and it updates itself.
+
+The checks cover apps: you can add websites, extensions, bots and libraries, but there are no checks for them yet. An assessment takes about half an hour and uses the limits of your own subscription or API key.
 
 You need:
 
 - a Mac with Apple silicon and macOS 12 or later;
-- Node.js 24 or later;
 - something to do the checking: [Claude Code](https://code.claude.com/docs) or Codex, installed and signed in, or a model with an OpenAI-compatible API and your own key;
 - optionally `gh`, signed in, to read repositories from GitHub.
+
+To run it from source, you also need Node.js 24 or later:
 
 ```bash
 git clone https://github.com/ilyabazhenov/product-rpg.git

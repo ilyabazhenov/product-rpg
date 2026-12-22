@@ -51,35 +51,42 @@ export function githubFailure(raw: string, repo?: string): GithubError {
 }
 
 export interface Github {
-  status(): Promise<{ state: 'ready' | 'missing' | 'login' | 'offline'; login: string | null }>;
-  read(path: string, pages?: boolean): Promise<unknown>;
-  repos(): Promise<RepoInfo[]>;
-  repo(link: string): Promise<RepoInfo>;
+  status(signal?: AbortSignal): Promise<{ state: 'ready' | 'missing' | 'login' | 'offline'; login: string | null }>;
+  read(path: string, pages?: boolean, signal?: AbortSignal): Promise<unknown>;
+  repos(signal?: AbortSignal): Promise<RepoInfo[]>;
+  repo(link: string, signal?: AbortSignal): Promise<RepoInfo>;
   /** Своя копия со всей историей, без рабочих файлов. Остановленную загрузку можно продолжить. */
   fetch(repo: string, dir: string, opts: { signal?: AbortSignal; onProgress?: (share: number) => void }): Promise<void>;
   /** Обычная папка с проектом для задания. */
   download(repo: string, to: string, opts: { signal?: AbortSignal; onProgress?: (share: number) => void }): Promise<void>;
 }
 
+/** Тот же GitHub, но каждый запрос прерывает `signal`. */
+export const stoppable = (g: Github, signal: AbortSignal): Github => ({ ...g, status: () => g.status(signal), read: (path, pages) => g.read(path, pages, signal), repos: () => g.repos(signal), repo: (link) => g.repo(link, signal) });
+
+/** Загрузка молчит две минуты — обрываем: предел в полчаса нужен большим репозиториям, а не зависшим. */
+const STUCK = ['http.lowSpeedLimit=1', 'http.lowSpeedTime=120'].flatMap((v) => ['-c', v]);
+
 export function createGithub(programs: Programs, git: Git, origin = 'https://github.com'): Github {
-  const gh = async (args: readonly string[]): Promise<{ out: string; err: string; code: number }> => {
+  const gh = async (args: readonly string[], signal?: AbortSignal): Promise<{ out: string; err: string; code: number }> => {
     const file = await programs.find('gh');
     if (!file) throw new GithubError('noGh', 'Нет программы gh. Установите её: brew install gh, затем gh auth login');
-    const r = await tryRun(file, args, { env: await programs.env({ GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1' }), timeoutMs: 60_000, keep: 60_000_000 });
+    const r = await tryRun(file, args, { env: await programs.env({ GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1' }), timeoutMs: 60_000, keep: 60_000_000, ...(signal ? { signal } : {}) });
+    if (r.stopped === 'signal') throw new GithubError('stopped', 'Запрос к GitHub остановлен');
     return { out: r.stdout, err: r.stderr, code: r.code };
   };
 
   /** Открытый репозиторий читается и без `gh`. */
-  const open = async (path: string): Promise<unknown> => {
+  const open = async (path: string, signal?: AbortSignal): Promise<unknown> => {
     let r: Response;
-    try { r = await fetch(`https://api.github.com/${path}`, { signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/vnd.github+json' } }); } catch { throw new GithubError('offline', 'Нет связи с GitHub'); }
+    try { r = await fetch(`https://api.github.com/${path}`, { signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal ? [signal] : [])]), headers: { Accept: 'application/vnd.github+json' } }); } catch { throw new GithubError('offline', 'Нет связи с GitHub'); }
     if (!r.ok) throw githubFailure(`HTTP ${r.status} ${r.headers.get('x-ratelimit-remaining') === '0' ? 'rate limit' : ''}`, path.split('/').slice(1, 3).join('/'));
     return await r.json() as unknown;
   };
 
-  const read = async (path: string, pages = false): Promise<unknown> => {
+  const read = async (path: string, pages = false, signal?: AbortSignal): Promise<unknown> => {
     const args = readArgs(path, pages);
-    const r = await gh(args);
+    const r = await gh(args, signal);
     if (r.code !== 0) throw githubFailure(r.err + r.out, /^repos\/([^/]+\/[^/?]+)/.exec(path)?.[1]);
     try { return JSON.parse(r.out) as unknown; } catch { throw new GithubError('offline', 'GitHub ответил не тем'); }
   };
@@ -87,7 +94,7 @@ export function createGithub(programs: Programs, git: Git, origin = 'https://git
   /** Ключ даёт сам `gh`, приложение его не видит. */
   const credentials = async (): Promise<string[]> => {
     const file = await programs.find('gh');
-    return ['-c', 'credential.helper=', ...(file ? ['-c', `credential.helper=!'${file.replaceAll("'", "'\\''")}' auth git-credential`] : [])];
+    return [...STUCK, '-c', 'credential.helper=', ...(file ? ['-c', `credential.helper=!'${file.replaceAll("'", "'\\''")}' auth git-credential`] : [])];
   };
   const url = (repo: string): string => {
     if (!new RegExp(`^${NAME}$`).test(repo)) throw new Error('Неверное имя репозитория');
@@ -99,25 +106,25 @@ export function createGithub(programs: Programs, git: Git, origin = 'https://git
   };
 
   return {
-    async status() {
+    async status(signal) {
       const file = await programs.find('gh');
       if (!file) return { state: 'missing', login: null };
-      const r = await gh(['api', '--method', 'GET', 'user']);
+      const r = await gh(['api', '--method', 'GET', 'user'], signal);
       if (r.code === 0) { try { return { state: 'ready', login: str((JSON.parse(r.out) as Record<string, unknown>).login) }; } catch { /* ниже */ } }
       return { state: githubFailure(r.err + r.out).kind === 'noLogin' ? 'login' : 'offline', login: null };
     },
     read,
-    async repos() {
-      const pages = await read('user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', true);
+    async repos(signal) {
+      const pages = await read('user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', true, signal);
       return (Array.isArray(pages) ? pages.flat() : []).map(repoInfo).filter((r): r is RepoInfo => r !== null);
     },
-    async repo(link) {
+    async repo(link, signal) {
       const name = /^[\w.-]+\/[\w.-]+$/.test(link.trim()) ? link.trim() : githubName(link);
       if (!name) throw new GithubError('gone', 'Это не ссылка на репозиторий GitHub');
       let v: unknown;
-      try { v = await read(`repos/${name}`); } catch (e) {
+      try { v = await read(`repos/${name}`, false, signal); } catch (e) {
         if (!(e instanceof GithubError) || (e.kind !== 'noGh' && e.kind !== 'noLogin')) throw e;
-        v = await open(`repos/${name}`);
+        v = await open(`repos/${name}`, signal);
       }
       const info = repoInfo(v);
       if (!info) throw new GithubError('gone', `Репозиторий «${name}» не найден`);

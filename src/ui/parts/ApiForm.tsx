@@ -18,19 +18,19 @@ function useTry(): { busy: string | null; error: string | null; clear: () => voi
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
-  const probing = useRef(false);
+  const running = useRef(false);
   /** Отменил сам: сообщать об этом как об ошибке незачем. */
   const dropped = useRef(false);
-  const cancel = (): void => { dropped.current = true; if (probing.current) window.prpg.call('cancelApi').catch(() => undefined); };
+  const cancel = (): void => { dropped.current = true; if (running.current) window.prpg.call('cancelApi').catch(() => undefined); };
   // Ушли с экрана — подключение не должно появиться само.
   useEffect(() => { live.current = true; return () => { live.current = false; cancel(); }; }, []);
   return {
     busy, error, cancel, clear: () => setError(null),
     async run(what, job) {
       setBusy(what); setError(null);
-      probing.current = what === P.probing;
+      running.current = true;
       dropped.current = false;
-      try { return await job(); } catch (e) { if (live.current && !dropped.current) setError(messageOf(e)); return undefined; } finally { probing.current = false; if (live.current) setBusy(null); }
+      try { return await job(); } catch (e) { if (live.current && !dropped.current) setError(messageOf(e)); return undefined; } finally { running.current = false; if (live.current) setBusy(null); }
     },
   };
 }
@@ -83,7 +83,7 @@ export function ApiForm({ onDone, onClose }: { onDone: (id: ApiId, model: string
       <div className="pr-row">
         <Button type="submit" variant={found ? 'primary' : 'secondary'} disabled={!ready}>{found ? P.connect : P.next}</Button>
         {t.busy ? <small className="pr-api-busy" role="status"><span className="hx-spin" />{t.busy}</small> : found && <small>{P.probeHint}</small>}
-        {t.busy === P.probing && <Button variant="ghost" size="sm" onClick={t.cancel}>{T.cancel}</Button>}
+        {t.busy && <Button variant="ghost" size="sm" onClick={t.cancel}>{T.cancel}</Button>}
       </div>
     </form>
   );

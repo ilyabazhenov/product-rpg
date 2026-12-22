@@ -83,7 +83,7 @@ describe('страницы', () => {
       const t = copy[p.lang];
       const text = plain(files.get(p.name)!);
       const want = p.id === 'home'
-        ? [t.hero.left, t.hero.right, t.hero.pitch, t.hero.lead, t.how.caption, ...t.how.steps.flatMap((x) => [x.h, x.p]), t.how.limits, ...t.versus.rows.flatMap((r) => [r.what, r.chat, r.app]), t.run.text, ...t.cuts.items.flatMap((c) => [c.out, c.now]), ...t.gear.items.flatMap((g) => [g.gear, g.name, g.text, ...g.checks]), ...t.proof.rows.flatMap((r) => [r.says, r.verdict]), ...t.trial.strikes.map((s) => s.text), ...t.quest.steps, ...t.self.fixed.map((f) => f.q), ...t.faq.items.flatMap((f) => [f.q, f.a])]
+        ? [t.hero.left, t.hero.right, t.hero.pitch, t.hero.lead, t.how.caption, ...t.how.steps.flatMap((x) => [x.h, x.p]), t.how.limits, ...t.versus.rows.flatMap((r) => [r.what, r.chat, r.app]), ...(SITE.download ? [] : [t.run.text]), ...t.cuts.items.flatMap((c) => [c.out, c.now]), ...t.gear.items.flatMap((g) => [g.gear, g.name, g.text, ...g.checks]), ...t.proof.rows.flatMap((r) => [r.says, r.verdict]), ...t.trial.strikes.map((s) => s.text), ...t.quest.steps, ...t.self.fixed.map((f) => f.q), ...t.faq.items.flatMap((f) => [f.q, f.a])]
         : p.id === 'checks' ? [t.checks.lead, ...Object.values(t.checks.how), ...(p.lang === 'ru' ? data.checks.map((c) => c.title) : Object.values(CHECKS_EN))]
           : [t.tests.lead, ...t.tests.parts.flatMap((x) => [x.h, ...x.p, x.code ?? ''])];
       for (const s of want) expect(text).toContain(unescape(s));

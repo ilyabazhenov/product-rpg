@@ -209,7 +209,7 @@ export interface RunnerView {
   freeModel: boolean;
 }
 
-export interface GithubView { state: 'unknown' | 'ready' | 'missing' | 'login' | 'offline'; login: string | null; note: string | null }
+export interface GithubView { state: 'unknown' | 'ready' | 'missing' | 'login' | 'offline' | /** Узнавать перестали: человек отменил или вышел срок. */ 'stopped'; login: string | null; note: string | null }
 
 /** Обновление программы. Его ведёт главный процесс, сценарии о нём не знают. */
 export interface UpdateView {
@@ -228,6 +228,10 @@ export interface UpdateView {
   failed: { at: 'check' | 'load' | 'install'; why: 'offline' | 'stuck' | 'signature' | 'broken' | 'space' | 'system' | 'other' } | null;
 }
 
+/** Долгая работа, у которой нет героя или строки в его карточке. */
+export type WaitKind = 'runners' | 'heroes' | 'recount' | 'claude' | 'repos' | 'repo' | 'type' | 'folder' | 'tests' | 'start' | 'cleanup';
+export interface Wait { kind: WaitKind; startedAt: string }
+
 export interface AppState {
   ready: boolean;
   heroes: HeroView[];
@@ -236,6 +240,8 @@ export interface AppState {
   github: GithubView;
   settings: Settings;
   jobs: Job[];
+  /** Что ищем и спрашиваем прямо сейчас: каждое можно прервать через `cancelWait`. */
+  waits: Wait[];
   /** Ключи в окружении, которыми мы не пользуемся. */
   ignoredKeys: string[];
   /** Забытые копии испытаний. */
