@@ -1,6 +1,6 @@
 import type { Attack, CheckPhase, Effort, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
 import { kitFor, kitOf, type Kit } from '../core/checks.ts';
-import type { Compared } from '../core/cause.ts';
+import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
 import { about, inWork, QUEST_MARK, quests, questFor, questText, takenBy, type LessonSource, type QuestPlan } from '../core/quest.ts';
@@ -379,7 +379,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
     const mine = new Set(await worked(c, q, work).catch(() => false) ? q.plan.checks : []);
-    apply(h, got, { scene: true, note: 'Задание', title: q.plan.title, quest: true, seen, run: r.view.id, mine });
+    apply(h, got, { scene: true, note: NOTES.recheck, title: q.plan.title, quest: true, seen, run: r.view.id, mine });
     recount(h, Date.now(), true, r.view.id);
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
     const rest = q.plan.checks.map((id) => ({ a: ofProgram(h.answers[id]), was: q.gaps?.[id] ?? (ofProgram(before[id])?.verdict === 'no' ? ofProgram(before[id])!.gaps : undefined) })).filter(({ a }) => a && a.verdict !== 'yes' && a.verdict !== 'na');

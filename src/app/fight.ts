@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Attack, Effort, Hero, Trial, Work } from '../contract/state.ts';
 import { hideSecrets } from '../facts/secrets.ts';
-import type { Compared } from '../core/cause.ts';
+import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
@@ -304,7 +304,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     if (!r.stop.signal.aborted) {
       trial.ms = Date.now() - started;
       // Итог боя попадает в уровень, только если бой был.
-      apply(h, answers.map((a) => (a.judge.by === 'trial' ? { ...a, base: heads } : a)), { scene: true, note: 'Испытание', title: 'Испытание', seen, run: r.view.id, mine: fresh(h, heads) });
+      apply(h, answers.map((a) => (a.judge.by === 'trial' ? { ...a, base: heads } : a)), { scene: true, note: NOTES.trial, title: 'Испытание', seen, run: r.view.id, mine: fresh(h, heads) });
       if (trial.refused) trial.refused = hideSecrets(trial.refused);
       h.trials = [...h.trials, trial].slice(-20);
     }

@@ -123,7 +123,8 @@ describe('весь круг', () => {
     const heads = { 'src-why': g(dir, 'rev-parse', 'HEAD') };
     const at = new Date(Date.now() - 86_400_000).toISOString();
     const answers = Object.fromEntries(KIT.of('sec').map((c) => [c.id, { id: c.id, verdict: 'yes' as const, why: 'Найдено в коде', evidence: [{ kind: 'quote' as const, file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' as const }], judge: { by: 'model' as const, runner: 'claude' as const, model: 'claude-opus-5-5', effort: 'medium' }, at, checkVersion: c.version, base: heads }]));
-    seed(w, [hero('why', { name: 'Причина', answers, assessedAt: at, assessedHeads: { sec: heads }, readers: ['claude'], sources: folder('why', dir) }), hero('other', { name: 'Второй' })]);
+    const older = Array.from({ length: 7 }, (_, i) => ({ at: new Date(Date.now() - (9 - i) * 86_400_000).toISOString(), stat: 'ui' as const, from: i, to: i + 1, note: 'Оценка' }));
+    seed(w, [hero('why', { name: 'Причина', answers, assessedAt: at, assessedHeads: { sec: heads }, readers: ['claude'], sources: folder('why', dir), changes: older }), hero('other', { name: 'Второй' })]);
     plan(w, { answers: { '*': { verdict: 'да', why: 'Найдено в коде' } }, hunt: { Б3: { outcome: 'нашёл', flaws: [{ what: 'Ключ лежит открыто', harm: 'опасно', file: 'src/sum.ts', line: 2, quote: 'export const quiet' }] } } });
     const r = await start(w);
     await button(r, /Причина/).click();
@@ -145,9 +146,23 @@ describe('весь круг', () => {
     await r.page.keyboard.press('Enter');
     await line.waitFor();
     await r.page.keyboard.press('Escape');
-    await r.page.locator('.pr-history summary').click();
+    const log = r.page.locator('.pr-log');
+    await log.locator('summary').click();
     // Список раскрывается плавно: текст появляется не в тот же кадр.
-    await expect.poll(() => r.page.locator('.pr-history li').first().innerText()).toContain('Файлы с прошлой проверки не менялись');
+    await expect.poll(() => log.locator('li').first().innerText()).toContain('Не хватило данных');
+    expect(await log.locator('button', { hasText: 'Безопасность' }).first().getAttribute('data-tip')).toContain('Файлы с прошлой проверки не менялись');
+    expect(await log.locator('li').count()).toBe(5);
+    // Семь прежних, оценка и пересчёт при запуске: уровни в прежних записях выдуманы.
+    await button(r, 'Показать раньше').focus();
+    await r.page.keyboard.press('Enter');
+    await expect.poll(() => log.locator('li').count()).toBe(9);
+    expect(await log.locator('li').nth(5).evaluate((e) => e === document.activeElement)).toBe(true);
+    // Из события — в характеристику и обратно: список остаётся раскрытым.
+    await log.locator('button', { hasText: 'Безопасность' }).first().click();
+    await why.waitFor();
+    await r.page.keyboard.press('Escape');
+    expect(await log.evaluate((e) => (e as HTMLDetailsElement).open)).toBe(true);
+    expect(await log.locator('li').count()).toBe(9);
   });
 
   it('испытание: ставка, бой, пробитая атака становится заданием', async () => {

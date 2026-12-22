@@ -29,6 +29,8 @@ describe('путь героя', () => {
     for (const s of KIT.assessed.slice(0, 5)) { apply(h, all(s, 'yes'), { ...O, run: 'r1' }); recount(h, Date.now(), true, 'r1'); }
     expect(h.path).toHaveLength(1);
     expect(h.path[0]).toMatchObject({ from: null, to: level(h), note: 'Оценка', run: 'r1', items: [] });
+    // Запуск помнит и каждая запись истории: по нему она находит своё событие.
+    expect([h.changes.length, h.changes.every((c) => c.run === 'r1')]).toEqual([5, true]);
     h.usage = { ...EMPTY_USAGE, own: true } as unknown as Hero['usage'];
     track(h, { note: 'С ваших слов', said: 'form' }, () => { h.answers['И1'] = reply('И1', 'no'); });
     apply(h, all(KIT.assessed[5]!, 'yes'), { ...O, run: 'r1' });

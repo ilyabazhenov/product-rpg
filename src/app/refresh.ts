@@ -1,4 +1,5 @@
 import type { Hero } from '../contract/state.ts';
+import { NOTES } from '../core/cause.ts';
 import { OUTDATED, ofProgram } from '../core/change.ts';
 import { kitOf } from '../core/checks.ts';
 import type { Answer } from '../core/types.ts';
@@ -45,7 +46,7 @@ export function createRefresher(c: Ctx): Refresher {
       for (const { id } of checks) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
       const got = checks.flatMap((k) => { const f = facts.get(k.id); return f && !f.offline && (outdated(h.answers[k.id]) || k.id === 'Т1') ? [{ ...factAnswer(k, f), base: headsOf(m) }] : []; });
       if (got.length === 0) return;
-      apply(h, got, { scene: false, note: 'Пересчёт', title: '', rejoin: true });
+      apply(h, got, { scene: false, note: NOTES.again, title: '', rejoin: true });
       recount(h);
       await c.save(h);
     } finally { await m.dispose(); }

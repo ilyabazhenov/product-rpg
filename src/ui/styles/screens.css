@@ -186,6 +186,19 @@
 .pr-stats button:hover .pr-bar i:not([class]) , .pr-stats button:hover .pr-bar i[class=''] { background: var(--border-strong); }
 .pr-stats b, .pr-solo-stats b { font-weight: 500; } .pr-stats strong { text-align: right; font-variant-numeric: tabular-nums; } .pr-stats .hx-icon { color: var(--fg-subtle); }
 .pr-stats button > span:last-child { grid-column: 1 / 4; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--fg-muted); }
+/* «Как менялось»: кружки и линия слева, подсказка встаёт над своей группой и по ширине из неё не выходит. */
+.pr-log { border-top: 1px solid var(--border); padding-top: 8px; } .pr-log > ul { padding-top: 8px; } 
+/* Раскрывающийся блок обрезает всё выше себя: запас под заголовком — место для подсказки первого события. */
+.pr-log::details-content { margin-top: -32px; padding-top: 32px; } .pr-log > summary { position: relative; z-index: 1; }
+.pr-log li { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 0 0 16px 24px; } .pr-log li:focus { outline: none; }
+.pr-log li:not(:last-child)::before { content: ''; position: absolute; top: 14px; bottom: -4px; left: 4.75px; width: 1.5px; background: var(--border-strong); }
+.pr-log-head { display: flex; align-items: baseline; gap: 8px; } .pr-log-head b { flex: none; font-weight: 500; } .pr-log-head small { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pr-log-head span { flex: none; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.pr-log-head i { position: absolute; top: 4.5px; left: 0; width: 11px; height: 11px; border: 2px solid var(--fg-muted); border-radius: var(--radius-full); } .pr-log-head i.is-own { border-color: var(--fg); background: var(--fg); }
+.pr-log-group { position: relative; } .pr-log-group p { display: flex; flex-wrap: wrap; margin-left: -6px; column-gap: 4px; }
+.pr-log-stat { position: static; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg); font: 400 14px/20px var(--font-sans); white-space: nowrap; } .pr-log-stat em { color: var(--fg-muted); font-style: normal; font-variant-numeric: tabular-nums; }
+button.pr-log-stat { cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } button.pr-log-stat:hover { background: var(--bg-3); }
+.pr-log-stat[data-tip]::after { width: max-content; max-width: 100%; box-sizing: border-box; white-space: normal; text-align: left; }
+.pr-log-stat .is-up { color: var(--success); } .pr-log-stat .is-down { color: var(--danger); } .pr-log > .hx-btn { margin-left: 14px; }
 .pr-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
 .pr-stick { flex: none; padding: 12px 24px 16px; border-top: 1px solid var(--border); }
 .pr-next > span { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; } .pr-next b { font: 600 16px/24px var(--font-sans); }

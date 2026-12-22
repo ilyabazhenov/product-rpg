@@ -1,23 +1,22 @@
 import { useEffect, useRef } from 'react';
 import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
-import { SHOWN } from '../../core/cause.ts';
 import { kitFor, needed, titleOf } from '../../core/checks.ts';
 import { isPaper, STAGE_NAMES } from '../../core/names.ts';
 import { unasked, unassessed } from '../../core/levels.ts';
 import type { QuestPlan } from '../../core/quest.ts';
 import { STAGES, type Stage, type Stat } from '../../core/types.ts';
 import { useApp, useHero, useLook, useShow } from '../app.ts';
-import { about, big, day, estimate, jobOf, levelText, moment, plural, usual, usualText } from '../format.ts';
+import { about, big, estimate, jobOf, levelText, moment, plural, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { gains, rowsOf, watchAt, weakFirst, workText } from '../lines.ts';
 import type { HeroTab } from '../places.ts';
 import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
+import { History, type LogView } from '../parts/History.tsx';
 import { Ready } from '../parts/Ready.tsx';
 import { firstEffort } from '../parts/RunnerPicker.tsx';
 import { T } from '../texts.ts';
-import { whyLine } from '../why.ts';
 import { Lessons } from './Lessons.tsx';
 import { StatPanel } from './StatPanel.tsx';
 import { Trials } from './Trials.tsx';
@@ -184,7 +183,7 @@ function Fresh({ hero, onStudy }: { hero: HeroView; onStudy: () => void }) {
   );
 }
 
-export function HeroCard({ id, stat, tab = 'stats', stage: asked, why }: { id: string; stat?: Stat; tab?: HeroTab; stage?: Stage; why: Opened }) {
+export function HeroCard({ id, stat, tab = 'stats', stage: asked, why, log }: { id: string; stat?: Stat; tab?: HeroTab; stage?: Stage; why: Opened; log: [LogView, (v: LogView) => void] }) {
   const { state, go } = useApp();
   const hero = useHero(id)!;
   const stage = asked && needed({ from: asked }, hero.stage) ? asked : hero.stage;
@@ -210,7 +209,7 @@ export function HeroCard({ id, stat, tab = 'stats', stage: asked, why }: { id: s
             {tab === 'quests' && <Quests hero={hero} stage={stage} />}
             {tab === 'lessons' && <Lessons hero={hero} />}
             {tab === 'trials' && <Trials hero={hero} />}
-            {stats && hero.changes.length > 0 && <details className="pr-history pr-fold"><summary>{H.history}</summary><ul>{hero.changes.slice(-SHOWN).reverse().map((c, i) => <li key={i}><small>{day(c.at)}</small><span>{kitFor(hero).names[c.stat]} {H.changed(String(c.from ?? (c.items ? '–' : '?')), String(c.to ?? '–'))}{(c.from !== null || c.items) && <small>{whyLine(c)}</small>}</span><small>{c.note}</small></li>)}</ul></details>}
+            {stats && <History hero={hero} view={log[0]} onView={log[1]} />}
           </>
         )}
         </div>

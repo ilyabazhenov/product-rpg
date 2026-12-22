@@ -1,10 +1,11 @@
 import type { Hero } from '../contract/state.ts';
+import { NOTES } from '../core/cause.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { readiness, unasked, type Readiness } from '../core/levels.ts';
 import { STAGE_NAMES } from '../core/names.ts';
 import { isBlank, readUsage, usageAnswers, usageErrors } from '../core/usage.ts';
 import { HERO_TYPES, STAGES, type Answer, type HeroType, type Stage } from '../core/types.ts';
-import { apply, FORM, put, safeAnswer, track } from './apply.ts';
+import { apply, put, safeAnswer, track } from './apply.ts';
 
 const same = (a: Answer | undefined, b: Answer): boolean => a?.judge.by === 'owner' && a.verdict === b.verdict && a.why === b.why && a.checkVersion === b.checkVersion && JSON.stringify(a.evidence) === JSON.stringify(b.evidence);
 
@@ -22,7 +23,7 @@ function due(h: Hero, now: number): { next: Answer[]; gone: string[] } {
 export function recount(h: Hero, now = Date.now(), rejoin = true, run?: string): boolean {
   const { next, gone } = due(h, now);
   if (next.length === 0 && gone.length === 0) return false;
-  apply(h, next, { scene: false, note: FORM, title: '', gone, said: 'form', rejoin, ...(run ? { run } : {}) });
+  apply(h, next, { scene: false, note: NOTES.form, title: '', gone, said: 'form', rejoin, ...(run ? { run } : {}) });
   return true;
 }
 

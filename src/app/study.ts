@@ -1,7 +1,7 @@
 import type { Effort, Hero, Trial } from '../contract/state.ts';
 import { kitFor, kitOf, withModel } from '../core/checks.ts';
 import { unasked } from '../core/levels.ts';
-import type { Compared } from '../core/cause.ts';
+import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { originalOf } from '../core/files.ts';
 import { same, stillThere } from '../core/refute.ts';
@@ -175,7 +175,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       try {
         const a = await answer(c, h, stat, ids, x, material);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
-        apply(h, a.answers, { scene: false, note: 'Оценка', title: '', seen: a.seen, run: r.view.id });
+        apply(h, a.answers, { scene: false, note: NOTES.assess, title: '', seen: a.seen, run: r.view.id });
         // Узнали, что версия не выходила, или форму сохранили посреди оценки.
         recount(h, Date.now(), true, r.view.id);
         // Часть проверок о характеристике целиком не скажет: прежние слова, коммиты и день оценки остаются.

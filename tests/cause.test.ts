@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { causeOf, explain, headline, join, savedChanges, SHOWN, trim, type Change, type ChangeItem, type Compared } from '../src/core/cause.ts';
+import { causeOf, explain, headline, join, savedChanges, trim, type Change, type ChangeItem, type Compared } from '../src/core/cause.ts';
 import { OUTDATED, SPLIT } from '../src/core/change.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
@@ -114,12 +114,16 @@ describe('изменение характеристики', () => {
     expect(headline(joined!).wait).toBe(false);
   });
 
-  it('причины хранятся у того, что видно на экране', () => {
+  it('записей не больше двухсот, причины целы у каждой', () => {
     const row = (i: number): Change => ({ at: String(i), stat: i === 0 ? 'ui' : 'sec', from: 1, to: 2, note: '', code: 'same', items: [item('again', 'no', 'yes')] });
     const list = trim(Array.from({ length: 220 }, (_, i) => row(i)));
-    expect(list).toHaveLength(200);
-    expect(list.filter((c) => c.items)).toHaveLength(SHOWN);
-    expect(trim(Array.from({ length: 30 }, (_, i) => row(i)))[0]!.items).toBeDefined();
+    expect([list.length, list[0]!.at]).toEqual([200, '20']);
+    expect(list.every((c) => c.items && c.code)).toBe(true);
+  });
+
+  it('номер запуска из файла: непонятный отбрасываем, запись остаётся', () => {
+    const row = { at: 'x', stat: 'sec', from: 6, to: 3, note: 'Оценка' };
+    expect(savedChanges([{ ...row, run: 'assess-1' }, { ...row, run: 5 }, { ...row, run: 'я'.repeat(61) }])).toEqual([{ ...row, run: 'assess-1' }, row, row]);
   });
 
   it('история из файла: испорченная причина не мешает записи, незнакомая — «не узнать»', () => {

@@ -25,7 +25,7 @@ describe('почему изменился уровень', () => {
     const d = repo(APP);
     const id = await e.api.addHero(draft(d));
     const one = await study(e, id);
-    expect(last(one)).toEqual({ at: expect.any(String) as string, stat: 'ui', from: null, to: 6, note: 'Оценка' });
+    expect(last(one)).toEqual({ at: expect.any(String) as string, stat: 'ui', from: null, to: 6, note: 'Оценка', run: expect.any(String) as string });
     expect(one.answers['И8']!.base).toEqual({ [one.sources[0]!.id]: g(d, 'rev-parse', 'HEAD') });
     hunt = (id) => (id === 'И8' ? flaw(id) : {});
     commit(d, { 'src/sum.ts': `// заметка\n${APP['src/sum.ts']}` });

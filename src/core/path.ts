@@ -16,6 +16,8 @@ export const DAY = 86_400_000;
 export const MONTH = 30;
 export const SHOWN_DAYS = 90;
 const KEEP = 200;
+/** Точка, с которой начинается путь, если уровень уже был: сама по себе не событие. */
+export const START = 'Начало';
 
 /** На сколько сменился ответ: от −1 до 1. */
 export const diff = (x: ChangeItem): number => (x.from === 'na' || x.to === 'na' ? 0 : POINTS[x.to] - POINTS[x.from]);

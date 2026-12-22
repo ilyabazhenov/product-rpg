@@ -1,9 +1,9 @@
 import type { Hero } from '../contract/state.ts';
-import { cut, explain, join, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
+import { cut, explain, join, NOTES, SOON, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
-import { glue, keep, marked, moving, type PathItem, type Step } from '../core/path.ts';
+import { glue, keep, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
 import type { Answer, Evidence, Flaw, Probe, Stage } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 
@@ -15,7 +15,7 @@ interface TrackOptions {
   said?: Said;
   /** Пересчёт без спроса: провал от смены условий показывать незачем. */
   rejoin?: boolean;
-  /** Номер запуска: его записи на пути героя — один шаг. */
+  /** Номер запуска: его записи в истории — одно событие, на пути героя — один шаг. */
   run?: string;
   /** Проверки, которые сменила работа: сделанное задание и бой по новому коду. */
   mine?: ReadonlySet<string>;
@@ -43,13 +43,6 @@ const safeProbe = (p: Probe): Probe => ({
 /** В данные героя, в задание и в ссылку чата секрет не попадает: только его вид. */
 export const safeAnswer = (a: Answer): Answer => ({ ...a, why: hideSecrets(a.why), evidence: a.evidence.map(safeEvidence), ...(a.probe ? { probe: safeProbe(a.probe) } : {}), ...(a.known ? { known: a.known.map(safeFlaw) } : {}) });
 
-/** Запись о смене условий проверки: пересчёт сразу после неё сливается с ней. */
-const NEW_RULES = 'Новые условия';
-/** Ответы формы владельца. */
-export const FORM = 'С ваших слов';
-const START = 'Начало';
-/** Пересчёт позже этого — уже отдельная запись: падение успели увидеть. */
-const SOON = 5 * 60_000;
 
 /** Причина не считается, например из-за испорченного файла героя, — ответы всё равно должны записаться. */
 function why(...a: Parameters<typeof explain>): ReturnType<typeof explain> { try { return explain(...a); } catch { return {}; } }
@@ -64,9 +57,9 @@ function walk(hero: Hero, before: number | null, to: number | null, items: PathI
   step.from = last.to;
   if (step.from === to && items.length === 0) return;
   const same = o.run !== undefined && last.run === o.run;
-  const soon = o.rejoin === true && last.note === NEW_RULES && Date.now() - Date.parse(last.at) < SOON;
+  const soon = o.rejoin === true && last.note === NOTES.rules && Date.now() - Date.parse(last.at) < SOON;
   if (!same && !soon) { hero.path = keep([...hero.path, step]); return; }
-  const one = glue(last, step, same && last.note === FORM ? step.note : last.note);
+  const one = glue(last, step, same && last.note === NOTES.form ? step.note : last.note);
   hero.path = [...hero.path.slice(0, -1), ...(one ? [one] : [])];
 }
 
@@ -92,8 +85,8 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
     if (from === to) continue;
     // Ответы прежние, а уровень другой: сменился только вес.
     if (o.said === 'rules' && !reason.items) reason.items = [];
-    const row: Change = { at, stat, from, to, note: o.note, ...reason, ...(o.stage ? { stage: o.stage } : {}) };
-    const joined = o.rejoin && prev?.note === NEW_RULES && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
+    const row: Change = { at, stat, from, to, note: o.note, ...reason, ...(o.stage ? { stage: o.stage } : {}), ...(o.run ? { run: o.run } : {}) };
+    const joined = o.rejoin && prev?.note === NOTES.rules && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
     if (joined !== undefined) hero.changes.splice(i, 1);
     if (joined !== null) hero.changes.push(joined ?? row);
   }
@@ -105,7 +98,7 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
 /** Смысл проверок или их набор сменился. true — в истории новая запись. */
 export function trackRules(hero: Hero, change: () => void): boolean {
   const [last, step] = [hero.changes.at(-1), hero.path.at(-1)];
-  track(hero, { note: NEW_RULES, said: 'rules' }, change);
+  track(hero, { note: NOTES.rules, said: 'rules' }, change);
   return hero.changes.at(-1) !== last || hero.path.at(-1) !== step;
 }
 

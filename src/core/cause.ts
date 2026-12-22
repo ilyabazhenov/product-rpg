@@ -22,8 +22,8 @@ export type CodeState = (typeof CODE)[number];
 /** Причины, которые знает сам сценарий: искать их не нужно. */
 export type Said = 'said' | 'form' | 'rules';
 export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: Cause }
-/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок или, если есть `stage`, их набор: продукт теперь для неё. */
-export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage }
+/** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок или, если есть `stage`, их набор: продукт теперь для неё. `run` — номер запуска: его записи на экране одно событие; в старых записях нет. */
+export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage; run?: string }
 
 /** Чем нынешний код отличается от того, по которому дан прежний ответ. */
 export interface Compared { /** null — сравнить нельзя. */ changed: readonly string[] | null; /** Найденное сейчас исключение было и в прежнем коде. */ old: boolean; /** Правка задела файлы, по которым считает программа. Нет — неизвестно, по каким. */ near?: boolean }
@@ -115,6 +115,11 @@ export function headline(c: Pick<Change, 'from' | 'to' | 'items'>): Headline {
   return { causes: main.length > 0 ? main.map(([, g]) => g.best.cause) : [none], wait: first?.cause === 'rules' && first.to === 'unknown', count: items.filter((x) => groups.includes(GROUP[x.cause])).length, total: items.length };
 }
 
+/** Как дела называют свои записи. По названиям лента узнаёт старые записи, поэтому прежние не переименовываем. */
+export const NOTES = { assess: 'Оценка', trial: 'Испытание', recheck: 'Задание', again: 'Пересчёт', /** Ответы формы владельца. */ form: 'С ваших слов', /** Пересчёт сразу после смены условий сливается с ней. */ rules: 'Новые условия' } as const;
+/** Пересчёт позже этого — уже отдельная запись: падение успели увидеть. */
+export const SOON = 5 * 60_000;
+
 /** Соединить смену условий и пересчёт сразу после неё: провала между ними человек не видел. null — уровень вернулся. */
 export function join(was: Change, now: Change): Change | null {
   if (was.from === now.to) return null;
@@ -123,16 +128,9 @@ export function join(was: Change, now: Change): Change | null {
   return { ...now, from: was.from, items: [...items.values()].filter((x) => x.from !== x.to) };
 }
 
-/** Экран показывает столько последних записей; причины остальных не храним. */
-export const SHOWN = 12;
-export function trim(list: readonly Change[]): Change[] {
-  const last = new Map(list.map((c, i) => [c.stat, i]));
-  return list.map((c, i) => {
-    if (i >= list.length - SHOWN || last.get(c.stat) === i) return c;
-    const { items: _, code: __, ...rest } = c;
-    return rest;
-  }).slice(-200);
-}
+/** Столько последних записей храним, причины — у каждой: на экране можно открыть и старые. */
+const KEEP = 200;
+export const trim = (list: readonly Change[]): Change[] => list.slice(-KEEP);
 
 const VERDICTS: readonly unknown[] = Object.keys(POINTS);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -143,7 +141,7 @@ export const isItem = (x: unknown): x is ChangeItem => isObj(x) && typeof x.chec
 export function savedChanges(v: unknown): Change[] {
   return (Array.isArray(v) ? v : []).flatMap((c: unknown): Change[] => {
     if (!isObj(c) || typeof c.at !== 'string' || typeof c.note !== 'string' || !(STATS as readonly unknown[]).includes(c.stat) || !isLevel(c.from) || !isLevel(c.to)) return [];
-    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note, ...((STAGES as readonly unknown[]).includes(c.stage) ? { stage: c.stage as Stage } : {}) };
+    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note, ...((STAGES as readonly unknown[]).includes(c.stage) ? { stage: c.stage as Stage } : {}), ...(typeof c.run === 'string' && c.run.length <= 60 ? { run: c.run } : {}) };
     const items = Array.isArray(c.items) ? c.items.slice(0, 20) : [];
     if (Array.isArray(c.items) && items.length === 0) return [{ ...row, items: [] }];
     if (items.length === 0 || !items.every(isItem)) return [row];
