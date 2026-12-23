@@ -38,8 +38,11 @@ export function fixed(version: string): { legacy: Record<string, Obj>; modern: R
 }
 
 /** Файл рядом с `productrpg-mcp`: что отвечать без приложения. */
-export const offline = (version: string): Obj => ({ versions: VERSIONS, ...fixed(version), closed: { legacy: said(CLOSED, true), modern: modern(said(CLOSED, true), version) } });
+export const offline = (version: string): Obj => ({ versions: VERSIONS, ...fixed(version), closed: alone(CLOSED, version), acts: TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), cut: alone(CUT, version) });
+const alone = (text: string, version: string): Obj => ({ legacy: said(text, true), modern: modern(said(text, true), version) });
 export const CLOSED = 'ProductRPG закрыта или доступ для агентов выключен. Попросите человека открыть ProductRPG и включить «Настройки → Агенты → Доступ для агентов», потом повторите.';
+/** Связь оборвалась посреди действия: выполнилось ли оно, неизвестно. */
+const CUT = 'Связь с ProductRPG прервалась, и задание могло уже начаться или уйти на проверку. Когда программа снова откроется, проверьте через get_task, прежде чем повторять.';
 
 /** Имя агент называет сам: показываем его, но ничего по нему не решаем. */
 export function clientName(v: unknown): string | null {

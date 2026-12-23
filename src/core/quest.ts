@@ -10,6 +10,17 @@ const BUNDLES: { ids: string[]; title: string }[] = [
   { ids: ['Б2', 'Т1'], title: 'Обновить платформу и уязвимые библиотеки' },
 ];
 
+/** Сколько раз агенты могут сдать одно задание. Каждая проверка тратит подписку человека. */
+export const AGENT_RUNS = 5;
+/** Сдаст ли агент работу сам. Человек остановил проверку или сдач больше нет — дальше только человек. */
+export const agentMay = (q: { stopped?: boolean; agent?: { runs: number } }): boolean => !q.stopped && (q.agent?.runs ?? 0) < AGENT_RUNS;
+
+/** Что понадобится проверке: запуск тестов в копии и модель, которая прочитает код. Отбитую атаку и расчёт проверяет программа. */
+export function needs(kit: Kit, q: { plan: { checks: readonly string[] }; attackId?: string }): { tests: boolean; judge: boolean } {
+  const list = q.attackId !== undefined ? [] : q.plan.checks.map((id) => kit.get(id)!);
+  return { tests: q.attackId !== undefined || list.some((k) => k.by === 'trial' && !k.reads), judge: list.some((k) => k.by === 'model' || k.reads === true) };
+}
+
 export interface Gain { stat: Stat; from: number; to: number }
 
 export interface QuestPlan {

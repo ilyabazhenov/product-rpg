@@ -1,7 +1,7 @@
 import type { ApiId } from '../core/types.ts';
 import { isOwn, serviceUrl } from '../platform/http.ts';
 import { until } from '../platform/until.ts';
-import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS } from './apiTools.ts';
+import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS, weightOf, type Lines } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
 import { LATE, UNFIT } from './failure.ts';
 import { namesIn, objectIn, whereBroken } from './mend.ts';
@@ -26,14 +26,14 @@ export interface ApiOptions {
   turns?: number;
 }
 
-const HOW = `Как работать: у тебя есть инструменты list_files, search и read_file, они читают только этот снимок. Прочитай всё, что нужно для точного ответа; за один ход можно вызвать несколько инструментов. Других возможностей нет.
+const HOW = `Как работать: у тебя есть инструменты list_files, search и read_file, они читают только этот снимок. Прочитай всё, что нужно для точного ответа. Каждый ход заново отправляет всё прочитанное, поэтому проси сразу больше: несколько мест одним read_file, соседние строки в search, несколько инструментов за ход. Других возможностей нет.
 Когда закончишь, сдай весь ответ одним вызовом инструмента ${ANSWER}. Обычным текстом не отвечай.`;
 const CLOSE = `Время на чтение вышло. Сдай ответ сейчас одним вызовом ${ANSWER}. Чего не успел проверить, отметь как неизвестное.`;
 const BELOW = 'Ответ сверен и пока не принят. Что исправить — в сообщении ниже';
 const GONE = '[Этот результат убран, чтобы освободить место. Понадобится — прочитай ещё раз]';
 
-/** Облачный сервис держит все характеристики сразу: оценка идёт столько, сколько самая долгая из них. */
-const CLOUD_AT_ONCE = 11;
+/** Облачный сервис держит все разговоры сразу: 11 характеристик, самые длинные — частями. Оценка идёт столько, сколько самая долгая из них. */
+const CLOUD_AT_ONCE = 16;
 const TURNS = 90;
 /** Сколько раз прощаем ответ не по форме внутри одного вопроса. */
 const SLIPS = 3;
@@ -104,7 +104,8 @@ export function createApi(o: ApiOptions): Runner {
       let late = AbortSignal.timeout(a.timeoutMs);
       const both = (): AbortSignal => (a.signal ? AbortSignal.any([a.signal, late]) : late);
       let signal = both();
-      let reader = createReader(a.dir, signal, a.onStep);
+      const read: Lines = new Map();
+      let reader = createReader(a.dir, signal, a.onStep, read);
       /** Когда начали, с какого хода и сколько можно: у исправления всё своё. */
       let part = { at: started, turn: 0, turns: o.turns ?? TURNS, ms: a.timeoutMs };
       /** Потраченное до замечания; есть — значит, идёт исправление. */
@@ -115,6 +116,8 @@ export function createApi(o: ApiOptions): Runner {
       const tools = [...READ_TOOLS, { type: 'function', function: { name: ANSWER, description: 'Сдать готовый ответ. Вызывается один раз, в самом конце.', parameters: a.schema } }];
       const names = namesIn(a.schema);
       const messages: Message[] = [{ role: 'system', content: `${a.system}\n\n${HOW}` }, { role: 'user', content: a.prompt }];
+      /** Стёртое модель перечитает не по своей вине: повтором это не считаем. */
+      const free = (keep: number): boolean => { const did = squeeze(messages, keep); if (did) read.clear(); return did; };
       let spent: Usage = { ...NO_USAGE, turns: 0 };
       let opening: Opening | undefined;
       const pay = (u: Usage): void => { opening ??= { input: u.input, cached: u.cached, listed: false }; spent = addUsage(spent, u); };
@@ -135,7 +138,7 @@ export function createApi(o: ApiOptions): Runner {
             if (e instanceof NoStreamOptions && !bare) { plain = true; continue; }
             if (!(e instanceof Overflow)) throw e;
             // Старое прочитанное уступает место; когда уступать нечему, вопрос не помещается сам.
-            if (!squeeze(messages, 6) && !squeeze(messages, 1) && !halve(messages)) throw new RunnerError('setup', `Проект не помещается в память модели ${a.model}. Выберите модель с большим окном`);
+            if (!free(6) && !free(1) && !halve(messages)) throw new RunnerError('setup', `Проект не помещается в память модели ${a.model}. Выберите модель с большим окном`);
           }
         }
       };
@@ -150,7 +153,7 @@ export function createApi(o: ApiOptions): Runner {
         const json = fit(v, a.schema, bad);
         return bad.length ? { bad: bad.slice(0, 8).join('; ') } : { json };
       };
-      const bill = (): Fix & { fix?: Fix } => { const now = { usage: spent, ms: Date.now() - part.at }; return first ? { ...first, fix: now } : now; };
+      const bill = (): Fix & { fix?: Fix } => { const now = { usage: spent, ms: Date.now() - part.at, looks: reader.looks() }; return first ? { ...first, fix: now } : now; };
       const done = (json: unknown): Reply => ({ json, model, ...bill(), ...(opening ? { opening } : {}) });
       /** Что исправить в готовом ответе; null — отдаём его. Исправление начинается с чистыми счётчиками, иначе после «время вышло» читать было бы нельзя. */
       const remark = async (json: unknown, turn: number): Promise<string | null> => {
@@ -163,7 +166,7 @@ export function createApi(o: ApiOptions): Runner {
         part = { at: Date.now(), turn, turns: FIX_TURNS, ms: Math.min(FIX_MS, a.timeoutMs) };
         late = AbortSignal.timeout(part.ms);
         signal = both();
-        reader = createReader(a.dir, signal, a.onStep);
+        reader = createReader(a.dir, signal, a.onStep, read);
         return note;
       };
 
@@ -188,10 +191,12 @@ export function createApi(o: ApiOptions): Runner {
           }
           messages.push(t.message);
           if (opening && t.calls.some((c) => c.name === 'list_files')) opening.listed = true;
-          const max = Math.min(room, Math.max(6_000, Math.floor((room * 3) / t.calls.length)));
+          const asked = t.calls.map((c) => (c.name === ANSWER ? objectIn(c.args || '{}', names) : readArgs(c.args || '{}')));
+          const weights = t.calls.map((c, i) => weightOf(c.name, asked[i]));
+          const max = Math.min(room, Math.max(6_000, Math.floor((room * 3) / weights.reduce((x, y) => x + y, 0))));
           let final: { json: unknown } | null = null;
           const results = await Promise.all(t.calls.map(async (c, i): Promise<string> => {
-            const args = c.name === ANSWER ? objectIn(c.args || '{}', names) : readArgs(c.args || '{}');
+            const args = asked[i];
             // Починенное модель должна видеть в истории таким, каким мы его выполнили.
             const sent = (t.message.tool_calls as { function: { arguments: string } }[])[i]!.function;
             if (args && sent.arguments === '{}') sent.arguments = JSON.stringify(args);
@@ -202,7 +207,7 @@ export function createApi(o: ApiOptions): Runner {
               return `Ответ не принят. Исправь и сдай снова целиком: ${slip(got.bad, args || cut ? got.bad : 'в ответе испорчен JSON')}`;
             }
             if (closing > 0) return CLOSE;
-            return args ? reader.run(c.name, args, max) : `Ошибка: аргументы не разобрать, ${whereBroken(c.args)}`;
+            return args ? reader.run(c.name, args, max * weights[i]!) : `Ошибка: аргументы не разобрать, ${whereBroken(c.args)}`;
           }));
           const note = final ? await remark((final as { json: unknown }).json, n) : null;
           if (final && note === null) return done((final as { json: unknown }).json);
@@ -210,7 +215,7 @@ export function createApi(o: ApiOptions): Runner {
           t.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: note !== null && c.name === ANSWER ? BELOW : results[i]! }));
           if (note !== null) messages.push({ role: 'user', content: note });
           // Окно известно и почти полно: освобождаем место заранее.
-          if (window && t.input + t.output + results.join('').length / 3 > window * 0.8) squeeze(messages, 4);
+          if (window && t.input + t.output + results.join('').length / 3 > window * 0.8) free(4);
         }
       } catch (e) {
         const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', LATE) : e;

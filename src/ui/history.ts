@@ -10,7 +10,7 @@ const L = T.log;
 /** Характеристики, которые сдвинула одна причина. */
 export interface Group { title: string; rows: Change[] }
 /** Одно дело: оценка, задание, испытание, ответ пользователя, новые условия. */
-export interface Happening { key: string; /** Когда началось. Пусто — дата в файле испорчена. */ when: string; name: string; /** Уровень героя словами. Пусто — его не записывали или он старше того, что отдают окну. */ level: string; /** В нём была работа. */ own: boolean; groups: Group[]; /** Сдвинулся только уровень героя. */ small: boolean }
+export interface Happening { key: string; /** Когда началось. Пусто — дата в файле испорчена. */ when: string; name: string; /** Уровень героя словами. Пусто — его не записывали или он старше того, что отдают окну. */ level: string; /** В нём была работа. */ own: boolean; groups: Group[]; /** Сдвинулся только уровень героя. */ small: boolean; /** Работу сдал агент: как он себя назвал. */ agent?: string }
 
 type Book = Pick<HeroView, 'changes' | 'path' | 'runs'>;
 interface Draft { run: string | undefined; note: string; at: number; last: number; /** Дата прочиталась. */ dated: boolean; rows: Change[]; steps: Step[] }
@@ -98,6 +98,7 @@ function levelOf(steps: readonly Step[], first: boolean): string {
 /** История героя по событиям, новые сверху. */
 export function happenings(book: Book, now = Date.now()): Happening[] {
   const list = collect(book);
+  const agents = new Map(book.runs.flatMap((r) => (r.agent ? [[r.id, r.agent] as const] : [])));
   return list.flatMap((d, i): Happening[] => {
     const rows = settle(d.rows);
     const step = d.steps.at(-1);
@@ -107,7 +108,7 @@ export function happenings(book: Book, now = Date.now()): Happening[] {
     const name = begins ? L.first(plural(rows.length, ...L.stats)) : step?.note === NOTES.recheck && step.title ? T.path.task(step.title) : step?.note ?? d.note;
     return [{
       key: d.run ?? `${d.rows[0]?.at ?? step?.at}-${d.note}`, name, own: d.steps.some((s) => s.items.some((x) => x.own)), level: levelOf(d.steps, i === 0),
-      when: d.dated ? `${big(day(new Date(d.at).toISOString(), now))}, ${time(new Date(d.at).toISOString())}` : '', groups: begins ? [] : groupsOf(rows), small: rows.length === 0,
+      when: d.dated ? `${big(day(new Date(d.at).toISOString(), now))}, ${time(new Date(d.at).toISOString())}` : '', groups: begins ? [] : groupsOf(rows), small: rows.length === 0, ...(d.run && agents.has(d.run) ? { agent: agents.get(d.run)! } : {}),
     }];
   }).reverse();
 }

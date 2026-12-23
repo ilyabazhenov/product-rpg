@@ -27,7 +27,8 @@ export function lastText(last: AppState['agents']['last'], now = Date.now()): st
   if (!last) return T.agents.nobody;
   const min = Math.max(0, Math.floor((now - Date.parse(last.at)) / MIN));
   const when = min < 1 ? T.agents.justNow : min < 60 ? T.agents.ago(plural(min, 'минуту', 'минуты', 'минут')) : min < 24 * 60 ? T.agents.ago(plural(Math.floor(min / 60), 'час', 'часа', 'часов')) : day(last.at, now);
-  return `${last.who}, ${when}`;
+  const { did } = last;
+  return `${last.who}, ${when}${did ? `: ${(did.what === 'take' ? T.agents.took : T.agents.sent)(did.title, did.hero)}` : ''}`;
 }
 
 /** Строка под названием раздела. `command` не задан — ещё не узнали. */

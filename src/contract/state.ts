@@ -16,6 +16,8 @@ export interface Effort { runner: RunnerId; model: string; effort: string }
 export interface KindSpent {
   asks: number;
   ms: number;
+  /** Самый долгий разговор: его ждёт вся оценка. */
+  longest?: number;
   input: number;
   output: number;
   turns: number | null;
@@ -24,6 +26,11 @@ export interface KindSpent {
   first?: { asks: number; input: number; cached: number | null };
   /** Сколько разговоров запросили список файлов. */
   listed?: number;
+  /**
+   * Как модель читала; знаем только у моделей по API. Поиски, из них с соседними строками и только по именам из кода; чтения и сколько мест в них просили;
+   * знаки из поиска и из чтения; прочитанные строки, из них повторно в том же разговоре.
+   */
+  looks?: { searches: number; around: number; reads: number; places: number; named?: number; found?: number; text?: number; lines?: number; again?: number };
 }
 
 export interface RunRecord {
@@ -46,6 +53,8 @@ export interface RunRecord {
   cached?: number | null;
   /** Тот же расход по видам разговоров. В старых записях и у испытаний нет. */
   kinds?: Partial<Record<AskKind, KindSpent>>;
+  /** Проверку запустил агент: как он себя назвал. Нет — человек. */
+  agent?: string;
 }
 
 export type { Change };
@@ -63,7 +72,7 @@ export interface Quest {
   state: QuestState;
   openedAt: string | null;
   /** Последний коммит и отпечаток рабочей папки на момент открытия. */
-  base: Record<string, { head: string | null; print: string | null }>;
+  base: Record<string, { head: string | null; print: string | null; /** Отпечаток содержимого: замечает и правку внутри нового файла. В старых записях нет. */ full?: string | null }>;
   attackId?: string;
   lesson?: { teacher: string; check: string };
   /** Чего не смогли проверить, когда задание взяли: проверка → файлы и причины. */
@@ -77,6 +86,20 @@ export interface Quest {
   /** Что засчитало: номер запуска или, с ваших слов, время шага пути. По нему итог находит свой шаг: названия у заданий бывают одинаковые. */
   run?: string;
   saidAt?: string;
+  /** Что лежало в коде, когда проверка дошла до конца: с тем же агент её второй раз не запустит. */
+  print?: string;
+  /** Человек остановил проверку: агент её снова не запустит. */
+  stopped?: true;
+  /** Задание брал или сдавал агент. */
+  agent?: QuestAgent;
+}
+export interface QuestAgent {
+  /** Как он себя назвал. */
+  name: string;
+  /** Сколько раз агенты сдавали это задание, вместе с сорвавшимися проверками. */
+  runs: number;
+  /** Последнюю проверку запустил агент, а не человек. */
+  sent?: true;
 }
 
 export interface Work { label: string; path: string; sourceId: string; kind: 'folder' | 'worktree' | 'branch'; committed: boolean }
@@ -222,6 +245,8 @@ export interface Job {
   quest: string | null;
   /** Ход проверки задания. */
   check: CheckProgress | null;
+  /** Проверку запустил агент. */
+  agent?: string;
   /** Доля готового, 0–1, для загрузки. */
   done: number | null;
   note: string | null;
@@ -239,6 +264,8 @@ export interface Settings {
   agents: boolean;
   /** Показывать агенту всех героев, а не только того, в чьей папке он работает. */
   agentsAll: boolean;
+  /** Принимать у агентов работу на проверку: каждая тратит подписку. */
+  agentsSubmit: boolean;
   /** Модели по API. Удалённое остаётся здесь без ключа: по нему видно, кто читал код. */
   apis: ApiLink[];
 }
@@ -285,7 +312,9 @@ export type WaitKind = 'runners' | 'heroes' | 'recount' | 'claude' | 'repos' | '
 export interface Wait { kind: WaitKind; startedAt: string }
 
 /** Доступ для агентов. `last` помним, пока приложение открыто: агент называет себя сам, это подсказка, а не журнал. */
-export interface AgentsView { /** Сокет открыт. */ on: boolean; /** Почему не открылся. */ problem: string | null; last: { who: string; at: string } | null }
+export interface AgentsView { /** Сокет открыт. */ on: boolean; /** Почему не открылся. */ problem: string | null; last: AgentSeen | null }
+/** Кто и когда обращался; `did` — если взял или сдал задание. */
+export interface AgentSeen { who: string; at: string; did?: { what: 'take' | 'submit'; title: string; hero: string } }
 
 export interface AppState {
   ready: boolean;

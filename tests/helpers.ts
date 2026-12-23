@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -98,3 +98,6 @@ export const asar = (files: Record<string, string>): Buffer => {
   const n = (v: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; };
   return Buffer.concat([n(4), n(json.length + pad.length + 8), n(json.length + pad.length + 4), n(json.length), json, pad, ...Object.values(files).map((t) => Buffer.from(t))]);
 };
+
+/** Папка героя с закрытым файлом и ссылкой наружу: чужое и секрет видеть нельзя. */
+export const box = (): string => { const root = tmp(); put(root, { 'hero/src/a.ts': 'const visible = "МОЖНО-ЧИТАТЬ";\nconst two = 22;\n', 'hero/README.md': '# Демо\n', 'hero/.env': 'KEY=СЕКРЕТ-ENV\n', 'other/secret.txt': 'ЧУЖОЙ-ФАЙЛ\n' }); symlinkSync(join(root, 'other/secret.txt'), join(root, 'hero/link.txt')); return root; };

@@ -4,6 +4,7 @@ import { ofProgram } from '../../core/change.ts';
 import { kitFor, kitOf, titleOf } from '../../core/checks.ts';
 import { levelAfter } from '../../core/levels.ts';
 import { isPaper } from '../../core/names.ts';
+import { agentMay, needs } from '../../core/quest.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, useAutosave, useHero, useLook } from '../app.ts';
 import { back } from '../places.ts';
@@ -35,8 +36,8 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
   return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(kitFor(hero).names[stat])}</small></span>;
 }
 
-function Works({ works, value, onPick }: { works: Work[]; value: string | null; onPick: (p: string) => void }) {
-  if (works.length === 0) return <div className="pr-muted"><p>{Q.sentText}</p><p>{Q.noWork}</p></div>;
+function Works({ works, value, onPick, how }: { works: Work[]; value: string | null; onPick: (p: string) => void; /** Кто делает и что будет дальше. */ how: string }) {
+  if (works.length === 0) return <div className="pr-muted"><p>{how}</p><p>{Q.noWork}</p></div>;
   return (
     <div className="pr-runners" role="radiogroup" aria-label={Q.where}>
       {works.map((w) => <label key={w.path} className={`pr-runner ${w.path === value ? 'is-on' : ''}`}><input type="radio" name="work" checked={w.path === value} onChange={() => onPick(w.path)} /><span className="pr-runner-main"><b>{w.label}</b><small title={tilde(w.path)}>{tilde(w.path)}</small></span><span className="pr-runner-state">{w.committed ? Q.committed : Q.dirty}</span></label>)}
@@ -114,8 +115,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const pick = others > 0 && works.length > 1;
   const place = works.find((w) => w.path === work)?.path ?? (pick ? null : works[0]?.path ?? null);
   const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
-  // Модель нужна не всегда: отбитую атаку и расчёт проверяет программа.
-  const asks = !q.attackId && q.plan.checks.some((c) => { const k = kit.get(c)!; return k.by === 'model' || k.reads === true; });
+  const { judge: asks, tests: byTests } = needs(kit, q);
   const by = asks ? other ?? judge ?? state.settings.last : null;
   const known = by === null || hero.readers.includes(by.runner);
   const why = busy ? Q.busy : pick && place === null ? Q.pick : !asks ? null : by === null ? T.assess.needModel : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
@@ -149,11 +149,12 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
       <Back />
       {q.state !== 'done' && (
         <div><h2 className="pr-title">{q.plan.title}{q.plan.wound && <> <em className="pr-tag is-bad">{T.hero.wound}</em></>}</h2>
+          {q.agent && <p className="pr-muted">{(q.agent.sent ? Q.agentSent : Q.agentTook)(q.agent.name)}</p>}
           {checking && to !== null && <p className="pr-quest-gain">{kit.names[stat]} <b>{hero.level.stats[stat].level ?? '?'} → {to}</b> {Q.gain}</p>}</div>
       )}
       {job ? <CheckCard job={job} /> : q.state === 'done' ? (
         <Proof mood="proven" action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
-          <h3>{q.plan.title}</h3><p>{q.byUser ? [Q.byYou, got].filter(Boolean).join(' ') : q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && !q.byUser && <p className="pr-muted">{Q.judge}</p>}
+          <h3>{q.plan.title}</h3><p>{q.byUser ? [Q.byYou, got].filter(Boolean).join(' ') : q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && !q.byUser && <p className="pr-muted">{Q.judge}</p>}{q.agent?.sent && !q.byUser && <p className="pr-muted">{Q.agentSent(q.agent.name)}</p>}
         </Proof>
       ) : q.state === 'failed' ? (
         <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3>{reason && <p>{reason}</p>}{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
@@ -181,7 +182,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
           <Head title={works.length ? Q.seen : Q.sent} hint={by && !other ? `${Q.who} ${modelName(by, state.runners)}` : undefined} />
           <div className="pr-stack">
             {others > 0 && works.length > 0 && <p className="pr-muted">{Q.others(plural(others, ...T.armory.taskForms), others === 1, pick)}</p>}
-            <Works works={works} value={place} onPick={setWork} />
+            <Works works={works} value={place} onPick={setWork} how={!q.agent ? Q.sentText : !byTests && state.settings.agentsSubmit && agentMay(q) ? Q.agentWill : Q.agentCant} />
             {busy && <p className="pr-muted">{Q.busyLook}</p>}
             {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
             {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner), isPaper(hero.type))}</Check>}

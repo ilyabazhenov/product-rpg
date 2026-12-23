@@ -3,7 +3,7 @@ import { kitFor, kitOf, type Kit } from '../core/checks.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
-import { about, inWork, QUEST_MARK, quests, questFor, questText, takenBy, type LessonSource, type QuestPlan } from '../core/quest.ts';
+import { about, inWork, needs, plain, QUEST_MARK, quests, questFor, questText, takenBy, type LessonSource, type QuestPlan } from '../core/quest.ts';
 import type { Answer, Stat, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
@@ -11,13 +11,13 @@ import { isDirectory } from '../platform/files.ts';
 import { workFiles } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
-import { allow, bound, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
+import { allow, bound, busy, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
-import { answer, headsOf, trialNotes } from './study.ts';
+import { answer, headsOf, recentRuns, trialNotes } from './study.ts';
 import { recount } from './usage.ts';
-import { look, remember, worked } from './watch.ts';
+import { changed, look, printOf, remember, worked } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
 
 const newQuest = (plan: QuestPlan, text: string): Quest => ({ id: `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, plan, text, state: 'open', openedAt: null, base: {} });
@@ -144,18 +144,21 @@ function attackTask(h: Hero, attack: Attack): { plan: QuestPlan; text: string } 
   return { plan, text: questText(kit, h.name, plan, {}, { attack }) };
 }
 
-export interface OpenTask { plan: QuestPlan; text: string; /** Его уже делают. */ taken: boolean }
+export interface OpenTask { plan: QuestPlan; text: string; /** Его уже делают, вот оно. */ quest: Quest | null }
 /** Задания героя для агента, вместе со взятыми. Каждая незакрытая атака — своя строка и свой ключ: он не сменит смысл, когда одну из них возьмут. Ничего не берёт и не записывает. */
 export function openTasks(h: Hero): OpenTask[] {
   const taken = takenBy(h.tasks);
+  const own = h.tasks.filter((q) => inWork(q) && plain(q));
+  const doing = (plan: QuestPlan): Quest | null => (taken(plan) ? own.find((q) => q.plan.key === plan.key) ?? own.find((q) => q.plan.checks.includes(plan.checks[0]!)) ?? null : null);
   const kit = kitOf(h.type);
   const mine = kitFor(h);
-  // Взятое задание могло остаться от ступени выше: в уровень не идёт, но агент его ещё делает.
   const open = Object.fromEntries(Object.entries(h.answers).filter(([, a]) => a.judge.by !== 'owner'));
-  const apart = h.tasks.filter((q) => inWork(q) && !q.attackId && !q.plan.checks.some((id) => mine.get(id))).map((q): OpenTask => ({ plan: { ...q.plan, gains: [] }, text: questText(kit, h.name, q.plan, open), taken: true }));
-  return [...quests(mine, h.answers).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
-    ? [{ plan, text: questText(kit, h.name, plan, h.answers), taken: taken(plan) }]
-    : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, taken: h.tasks.some((q) => inWork(q) && q.attackId === a.id) }; }))), ...apart];
+  const rows = quests(mine, h.answers).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
+    ? [{ plan, text: questText(kit, h.name, plan, h.answers), quest: doing(plan) }]
+    : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, quest: h.tasks.find((q) => inWork(q) && q.attackId === a.id) ?? null }; })));
+  // Взятое, которого среди предложений нет: осталось от ступени выше или проверка ответила «неизвестно». Агент его ещё делает.
+  const apart = own.filter((q) => !rows.some((r) => r.quest === q)).map((q): OpenTask => ({ plan: { ...q.plan, gains: [] }, text: questText(kit, h.name, q.plan, open), quest: q }));
+  return [...rows, ...apart];
 }
 
 export function showAttack(c: Ctx, h: Hero, attackId: string): string {
@@ -209,16 +212,19 @@ export async function showLesson(c: Ctx, h: Hero, key: string): Promise<string> 
 /** Метку могли стереть вместе с текстом, а по ней чат с заданием не попадает в доказательства. */
 const marked = (h: Hero, text: string): string => (text.includes(QUEST_MARK) ? text : `${QUEST_MARK}: ${h.name}\n\n${text}`.slice(0, 4900));
 
+const DRAFT = 'Текст этого задания сейчас правит человек. Попросите начать задание в ProductRPG: после этого его можно будет сдать';
 /** Каким задание было, когда нажали кнопку. */
 interface Asked { q: Quest; openedAt: string | null; state: Quest['state'] }
 const asked = (q: Quest): Asked => ({ q, openedAt: q.openedAt, state: q.state });
 
-/** Задание отдали в работу: запоминаем, что где лежало. Возвращаем его таким, каким оно ушло. */
-async function handOver(c: Ctx, h: Hero, { q: read, openedAt, state }: Asked, signal: AbortSignal): Promise<Quest> {
+/** Задание отдали в работу: запоминаем, что где лежало. Возвращаем его таким, каким оно ушло. `who` — его взял агент. */
+async function handOver(c: Ctx, h: Hero, { q: read, openedAt, state }: Asked, signal: AbortSignal, who?: string): Promise<Quest> {
   const base = await remember(bound(c, signal), h);
   signal.throwIfAborted();
   // Пока ждали, задание могли поправить, убрать, начать ещё раз или отправить на проверку.
   const now = find(c, h, read.id);
+  if (who && !c.settings.agentsSubmit) throw new Error('Человек только что запретил агентам брать задания');
+  if (who && now.state === 'open' && now.edited) throw new Error(DRAFT);
   if (now.openedAt !== openedAt || now.state !== state) return now;
   // Открытое успели собрать заново, а в работу уходит то, что человек прочитал.
   const q = h.tasks.includes(now) ? now : read;
@@ -229,6 +235,8 @@ async function handOver(c: Ctx, h: Hero, { q: read, openedAt, state }: Asked, si
   q.gaps ??= Object.fromEntries(q.plan.checks.flatMap((x) => { const a = ofProgram(h.answers[x]); return a?.verdict === 'no' ? [[x, a.gaps ?? []]] : []; }));
   q.state = 'sent';
   delete q.reason;
+  delete q.stopped;
+  if (who) q.agent = { name: who, runs: 0 }; else if (q.agent) delete q.agent.sent;
   enlist(c, h, q);
   c.works.delete(q.id);
   await c.save(h);
@@ -241,6 +249,15 @@ export async function copyOut(c: Ctx, h: Hero, id: string, signal: AbortSignal):
   if (q.state === 'open') return (await handOver(c, h, asked(q), signal)).text;
   if (q.text !== marked(h, q.text)) { q.text = marked(h, q.text); await c.save(h); }
   return q.text;
+}
+
+/** Задание берёт агент, по ключу из `openTasks`. Взятое не начинаем заново: точка отсчёта остаётся. */
+export async function takeFor(c: Ctx, h: Hero, t: OpenTask, who: string, signal: AbortSignal): Promise<Quest> {
+  if (t.quest) return t.quest;
+  const attack = /^К6:(.+)$/.exec(t.plan.key)?.[1];
+  const q = find(c, h, attack ? showAttack(c, h, attack) : showQuest(c, h, t.plan.key));
+  if (h.tasks.includes(q) && q.state === 'open') throw new Error(DRAFT);
+  return handOver(c, h, asked(q), signal, who);
 }
 
 /** Начать задание: отдаём ссылку на чат. */
@@ -272,16 +289,26 @@ export function check(c: Ctx, h: Hero, id: string, workPath: string | null, chos
   const work = works.find((w) => w.path === workPath) ?? (workPath ? null : defaultWork(h));
   if (workPath && !work) throw new Error('Этой копии проекта уже нет');
   const by = chosen ?? lastJudge(h) ?? c.settings.last;
-  const kit = kitOf(h.type);
-  const ids = q.attackId ? [] : q.plan.checks;
-  const ask = ids.filter((id) => { const k = kit.get(id)!; return k.by === 'model' || k.reads === true; });
-  if (ask.length > 0) {
+  if (needs(kitOf(h.type), q).judge) {
     if (!by) throw new Error('Выберите исполнителя');
     allow(c, h, by, agreed);
   }
+  launch(c, h, q, work, workPath !== null, by);
+}
+
+/** Начать проверку. `who` — работу сдал агент; согласия и пределы к этому времени проверены. */
+export function launch(c: Ctx, h: Hero, q: Quest, work: Work | null, picked: boolean, by: Effort | null, who?: string): void {
+  const kit = kitOf(h.type);
   const stats = [...new Set(q.plan.checks.map((id) => kit.get(id)!.stat))];
-  const job = startJob(c, 'recheck', h.id, ask.length > 0 ? by : null, stats, (r) => recheck(c, h, q, work, workPath !== null, by, stats, r));
+  // До начала: первая же запись героя должна знать об этом запуске, иначе упавшая программа забыла бы его. Герой занят — откажет `startJob`.
+  if (!busy(c, h.id)) {
+    if (who) q.agent = { ...q.agent, name: who, runs: (q.agent?.runs ?? 0) + 1, sent: true };
+    else if (q.agent) delete q.agent.sent;
+    delete q.stopped;
+  }
+  const job = startJob(c, 'recheck', h.id, needs(kitOf(h.type), q).judge ? by : null, stats, (r) => recheck(c, h, q, work, picked, by, stats, r));
   job.view.quest = q.id;
+  if (who) job.view.agent = who;
   q.state = 'checking';
   delete q.reason;
 }
@@ -318,13 +345,16 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
   const spent = meter();
   /** Что проверено до конца. Сорвалось — пусто: расход запишем, а судьёй такой запуск не считаем. */
   let judged: Stat[] = [];
+  /** Что лежало в коде: правки, сделанные посреди проверки, уже новые. */
+  let print: string | null = null;
   try {
     r.view.check = { plan: planOf(kit, q, r.view.by !== null), at: 'look' };
     r.view.note = 'Смотрю, что изменилось';
     await c.save(h);
     await look(c, h, r.stop.signal);
     if (r.stop.signal.aborted) throw new Error('Остановлено');
-    const work = picked ? c.works.get(q.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
+    // Место для агента уже проверено, и изменения в нём есть. Человек выбирает из того, что видно на экране.
+    const work = r.view.agent ? chosen : picked ? c.works.get(q.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
     if (!picked && mustPick(c, h, q)) throw new Error(PICK);
     if (picked && !work) throw new Error('Этой копии проекта уже нет');
     if (work?.kind === 'branch') {
@@ -348,6 +378,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
       } else { q.state = 'failed'; q.reason = v.outcome === 'missed' ? 'Тесты снова не заметили эту ошибку' : v.by ?? 'Проверить не удалось'; }
       return;
     }
+    print = await printOf(c, work);
     m = await gather(c, h, { net: c.settings.net, notes: trialNotes(h), signal: r.stop.signal, ...(work ? { work: workPlace(c.dataDir, h.id, work) } : {}) });
     const material = m;
     const part = m.parts.find((p) => p.source.id === work?.sourceId);
@@ -378,7 +409,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (r.stop.signal.aborted) throw new Error('Остановлено');
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
-    const mine = new Set(await worked(c, q, work).catch(() => false) ? q.plan.checks : []);
+    const mine = new Set((work ? await changed(c, q, work).then((x) => x ?? worked(c, q, work), () => false) : false) ? q.plan.checks : []);
     apply(h, got, { scene: true, note: NOTES.recheck, title: q.plan.title, quest: true, seen, run: r.view.id, mine });
     recount(h, Date.now(), true, r.view.id);
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
@@ -391,12 +422,18 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (open.length === 0 && partly.length > 0) q.reason = `Опасного больше нет, но уровень пока не вырос. ${partly.map(({ a }) => a!.why).join(' ')}`;
     if (open.length > 0) q.reason = open.map((a) => a!.why).join(' ');
     judged = [...stats];
+    // Расчёт не достучался до сети: с тем же кодом ответ может стать другим.
+    if (print && !got.some((a) => a.verdict === 'unknown' && a.judge.by === 'program')) q.print = print; else delete q.print;
   } catch (e) {
     q.state = q.openedAt ? 'sent' : 'open';
-    q.reason = r.stop.signal.aborted ? 'Вы остановили проверку' : message(e);
+    q.reason = r.stop.signal.aborted ? (r.view.stopping ? 'Вы остановили проверку' : 'Проверка прервалась, запустите её снова') : message(e);
+    // Программу закрыли — это не решение человека.
+    if (r.view.stopping) q.stopped = true;
   } finally {
     await m?.dispose();
-    if (judged.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: judged, ...spent.total(), ...spent.kinds() });
+    // Запуски агентов помним все: по ним считаем предел за сутки.
+    if (judged.length > 0 || spent.any() || r.view.agent) h.runs.push({ id: r.view.id, reason: 'recheck', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: judged, ...spent.total(), ...spent.kinds(), ...(r.view.agent ? { agent: r.view.agent } : {}) });
+    h.runs = recentRuns(h.runs);
     if (old && q.state === 'failed') q.reason = `${q.reason ?? ''} ${old}`.trim();
     await c.save(h);
   }

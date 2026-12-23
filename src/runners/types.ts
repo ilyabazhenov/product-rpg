@@ -68,8 +68,21 @@ export const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.inp
 /** Как начался разговор: первый ход и просил ли исполнитель список файлов. Знает только тот, кто ведёт ходы сам. */
 export interface Opening { input: number; cached: number | null; listed: boolean }
 /** Исправление по замечанию `review`: его расход и время идут сверх основных. */
-export interface Fix { usage: Usage; ms: number }
-export interface Reply { json: unknown; model: string; usage: Usage; ms: number; opening?: Opening; fix?: Fix }
+export interface Fix { usage: Usage; ms: number; looks?: Looks }
+/** Как модель пользуется чтением: только числа. */
+export interface Looks {
+  /** Поиски; из них с соседними строками и только по именам из кода. */
+  searches: number; around: number; named: number;
+  /** Чтения и сколько мест в них просили. */
+  reads: number; places: number;
+  /** Знаки, полученные из поиска и из чтения. */
+  found: number; text: number;
+  /** Строки, полученные чтением; из них уже прочитанные в этом разговоре. */
+  lines: number; again: number;
+}
+export const NO_LOOKS: Readonly<Looks> = { searches: 0, around: 0, named: 0, reads: 0, places: 0, found: 0, text: 0, lines: 0, again: 0 };
+export const addLooks = (a: Partial<Looks>, b: Partial<Looks>): Looks => Object.fromEntries(Object.keys(NO_LOOKS).map((k) => [k, (a[k as keyof Looks] ?? 0) + (b[k as keyof Looks] ?? 0)])) as unknown as Looks;
+export interface Reply { json: unknown; model: string; usage: Usage; ms: number; opening?: Opening; looks?: Looks; fix?: Fix }
 
 /** setup — сервис не принял выбранное: модель, усилие. Повторять то же самое незачем. */
 export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format' | 'stopped' | 'timeout' | 'failed';
@@ -78,6 +91,7 @@ export class RunnerError extends Error {
   /** Что потрачено до сбоя или остановки. Исполнитель не сказал — null. */
   usage: Usage | null = null;
   opening?: Opening;
+  looks?: Looks;
   fix?: Fix;
   constructor(readonly kind: FailKind, message: string, readonly until: string | null = null) { super(message); }
 }

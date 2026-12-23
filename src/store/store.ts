@@ -20,7 +20,7 @@ const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'a
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
-const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, agents: false, agentsAll: false, apis: [] };
+const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, apis: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -34,6 +34,12 @@ function isTask(v: unknown): v is Quest {
   return isWord(p.key) && isWord(p.title) && maybe(p.why, 'string') && Array.isArray(p.checks) && p.checks.length > 0 && p.checks.every(isWord) && Array.isArray(p.gains) && p.gains.every(isObj)
     && (v.openedAt === null || maybe(v.openedAt, 'string')) && maybe(v.reason, 'string') && maybe(v.attackId, 'string') && (l === undefined || (isObj(l) && isWord(l.teacher) && isWord(l.check))) && (v.gaps === undefined || isObj(v.gaps));
 }
+/** Отметка агента держит пределы запусков. Испорченную не выбрасываем вместе с заданием, а считаем проверку остановленной: дальше сдаёт человек. */
+function savedAgent(v: unknown): Pick<Quest, 'agent' | 'stopped'> {
+  if (v === undefined) return {};
+  if (isObj(v) && isWord(v.name) && Number.isInteger(v.runs) && (v.runs as number) >= 0) return { agent: { name: v.name, runs: v.runs as number, ...(v.sent === true ? { sent: true } : {}) } };
+  return { agent: { name: isObj(v) && isWord(v.name) ? v.name : '?', runs: 1 }, stopped: true };
+}
 
 /** Задания из файла. Негодная запись выпадает одна. Прежняя версия хранила одно задание в `quest`; открытое без правок взятым не было. */
 function savedTasks(tasks: unknown, quest: unknown): Quest[] {
@@ -42,7 +48,7 @@ function savedTasks(tasks: unknown, quest: unknown): Quest[] {
     if (!isTask(q) || (q.state === 'open' && q.edited !== true)) continue;
     // Засчитанное уступает такому же, взятому заново в прежней версии.
     if (q.state !== 'done') out = out.filter((x) => x.state !== 'done' || about(x) !== about(q));
-    if (!out.some((x) => x.id === q.id || about(x) === about(q))) out.push({ ...q, openedAt: q.openedAt ?? null });
+    if (!out.some((x) => x.id === q.id || about(x) === about(q))) out.push({ ...q, openedAt: q.openedAt ?? null, ...savedAgent(q.agent) });
   }
   return out;
 }
@@ -135,7 +141,7 @@ export class Store {
     const s: Settings = isObj(v) ? { ...DEFAULTS, ...(v as Partial<Settings>) } : { ...DEFAULTS };
     const whole = (a: unknown): a is ApiLink => isObj(a) && typeof a.id === 'string' && /^api-[a-z0-9]{4,20}$/.test(a.id) && [a.name, a.url, a.model].every((x) => typeof x === 'string' && x !== '');
     // Доступ открываем только по точному «да»: испорченная запись его не включит.
-    return { ...s, agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
+    return { ...s, agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
   }
 
   saveSettings(s: Settings): Promise<void> {

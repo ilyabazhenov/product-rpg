@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -10,11 +10,11 @@ import type { ApiId } from '../src/core/types.ts';
 import { serviceUrl } from '../src/platform/http.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import { createApi, type ApiOptions } from '../src/runners/api.ts';
-import { createReader, fit } from '../src/runners/apiTools.ts';
+import { fit } from '../src/runners/apiTools.ts';
 import { grow, Overflow, refusal } from '../src/runners/apiWire.ts';
 import type { RunnerError, Runner } from '../src/runners/types.ts';
 import { fakeApi, probe, results, type FakeApi, type Say, type Seen } from './fakeApi.ts';
-import { put, repo, tmp } from './helpers.ts';
+import { box, put, repo, tmp } from './helpers.ts';
 import { quests } from './quests.ts';
 
 const open: { close(): Promise<unknown> }[] = [];
@@ -22,7 +22,6 @@ afterEach(async () => { for (const x of open.splice(0)) await x.close(); });
 const service = async (...a: Parameters<typeof fakeApi>): Promise<FakeApi> => { const s = await fakeApi(...a); open.push(s); return s; };
 
 const schema = { type: 'object', additionalProperties: false, required: ['ok'], properties: { ok: { type: 'string' } } };
-const box = (): string => { const root = tmp(); put(root, { 'hero/src/a.ts': 'const visible = "МОЖНО-ЧИТАТЬ";\nconst two = 22;\n', 'hero/README.md': '# Демо\n', 'hero/.env': 'KEY=СЕКРЕТ-ENV\n', 'other/secret.txt': 'ЧУЖОЙ-ФАЙЛ\n' }); symlinkSync(join(root, 'other/secret.txt'), join(root, 'hero/link.txt')); return root; };
 const ask = (dir: string) => ({ dir, system: 'с', prompt: 'в', schema, model: 'fake', effort: 'default', timeoutMs: 20_000 });
 const api = (url: string, more: Partial<ApiOptions> = {}): Runner => createApi({ id: 'api-test1', name: 'Сервис', url, model: 'fake', needsKey: true, key: async () => 'secret-key-1', pauses: [1, 1], ...more });
 const answer = (ok: unknown = 'да'): Say => ({ calls: [{ name: 'answer', args: { ok } }] });
@@ -34,59 +33,6 @@ describe('адрес сервиса', () => {
   });
   it('открытым текстом наружу ключ не отправит', () => {
     for (const u of ['http://api.deepseek.com', 'http://localhost.evil.com', 'http://8.8.8.8/v1', 'http://[::ffff:8.8.8.8]/v1', 'ftp://localhost', 'https://a:b@x.com', '']) expect(() => serviceUrl(u), u).toThrow();
-  });
-});
-
-describe('чтение снимка', () => {
-  it('файлы, поиск и чтение с номерами строк', async () => {
-    const steps: string[] = [];
-    const r = createReader(join(box(), 'hero'), new AbortController().signal, (s) => steps.push(s));
-    expect((await r.run('list_files', {}, 9_000)).split('\n')).toEqual(['README.md', 'src/a.ts', '']);
-    expect(await r.run('list_files', { pattern: '*.ts' }, 9_000)).toBe('src/a.ts\n');
-    expect(await r.run('search', { pattern: 'two = \\d+' }, 9_000)).toBe('src/a.ts:2:const two = 22;');
-    expect(await r.run('search', { pattern: 'можно', ignore_case: true, files: 'src/**' }, 9_000)).toContain('src/a.ts:1:');
-    expect(await r.run('search', { pattern: 'можно', files: '*.md' }, 9_000)).toBe('Ничего не нашлось');
-    expect(await r.run('search', { pattern: '(' }, 9_000)).toContain('Ошибка в выражении');
-    expect(await r.run('read_file', { path: 'src/a.ts', from: 2 }, 9_000)).toBe('2\tconst two = 22;\n3\t\n');
-    expect(await r.run('read_file', { path: './src/a.ts', lines: 1 }, 9_000)).toContain('дальше — from: 2');
-    expect(await r.run('read_file', { path: 'src' }, 9_000)).toContain('папка');
-    expect(steps).toContain('src/a.ts');
-  });
-  it('маски видят имена с точкой, папки и скобки', async () => {
-    const d = tmp();
-    put(d, { '.github/workflows/ci.yml': 'run\n', '.claude/rules.md': 'run\n', '.eslintrc': 'run\n', 'src/a.yml': 'run\n', 'src/in/b.ts': 'run\n', 'app/[id]/page.tsx': 'run\n', 'README.md': 'run\n', '.env': 'run\n' });
-    const r = createReader(d, new AbortController().signal);
-    const list = async (pattern: string): Promise<string> => (await r.run('list_files', { pattern }, 9_000)).trim().split('\n').join(' ');
-    for (const m of ['*.yml', '**/*.yml', '**/*.{yml,yaml}', './**/*.yml', `${d}/**/*.yml`]) expect(await list(m), m).toBe('.github/workflows/ci.yml src/a.yml');
-    for (const m of ['.github/**', '.github', '.github/', '{.github,.gitlab}/**', '.github/workflows', '**/.github/**', '.*/**/*.yml']) expect(await list(m), m).toBe('.github/workflows/ci.yml');
-    for (const m of ['src', 'src/', './src', 'src/**']) expect(await list(m), m).toBe('src/a.yml src/in/b.ts');
-    expect(await list('src/*')).toBe('src/a.yml');
-    for (const m of ['app/[id]/**', 'app/[id]', '[id]', 'app/[id]/*.tsx', 'app/[id]/page.tsx']) expect(await list(m), m).toBe('app/[id]/page.tsx');
-    expect(await list('src/[a-c].yml')).toBe('src/a.yml');
-    expect(await list('*.eslintrc')).toBe('.eslintrc');
-    expect(await list('*.md')).toBe('.claude/rules.md README.md');
-    for (const m of ['**', '*', '.', '**/*']) expect((await list(m)).split(' '), m).toHaveLength(7);
-    expect(await list('.env')).toBe('Таких файлов нет');
-    expect(await r.run('search', { pattern: 'run', files: '**/*.yml' }, 9_000)).toContain('.github/workflows/ci.yml:1:run');
-  });
-  it('наружу, по ссылке и к секретам не попасть', async () => {
-    const root = box();
-    const dir = join(root, 'hero');
-    const r = createReader(dir, new AbortController().signal);
-    const said = await Promise.all([
-      ...['../other/secret.txt', join(root, 'other/secret.txt'), 'link.txt', '.env', './.env', `${dir}/.env`, `${dir}/../other/secret.txt`, '/etc/passwd'].map((path) => r.run('read_file', { path }, 9_000)),
-      ...['ЧУЖОЙ', 'СЕКРЕТ'].map((pattern) => r.run('search', { pattern }, 9_000)), r.run('search', { pattern: 'ЧУЖОЙ', files: '../**' }, 9_000), r.run('search', { pattern: '-f/etc/passwd' }, 9_000),
-      r.run('list_files', { pattern: '../**' }, 9_000), r.run('write_file', { path: 'x' }, 9_000),
-    ]);
-    for (const s of said) expect(s).not.toMatch(/ЧУЖОЙ-ФАЙЛ|СЕКРЕТ-ENV|root:/);
-    expect(readdirSync(dir).sort()).toEqual(['.env', 'README.md', 'link.txt', 'src']);
-  });
-  it('длинное обрезает и говорит, как читать дальше', async () => {
-    const d = tmp();
-    put(d, { 'big.txt': Array.from({ length: 5_000 }, (_, i) => `строка ${i + 1}`).join('\n') });
-    const r = createReader(d, new AbortController().signal);
-    expect(await r.run('read_file', { path: 'big.txt', lines: 9_999 }, 1_000)).toMatch(/всего строк 5000, дальше — from: \d+$/);
-    expect(await r.run('search', { pattern: 'строка' }, 90_000)).toContain('это не всё');
   });
 });
 
@@ -111,6 +57,17 @@ describe('ответ по форме', () => {
 });
 
 describe('модель по API', () => {
+  it('места одним вызовом получают столько же текста, сколько порознь', async () => {
+    const d = tmp();
+    const files = ['a.txt', 'b.txt', 'c.txt'];
+    put(d, Object.fromEntries(files.map((f) => [f, Array.from({ length: 700 }, () => 'x'.repeat(40)).join('\n')])));
+    const s = await service((n) => (n === 1 ? { calls: [{ name: 'read_file', args: { places: files.map((path) => ({ path })) } }] } : n === 2 ? { calls: files.map((path) => ({ name: 'read_file', args: { path } })) } : answer()));
+    await api(s.url).ask(ask(d));
+    const said = results(s.chats()[2]!);
+    expect(said).toHaveLength(4);
+    for (const t of said) expect(t).not.toContain('дальше — from');
+    expect(said[0]!.match(/^700\t/gm)).toHaveLength(3);
+  });
   it('имя поля от сервиса не меняет общего предка объектов', () => {
     const m: Record<string, unknown> = {};
     for (const bad of ['{"__proto__":{"shell":"/bin/sh"}}', '{"constructor":{"prototype":{"shell":"/bin/sh"}}}', '{"tool_calls":[{"index":0,"function":{"__proto__":{"shell":"/bin/sh"},"name":"search"}}]}', '{"extra":{"a":{"__proto__":{"shell":"/bin/sh"}}}}']) grow(m, JSON.parse(bad) as Record<string, unknown>);
@@ -286,7 +243,7 @@ describe('модель по API', () => {
     expect(e.message).toMatch(/^С отклонил запрос \(400\)\. .+ Сервис ответил: bad … or …$/);
   });
   it('облако держит девять вопросов сразу, своя сеть — три', () => {
-    for (const u of ['https://api.deepseek.com', 'https://openrouter.ai/api/v1']) expect(api(u).atOnce, u).toBe(11);
+    for (const u of ['https://api.deepseek.com', 'https://openrouter.ai/api/v1']) expect(api(u).atOnce, u).toBe(16);
     for (const u of ['http://localhost:11434/v1', 'http://192.168.1.5:1234/v1', 'https://mac.local/v1', 'не адрес']) expect(api(u).atOnce, u).toBe(3);
   });
   it('девять вопросов сразу к сервису без `stream_options`: отвечены все', async () => {
@@ -341,6 +298,17 @@ describe('модель по API', () => {
     expect((await api(straight.url).ask(ask(tmp()))).opening).toEqual({ input: 100, cached: null, listed: false });
     const bad = await service((n) => (n === 1 ? { calls: [{ name: 'list_files', args: {} }] } : { status: 401, error: { message: 'no' } }), { usage });
     await expect(api(bad.url).ask(ask(tmp()))).rejects.toMatchObject({ opening: { input: 100, cached: 40, listed: true } });
+  });
+  it('считает, как модель читает: соседние строки и места, и при сбое тоже', async () => {
+    const read: Say = { calls: [{ name: 'search', args: { pattern: 'two', context: 2 } }, { name: 'search', args: { pattern: 'two' } }, { name: 'read_file', args: { places: [{ path: 'src/a.ts' }, { path: 'b' }] } }, { name: 'read_file', args: { path: 'a' } }, { name: 'read_file', args: 'сломано' }] };
+    const looks = { searches: 2, around: 1, named: 0, reads: 2, places: 3 };
+    const s = await service((n) => (n === 1 ? read : answer()));
+    expect((await api(s.url).ask(ask(tmp()))).looks).toMatchObject(looks);
+    const bad = await service((n) => (n === 1 ? read : { status: 401, error: { message: 'no' } }));
+    await expect(api(bad.url).ask(ask(tmp()))).rejects.toMatchObject({ looks });
+    // Исправление считаем отдельно, как и его токены.
+    const fixing = await service((n) => (n === 1 ? read : n === 3 ? { calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }] } : answer()));
+    expect(await api(fixing.url).ask({ ...ask(join(box(), 'hero')), review: async () => 'поправь' })).toMatchObject({ looks, fix: { looks: { searches: 0, around: 0, reads: 1, places: 1, lines: 3, again: 3 } } });
   });
   it('состояние: модели, усилия, нет ключа, нет связи', async () => {
     const s = await service(() => answer(), { key: 'secret-key-1', models: [{ id: 'big', name: 'Big', effort: { supported_levels: ['low', 'max'] } }, { id: 'fake' }] });

@@ -39,6 +39,7 @@ export function Agents({ command }: { command: AgentCommand | undefined }) {
           {settings.agents && !agents.problem && command && (
             <>
               <SwitchRow checked={settings.agentsAll} onChange={(agentsAll) => void ask('saveSettings', { agentsAll })} title={A.all} hint={settings.agentsAll ? A.allOn : A.allOff} />
+              <SwitchRow checked={settings.agentsSubmit} onChange={(agentsSubmit) => void ask('saveSettings', { agentsSubmit })} title={A.submit} hint={A.submitHint} />
               <div className="pr-source is-middle"><div className="pr-source-main"><b>{A.last}</b><small>{lastText(agents.last, now)}</small></div></div>
             </>
           )}

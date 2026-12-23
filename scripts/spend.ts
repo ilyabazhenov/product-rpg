@@ -22,6 +22,12 @@ for (const r of runs) {
   console.log(`\n${r.hero}, ${r.by!.model}, ${r.reason}, ${r.at.slice(0, 16)}: $${all.toFixed(3)}, ${Math.round(r.ms / 1000)} с${typeof r.cached === 'number' ? '' : ', о кэше сервис не сказал — цена завышена'}`);
   console.table(Object.fromEntries(Object.entries(r.kinds!).map(([k, u]) => [k, {
     разговоров: u.asks, ходов: u.turns ?? '?', цена: `$${usd(u).toFixed(3)}`, доля: share(usd(u), all), 'из кэша': share(u.cached, u.input),
-    'первый ход из кэша': u.first ? share(u.first.cached, u.first.input) : '?', 'просили список': u.listed ?? '?', секунд: Math.round(u.ms / 1000),
+    'первый ход из кэша': u.first ? share(u.first.cached, u.first.input) : '?', 'просили список': u.listed ?? '?', секунд: Math.round(u.ms / 1000), 'самый долгий': u.longest === undefined ? '?' : Math.round(u.longest / 1000),
   }])));
+  // Записи до 22 декабря 2026 этого не знают, а первые знают только часть.
+  const looks = Object.entries(r.kinds!).flatMap(([k, { looks: l }]) => (l ? [[k, {
+    поисков: l.searches, 'с соседями': l.around, 'по именам': l.named ?? '?', чтений: l.reads, мест: l.places,
+    'тыс. знаков из поиска': l.found === undefined ? '?' : Math.round(l.found / 1000), 'из чтения': l.text === undefined ? '?' : Math.round(l.text / 1000), 'прочитано повторно': l.lines === undefined ? '?' : share(l.again ?? 0, l.lines),
+  }] as const] : []));
+  if (looks.length > 0) console.table(Object.fromEntries(looks));
 }

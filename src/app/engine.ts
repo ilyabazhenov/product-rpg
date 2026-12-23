@@ -222,7 +222,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async saveSettings(p) {
       await store.changeSettings(c.settings, {
         ...(typeof p.welcomed === 'boolean' ? { welcomed: p.welcomed } : {}), ...(typeof p.net === 'boolean' ? { net: p.net } : {}), ...(typeof p.updates === 'boolean' ? { updates: p.updates } : {}),
-        ...(typeof p.agents === 'boolean' ? { agents: p.agents, ...(p.agents ? {} : { agentsAll: false }) } : {}), ...(typeof p.agentsAll === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsAll: p.agentsAll } : {}),
+        ...(typeof p.agents === 'boolean' ? { agents: p.agents, ...(p.agents ? {} : { agentsAll: false, agentsSubmit: false }) } : {}), ...(typeof p.agentsAll === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsAll: p.agentsAll } : {}), ...(typeof p.agentsSubmit === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsSubmit: p.agentsSubmit } : {}),
         ...(p.last && c.runners.has(p.last.runner) ? { last: { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) } } : {}),
       });
       if (typeof p.agents === 'boolean') await agents.sync();

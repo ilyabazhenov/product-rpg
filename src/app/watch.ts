@@ -1,7 +1,7 @@
 import type { Hero, Quest, SourceView, Work } from '../contract/state.ts';
 import { inWork } from '../core/quest.ts';
-import { exists } from '../platform/files.ts';
-import { contains, hasCommit, headOf, isGit, landed, workPrint, worktrees, type Repo } from '../sources/repo.ts';
+import { exists, realPath } from '../platform/files.ts';
+import { contains, contentPrint, hasCommit, headOf, isGit, landed, sameIn, workPrint, worktrees, type Repo } from '../sources/repo.ts';
 import { bound, folders, message, type Ctx } from './context.ts';
 import { problemOf } from './download.ts';
 import { repoOf } from './material.ts';
@@ -49,7 +49,9 @@ async function sourceView(c: Ctx, h: Hero, id: string, web: Web, signal?: AbortS
   return { ...base, lastCommitAt: head.at, behind: !s.remote || web === 'no' ? 0 : web === 'later' ? c.sourceViews.get(id)?.behind ?? 0 : await behind(c, s.remote, s.path, signal) };
 }
 
-export interface Place { head: string | null; print: string | null }
+export interface Place { head: string | null; print: string | null; full?: string | null }
+/** Что лежит там, где сделана работа. Сравнить не с чем — null. */
+export const printOf = async (c: Ctx, w: Work | null): Promise<string | null> => (!w || w.kind === 'branch' ? null : contentPrint(c.git, w.path));
 const place = async (c: Ctx, dir: string): Promise<Place> => ({ head: (await headOf(c.git, { dir, git: true, ref: 'HEAD' }))?.hash ?? null, print: await workPrint(c.git, dir) });
 
 /** Где что лежало, когда задание открыли: по отличиям видно, где его сделали. */
@@ -57,8 +59,9 @@ export async function remember(c: Ctx, h: Hero): Promise<Record<string, Place>> 
   const out: Record<string, Place> = {};
   for (const s of folders(h)) {
     if (!(await exists(s.path))) continue;
-    out[s.path] = await place(c, s.path);
-    for (const w of await worktrees(c.git, s.path)) if (!out[w.path] && await exists(w.path)) out[w.path] = await place(c, w.path);
+    const all = async (dir: string): Promise<Place> => ({ ...(await place(c, dir)), full: await contentPrint(c.git, dir) });
+    out[s.path] = await all(s.path);
+    for (const w of await worktrees(c.git, s.path)) if (!out[w.path] && await exists(w.path)) out[w.path] = await all(w.path);
   }
   return out;
 }
@@ -69,6 +72,33 @@ export async function worked(c: Ctx, q: Quest, w: Work | null): Promise<boolean>
   if (w.kind === 'branch' || !(await isGit(c.git, w.path))) return true;
   const [was, now] = [q.base[w.path], await place(c, w.path)];
   return !was || now.head !== was.head || now.print !== was.print;
+}
+
+/** То же по содержимому. null — сравнить не с чем. Место появилось после начала задания — сравниваем с тем, что тогда лежало в остальных. */
+export async function changed(c: Ctx, q: Quest, w: Work): Promise<boolean | null> {
+  const now = await printOf(c, w);
+  const was = q.base[w.path];
+  if (now === null) return null;
+  if (was) return was.full ? now !== was.full : worked(c, q, w);
+  if (Object.values(q.base).some((b) => b.full === now)) return false;
+  // Новую копию заводят и от чужого коммита. Незакоммиченного нет, а коммит старше задания — в ней ещё не работали. Время коммита — в целых секундах.
+  const [here, head] = await Promise.all([place(c, w.path), headOf(c.git, { dir: w.path, git: true, ref: 'HEAD' })]);
+  const fresh = here.print === '' && (Object.values(q.base).some((b) => b.head === here.head) || (head !== null && q.openedAt !== null && Date.parse(head.at) < Math.floor(Date.parse(q.openedAt) / 1000) * 1000));
+  return !fresh;
+}
+
+/** Места, где могли сделать работу: папки героя и их рабочие копии. Герой бывает подпапкой общего репозитория: в копии он там же. */
+export async function placesOf(c: Ctx, h: Hero): Promise<Work[]> {
+  const out: Work[] = [];
+  for (const s of folders(h)) {
+    if (!(await exists(s.path))) continue;
+    out.push({ label: name(s.path), path: s.path, sourceId: s.id, kind: 'folder', committed: false });
+    const own = await realPath(s.path);
+    for (const { path, copy } of await sameIn(c.git, s.path)) {
+      if (await realPath(path) !== own && await exists(path)) out.push({ label: `копия ${copy.branch ?? name(copy.path)}`, path, sourceId: s.id, kind: 'worktree', committed: false });
+    }
+  }
+  return out;
 }
 
 /** Задание, изменения которого ищем: каким оно было, когда обход начался. */

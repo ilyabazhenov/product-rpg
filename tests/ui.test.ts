@@ -511,6 +511,8 @@ describe('агенты', () => {
     expect([0, -5, 1, 2, 59, 60, 300].map(ago)).toEqual(['Codex, только что', 'Codex, только что', 'Codex, 1 минуту назад', 'Codex, 2 минуты назад', 'Codex, 59 минут назад', 'Codex, 1 час назад', 'Codex, 5 часов назад']);
     expect(lastText({ who: 'Codex', at: '2026-12-20T12:00:00Z' }, now)).toBe('Codex, 20 декабря');
     expect(lastText(null)).toBe('Пока никто не обращался');
+    const did = (what: 'take' | 'submit'): string => lastText({ who: 'Codex', at: new Date(now).toISOString(), did: { what, title: 'Спросить перед удалением', hero: 'Диктофон' } }, now);
+    expect([did('take'), did('submit')]).toEqual(['Codex, только что: взял «Спросить перед удалением» у героя «Диктофон»', 'Codex, только что: сдал «Спросить перед удалением» у героя «Диктофон»']);
     const note = (agents: boolean, problem: string | null, command: Parameters<typeof agentsNote>[1]) => agentsNote({ settings: { agents } as AppState['settings'], agents: { on: true, problem, last: null } }, command).text;
     expect([note(false, null, null), note(true, 'x', null), note(true, null, null), note(true, null, undefined), note(true, null, at('/a'))]).toEqual(['Выключено', 'Не открылся', 'Нужно внимание', 'Включено', 'Включено']);
   });

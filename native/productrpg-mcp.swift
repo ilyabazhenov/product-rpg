@@ -79,8 +79,8 @@ func eachLine(_ from: Int32, _ job: (Data) -> Void) {
   }
 }
 
-/// Ответ без приложения. Правила те же, что в `src/mcp/protocol.ts`.
-func answerAlone(_ m: Object) {
+/// Ответ без приложения. Правила те же, что в `src/mcp/protocol.ts`. `cut` — запрос приложению уже ушёл, а ответа не дождались.
+func answerAlone(_ m: Object, cut: Bool = false) {
   guard let id = m["id"], !(id is NSNull), let method = m["method"] as? String else { return }
   func reply(_ r: Object) { say(pack(["jsonrpc": "2.0", "id": id, "result": r])) }
   func refuse(_ code: Int, _ message: String, _ data: Object? = nil) {
@@ -96,7 +96,11 @@ func answerAlone(_ m: Object) {
     if version != known.first { return refuse(-32022, "Unsupported protocol version", ["supported": known, "requested": version]) }
   }
   let era = modern ? "modern" : "legacy"
-  if method == "tools/call" { return reply(object(object(ready["closed"])[era])) }
+  if method == "tools/call" {
+    // Действие могло выполниться: «закрыта, повторите» было бы неправдой.
+    let acts = cut && (ready["acts"] as? [String] ?? []).contains(params["name"] as? String ?? "")
+    return reply(object(object(ready[acts ? "cut" : "closed"])[era]))
+  }
   guard var r = object(ready[era])[method] as? Object else { return refuse(-32601, "Method not found: \(method)") }
   if method == "initialize", let v = params["protocolVersion"] as? String, (ready["versions"] as? [String] ?? []).dropFirst().contains(v) { r["protocolVersion"] = v }
   reply(r)
@@ -142,7 +146,7 @@ func connected() -> Int32? {
     let lost = waiting.values
     waiting = [:]
     lock.unlock()
-    lost.forEach(answerAlone)
+    lost.forEach { answerAlone($0, cut: true) }
     lock.lock()
     closing -= 1
     lock.unlock()

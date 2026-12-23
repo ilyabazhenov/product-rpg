@@ -5,7 +5,7 @@ import { judge, NO_CHATS, withExceptions, type Judged, type RawAnswer } from '..
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
 import type { Answer, Answers, AskKind, Check, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
-import { addUsage, NO_USAGE, RunnerError, type Ask, type Opening, type Runner, type Usage } from '../runners/types.ts';
+import { addLooks, addUsage, NO_USAGE, RunnerError, type Ask, type Looks, type Opening, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
 import { assessPrompt, retryPrompt, systemOf } from './prompts.ts';
 
@@ -19,17 +19,19 @@ export interface Meter { /** Тот же исполнитель, но его р�
 export function meter(): Meter {
   let sum: Usage = NO_USAGE;
   const kinds: Partial<Record<AskKind, KindSpent>> = {};
-  const add = (kind: AskKind, u: Usage, ms: number, o: Opening | undefined): void => {
+  const add = (kind: AskKind, u: Usage, ms: number, o?: Opening, l?: Looks): void => {
     sum = addUsage(sum, u);
     const was = kinds[kind];
     const { input, output, turns, cached } = addUsage({ ...NO_USAGE, ...was }, u);
     const head = was?.first;
+    const seen = was?.looks;
     kinds[kind] = {
-      asks: (was?.asks ?? 0) + 1, ms: (was?.ms ?? 0) + ms, input, output, turns, cached,
+      asks: (was?.asks ?? 0) + 1, ms: (was?.ms ?? 0) + ms, longest: Math.max(was?.longest ?? 0, ms), input, output, turns, cached,
       ...(o || head ? {
         first: { asks: (head?.asks ?? 0) + (o ? 1 : 0), input: (head?.input ?? 0) + (o?.input ?? 0), cached: addUsage({ ...NO_USAGE, cached: head?.cached ?? null }, { ...NO_USAGE, cached: o?.cached ?? null }).cached },
         listed: (was?.listed ?? 0) + (o?.listed ? 1 : 0),
       } : {}),
+      ...(l || seen ? { looks: addLooks(seen ?? {}, l ?? {}) } : {}),
     };
   };
   return {
@@ -39,12 +41,12 @@ export function meter(): Meter {
         const started = Date.now();
         try {
           const reply = await r.ask(a);
-          add(a.kind ?? 'answer', reply.usage, reply.ms, reply.opening);
-          if (reply.fix) add('fix', reply.fix.usage, reply.fix.ms, undefined);
+          add(a.kind ?? 'answer', reply.usage, reply.ms, reply.opening, reply.looks);
+          if (reply.fix) add('fix', reply.fix.usage, reply.fix.ms, undefined, reply.fix.looks);
           return reply;
         } catch (e) {
-          if (e instanceof RunnerError && e.usage) add(a.kind ?? 'answer', e.usage, Date.now() - started - (e.fix?.ms ?? 0), e.opening);
-          if (e instanceof RunnerError && e.fix) add('fix', e.fix.usage, e.fix.ms, undefined);
+          if (e instanceof RunnerError && e.usage) add(a.kind ?? 'answer', e.usage, Date.now() - started - (e.fix?.ms ?? 0), e.opening, e.looks);
+          if (e instanceof RunnerError && e.fix) add('fix', e.fix.usage, e.fix.ms, undefined, e.fix.looks);
           throw e;
         }
       },

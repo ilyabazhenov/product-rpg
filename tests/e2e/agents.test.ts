@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MODERN, offline } from '../../src/mcp/protocol.ts';
 import { TOOLS } from '../../src/mcp/tools.ts';
 import { agentUser, type AgentUser } from '../agentUser.ts';
-import { hero, launch, project, sample, seed, world, type Running } from './world.ts';
+import { commit } from '../helpers.ts';
+import { hero, launch, plan, project, sample, seed, world, type Running } from './world.ts';
 
 const open: Running[] = [];
 const agents: AgentUser[] = [];
@@ -121,9 +122,14 @@ describe('productrpg-mcp без приложения', () => {
       expect(JSON.parse(got[0]!)).toMatchObject({ method: 'notifications/productrpg/hello', params: { exchange: 1, cwd: dir } });
       link!.destroy();
       expect(await Promise.all(lost)).toEqual(Array.from({ length: 2 }, () => ({ bad: true, text: expect.stringContaining('ProductRPG закрыта') as string })));
+      // Посреди сдачи: она могла уйти на проверку, и «повторите» было бы неправдой.
+      const cut = [a.tool('submit_task', { task: 'q-1' }), a.tool('get_task', { task: 'q-1' })];
+      await expect.poll(() => got.length).toBe(6);
+      link!.destroy();
+      expect((await Promise.all(cut)).map((r) => [r.bad, /прервалась.*get_task/.test(r.text), r.text.includes('закрыта')])).toEqual([[true, true, false], [true, false, true]]);
       // Следующий запрос подключается заново.
       void a.tool('list_heroes').catch(() => undefined);
-      await expect.poll(() => got.length).toBe(5);
+      await expect.poll(() => got.length).toBe(8);
       link!.destroy();
     } finally { await new Promise((ok) => { server.close(ok); }); }
   });
@@ -170,6 +176,51 @@ describe('productrpg-mcp и приложение', () => {
     await access.click();
     await page.getByText('Как подключить').waitFor({ state: 'detached' });
     await expect.poll(() => existsSync(join(w.data, 'agents/mcp.sock'))).toBe(false);
+  });
+  it('весь круг: человек разрешил, агент взял, исправил и сдал, окно показывает ход и кто сдал', async () => {
+    const w = world('agents-work');
+    const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\n', 'README.md': '# Demo\n' });
+    seed(w, [hero('first', { name: 'Диктофон', assessedAt: '2026-12-20T10:00:00.000Z', answers: sample('c'), readers: ['claude'], sources: [{ id: 's', kind: 'folder', path: dir, remote: null }] })], { welcomed: true, net: false, agents: true, last: { runner: 'claude', model: 'opus', effort: 'medium' } });
+    plan(w, { answers: { '*': { verdict: 'нет', why: 'Удаление идёт сразу, без вопроса' } } });
+    const r = await go(w);
+    const { page } = r;
+    const at = (await page.evaluate(() => window.prpg.agent()))!;
+    const a = run(at.command, at.args, dir);
+    await a.ask('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'claude-code', version: '1' } });
+    await expect.poll(async () => (await a.tool('list_heroes')).bad, { timeout: 20_000 }).toBe(false);
+    expect((await a.tool('take_task', { task: 'И8' })).text).toContain('Сдавать работу на проверку');
+
+    await page.getByRole('button', { name: 'Настройки' }).click();
+    await page.getByRole('button', { name: /^Агенты/ }).click();
+    const allow = page.getByRole('switch', { name: 'Сдавать работу на проверку' });
+    expect(await allow.getAttribute('aria-checked')).toBe('false');
+    await allow.click();
+    await page.getByRole('switch', { name: 'Сдавать работу на проверку', checked: true }).waitFor();
+
+    const taken = await a.tool('take_task', { task: 'И8' });
+    expect(taken.bad, taken.text).toBe(false);
+    const task = /Номер задания: (q-[\w-]+)/.exec(taken.text)![1]!;
+    await page.getByText(/^Claude Code, только что: взял «.+» у героя «Диктофон»$/).waitFor();
+    commit(dir, { 'src/undo.ts': 'export const undo = 1;\n' });
+    expect((await a.tool('submit_task', { task })).bad).toBe(false);
+    expect((await a.tool('get_task', { task, wait: true })).text).toMatch(/Пока не засчитано\. Удаление идёт сразу, без вопроса\./);
+
+    plan(w, { file: 'src/undo.ts', quote: 'export const undo' });
+    commit(dir, { 'src/undo.ts': 'export const undo = 2;\n' });
+    writeFileSync(join(w.bin, 'hold'), '');
+    expect((await a.tool('submit_task', { task })).bad).toBe(false);
+    await page.getByText(/^Claude Code, только что: сдал «.+» у героя «Диктофон»$/).waitFor();
+    await page.locator('.pr-rail-item').nth(1).click();
+    await page.getByRole('button', { name: 'Смотреть' }).first().click();
+    await page.getByText('Сдал агент: Claude Code').waitFor();
+    await page.locator('.pr-steps').waitFor();
+    rmSync(join(w.bin, 'hold'));
+    expect((await a.tool('get_task', { task, wait: true })).text).toContain('Засчитано.');
+    await page.getByText('Вижу. Засчитано').waitFor();
+    await page.getByText('Сдал агент: Claude Code').waitFor();
+    await page.getByRole('button', { name: 'К герою' }).click();
+    await page.locator('.pr-log summary').click();
+    await page.locator('.pr-log li').filter({ hasText: 'Сдал агент: Claude Code' }).first().waitFor();
   });
   it('открыли, выключили, перезапустили сценарии, закрыли — один и тот же агент работает дальше', async () => {
     const w = world('agents');

@@ -8,7 +8,7 @@ import { lastJudge } from '../src/app/tasks.ts';
 import { recount } from '../src/app/usage.ts';
 import { EMPTY_USAGE, type Usage } from '../src/core/usage.ts';
 import { createApi } from '../src/runners/api.ts';
-import { RunnerError } from '../src/runners/types.ts';
+import { NO_LOOKS, RunnerError } from '../src/runners/types.ts';
 import { programs, open, BY, APP, none, yes, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
 import { fakeApi, results } from './fakeApi.ts';
 import { commit, put, repo } from './helpers.ts';
@@ -231,7 +231,7 @@ describe('оценка', () => {
     let lost = false;
     f.ask = async (a) => {
       if (lost && a.kind === 'hunt') throw Object.assign(new RunnerError('failed', 'Обрыв связи'), { usage: { input: 70, output: 7, usd: null, turns: 3, cached: 60 }, opening: { input: 20, cached: 5, listed: true } });
-      return { ...await ask(a), opening: { input: 5, cached: 1, listed: a.kind === 'answer' } };
+      return { ...await ask(a), opening: { input: 5, cached: 1, listed: a.kind === 'answer' }, looks: { ...NO_LOOKS, searches: 2, around: 1, reads: 3, places: 7, lines: 40, again: 10 } };
     };
     const e = await engine(f);
     const id = await e.api.addHero(draft(d));
@@ -242,7 +242,7 @@ describe('оценка', () => {
     };
     const one = await last();
     const once = { asks: 1, input: 10, output: 5, turns: 2, cached: 4 };
-    expect(one.kinds).toMatchObject({ answer: { ...once, first: { asks: 1, input: 5, cached: 1 }, listed: 1 }, retry: { ...once, listed: 0 }, hunt: once, 'hunt-retry': once });
+    expect(one.kinds).toMatchObject({ answer: { ...once, first: { asks: 1, input: 5, cached: 1 }, listed: 1, looks: { searches: 2, around: 1, named: 0, reads: 3, places: 7, lines: 40, again: 10 } }, retry: { ...once, listed: 0 }, hunt: once, 'hunt-retry': once });
     expect(one.kinds).not.toHaveProperty('second');
     summed(one);
     round = 2;
@@ -253,8 +253,8 @@ describe('оценка', () => {
     summed(two);
   });
   it('сразу столько вопросов, сколько держит исполнитель, без его слова — три', async () => {
-    for (const [atOnce, want] of [[undefined, 3], [11, 9]] as const) {
-      // Десятая — «ИИ»: у продукта без модели на неё отвечает программа, вопроса нет.
+    for (const [atOnce, want] of [[undefined, 3], [11, 11]] as const) {
+      // Длинные характеристики идут частями: разговоров больше одиннадцати, лишние ждут.
       let now = 0;
       let most = 0;
       const f = fake(no, { wait: async () => { now += 1; most = Math.max(most, now); for (let i = 0; i < 100 && most < want; i += 1) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 200)); now -= 1; } });

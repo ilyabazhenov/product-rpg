@@ -1,5 +1,4 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { connect, type Socket } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,6 +13,7 @@ import { createPrograms } from '../src/platform/programs.ts';
 import type { Runner } from '../src/runners/types.ts';
 import { GithubError, type Github } from '../src/sources/github.ts';
 import { g, put, repo, tmp } from './helpers.ts';
+import { dropUsers, socketUser as user, type User } from './socketUser.ts';
 
 const KIT = kitOf('app');
 
@@ -34,8 +34,7 @@ const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
 });
 const ON = { welcomed: true, net: false, agents: true };
 const engines: Engine[] = [];
-const users: Socket[] = [];
-afterEach(async () => { for (const u of users.splice(0)) u.destroy(); for (const e of engines.splice(0)) await e.close(); });
+afterEach(async () => { dropUsers(); for (const e of engines.splice(0)) await e.close(); });
 async function start(heroes: Hero[], settings: object = ON, dir = tmp()): Promise<Engine & { dir: string; sock: string }> {
   put(dir, { 'settings.json': JSON.stringify({ version: 1, ...settings }), ...Object.fromEntries(heroes.map((h) => [`heroes/${h.id}.json`, JSON.stringify(h)])) });
   const e = await createEngine({ dataDir: dir, programs, runners: { claude: runner }, github, onState: () => undefined, version: '7.7.7' });
@@ -43,31 +42,6 @@ async function start(heroes: Hero[], settings: object = ON, dir = tmp()): Promis
   return { ...e, dir, sock: socketPath(dir) };
 }
 
-interface Reply { id?: unknown; result?: { content?: { text: string }[]; isError?: boolean; serverInfo?: object }; error?: { code: number } }
-interface User { tool(name: string, args?: object): Promise<{ text: string; bad: boolean }>; send(m: object | string): void; next(): Promise<Reply>; gone: Promise<void>; socket: Socket }
-/** Как `productrpg-mcp`: первой строкой — папка и имя. */
-async function user(sock: string, cwd: string | null, client: object = { name: 'claude-code' }): Promise<User> {
-  const socket = connect(sock);
-  users.push(socket);
-  await new Promise<void>((ok, bad) => { socket.once('connect', ok); socket.once('error', bad); });
-  socket.on('error', () => undefined);
-  const got: Reply[] = [];
-  const want: ((r: Reply) => void)[] = [];
-  let rest = '';
-  socket.setEncoding('utf8').on('data', (d: string) => {
-    const lines = (rest + d).split('\n');
-    rest = lines.pop()!;
-    for (const l of lines) { const r = JSON.parse(l) as Reply; const w = want.shift(); if (w) w(r); else got.push(r); }
-  });
-  const send = (m: object | string): void => { socket.write(`${typeof m === 'string' ? m : JSON.stringify({ jsonrpc: '2.0', ...m })}\n`); };
-  if (cwd !== null) send({ method: 'notifications/productrpg/hello', params: { exchange: 1, cwd, client } });
-  const next = (): Promise<Reply> => new Promise((ok) => { const r = got.shift(); if (r) ok(r); else want.push(ok); });
-  let id = 0;
-  return {
-    socket, send, next, gone: new Promise((ok) => { socket.once('close', () => ok()); }),
-    async tool(name, args) { id += 1; send({ id, method: 'tools/call', params: { name, ...(args ? { arguments: args } : {}) } }); const r = await next(); return { text: r.result?.content?.[0]?.text ?? JSON.stringify(r), bad: r.result?.isError !== false }; },
-  };
-}
 const mode = (p: string): number => statSync(p).mode & 0o777;
 
 describe('доступ для агентов', () => {
@@ -446,9 +420,9 @@ describe('подключения', () => {
   });
 });
 
-it('каждый инструмент из списка что-то делает', async () => {
+it('каждый инструмент чтения что-то делает', async () => {
   const d = repo();
   const e = await start([make('Раз', d, { answers: ans('И1', 'no') })]);
   const u = await user(e.sock, d);
-  for (const t of TOOLS) expect((await u.tool(t.name, t.name === 'get_task' ? { task: 'И1' } : {})).bad, t.name).toBe(false);
+  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) expect((await u.tool(t.name, t.name === 'get_task' ? { task: 'И1' } : {})).bad, t.name).toBe(false);
 });

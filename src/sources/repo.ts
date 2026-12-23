@@ -216,15 +216,22 @@ export async function worktrees(git: Git, dir: string): Promise<Worktree[]> {
   });
 }
 
+/** Та же папка во всех рабочих копиях, вместе с ней самой. Папка бывает частью общего репозитория: в копии она там же, а соседние — чужие. */
+export async function sameIn(git: Git, dir: string): Promise<{ path: string; copy: Worktree }[]> {
+  const [top, own, list] = await Promise.all([topLevel(git, dir), realPath(dir), worktrees(git, dir)]);
+  return top && own ? list.map((w) => ({ path: join(w.path, relative(top, own)), copy: w })) : [];
+}
+
 /** Файлы, изменившиеся между коммитами; null — сравнить нельзя. */
 export async function changedFiles(git: Git, r: Repo, from: string, to: string): Promise<string[] | null> {
   const t = await git.text(r.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', from, to]);
   return t === null ? null : t.split('\0').filter(Boolean);
 }
 
+const dirtyLists = (git: Git, dir: string): Promise<string | null>[] => [git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', 'HEAD']), git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard'])];
 /** Незакоммиченные файлы: изменённые и новые. */
 export async function dirtyFiles(git: Git, dir: string): Promise<string[]> {
-  const [a, b] = await Promise.all([git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', 'HEAD']), git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard'])]);
+  const [a, b] = await Promise.all(dirtyLists(git, dir));
   return [...new Set(`${a ?? ''}\0${b ?? ''}`.split('\0').filter(Boolean))];
 }
 
@@ -239,12 +246,47 @@ export async function workFiles(git: Git, main: Repo, dir: string): Promise<Work
   const split = (t: string | null): string[] => (t ?? '').split('\0').filter((f) => f && !f.includes('\n'));
   const names = [...new Set([...split(await git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', base])), ...split(await git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard']))])];
   if (names.length > WORK_MAX) return { base, files: {} };
+  return { base, files: (await hashesOf(git, dir, names)) ?? {} };
+}
+/** Содержимое каждого файла; null вместо хеша — файла нет или это не файл. Длиннее `big` не читаем: хватит размера и времени. */
+async function hashesOf(git: Git, dir: string, names: readonly string[], big = Infinity): Promise<Record<string, string | null> | null> {
   const here: string[] = [];
-  for (const f of names) if ((await lstat(join(dir, f)).catch(() => null))?.isFile()) here.push(f);
+  const out: Record<string, string | null> = {};
+  for (const f of names) {
+    const s = await lstat(join(dir, f)).catch(() => null);
+    out[f] = s?.isFile() && s.size > big ? `${s.size}:${s.mtimeMs}` : null;
+    if (s?.isFile() && s.size <= big) here.push(f);
+  }
   const hashes = here.length ? ((await git.text(dir, ['hash-object', '--no-filters', '--stdin-paths'], { stdin: here.map((f) => `${f}\n`).join('') })) ?? '').split('\n').filter(Boolean) : [];
-  if (hashes.length !== here.length) return { base, files: {} };
-  const known = new Map(here.map((f, i) => [f, hashes[i]!]));
-  return { base, files: Object.fromEntries(names.map((f) => [f, known.get(f) ?? null])) };
+  if (hashes.length !== here.length) return null;
+  here.forEach((f, i) => { out[f] = hashes[i]!; });
+  return out;
+}
+
+const HASH_MAX = 20_000_000;
+/** Файлы коммита: путь → права и содержимое. */
+async function treeOf(git: Git, dir: string, ref: string): Promise<Map<string, string> | null> {
+  const t = await git.text(dir, ['ls-tree', '-r', '--full-tree', '-z', ref]);
+  return t === null ? null : new Map(t.split('\0').filter(Boolean).map((l) => { const [mode, , hash] = l.slice(0, l.indexOf('\t')).split(' '); return [l.slice(l.indexOf('\t') + 1), `${mode} ${hash}`]; }));
+}
+/**
+ * Отпечаток всего, что лежит в рабочей папке: файлы последнего коммита, а поверх них незакоммиченные. Номера коммита в нём нет: сам по себе коммит код не меняет.
+ * `workPrint` правку внутри нового файла и правку той же длины не замечает. null — сравнить не с чем: нет git, он не ответил или файлов слишком много.
+ */
+export async function contentPrint(git: Git, dir: string): Promise<string | null> {
+  const top = await topLevel(git, dir);
+  if (!top) return null;
+  const [tree, ...lists] = await Promise.all([treeOf(git, top, 'HEAD'), ...dirtyLists(git, top)]);
+  if (!tree || lists.includes(null)) return null;
+  // Рабочую копию внутри проекта git называет папкой, с косой чертой в конце: это другое место.
+  const names = [...new Set(lists.join('\0').split('\0').filter((f) => f && !f.endsWith('/')))];
+  const files = names.length > WORK_MAX || names.some((f) => f.includes('\n')) ? null : await hashesOf(git, top, names, HASH_MAX);
+  if (!files) return null;
+  for (const f of names) {
+    const s = await lstat(join(top, f)).catch(() => null);
+    if (s) tree.set(f, files[f] ? `${s.mode & 0o100 ? '100755' : '100644'} ${files[f]}` : 'не файл'); else tree.delete(f);
+  }
+  return createHash('sha256').update(JSON.stringify([...tree].sort(([x], [y]) => (x < y ? -1 : 1)))).digest('hex').slice(0, 16);
 }
 
 /** Попала ли работа в историю продукта: каждый её файл встретился в новых коммитах с тем же содержимым. */
@@ -255,10 +297,9 @@ export async function landed(git: Git, main: Repo, w: WorkFiles): Promise<boolea
   if (!t) return false;
   const seen = new Set(t.split('\n'));
   // Переименованный файл новым содержимым не считается, поэтому смотрим и на нынешнее дерево.
-  const tree = await git.text(main.dir, ['ls-tree', '-r', '--full-tree', '-z', main.ref]);
-  if (tree === null) return false;
-  const now = new Map(tree.split('\0').filter(Boolean).map((l) => [l.slice(l.indexOf('\t') + 1), l.slice(0, l.indexOf('\t')).split(' ')[2]!]));
-  return files.every(([f, h]) => (h === null ? !now.has(f) : seen.has(`${h} ${f}`) || now.get(f) === h));
+  const now = await treeOf(git, main.dir, main.ref);
+  if (!now) return false;
+  return files.every(([f, h]) => (h === null ? !now.has(f) : seen.has(`${h} ${f}`) || now.get(f)?.split(' ')[1] === h));
 }
 
 export const contains = async (git: Git, r: Repo, hash: string): Promise<boolean> => (await git(r.dir, ['merge-base', '--is-ancestor', hash, r.ref])).code === 0;

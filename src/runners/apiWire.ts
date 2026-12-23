@@ -21,6 +21,11 @@ class Passing extends Error { constructor(readonly error: RunnerError, readonly 
 /** Сколько ждём сами; дольше просят — это уже исчерпанный лимит. */
 const PATIENCE = 60_000;
 const PAUSES: readonly number[] = [2_000, 5_000, 15_000, 30_000];
+/** Столько лишних попыток даём, когда сервис говорит «слишком часто». */
+const CROWD = 4;
+
+/** Разговоры получают отказ вместе: без разброса они вместе бы и повторяли. */
+const spread = (ms: number): number => ms * (1 + Math.random() / 2);
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise((ok, no) => {
   const stop = (): void => { clearTimeout(t); no(signal.reason as Error); };
@@ -156,8 +161,10 @@ export async function turn(link: Link, body: Record<string, unknown>, signal: Ab
   for (let i = 0; ; i += 1) {
     try { return await once(link, body, signal, salt, pay); } catch (e) {
       if (!(e instanceof Passing)) throw e;
-      if (i >= pauses.length) throw e.error;
-      await sleep(Math.min(PATIENCE, Math.max(e.wait ?? 0, pauses[i]!)), signal);
+      // «Слишком часто» проходит, когда закончат соседние разговоры: ждём дольше, чем при сбое.
+      const pause = pauses[i] ?? (e.error.kind === 'limit' && i < pauses.length + CROWD ? pauses.at(-1) : undefined);
+      if (pause === undefined) throw e.error;
+      await sleep(Math.min(PATIENCE, Math.max(e.wait ?? 0, spread(pause))), signal);
     }
   }
 }

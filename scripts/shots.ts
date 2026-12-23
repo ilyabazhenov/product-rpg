@@ -1,4 +1,5 @@
 /** Снимки экранов на данных продуктов-образцов: npx vite-node scripts/shots.ts <папка> [light|dark] [ширина] [высота] */
+import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hero } from '../src/contract/state.ts';
@@ -6,6 +7,7 @@ import { kitFor, kitOf } from '../src/core/checks.ts';
 import type { Cause, ChangeItem } from '../src/core/cause.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { Answer, Stat, Verdict } from '../src/core/types.ts';
+import { agentUser } from '../tests/agentUser.ts';
 import { g, pptx } from '../tests/helpers.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
 
@@ -147,7 +149,29 @@ await page.getByRole('button', { name: /^Данные и сеть/ }).click(); a
 await page.getByRole('switch').click(); await page.getByRole('switch', { checked: true }).waitFor(); await shot('16c-settings-net'); await page.getByRole('switch').click(); await page.getByRole('switch', { checked: false }).waitFor();
 await page.getByRole('button', { name: /^Агенты/ }).click(); await shot('16e-agents-off'); await page.getByRole('switch', { name: 'Доступ для агентов' }).click(); await page.getByText('Как подключить').waitFor(); await shot('16f-agents-on');
 for (const [n, t] of [['16g-agents-claude', 'Claude Code'], ['16h-agents-codex', 'Codex'], ['16i-agents-vscode', 'VS Code']] as const) { await page.getByRole('button', { name: t, exact: true }).click(); await shot(n); }
-await page.getByRole('switch', { name: 'Видеть всех героев' }).click(); await page.getByText('и закрытые проекты тоже').waitFor(); await shot('16j-agents-all'); await page.locator('.pr-set-body').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await shot('16k-agents-end'); await page.getByRole('switch', { name: 'Доступ для агентов' }).click(); await page.getByText('Как подключить').waitFor({ state: 'detached' });
+await page.getByRole('switch', { name: 'Видеть всех героев' }).click(); await page.getByText('и закрытые проекты тоже').waitFor(); await shot('16j-agents-all'); await page.getByRole('switch', { name: 'Сдавать работу на проверку' }).click(); await page.getByRole('switch', { name: 'Сдавать работу на проверку', checked: true }).waitFor(); await shot('16l-agents-submit'); await page.locator('.pr-set-body').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await shot('16k-agents-end');
+{ // Настоящая `productrpg-mcp`: агент взял задание, исправил и сдал.
+  const at = (await page.evaluate(() => window.prpg.agent()))!;
+  const planner = join(w.projects, 'planner');
+  const agent = agentUser(spawn(at.command, at.args, { cwd: planner }));
+  await agent.ask('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'claude-code', version: '1' } });
+  const keys = [...(await agent.tool('list_tasks')).text.matchAll(/Ключ: (\S+?)\.?(?: |$)/gm)].map((m) => m[1]!);
+  const key = keys.find((k) => /^[ИНБ]\d+$/.test(k))!;
+  const taken = /Номер задания: (q-[\w-]+)/.exec((await agent.tool('take_task', { task: key })).text)![1]!;
+  plan(w, { answers: { '*': { verdict: 'нет', why: 'Удаление идёт сразу, без вопроса' } } });
+  const settings = async (): Promise<void> => { await page.locator('.pr-rail-item').last().click(); await page.getByRole('button', { name: /^Агенты/ }).click(); };
+  const task = async (): Promise<void> => { await open('Планировщик'); await tab('Задания'); await page.locator('.pr-quests button').first().click(); };
+  await task(); await shot('16m-agent-took');
+  writeFileSync(join(planner, 'src', 'new.ts'), 'export const x = 1;\n'); writeFileSync(join(w.bin, 'hold'), '');
+  await agent.tool('submit_task', { task: taken }); await page.locator('.pr-steps').waitFor(); await shot('16n-agent-checking');
+  await settings(); await shot('16o-agent-sent'); rmSync(join(w.bin, 'hold'));
+  await agent.tool('get_task', { task: taken, wait: true }); await task(); await page.getByText('Пока не засчитано').first().waitFor(); await shot('16p-agent-failed');
+  plan(w, {}); writeFileSync(join(planner, 'src', 'new.ts'), 'export const x = 2;\n');
+  await agent.tool('submit_task', { task: taken }); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('16q-agent-done');
+  await page.getByRole('button', { name: 'К герою' }).click(); await page.locator('.pr-log summary').click(); await page.waitForTimeout(300); await page.locator('.pr-log').evaluate((e) => e.scrollIntoView()); await shot('16r-agent-history');
+  agent.child.kill(); await settings();
+}
+await page.getByRole('switch', { name: 'Доступ для агентов' }).click(); await page.getByText('Как подключить').waitFor({ state: 'detached' });
 await page.getByRole('button', { name: /^О программе/ }).click(); await shot('16d-settings-about');
 await page.locator('.pr-rail-item').nth(-2).click(); await page.waitForTimeout(800); await shot('17-add');
 await page.locator('.pr-item').first().click(); await shot('18-add-form');

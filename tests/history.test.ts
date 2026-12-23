@@ -92,6 +92,12 @@ describe('история по событиям', () => {
     expect(brief({ changes: back, path: [step(at(9), 30, 31, { run: 'a' })] })).toEqual([['Оценка', '30 → 31']]);
   });
 
+  it('работу сдал агент — видно у этого события и только у него', () => {
+    const run = (id: string, more: object = {}) => ({ id, reason: 'recheck', at: at(9), ms: 1, by: null, stats: ['ui'], input: 0, output: 0, usd: null, ...more }) as HeroView['runs'][number];
+    const changes = [row(at(9), 'ui', 3, 4, { run: 'a', note: 'Перепроверка' }), row(at(10), 'ui', 4, 5, { run: 'b', note: 'Перепроверка' })];
+    expect(list({ changes, runs: [run('a', { agent: 'Codex' }), run('b')] }).map((e) => e.agent)).toEqual([undefined, 'Codex']);
+  });
+
   it('ваш ответ посреди оценки: сдвиг оценки — от первого шага до последнего', () => {
     const changes = [row(at(9), 'ui', 3, 4, { run: 'a' }), row(at(9, 5), 'sec', 5, 2, { note: 'Ваш ответ', items: [item('said')] }), row(at(9, 9), 'sp', 1, 3, { run: 'a' })];
     const path = [step(at(9), 30, 32, { run: 'a', items: [own] }), step(at(9, 5), 32, 28, { note: 'Ваш ответ', title: 'Закрытое задание' }), step(at(9, 9), 28, 31, { run: 'a' })];

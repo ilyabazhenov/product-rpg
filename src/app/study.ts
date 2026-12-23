@@ -17,8 +17,15 @@ import { askChecks, factAnswer, isFinal, merge, meter, pool, type AskContext } f
 import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, turned, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
 import { gather, paperLines, type Material } from './material.ts';
+import { askParts, gated } from './parts.ts';
 import { refute } from './refute.ts';
 import { recount } from './usage.ts';
+
+/** Последние запуски. Проверок от агентов бывает двадцать в сутки: считаем их отдельно, чтобы они не вытеснили оценки. */
+export function recentRuns(runs: Hero['runs']): Hero['runs'] {
+  const keep = new Set([...runs.filter((r) => r.agent).slice(-60), ...runs.filter((r) => !r.agent).slice(-60)]);
+  return runs.filter((r) => keep.has(r));
+}
 
 /** Коммиты, по которым дан прежний ответ программы; null — неизвестны. */
 function baseOf(h: Hero, stat: Stat, a: Answer | undefined): Record<string, string> | null {
@@ -115,8 +122,8 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const stamped = (list: readonly Answer[]): Answer[] => list.map((a) => ({ ...a, base: heads }));
   if (ask.length === 0) return { answers: stamped(own), summary: '', unreleased: null, asked: false, seen };
   if (!x) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
-  const r = await askChecks(x, named, ask);
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
+  const r = await askParts(x, named, ask);
   const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
   const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
     x.onMode?.('second');
@@ -167,11 +174,13 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     m = await gather(c, h, { net: c.settings.net, notes: trialNotes(h), signal: r.stop.signal });
     r.view.note = old;
     const material = m;
-    const { left, error } = await pool(stats, runnerOf(c, by.runner).atOnce ?? AT_ONCE, async (stat) => {
+    const width = runnerOf(c, by.runner).atOnce ?? AT_ONCE;
+    const runner = gated(spent.of(runnerOf(c, by.runner)), width);
+    const { left, error } = await pool(stats, width, async (stat) => {
       if (r.stop.signal.aborted) throw new Error('Остановлено');
       progress(c, r, stat, { state: 'running', step: 'читает проект' });
       const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (!missing || !h.answers[k.id])).map((k) => k.id);
-      const x: AskContext = { runner: spent.of(runnerOf(c, by.runner)), by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
+      const x: AskContext = { runner, by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
       try {
         const a = await answer(c, h, stat, ids, x, material);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
@@ -200,7 +209,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   } finally {
     await m?.dispose();
     if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...only, ...spent.total(), ...spent.kinds() });
-    h.runs = h.runs.slice(-60);
+    h.runs = recentRuns(h.runs);
     await c.save(h);
   }
 }
