@@ -33,6 +33,15 @@ function cleanEnv(): Record<string, string> {
 /** Имена найденных ключей — только чтобы сказать о них пользователю. */
 export const ignoredKeys = (): string[] => ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'].filter((k) => process.env[k]);
 
+/** На Mac `/usr/bin/git` — обёртка Xcode: на каждый запуск она заново ищет настоящий git, а мы зовём его сотнями. `xcode-select`, в отличие от неё, не предлагает установить инструменты. */
+const SHIM = '/usr/bin/git';
+async function realGit(): Promise<string> {
+  const r = await tryRun('/usr/bin/xcode-select', ['-p'], { timeoutMs: 5_000, env: cleanEnv() });
+  const dir = r.stdout.trim();
+  return r.code === 0 && isAbsolute(dir) ? join(dir, 'usr/bin/git') : SHIM;
+}
+const runs = async (p: string): Promise<boolean> => { try { await access(p, constants.X_OK); return (await stat(p)).isFile(); } catch { return false; } };
+
 export interface Programs {
   find(name: string): Promise<string | null>;
   env(extra?: Record<string, string>): Promise<Record<string, string>>;
@@ -43,6 +52,7 @@ export interface Programs {
 /** `first` — папка с подставными программами для тестов. */
 export function createPrograms(first?: string): Programs {
   let dirs: Promise<string[]> | null = null;
+  let git: Promise<string> | null = null;
   const search = (): Promise<string[]> => (dirs ??= loginPath().then((p) => {
     const all = [...(first ? [first] : []), ...p.split(delimiter), ...(process.env.PATH ?? '').split(delimiter), ...extraDirs()];
     return [...new Set(all.filter((d) => isAbsolute(d)))];
@@ -52,10 +62,11 @@ export function createPrograms(first?: string): Programs {
       for (const d of await search()) {
         for (const f of WINDOWS ? [`${name}.exe`, `${name}.cmd`] : [name]) {
           const p = join(d, f);
-          try {
-            await access(p, constants.X_OK);
-            if ((await stat(p)).isFile()) return p;
-          } catch { /* в этой папке нет */ }
+          if (!await runs(p)) continue;
+          if (p !== SHIM || process.platform !== 'darwin') return p;
+          // Xcode могли убрать или обновить, пока мы работаем: тогда остаётся обёртка.
+          const real = await (git ??= realGit());
+          return await runs(real) ? real : p;
         }
       }
       return null;
@@ -63,7 +74,7 @@ export function createPrograms(first?: string): Programs {
     async env(extra = {}) {
       return { ...cleanEnv(), PATH: (await search()).join(delimiter), ...extra };
     },
-    refresh() { dirs = null; },
+    refresh() { dirs = null; git = null; },
   };
 }
 

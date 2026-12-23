@@ -1,5 +1,5 @@
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { createPrograms } from '../src/platform/programs.ts';
 import { run, liveCount } from '../src/platform/process.ts';
 import { CLAUDE_LOCKS, claudeArgs, createClaude } from '../src/runners/claude.ts';
@@ -131,5 +131,15 @@ describe('ошибки и процессы', () => {
     program(bin, 'claude', 'true');
     expect(await createPrograms(bin).find('claude')).toBe(join(bin, 'claude'));
     expect(await createPrograms(bin).find('нет-такой')).toBeNull();
+  });
+  it.runIf(process.platform === 'darwin')('git — настоящий, а не обёртка Xcode; нет Xcode — обёртка', async () => {
+    try {
+      vi.stubEnv('PATH', '/usr/bin:/bin'); vi.stubEnv('SHELL', '/usr/bin/false');
+      const real = (await createPrograms().find('git'))!;
+      expect(real).not.toBe('/usr/bin/git');
+      expect((await run(real, ['--version'])).stdout).toBe((await run('/usr/bin/git', ['--version'])).stdout);
+      vi.stubEnv('DEVELOPER_DIR', dirname(tmp()));
+      expect(await createPrograms().find('git')).toBe('/usr/bin/git');
+    } finally { vi.unstubAllEnvs(); }
   });
 });

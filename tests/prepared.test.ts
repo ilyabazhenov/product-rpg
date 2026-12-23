@@ -10,7 +10,7 @@ import type { FactInput, Net } from '../src/facts/types.ts';
 import { createGit } from '../src/platform/git.ts';
 import { closeLeft, lookInside } from '../src/platform/image.ts';
 import { createPrograms } from '../src/platform/programs.ts';
-import { commit, g, put, tmp } from './helpers.ts';
+import { GIT, commit, g, put, tmp } from './helpers.ts';
 
 const list = (d: string, at = d): string[] => readdirSync(at).flatMap((n) => { const p = join(at, n); return statSync(p).isDirectory() ? list(d, p) : [relative(d, p)]; });
 const input = (files: Record<string, string>, net: Net | null = null): FactInput => {
@@ -262,9 +262,9 @@ describe('начало нынешней основной версии', () => {
     for (const [tag, day, version] of steps) {
       put(dir, { 'package.json': JSON.stringify({ version }), 'src/a.ts': `export const a = '${day}';\n` });
       const env = { ...process.env, GIT_AUTHOR_DATE: `${day}T12:00:00Z`, GIT_COMMITTER_DATE: `${day}T12:00:00Z` };
-      execFileSync('git', ['-C', dir, 'add', '-A'], { env });
-      execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', day], { env });
-      if (tag) execFileSync('git', ['-C', dir, 'tag', tag], { env });
+      execFileSync(GIT, ['-C', dir, 'add', '-A'], { env });
+      execFileSync(GIT, ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', day], { env });
+      if (tag) execFileSync(GIT, ['-C', dir, 'tag', tag], { env });
     }
     return (await prepare({ git: createGit(createPrograms()), repo: { dir, ref: 'HEAD' }, dir, files: ['package.json', 'src/a.ts'], left: [], net: null, now: Date.now() }, { folder: null, github: [], chats: null })).version;
   };

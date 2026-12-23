@@ -7,7 +7,7 @@ import { RunnerError } from '../src/runners/types.ts';
 import type { Github } from '../src/sources/github.ts';
 import { BY, APP, no, noGithub, fake, engine, draft, until, print, closeAll } from './appWorld.ts';
 import { library } from './fakeVitest.ts';
-import { commit, g, put, repo, tmp } from './helpers.ts';
+import { GIT, commit, g, put, repo, tmp } from './helpers.ts';
 
 afterEach(closeAll);
 
@@ -198,7 +198,7 @@ describe('испытание', () => {
 it('репозиторий с «..» в путях: подбор команды тестов не пишет вне своей папки и не падает на именах, одинаковых для диска', async () => {
   const src = repo(APP);
   // Обычный git такой коммит не сделает: собираем дерево руками. Путь — `a/../../package.json`.
-  const object = (type: string, input: Buffer): string => execFileSync('git', ['-C', src, 'hash-object', '-t', type, '-w', '--stdin', '--literally'], { input, encoding: 'utf8' }).trim();
+  const object = (type: string, input: Buffer): string => execFileSync(GIT, ['-C', src, 'hash-object', '-t', type, '-w', '--stdin', '--literally'], { input, encoding: 'utf8' }).trim();
   const row = (mode: string, name: string, hash: string): Buffer => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(hash, 'hex')]);
   const evil = object('blob', Buffer.from('{"name":"evil","scripts":{"test":"evil"}}'));
   const up = ['..', '..'].reduce((t, name) => object('tree', row('40000', name, t)), object('tree', row('100644', 'package.json', evil)));

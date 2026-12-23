@@ -18,8 +18,10 @@ export const dropTmp = (): void => {
 export const put = (root: string, files: Record<string, string | Buffer>): void => {
   for (const [f, t] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), t); }
 };
+/** Настоящий git вместо обёртки Xcode, почти вдвое быстрее. Путь находит `vitest.config.ts`. */
+export const GIT = process.env.PRPG_GIT || 'git';
 export const g = (dir: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  execFileSync(GIT, ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 export const commit = (dir: string, files: Record<string, string | Buffer>, msg = 'c', date?: string): string => {
   put(dir, files);
   g(dir, 'add', '-A');
