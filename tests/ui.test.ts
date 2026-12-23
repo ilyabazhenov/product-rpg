@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
 import { agentsNote, CLIENTS, configFor, lastText } from '../src/ui/agents.ts';
-import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, levelText, partOf, plural, runnersNote, stepText, stepTip, tilde, usual, usualText } from '../src/ui/format.ts';
+import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, huntLines, levelText, partOf, plural, runnersNote, stepText, stepTip, tilde, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import { HUE } from '../src/ui/figure/paint.ts';
@@ -25,6 +25,18 @@ import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
 
 const KIT = kitOf('app');
+
+it('поиск исключений: с картой места считает программа, без неё их назвала модель', () => {
+  const p = { outcome: 'clean' as const, was: 'yes' as const, places: ['a', 'b'], flaws: [] };
+  const map = (total: number, left: number) => ({ map: { total, left, missed: [] } });
+  expect(huntLines(p)).toEqual(['Искали исключения: не нашли, модель назвала 2 места']);
+  expect(huntLines({ ...p, ...map(24, 0) })).toEqual(['Искали исключения: не нашли', 'Программа нашла 24 места, где чужие данные могут навредить. Модель ответила обо всех']);
+  expect(huntLines({ ...p, ...map(1, 0) })[1]).toBe('Программа нашла 1 место, где чужие данные могут навредить. Модель ответила о нём');
+  expect(huntLines({ ...p, outcome: 'found', ...map(30, 21) })).toEqual(['Программа нашла 30 мест, где чужие данные могут навредить. Модель не ответила о 21 месте']);
+  expect(huntLines({ ...p, outcome: 'skipped', note: 'Обрыв связи', ...map(2, 2) })).toEqual(['Исключения не искали: Обрыв связи', 'Программа нашла 2 места, где чужие данные могут навредить. Модель не ответила о 2 местах']);
+  expect(huntLines({ ...p, outcome: 'skipped', note: 'модель не успела просмотреть всё', ...map(80, 0) })[0]).toBe('Поиск исключений не закончен: модель не успела просмотреть всё');
+  expect(huntLines({ ...p, outcome: 'found' })).toEqual([]);
+});
 
 describe('адреса окна', () => {
   it('свои файлы открываются, наружу не выйти', () => {

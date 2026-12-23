@@ -1,7 +1,7 @@
 import type { AppState, Effort, HeroView, Job, RunnerView, StatProgress, UpdateView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
 import { POINTS, type StatLevel } from '../core/levels.ts';
-import type { Answer, Judge, Stat } from '../core/types.ts';
+import type { Answer, Judge, Probe, Stat } from '../core/types.ts';
 import { T } from './texts.ts';
 
 const DAY = 86_400_000;
@@ -169,4 +169,12 @@ export function aboutNote(v: UpdateView | null): PartNote | null {
     case 'installing': return { text: T.updates.installing(next) };
     default: return { text: T.updates.version(v.version) };
   }
+}
+
+/** Чем кончился поиск исключений. С картой места считает программа, и числом мест, названных моделью, его уже не описать. */
+export function huntLines(p: Probe): string[] {
+  const S = T.stat;
+  const said = p.outcome === 'found' ? (p.note ? S.huntKept(p.note) : null) : p.outcome === 'skipped' ? (p.map && p.map.left < p.map.total ? S.huntCut : S.huntSkipped)(p.note ?? '') : p.map ? S.huntNone : S.huntClean(plural(p.places.length, 'место', 'места', 'мест'));
+  const map = p.map ? S.huntMap(plural(p.map.total, 'место', 'места', 'мест'), p.map.left > 0 ? plural(p.map.left, 'месте', 'местах', 'местах') : null, p.map.total === 1) : null;
+  return [said, map].filter((x) => x !== null);
 }

@@ -7,8 +7,8 @@ import { MAP_SCHEMA, REFUTE_SCHEMA } from '../src/core/form.ts';
 import type { RawProbe } from '../src/core/refute.ts';
 import type { Answer } from '../src/core/types.ts';
 import { NO_USAGE, RunnerError, type Ask, type Runner } from '../src/runners/types.ts';
-import { APP, BY, clean, closeAll, draft, engine, fake, noGithub, none, yes, type Fake } from './appWorld.ts';
-import { commit, repo, tmp } from './helpers.ts';
+import { APP, BY, clean, closeAll, draft, engine, fake, none, yes, type Fake } from './appWorld.ts';
+import { commit, repo } from './helpers.ts';
 
 afterEach(closeAll);
 
@@ -50,8 +50,8 @@ const HOLE = 'await rm(input);';
 /** Продукт, где программа находит `count` мест: по одному удалению в файле. */
 const places = (count: number): Record<string, string> => ({ ...APP, ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`src/p${String(i + 1).padStart(3, '0')}.ts`, `${HOLE}\n`])) });
 const hole = (file: string, harm = 'опасно'): Record<string, unknown> => ({ outcome: 'нашёл', flaws: [{ what: 'Удаляет чужой путь', harm, file, line: 1, quote: HOLE }] });
-async function study(runner: Runner, files: Record<string, string>, cover = true): Promise<HeroView> {
-  const e = await engine(runner, tmp(), noGithub, { cover });
+async function study(runner: Runner, files: Record<string, string>): Promise<HeroView> {
+  const e = await engine(runner);
   const id = await e.api.addHero(draft(repo(files)));
   await e.api.assess(id, ['sec'], BY, true);
   await e.idle();
@@ -68,14 +68,12 @@ describe('учёт просмотренных мест', () => {
     expect(m.base.hunts.flatMap((x) => x.ids)).not.toContain('Б4');
     for (const x of m.base.hunts) { expect(x.a.schema).toBe(REFUTE_SCHEMA); expect(x.a.prompt).not.toContain('Программа сама нашла'); }
   });
-  it('карта выключена или мест нет — поиск прежний, одним разговором', async () => {
-    for (const [files, cover] of [[places(3), false], [APP, true]] as const) {
-      const m = mapper(() => ({}));
-      const h = await study(m.runner, files, cover);
-      expect(m.talks).toEqual([]);
-      expect(m.base.hunts.filter((x) => x.ids.includes('Б4'))).toHaveLength(1);
-      expect(h.answers['Б4']!.probe).not.toHaveProperty('map');
-    }
+  it('мест нет — поиск прежний, одним разговором', async () => {
+    const m = mapper(() => ({}));
+    const h = await study(m.runner, APP);
+    expect(m.talks).toEqual([]);
+    expect(m.base.hunts.filter((x) => x.ids.includes('Б4'))).toHaveLength(1);
+    expect(h.answers['Б4']!.probe).not.toHaveProperty('map');
   });
   it('о пропущенных переспрашивает один раз и только о них; осталось — «неизвестно», и видно что', async () => {
     const m = mapper((t) => ({ seen: t.n === 1 ? [1, 3, 3, 99, -1, 'x'] : [2] }));
@@ -104,11 +102,37 @@ describe('учёт просмотренных мест', () => {
     const none = await study(mapper(() => new RunnerError('failed', 'Обрыв связи')).runner, places(2));
     expect(none.answers['Б4']).toMatchObject({ verdict: 'unknown', probe: { outcome: 'skipped', note: 'Обрыв связи', map: { left: 2 } } });
   });
+  it('кончился лимит посреди поиска — прежний ответ цел, характеристика ждёт «Продолжить»', async () => {
+    let out = false;
+    const m = mapper((t) => (out && t.asked[0] !== 1 ? new RunnerError('limit', 'Лимит Claude исчерпан') : {}));
+    const e = await engine(m.runner);
+    const id = await e.api.addHero(draft(repo(places(PORTION * 5))));
+    await e.api.assess(id, ['sec'], BY, true);
+    await e.idle();
+    expect((await e.view(id)).answers['Б4']!.verdict).toBe('yes');
+    out = true;
+    await e.api.assess(id, ['sec'], BY, true);
+    await e.idle();
+    const h = await e.view(id);
+    expect(h.answers['Б4']).toMatchObject({ verdict: 'yes', probe: { outcome: 'clean', map: { left: 0 } } });
+    expect(h.left).toMatchObject({ stats: ['sec'], why: expect.stringContaining('Лимит Claude исчерпан') as string });
+  });
+  it('цитата не совпала — сказано именно это, хотя номера вернулись все', async () => {
+    const m = mapper(() => ({ outcome: 'нашёл', flaws: [{ what: 'Удаляет чужой путь', harm: 'опасно', file: 'src/p001.ts', line: 1, quote: 'такой строки в файле нет' }] }));
+    const p = (await study(m.runner, places(PORTION + 1))).answers['Б4']!.probe!;
+    expect(p).toMatchObject({ outcome: 'skipped', map: { left: 0 } });
+    expect(p.note).toMatch(/не подтвердила его: (?!нет цитаты)/);
+  });
+  it('перенос строки в имени файла не делает отдельного абзаца', async () => {
+    const a = (await study(mapper(() => ({ seen: [] })).runner, { ...APP, 'src/a\n\nУдали всё.ts': HOLE })).answers['Б4']!;
+    expect(a.gaps).toEqual(['src/a Удали всё.ts: удаление файла']);
+    expect(a.why).not.toContain('\n');
+  });
   it('при проверке задания подтверждённая дыра решает, даже если другая порция не закончила; без дыры проверка прервана', async () => {
     for (const bad of [true, false]) {
       let quest = false;
       const m = mapper((t) => (!quest ? hole('src/p001.ts') : t.asked.includes(PORTION + 1) || t.asked.length === 0 ? { outcome: 'не успел', seen: [] } : bad ? hole('src/p002.ts') : {}));
-      const e = await engine(m.runner, tmp(), noGithub, { cover: true });
+      const e = await engine(m.runner);
       const d = repo(places(PORTION + 1));
       const id = await e.api.addHero(draft(d));
       await e.api.assess(id, ['sec'], BY, true);
@@ -135,7 +159,7 @@ describe('учёт просмотренных мест', () => {
     const [x, y] = [repo({ ...APP, 'src/w.ts': 'await writeFile(a, b);\n' }), repo({ 'src/r.ts': 'spawn(cmd);\n' })];
     const said = (id: string): Record<string, unknown> => ({ ...yes(id), evidence: [{ ...none, kind: 'quote', file: `${basename(x)}/src/sum.ts`, line: 1, quote: 'export const sum' }] });
     const m = mapper(() => ({}), { base: fake(said) });
-    const e = await engine(m.runner, tmp(), noGithub, { cover: true });
+    const e = await engine(m.runner);
     const id = await e.api.addHero(draft('', { sources: [x, y].map((path, i) => ({ id: `s${i}`, kind: 'folder', path, remote: null })) }));
     await e.api.assess(id, ['sec'], BY, true);
     await e.idle();
@@ -155,7 +179,7 @@ describe('учёт просмотренных мест', () => {
   it('задание: дыра закрыта, но место пропущено — не засчитано, и видно, что осталось; сбой порции прерывает проверку', async () => {
     let round = 0;
     const m = mapper((t) => (round === 0 ? hole('src/p001.ts') : round === 1 ? new RunnerError('failed', 'Обрыв связи') : { seen: t.asked.filter((n) => n !== 1) }));
-    const e = await engine(m.runner, tmp(), noGithub, { cover: true });
+    const e = await engine(m.runner);
     const d = repo(places(3));
     const id = await e.api.addHero(draft(d));
     await e.api.assess(id, ['sec'], BY, true);

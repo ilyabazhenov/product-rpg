@@ -63,8 +63,8 @@ export const noGithub: Github = {
 export const open: Engine[] = [];
 /** Каждый файл проверок зовёт после теста: `afterEach(closeAll)`. */
 export const closeAll = async (): Promise<void> => { for (const e of open.splice(0)) await e.close(); };
-export async function engine(claude: Runner, dataDir = tmp(), github: Github = noGithub, more: { cover?: boolean } = {}): Promise<Engine & Quests & { dir: string }> {
-  const e = await createEngine({ dataDir, programs, onState: () => undefined, runners: { claude }, github, ...more });
+export async function engine(claude: Runner, dataDir = tmp(), github: Github = noGithub): Promise<Engine & Quests & { dir: string }> {
+  const e = await createEngine({ dataDir, programs, onState: () => undefined, runners: { claude }, github });
   open.push(e);
   await e.api.saveSettings({ net: false });
   return { ...e, ...quests(e.api), dir: dataDir };

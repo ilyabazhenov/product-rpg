@@ -5,7 +5,7 @@ import { GEAR_NAMES } from '../../core/names.ts';
 import { hasGear } from '../parts/Figure.tsx';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
 import { useApp, useShow } from '../app.ts';
-import { day, judgeName, levelText, plural, uncertain } from '../format.ts';
+import { day, huntLines, judgeName, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -22,14 +22,18 @@ const S = T.stat;
 const RANK: Record<Verdict, number> = { no: 1, almost: 2, unknown: 3, yes: 4, na: 5 };
 const GIVEN = ['yes', 'almost', 'no', 'unknown', 'na'] as const;
 
-/** Чем кончился поиск исключений. Места названы моделью, поэтому так и сказано. */
+/** Столько просмотренных мест показываем. */
+const SEEN = 12;
+/** Чем кончился поиск исключений. Места, где искали, названы моделью или программой. */
 function Hunt({ probe }: { probe: Probe }) {
-  // Нашли — об этом уже сказано в самом ответе.
-  const text = probe.outcome === 'found' ? (probe.note ? S.huntKept(probe.note) : null) : probe.outcome === 'clean' ? S.huntClean(plural(probe.places.length, 'место', 'места', 'мест')) : S.huntSkipped(probe.note ?? '');
+  const { map } = probe;
+  // В данных героя мест не больше тридцати, а просмотрено могло быть больше.
+  const more = Math.max(probe.places.length, map ? map.total - map.left : 0) - SEEN;
   return (
     <>
-      {text && <p>{text}</p>}
-      {probe.places.length > 0 && <details className="pr-hunt pr-fold"><summary>{S.huntPlaces}</summary><ul>{probe.places.slice(0, 12).map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
+      {huntLines(probe).map((x) => <p key={x}>{x}</p>)}
+      {map && map.missed.length > 0 && <details className="pr-hunt pr-fold"><summary>{S.huntMissed}</summary><ul>{map.missed.map((p, i) => <li key={i}>{p}</li>)}{map.left > map.missed.length && <li>{S.more(map.left - map.missed.length)}</li>}</ul></details>}
+      {probe.places.length > 0 && <details className="pr-hunt pr-fold"><summary>{S.huntPlaces}</summary><ul>{probe.places.slice(0, SEEN).map((p, i) => <li key={i}>{p}</li>)}{more > 0 && probe.places.length >= SEEN && <li>{S.more(more)}</li>}</ul></details>}
     </>
   );
 }

@@ -3,6 +3,7 @@ import { FormError, MAP_SCHEMA, readProbes, REFUTE_SCHEMA } from '../core/form.t
 import { combine, huntable, weigh, type RawProbe, type Weighed } from '../core/refute.ts';
 import type { Answer, Check, Flaw } from '../core/types.ts';
 import type { Danger } from '../facts/danger.ts';
+import { tidy } from '../facts/locks/types.ts';
 import { RunnerError } from '../runners/types.ts';
 import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
 import { together } from './parts.ts';
@@ -84,7 +85,8 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
     } catch (e) {
       if (signal.aborted) throw e;
       const form = e instanceof FormError || (e instanceof RunnerError && e.kind === 'format');
-      if (!form && o.must) throw e;
+      // С картой «не спросили» значит «неизвестно». Кончился лимит — не повод менять ответ: характеристика ждёт «Продолжить».
+      if (!form && (o.must || (map && isFinal(e)))) throw e;
       failure = form ? failure : e instanceof Error ? e.message.replace(/\.$/, '') : 'сбой';
       for (const a of left) if (!done.has(a.id)) done.set(a.id, { ...await weighOne(a, null, failure), problem: 'Ответ был не по форме' });
       if (!form || isFinal(e)) break;
@@ -95,14 +97,20 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
   return done;
 }
 
+/** Имя файла чужое: перенос строки в нём выглядел бы отдельным абзацем в тексте для агента. */
+const placeText = (p: Danger): string => tidy(`${p.file}: ${p.kind}`, 1_000);
+
 /** Порции одного списка — один ответ. Находки сверяем вместе: предел исключений и прежние находки у проверки общие. */
 async function gathered(c: AskContext, a: Answer, o: Hunt, map: readonly Numbered[], parts: readonly Weighed[]): Promise<Weighed> {
   // О прежних находках спрашивали только первую порцию: номера исправлений в остальных ничего не значат.
   const raw = joined(parts.map((w, i) => (w.raw && i > 0 ? { ...w.raw, fixed: [] } : w.raw)));
   const w = raw ? await weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, o.checks.get(a.id)!, c.material.reader) : parts[0]!;
   const seen = new Set(raw?.seen);
+  // Непринятые находки в общий ответ не попали: почему поиск не вышел, знает сама порция.
+  const note = parts.find((p) => p.answer.probe?.outcome === 'skipped')?.answer.probe?.note;
+  const answer = w.answer.probe?.outcome === 'skipped' && note ? { ...w.answer, probe: { ...w.answer.probe, note } } : w.answer;
   // Подтверждённая опасная дыра решает и без остальных порций.
-  return { ...w, searched: parts.every((p) => p.searched) || (w.raw?.flaws.some((f) => f.harm) ?? false), answer: covered(w.answer, map.length, map.filter((p) => !seen.has(p.n)).map((p) => `${p.file}: ${p.kind}`)) };
+  return { ...w, searched: parts.every((p) => p.searched) || (w.raw?.flaws.some((f) => f.harm) ?? false), answer: covered(answer, map.length, map.filter((p) => !seen.has(p.n)).map(placeText)) };
 }
 
 /** Новый запуск пробует опровергнуть «да» и «почти». Остальные ответы возвращаются как есть. */

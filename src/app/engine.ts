@@ -55,8 +55,6 @@ export interface EngineOptions {
   keys?: Keys;
   /** Версия программы: её видят агенты. */
   version?: string;
-  /** Список опасных мест для поиска исключений; без указания выключен. */
-  cover?: boolean;
 }
 
 export interface Engine { api: AsyncApi; /** Остановить всё и записать. Ответ — почему последнее не записалось; позвать можно снова. */ close(): Promise<string | null>; idle(): Promise<void> }
@@ -100,7 +98,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   let leftovers: AppState['leftovers'] = [];
 
   const c: Ctx = {
-    store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(), cover: o.cover === true,
+    store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(),
     runners: new Map<RunnerId, Runner>([['claude', o.runners?.claude ?? createClaude(o.programs)], ['codex', o.runners?.codex ?? createCodex(o.programs)]]),
     heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), sourceViews: new Map(), works: new Map(), looked: new Map(), dropped: new Map(),
     changed() {

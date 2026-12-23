@@ -20,8 +20,6 @@ export interface Ctx extends Ground {
   runners: Map<RunnerId, Runner>;
   heroes: Map<string, Hero>;
   settings: Settings;
-  /** Давать ли поиску исключений список опасных мест. Выключено, пока проба не покажет, что от него есть толк: `docs/features/danger-map.md`. */
-  cover: boolean;
   runnerViews: RunnerView[];
   jobs: Map<string, Running>;
   waits: Waits;

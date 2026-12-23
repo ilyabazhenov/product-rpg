@@ -36,7 +36,9 @@ const hunted = (a: Record<string, Answer>): Record<string, Answer> => {
   return {
     ...a, Б11: { ...a['Б11']!, verdict: 'no', why: `Нашлись исключения: ${spots.map((f) => f.what.slice(0, -1)).join('; ')}.`, probe: { outcome: 'found', was: 'yes', places, flaws: spots },
       evidence: [...spots.map((f) => ({ kind: 'quote' as const, file: f.file, line: f.line, quote: f.quote, status: 'verified' as const, note: f.what })), ...kept.map((quote, i) => ({ kind: 'quote' as const, file: 'src/sum.ts', line: 20 + i, quote, status: 'verified' as const }))] },
-    Б4: { ...a['Б4']!, probe: { outcome: 'clean', was: 'yes', places, flaws: [] } },
+    Б4: { ...a['Б4']!, probe: { outcome: 'clean', was: 'yes', places: [...places, ...Array.from({ length: 20 }, (_, i) => `src/import/файл-${i + 1}.ts: запись файла`)], flaws: [], map: { total: 24, left: 0, missed: [] } } },
+    // Настоящая карта бывает только у Б4: здесь показываем её второй вид.
+    Б8: { ...a['Б8']!, verdict: 'unknown', why: `Опасных мест в коде 187, без ответа модели осталось 32: ${places.slice(0, 3).join('; ')} и ещё 29. Об остальном модель сказала: подпись сверяется до установки.`, probe: { outcome: 'clean', was: 'yes', places, flaws: [], map: { total: 187, left: 32, missed: Array.from({ length: 30 }, (_, i) => `src/import/часть-${i + 1}.ts: удаление файла`) } } },
     Б5: { ...a['Б5']!, verdict: 'almost', why: 'Нашлось исключение: адрес справочника не назван пользователю.', evidence: [{ kind: 'quote', file: flaw.file, line: 1, quote: flaw.quote, status: 'verified', note: flaw.what }], probe: { outcome: 'found', was: 'yes', places, flaws: [flaw] } },
     Б3: { ...a['Б3']!, probe: { outcome: 'skipped', was: 'yes', places: [], flaws: [], note: 'модель не успела просмотреть всё' } },
   };
@@ -91,6 +93,7 @@ await page.locator('.pr-answer').first().click(); await page.getByRole('button',
 await page.locator('.pr-answer').first().click();
 for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: KIT.get(id)!.title }).click();
 await page.locator('.pr-hunt summary').first().click(); await page.locator('.pr-hunt').first().scrollIntoViewIfNeeded(); await shot('04a-hunt');
+await page.locator('.pr-answer').filter({ hasText: KIT.get('Б8')!.title }).click(); await page.getByText('О чём модель не ответила').click(); await page.getByText('О чём модель не ответила').scrollIntoViewIfNeeded(); await shot('04a-hunt-missed'); await page.locator('.pr-answer').filter({ hasText: KIT.get('Б8')!.title }).click();
 for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter({ hasText: KIT.get(id)!.title }).click();
 const wounded = page.locator('.pr-answers > li').filter({ hasText: KIT.get('Б11')!.title });
 await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
