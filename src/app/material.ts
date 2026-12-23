@@ -7,6 +7,7 @@ import { isPaper } from '../core/names.ts';
 import { AGENT_MARK, QUEST_MARK } from '../core/quest.ts';
 import type { Check, Evidence, Verdict } from '../core/types.ts';
 import { compute, LEAK_CHECKS, LINK_CHECKS, MODEL_CHECKS, NO_RULES, type Fact, type Net } from '../facts/index.ts';
+import { dangers, inOrder, type Danger } from '../facts/danger.ts';
 import { OfficeError, officeText } from '../facts/office.ts';
 import { prepare, type Prepared } from '../facts/prepared.ts';
 import { exists, inside, readText, removeDir } from '../platform/files.ts';
@@ -42,6 +43,8 @@ export interface Material {
   chats: boolean;
   /** Где программа точно нашла обращение к модели: «модели нет» от исполнителя тогда не принимаем. */
   models: string[];
+  /** Места всех источников, где чужое значение может стать командой, запросом, разметкой или путём. */
+  dangers(): Promise<Danger[]>;
   prompt(run: string): PromptInput;
   facts(checks: readonly Check[]): Promise<Map<string, Fact | null>>;
   /** Коммиты источников, по которым сделан снимок. */
@@ -241,7 +244,9 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u, o.signal),
     };
 
+    let map: Promise<Danger[]> | null = null;
     return {
+      dangers: () => (map ??= Promise.all(parts.map(async (p) => (await dangers(input(p))).map((d) => ({ ...d, file: under(p.sub, d.file) })))).then((l) => inOrder(l.flat()))),
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({

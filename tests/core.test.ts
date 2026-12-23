@@ -6,7 +6,7 @@ import { findQuote, judge, type EvidenceReader, type Freshness } from '../src/co
 import { ANSWER_SCHEMA, readAnswers, readAttacks, readProbes, REFUTE_SCHEMA } from '../src/core/form.ts';
 import { gate, heroLevel, readiness, statLevel, unassessed, unasked, type Gate } from '../src/core/levels.ts';
 import { lessons } from '../src/core/mentor.ts';
-import { evidenceLine, QUEST_MARK, quests, questText } from '../src/core/quest.ts';
+import { EVIL, evidenceLine, QUEST_MARK, quests, questText } from '../src/core/quest.ts';
 import { STAGE_NAMES, STAT_LETTERS } from '../src/core/names.ts';
 import { checksDoc, DOC_TYPES } from '../scripts/checks-text.ts';
 import { EMPTY_USAGE, OWNER_CHECKS, ownerOnly, readUsage, savedUsage, usageAnswers, usageErrors, type Usage } from '../src/core/usage.ts';
@@ -163,6 +163,11 @@ describe('задания', () => {
     const two = quests(KIT, lag('electron 37.10.3 → 45.8.2\nreact 16.0.0 → 19.0.0'));
     expect(two[0]!.checks).toEqual(['Б2', 'Т1']);
     expect(two.some((q) => q.key === 'Т2')).toBe(true);
+  });
+  it('вредоносный пакет — своё задание: удалить, а не обновить вместе с платформой', () => {
+    const list = quests(KIT, { ...lo, Т1: answer('Т1', 'no'), Б2: answer('Б2', 'no', { why: `web: ${EVIL}: x 1.0.0. Удалите его` }) });
+    expect(list.find((q) => q.checks.includes('Б2'))).toMatchObject({ key: 'Б2', title: 'Удалить вредоносный пакет и сменить ключи' });
+    expect(list.some((q) => q.key === 'Т1')).toBe(true);
   });
   it('после ранений первым идёт то, что отнимает больше: вес на недоказанное, а не длина списка', () => {
     const ok = Object.fromEntries(KIT.checks.map((c) => [c.id, answer(c.id, 'yes')]));

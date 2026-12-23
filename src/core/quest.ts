@@ -10,6 +10,10 @@ const BUNDLES: { ids: string[]; title: string }[] = [
   { ids: ['Б2', 'Т1'], title: 'Обновить платформу и уязвимые библиотеки' },
 ];
 
+/** Так расчёт называет вредоносный пакет в объяснении: его удаляют, а не обновляют. */
+export const EVIL = 'Вредоносный пакет';
+const isEvil = (answers: Answers): boolean => answers['Б2']?.verdict === 'no' && answers['Б2'].why.includes(EVIL);
+
 /** Сколько раз агенты могут сдать одно задание. Каждая проверка тратит подписку человека. */
 export const AGENT_RUNS = 5;
 /** Сдаст ли агент работу сам. Человек остановил проверку или сдач больше нет — дальше только человек. */
@@ -76,7 +80,7 @@ export function questFor(kit: Kit, ids: readonly string[], answers: Answers, tit
   return {
     key: ids.join('+'),
     checks: [...ids],
-    title: title ?? checks[0]!.todo,
+    title: title ?? (ids[0] === 'Б2' && isEvil(answers) ? 'Удалить вредоносный пакет и сменить ключи' : checks[0]!.todo),
     why: answers[ids[0]!]?.why ?? '',
     wound: ids.some((id) => wounds.has(id)),
     gains: gainsOf(kit, ids, answers),
@@ -93,7 +97,8 @@ export function quests(kit: Kit, answers: Answers): QuestPlan[] {
   const out: QuestPlan[] = [];
   for (const b of BUNDLES) {
     const ids = b.ids.filter((id) => left.has(id));
-    if (ids.length < 2) continue;
+    // Вредоносный пакет ждать обновления платформы не должен.
+    if (ids.length < 2 || (ids.includes('Б2') && isEvil(answers))) continue;
     // Ключ прежний, что бы ни добавилось: по нему узнаётся уже взятое задание.
     const key = ids.join('+');
     if (ids.includes('Б2') && ids.includes('Т1') && left.has('Т2') && sameUpdate(answers)) ids.push('Т2');

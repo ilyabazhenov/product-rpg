@@ -30,6 +30,8 @@ const golang = (v: string): Record<string, string> => ({ 'go.mod': 'module examp
 const CASES: [string, string, Fact['verdict'], Record<string, string>][] = [
   ['npm, старый', 'Б2', 'no', { 'package.json': '{"dependencies":{"lodash":"4.17.15"}}', 'package-lock.json': JSON.stringify({ packages: { 'node_modules/lodash': { version: '4.17.15' } } }) }],
   ['npm, чистый', 'Б2', 'yes', { 'package.json': '{"dependencies":{"ms":"2.1.3"}}', 'package-lock.json': JSON.stringify({ packages: { 'node_modules/ms': { version: '2.1.3' } } }) }],
+  ['npm, вредоносный среди средств разработки', 'Б2', 'no', { 'package.json': '{"devDependencies":{"flatmap-stream":"0.1.1"}}', 'package-lock.json': JSON.stringify({ packages: { 'node_modules/flatmap-stream': { version: '0.1.1', dev: true, resolved: 'https://registry.npmjs.org/flatmap-stream/-/flatmap-stream-0.1.1.tgz' } } }) }],
+  ['npm, вредоносный без номера MAL', 'Б2', 'no', { 'package.json': '{"devDependencies":{"eslint-scope":"3.7.2"}}', 'package-lock.json': JSON.stringify({ packages: { 'node_modules/eslint-scope': { version: '3.7.2', dev: true, resolved: 'https://registry.npmjs.org/eslint-scope/-/eslint-scope-3.7.2.tgz' } } }) }],
   ['Python, старый', 'Б2', 'no', { 'requirements.txt': '# via x\nDjango==3.2.0\n' }],
   ['Python, чистый', 'Б2', 'yes', { 'requirements.txt': '# via x\nsix==1.16.0\n' }],
   ['Go, старый', 'Б2', 'no', golang('1.20.0')],

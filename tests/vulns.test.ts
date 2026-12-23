@@ -151,6 +151,50 @@ describe('Б2: ответ базы', () => {
   });
 });
 
+describe('Б2: вредоносный пакет', () => {
+  const REG = 'https://registry.npmjs.org/x.tgz';
+  const withDev = (dev: Record<string, unknown>, main: Record<string, unknown> = { version: '1.0.0', resolved: REG }): Record<string, string> => ({
+    ...NPM, 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/left': main, 'node_modules/tool': { version: '2.0.0', dev: true, ...dev } } }),
+  });
+  it('у средства разработки считается только вредоносное', async () => {
+    const asked: string[] = [];
+    const files = withDev({ resolved: REG });
+    expect(await one(files, 'Б2', osv({ tool: ['GHSA-1'] }, { 'GHSA-1': high }, { asked }))).toMatchObject({ verdict: 'yes', why: expect.stringContaining('вредоносных пакетов не известно: сверено 1.') as string });
+    expect(asked).toEqual(['npm left@1.0.0', 'npm tool@2.0.0', 'GHSA-1']);
+    const f = await one(files, 'Б2', osv({ tool: ['GHSA-1', 'MAL-1'], left: ['GHSA-1'] }, { 'GHSA-1': high, 'MAL-1': { summary: 'Malicious code' } }));
+    expect(f).toMatchObject({ verdict: 'no', why: expect.stringMatching(/^Вредоносный пакет: tool 2\.0\.0\. Удалите .*Ещё критические или высокие уязвимости в left 1\.0\.0\.$/) as string });
+    expect(f!.evidence[0]!.output).toBe('tool 2.0.0, вредоносный, удалить: MAL-1 critical');
+  });
+  it('вредоносный пакет без номера MAL узнаётся по пометке CWE-506', async () => {
+    const evil = { summary: 'Malicious Package', database_specific: { severity: 'HIGH', cwe_ids: ['CWE-506'] } };
+    expect((await one(withDev({ resolved: REG }), 'Б2', osv({ tool: ['GHSA-1'] }, { 'GHSA-1': evil })))?.why).toMatch(/^Вредоносный пакет: tool 2\.0\.0/);
+  });
+  it('номер GHSA в паре с MAL признака не прячет; отозванная запись не считается, непрочитанная — «неизвестно»', async () => {
+    const files = withDev({}, { version: '1.0.0', resolved: REG });
+    expect((await one(files, 'Б2', osv({ left: ['GHSA-9', 'MAL-1'] }, { 'GHSA-9': { ...high, aliases: ['MAL-1'] }, 'MAL-1': {} })))?.why).toContain('Вредоносный пакет: left 1.0.0');
+    const dev = withDev({ resolved: REG });
+    expect((await one(dev, 'Б2', osv({ tool: ['MAL-1'] }, { 'MAL-1': { withdrawn: '2026-01-01' } })))?.verdict).toBe('yes');
+    expect((await one(dev, 'Б2', osv({ tool: ['MAL-1'] }, { 'MAL-1': 'сбой' })))?.verdict).toBe('unknown');
+  });
+  it('пакет не из общего реестра наружу не называем и «да» он не отменяет', async () => {
+    for (const resolved of [undefined, 'https://npm.corp.test/tool.tgz', 'https://registry.npmjs.org.evil.test/x.tgz']) {
+      const asked: string[] = [];
+      expect(await one(withDev({ resolved }), 'Б2', osv({ tool: ['MAL-1'] }, { 'MAL-1': {} }, { asked }))).toMatchObject({ verdict: 'yes', why: expect.stringContaining('не сверено 1') as string });
+      expect(asked).toEqual(['npm left@1.0.0']);
+    }
+  });
+  it('средства разработки без блокировки: «да» говорит, что их не сверяли', async () => {
+    const f = await one({ 'package.json': '{"devDependencies":{"tool":"^2.0.0"}}', 'src/a.ts': 'x' }, 'Б2', osv({}));
+    expect(f).toMatchObject({ verdict: 'yes', why: expect.stringContaining('Средства разработки не сверены, нет файла блокировки: package.json.') as string });
+  });
+  it('одни средства разработки: сверяем и их, без сети — «неизвестно»', async () => {
+    const files = { 'package.json': '{"devDependencies":{"tool":"^2.0.0"}}', 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/tool': { version: '2.0.0', dev: true, resolved: REG } } }), 'src/a.ts': 'x' };
+    expect(await one(files, 'Б2', osv({}))).toMatchObject({ verdict: 'yes', why: expect.stringMatching(/^Пользователю не едет ни одной сторонней библиотеки\. Среди/) as string });
+    expect((await one(files, 'Б2', osv({ tool: ['MAL-1'] }, { 'MAL-1': {} })))?.verdict).toBe('no');
+    expect((await one(files, 'Б2'))?.verdict).toBe('unknown');
+  });
+});
+
 describe('Б2 после ревью', () => {
   it('главный язык без файла зависимостей рядом с npm — пробел', async () => {
     const py = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`srv/m${i}.py`, 'x\n']));

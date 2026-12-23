@@ -109,7 +109,7 @@ const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS
 export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared> }
 
 /** Ответы на проверки: что можно, считает программа, остальное читает исполнитель. «Да» пробует опровергнуть новый запуск, спорное идёт на второе мнение. */
-export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<Studied> {
+export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github' | 'cover'>, h: Hero, stat: Stat, ids: readonly string[], x: AskContext | null, m: Material, quest = false): Promise<Studied> {
   // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
   const kit = kitOf(h.type);
   const named = { id: stat, name: kit.names[stat] };
@@ -124,7 +124,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   if (!x) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
   const r = await askParts(x, named, ask);
-  const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest });
+  const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest, ...(c.cover ? { map: () => m.dangers() } : {}) });
   const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
     x.onMode?.('second');
     try {

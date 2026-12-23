@@ -495,7 +495,7 @@ describe('оценка', () => {
     const e = await start(true, f);
     await until(async () => (await seen(e)).answers['Б2']!.why.includes('requirements.txt'));
     const v = await seen(e);
-    expect(v.answers['Б2']).toMatchObject({ verdict: 'unknown', gaps: ['requirements.txt: версии не закреплены: flask'], checkVersion: 2 });
+    expect(v.answers['Б2']).toMatchObject({ verdict: 'unknown', gaps: ['requirements.txt: версии не закреплены: flask'], checkVersion: KIT.get('Б2')!.version });
     expect(v.answers['Т4']).toMatchObject({ verdict: 'yes', judge: { by: 'user' }, before: { verdict: 'no', why: expect.stringContaining('requirements.txt') as string } });
     expect(Object.keys(v.answers).sort()).toEqual(['Б2', 'Т4']);
     expect(v.changes).toMatchObject([{ stat: 'sec', from: 1, to: 0, note: 'Новые условия', items: [{ check: 'Б2', from: 'yes', to: 'unknown', cause: 'rules' }] }]);

@@ -38,6 +38,16 @@ export function gated(r: Runner, width: number): Runner {
   };
 }
 
+/** Работы вместе. Без любой из них итога нет: не вышла одна — остальные останавливаем, чтобы не платить зря, и ждём, пока они уберутся. */
+export async function together<T>(outer: AbortSignal, jobs: readonly ((signal: AbortSignal) => Promise<T>)[]): Promise<T[]> {
+  const broken = new AbortController();
+  const signal = AbortSignal.any([outer, broken.signal]);
+  let failed: { why: unknown } | null = null;
+  const got = await Promise.all(jobs.map((job) => job(signal).then((value) => ({ value }), (why: unknown) => { failed ??= { why }; broken.abort(); return null; })));
+  if (failed) throw (failed as { why: unknown }).why;
+  return got.flatMap((g) => (g ? [g.value] : []));
+}
+
 /** Одно «нет» важнее любого числа «почти» и «неизвестно». */
 const BAD: Partial<Record<Verdict, number>> = { no: 1_000, almost: 1, unknown: 1 };
 const badness = (r: StatResult): number => r.answers.reduce((n, a) => n + (BAD[a.verdict] ?? 0), 0);
@@ -49,20 +59,14 @@ const badness = (r: StatResult): number => r.answers.reduce((n, a) => n + (BAD[a
 export async function askParts(x: AskContext, stat: { id: Stat; name: string }, checks: readonly Check[]): Promise<StatResult> {
   const parts = (x.runner.atOnce ?? AT_ONCE) > AT_ONCE ? partsOf(checks) : [];
   if (parts.length < 2) return askChecks(x, stat, checks);
-  const broken = new AbortController();
-  const signal = AbortSignal.any([x.signal, broken.signal]);
   // Разовый сбой части дешевле повторить, чем выбросить готовые соседние.
-  const one = async (part: Check[]): Promise<StatResult> => {
+  const one = async (part: Check[], signal: AbortSignal): Promise<StatResult> => {
     try { return await askChecks({ ...x, signal }, stat, part); } catch (e) {
       if (signal.aborted || !(e instanceof RunnerError && e.kind === 'failed')) throw e;
       return askChecks({ ...x, signal }, stat, part);
     }
   };
-  // Без любой части характеристики нет: не вышла одна — остальные останавливаем, чтобы не платить зря.
-  let failed: { why: unknown } | null = null;
-  const got = await Promise.all(parts.map((p) => one(p).catch((why: unknown) => { failed ??= { why }; broken.abort(); return null; })));
-  if (failed) throw (failed as { why: unknown }).why;
-  const done = got.filter((g) => g !== null);
+  const done = await together(x.signal, parts.map((p) => (signal) => one(p, signal)));
   return {
     answers: done.flatMap((g) => g.answers),
     named: new Map(done.flatMap((g) => [...g.named])),

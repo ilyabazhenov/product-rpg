@@ -184,6 +184,7 @@ describe('версии из блокировки', () => {
   it('вредоносный пакет опасен без оценки; о вложенной библиотеке yarn не знает, едет ли она', async () => {
     expect((await one(YARN, 'Б2', osv([], (n) => (n === 'lodash' ? 'MAL-2026-1' : null))))?.verdict).toBe('no');
     expect((await one(YARN, 'Б2', osv([], (n) => (n === 'deep' ? 'GHSA-1' : null))))?.verdict).toBe('unknown');
+    expect((await one(YARN, 'Б2', osv([], (n) => (n === 'deep' ? 'MAL-2026-1' : null))))?.verdict).toBe('no');
   });
   it('npm: первая версия блокировки читается, пустая — «неизвестно»', async () => {
     const asked: string[] = [];

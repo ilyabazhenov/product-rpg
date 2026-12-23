@@ -15,6 +15,8 @@ import { allow, bound, busy, doing, folders, hero, message, progress, startJob, 
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
+import { gated } from './parts.ts';
+import { AT_ONCE } from '../runners/types.ts';
 import { answer, headsOf, recentRuns, trialNotes } from './study.ts';
 import { recount } from './usage.ts';
 import { changed, look, printOf, remember, worked } from './watch.ts';
@@ -398,7 +400,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
         reach(c, r, h, q, r.view.by ? 'read' : 'count');
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
-        const x: AskContext | null = by && runner ? { runner: spent.of(runner), by, material, signal: r.stop.signal, onStep: (what, why) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, doing(what, why)); }, onMode: (mode) => { reach(c, r, h, q, mode); progress(c, r, stat, turned(mode)); } } : null;
+        const x: AskContext | null = by && runner ? { runner: gated(spent.of(runner), runner.atOnce ?? AT_ONCE), by, material, signal: r.stop.signal, onStep: (what, why) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, doing(what, why)); }, onMode: (mode) => { reach(c, r, h, q, mode); progress(c, r, stat, turned(mode)); } } : null;
         const a = await answer(c, h, stat, rest, x, material, true);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         got.push(...a.answers);

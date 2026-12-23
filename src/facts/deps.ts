@@ -8,7 +8,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const major = (v: string): number => { const m = /(\d+)(?:\.(\d+))?/.exec(v); return m ? (m[1] === '0' ? Number(m[2] ?? 0) / 1000 : Number(m[1])) : NaN; };
 
 interface Dep { name: string; version: string; ships: boolean; from: string; swift?: string }
-export interface Deps { npm: Dep[]; swift: Dep[]; all: { name: string; version: string; ships: boolean | null }[]; manifests: string[]; locks: string[]; unlocked: string[]; /** Из них те, где есть что-то для пользователя: чего именно, без блокировки не узнать. */ loose: string[]; /** Здесь есть библиотеки Swift, которые сверить не с чем. */ blind: string[]; /** Версии из блокировки прочитать не вышло. */ unread: string[] }
+export interface Deps { npm: Dep[]; swift: Dep[]; all: { name: string; version: string; ships: boolean | null; /** Взят с registry.npmjs.org. Обычно имя открытое, но платные закрытые пакеты лежат там же. */ open?: boolean }[]; manifests: string[]; locks: string[]; unlocked: string[]; /** Из них те, где есть что-то для пользователя: чего именно, без блокировки не узнать. */ loose: string[]; /** Здесь есть библиотеки Swift, которые сверить не с чем. */ blind: string[]; /** Версии из блокировки прочитать не вышло. */ unread: string[] }
 
 const LOCKS = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 const dirOf = (f: string): string => (f.includes('/') ? f.slice(0, f.lastIndexOf('/') + 1) : '');
@@ -43,7 +43,7 @@ function npmPackages(j: Record<string, unknown>): Record<string, unknown> | null
       // «npm:настоящее-имя@версия» — пакет под другим именем.
       const alias = /^npm:((?:@[^@/]+\/)?[^@/]+)@(.+)$/.exec(String(p.version));
       // Пакет из папки или из git: в реестре его нет, сверять не с чем.
-      if (alias || /^\d/.test(String(p.version))) out[`${at}node_modules/${name}`] = { ...(alias ? { name: alias[1], version: alias[2] } : { version: p.version }), dev: p.dev };
+      if (alias || /^\d/.test(String(p.version))) out[`${at}node_modules/${name}`] = { ...(alias ? { name: alias[1], version: alias[2] } : { version: p.version }), dev: p.dev, resolved: p.resolved };
       go(`${at}node_modules/${name}/`, p.dependencies);
     }
   };
@@ -112,7 +112,8 @@ export async function readDeps(x: FactInput): Promise<Deps> {
     const name = typeof v.name === 'string' ? v.name : k.split('node_modules/').at(-1)!;
     const key = `${name}@${v.version}`;
     const ships = (v.dev !== true && v.devOptional !== true) || PLATFORMS.has(name);
-    all.set(key, { name, version: v.version, ships: ships || (all.get(key)?.ships ?? false) });
+    const open = typeof v.resolved === 'string' && v.resolved.startsWith('https://registry.npmjs.org/');
+    all.set(key, { name, version: v.version, ships: ships || (all.get(key)?.ships ?? false), open: open || (all.get(key)?.open ?? false) });
   }
   // Эти блокировки не говорят, что едет пользователю: за прямыми библиотеками — да, за вложенными — неизвестно.
   for (const v of exact.values()) for (const [name, list] of v ?? []) for (const version of list) if (!all.has(`${name}@${version}`)) all.set(`${name}@${version}`, { name, version, ships: npm.some((n) => n.ships && n.name === name) || PLATFORMS.has(name) ? true : null });

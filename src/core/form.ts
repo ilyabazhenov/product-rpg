@@ -38,7 +38,7 @@ const int = { type: ['integer', 'null'] };
 const text1 = { type: 'string' };
 
 /** Форма поиска исключений. Опасность — словом, а не да/нет: пропущенное слово видно, а пропущенное «нет» — нет. */
-export const REFUTE_SCHEMA = obj({
+const refuteSchema = (more: Record<string, unknown>): Record<string, unknown> => obj({
   run: text1,
   checks: {
     type: 'array',
@@ -48,10 +48,13 @@ export const REFUTE_SCHEMA = obj({
       places: { type: 'array', items: obj({ file: text1, what: text1 }) },
       flaws: { type: 'array', items: obj({ what: text1, harm: { type: 'string', enum: HARM }, file: text1, line: int, quote: text1 }) },
       fixed: { type: 'array', items: obj({ n: int, file: text1, line: int, quote: text1 }) },
-      why: text1,
+      why: text1, ...more,
     }),
   },
 });
+export const REFUTE_SCHEMA = refuteSchema({});
+/** То же, когда места дала программа: `seen` — номера просмотренных. */
+export const MAP_SCHEMA = refuteSchema({ seen: { type: 'array', items: { type: 'integer' } } });
 
 export const ATTACK_SCHEMA = obj({
   run: { type: 'string' },
@@ -112,6 +115,7 @@ export function readProbes(json: unknown, run: string, asked: readonly string[])
       places: list(v.places, 40).map((p) => ({ file: path(p.file), what: text(p.what, 160) })).filter((p) => p.file),
       flaws: list(v.flaws, 12).map((f) => ({ what: text(f.what, 300), harm: f.harm !== HARM[1], file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) })).filter((f) => f.what),
       fixed: list(v.fixed, 12).flatMap((f) => (typeof f.n === 'number' ? [{ n: f.n, file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) }] : [])),
+      ...(Array.isArray(v.seen) ? { seen: [...new Set(v.seen.filter((n): n is number => Number.isInteger(n)))].slice(0, 400) } : {}),
     }];
   });
 }

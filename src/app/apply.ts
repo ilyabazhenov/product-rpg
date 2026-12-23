@@ -38,10 +38,10 @@ const KEYS = ['file', 'quote', 'output', 'command', 'note', 'url'] as const;
 const safeEvidence = (e: Evidence): Evidence => ({ ...e, ...Object.fromEntries(KEYS.flatMap((k) => (e[k] ? [[k, hideSecrets(e[k])]] : []))), ...(e.where ? { where: e.where.map(hideSecrets) } : {}) });
 const safeFlaw = (f: Flaw): Flaw => ({ ...f, what: hideSecrets(f.what), file: hideSecrets(f.file), quote: hideSecrets(f.quote) });
 const safeProbe = (p: Probe): Probe => ({
-  ...p, places: p.places.map(hideSecrets), flaws: p.flaws.map(safeFlaw), ...(p.note ? { note: hideSecrets(p.note) } : {}),
+  ...p, places: p.places.map(hideSecrets), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map(hideSecrets) } } : {}), flaws: p.flaws.map(safeFlaw), ...(p.note ? { note: hideSecrets(p.note) } : {}),
 });
 /** В данные героя, в задание и в ссылку чата секрет не попадает: только его вид. */
-export const safeAnswer = (a: Answer): Answer => ({ ...a, why: hideSecrets(a.why), evidence: a.evidence.map(safeEvidence), ...(a.probe ? { probe: safeProbe(a.probe) } : {}), ...(a.known ? { known: a.known.map(safeFlaw) } : {}) });
+export const safeAnswer = (a: Answer): Answer => ({ ...a, why: hideSecrets(a.why), evidence: a.evidence.map(safeEvidence), ...(a.gaps ? { gaps: a.gaps.map(hideSecrets) } : {}), ...(a.probe ? { probe: safeProbe(a.probe) } : {}), ...(a.known ? { known: a.known.map(safeFlaw) } : {}) });
 
 
 /** Причина не считается, например из-за испорченного файла героя, — ответы всё равно должны записаться. */

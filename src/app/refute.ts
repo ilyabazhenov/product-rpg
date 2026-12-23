@@ -1,9 +1,12 @@
-import { FormError, readProbes, REFUTE_SCHEMA } from '../core/form.ts';
-import { combine, huntable, weigh, type Weighed } from '../core/refute.ts';
+import { covered, joined } from '../core/cover.ts';
+import { FormError, MAP_SCHEMA, readProbes, REFUTE_SCHEMA } from '../core/form.ts';
+import { combine, huntable, weigh, type RawProbe, type Weighed } from '../core/refute.ts';
 import type { Answer, Check, Flaw } from '../core/types.ts';
+import type { Danger } from '../facts/danger.ts';
 import { RunnerError } from '../runners/types.ts';
 import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
-import { refuteAgain, refuteFix, refutePrompt, refuteSystemOf } from './prompts.ts';
+import { together } from './parts.ts';
+import { refuteAgain, refuteFix, refutePrompt, refuteSystemOf, type Numbered } from './prompts.ts';
 
 export interface RefuteOptions {
   /** Проверки, на которые отвечали, с условиями этого типа продукта. */
@@ -14,18 +17,35 @@ export interface RefuteOptions {
   prior(id: string): readonly Flaw[];
   /** Проверяем сделанное задание: без поиска его не засчитать, поэтому сбой прерывает проверку. */
   must: boolean;
+  /** Опасные места, которые нашла программа: о каждом модель должна ответить. Нет — поиск идёт без списка. */
+  map?: () => Promise<Danger[]>;
 }
 
-/** Новый запуск пробует опровергнуть «да» и «почти». Остальные ответы возвращаются как есть. */
-export async function refute(c: AskContext, answers: readonly Answer[], o: RefuteOptions): Promise<Answer[]> {
+/** Проверка, для которой программа находит места сама: чужое не должно стать командой, запросом, разметкой или путём. */
+export const MAPPED = 'Б4';
+/** Столько мест модель просматривает за один разговор, и столько разговоров бывает. Дальше места остаются без ответа. */
+export const PORTION = 40;
+export const PORTIONS = 6;
+
+type Hunt = Pick<RefuteOptions, 'checks' | 'named' | 'prior' | 'must'>;
+
+/** Поиск исключений одним разговором, с повтором. `map` — порция мест: ответ нужен о каждом. */
+async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: readonly Numbered[] | null = null): Promise<Map<string, Weighed>> {
   const { runner, by, material, signal } = c;
   const done = new Map<string, Weighed>();
-  let left = answers.filter((a) => huntable(a, o.checks.get(a.id)!));
-  const weighOne = (a: Answer, raw: Parameters<typeof weigh>[3], failure = ''): Promise<Weighed> => weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, o.checks.get(a.id)!, material.reader, failure);
+  let left = [...answers];
+  const unseen = (id: string): Numbered[] => { const seen = new Set(done.get(id)?.raw?.seen); return (map ?? []).filter((p) => !seen.has(p.n)); };
+  const weighOne = (a: Answer, raw: RawProbe | null, failure = ''): Promise<Weighed> => weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, o.checks.get(a.id)!, material.reader, failure);
   const open = (): Answer[] => left.filter((a) => done.get(a.id)?.problem);
+  /** Чужие номера не считаем. Просмотренное место программа вписывает сама: второй раз называть его модель не просим. */
+  const marked = (raw: RawProbe): RawProbe => {
+    if (!map) return raw;
+    const seen = map.filter((p) => raw.seen?.includes(p.n));
+    return { ...raw, seen: seen.map((p) => p.n), places: [...raw.places, ...seen.map((p) => ({ file: p.file, what: p.kind }))] };
+  };
   /** Сверить ответ на оставшиеся проверки. Второй круг дополняет первый и принятого не трогает. */
   const take = async (json: unknown, run: string): Promise<void> => {
-    const got = new Map(readProbes(json, run, left.map((a) => a.id)).map((p) => [p.id, p]));
+    const got = new Map(readProbes(json, run, left.map((a) => a.id)).map((p) => [p.id, marked(p)]));
     for (const a of left) {
       const raw = got.get(a.id);
       const before = done.get(a.id);
@@ -33,6 +53,8 @@ export async function refute(c: AskContext, answers: readonly Answer[], o: Refut
       if (!raw && before) { done.set(a.id, { ...before, problem: undefined }); continue; }
       const w = await weighOne(a, raw && before?.raw ? combine(before.raw, raw) : raw ?? null, 'модель не ответила на этот вопрос');
       done.set(a.id, raw ? w : { ...w, problem: 'Ответа не было' });
+      const missed = raw ? unseen(a.id) : [];
+      if (missed.length > 0) done.set(a.id, { ...w, problem: `${w.problem ? `${w.problem}. ` : ''}Нет ответа о местах ${missed.map((p) => `№${p.n}`).join(', ')}: открой их и верни номера в seen, а нарушения — во flaws` });
     }
   };
   for (let attempt = 0; attempt < 2 && left.length > 0; attempt += 1) {
@@ -53,8 +75,8 @@ export async function refute(c: AskContext, answers: readonly Answer[], o: Refut
     try {
       const reply = await runner.ask({
         kind: attempt === 0 ? 'hunt' : 'hunt-retry',
-        dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
-        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: [...(o.named.get(a.id) ?? []), ...(done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`)], prior: o.prior(a.id), problem: done.get(a.id)?.problem ?? null }))),
+        dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: map ? MAP_SCHEMA : REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
+        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: [...(o.named.get(a.id) ?? []), ...(done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`)], prior: o.prior(a.id), problem: done.get(a.id)?.problem ?? null })), map && unseen(left[0]!.id)),
         ...(c.onStep ? { onStep: c.onStep } : {}), review,
       });
       // Уже сверенный и принятый целиком ответ второй раз ничего не меняет: `left` пуст.
@@ -70,6 +92,34 @@ export async function refute(c: AskContext, answers: readonly Answer[], o: Refut
     if (inside) break;
     left = open();
   }
+  return done;
+}
+
+/** Порции одного списка — один ответ. Находки сверяем вместе: предел исключений и прежние находки у проверки общие. */
+async function gathered(c: AskContext, a: Answer, o: Hunt, map: readonly Numbered[], parts: readonly Weighed[]): Promise<Weighed> {
+  // О прежних находках спрашивали только первую порцию: номера исправлений в остальных ничего не значат.
+  const raw = joined(parts.map((w, i) => (w.raw && i > 0 ? { ...w.raw, fixed: [] } : w.raw)));
+  const w = raw ? await weigh(a, o.named.get(a.id)?.length ?? 0, o.prior(a.id), raw, o.checks.get(a.id)!, c.material.reader) : parts[0]!;
+  const seen = new Set(raw?.seen);
+  // Подтверждённая опасная дыра решает и без остальных порций.
+  return { ...w, searched: parts.every((p) => p.searched) || (w.raw?.flaws.some((f) => f.harm) ?? false), answer: covered(w.answer, map.length, map.filter((p) => !seen.has(p.n)).map((p) => `${p.file}: ${p.kind}`)) };
+}
+
+/** Новый запуск пробует опровергнуть «да» и «почти». Остальные ответы возвращаются как есть. */
+export async function refute(c: AskContext, answers: readonly Answer[], o: RefuteOptions): Promise<Answer[]> {
+  const suspects = answers.filter((a) => huntable(a, o.checks.get(a.id)!));
+  const wanted = o.map && suspects.find((a) => a.id === MAPPED);
+  const map = wanted ? (await o.map!()).map((p, i): Numbered => ({ ...p, n: i + 1 })) : [];
+  const solo = map.length > 0 ? wanted : undefined;
+  const portions = Array.from({ length: Math.min(PORTIONS, Math.ceil(map.length / PORTION)) }, (_, i) => map.slice(i * PORTION, (i + 1) * PORTION));
+  // Названное и найденное раньше перепроверяет одна порция: остальным хватает своих мест.
+  const quiet: Hunt = { ...o, named: new Map(), prior: () => [] };
+  const [rest, ...parts] = await together(c.signal, [
+    (signal) => hunt({ ...c, signal }, suspects.filter((a) => a !== solo), o),
+    ...portions.map((p, i) => (signal: AbortSignal) => hunt({ ...c, signal }, [solo!], i === 0 ? o : quiet, p)),
+  ]);
+  const done = new Map(rest);
+  if (solo) done.set(solo.id, await gathered(c, solo, o, map, parts.map((p) => p.get(solo.id)!)));
   const missed = o.must ? [...done.values()].find((w) => !w.searched) : undefined;
   if (missed) throw new RunnerError('failed', `Поискать исключения не вышло: ${missed.answer.probe?.note ?? 'модель не ответила'}. Проверьте ещё раз`);
   // «Нет» и «неизвестно» не опровергаем, но прежнюю находку помним: следующее «да» спросит о ней.

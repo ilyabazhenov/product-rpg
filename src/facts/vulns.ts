@@ -1,3 +1,4 @@
+import { EVIL } from '../core/quest.ts';
 import { cvss3, levelOf, type Severity } from './cvss.ts';
 import { compareVersions, hasAny, inRange, none, offline, type Deps } from './deps.ts';
 import { isObj, objects, partsOf, str, tidy } from './locks/types.ts';
@@ -12,8 +13,8 @@ const AT_ONCE = 16;
 const ID = /^[A-Z][A-Za-z]*-[\w.:-]{1,80}$/;
 const TITLES: Partial<Record<Ecosystem, string>> = { 'crates.io': 'Rust', PyPI: 'Python', RubyGems: 'Ruby', Packagist: 'PHP', NuGet: '.NET', Pub: 'Dart', Hex: 'Elixir', SwiftURL: 'Swift' };
 
-interface Entry { id: string; aliases: string[]; severity: Severity | null; /** Оценка есть, но считать её не умеем. */ v4: boolean; vector: number | null; title: string; fixed: string | null }
-interface Hit { pack: Pack; id: string; severity: Severity | null; v4: boolean; title: string; fixed: string | null }
+interface Entry { id: string; /** Запись о вредоносном пакете, а не о дыре в обычном. */ evil: boolean; aliases: string[]; severity: Severity | null; /** Оценка есть, но считать её не умеем. */ v4: boolean; vector: number | null; title: string; fixed: string | null }
+interface Hit { pack: Pack; id: string; /** Пакет вредоносный: опасен уже при установке. */ evil: boolean; severity: Severity | null; v4: boolean; title: string; fixed: string | null }
 
 const WORDS: Record<string, Severity> = { CRITICAL: 'critical', HIGH: 'high', MODERATE: 'low', MEDIUM: 'low', LOW: 'low' };
 const scoreOf = (v: Record<string, unknown>): { vector: number | null; v4: boolean } => {
@@ -75,6 +76,9 @@ function merge(list: Entry[]): Entry[][] {
   return out.map((g) => g.list);
 }
 
+/** У части вредоносных пакетов номера MAL нет, только GHSA с пометкой «встроенный вредоносный код». */
+const isMalware = (id: string, v: Record<string, unknown>): boolean => id.startsWith('MAL-') || (isObj(v.database_specific) && Array.isArray(v.database_specific.cwe_ids) && v.database_specific.cwe_ids.includes('CWE-506'));
+
 /** Насколько опасно: оценка самой записи, потом её пары GHSA, потом CVSS 3, потом запись CVE. */
 async function judge(group: Entry[], pack: Pack, ask: Lookup): Promise<Hit | null | undefined> {
   const order = (a: Severity): number => ['critical', 'high', 'low'].indexOf(a);
@@ -99,7 +103,7 @@ async function judge(group: Entry[], pack: Pack, ask: Lookup): Promise<Hit | nul
   severity ??= best(group.map((e) => (e.vector === null ? null : levelOf(e.vector))));
   if (severity === null && !(await look('CVE-', true))) return undefined;
   if (severity === 'low') return null;
-  return { pack, id: main.id, severity, v4, title: main.title, fixed: group.map((e) => e.fixed).find((f) => f !== null) ?? null };
+  return { pack, id: main.id, evil: group.some((e) => e.evil), severity, v4, title: main.title, fixed: group.map((e) => e.fixed).find((f) => f !== null) ?? null };
 }
 
 const short = (p: Pack): string => (p.ecosystem === 'SwiftURL' ? p.name.split('/').at(-1)! : p.ecosystem === 'Go' && p.name === 'stdlib' ? 'Go' : p.name);
@@ -124,7 +128,7 @@ async function swiftOf(net: Net, packs: readonly Pack[]): Promise<Swift> {
     if (full) out.names.set(p, [...new Set([swiftName(full), ...(swiftName(full).toLowerCase() === p.name.toLowerCase() ? [] : [p.name])])]);
     out.entries.set(p, objects(v).filter((a) => ID.test(str(a.ghsa_id)) && objects(a.vulnerabilities).some((w) => inRange(p.version, str(w.vulnerable_version_range), str(w.patched_versions)))).map((a) => {
       const patched = /\d[\w.]*/.exec(objects(a.vulnerabilities).map((w) => str(w.patched_versions)).find(Boolean) ?? '')?.[0] ?? null;
-      return { id: str(a.ghsa_id), aliases: str(a.cve_id) ? [str(a.cve_id)] : [], severity: WORDS[str(a.severity).toUpperCase()] ?? null, v4: false, vector: null, title: tidy(str(a.summary)), fixed: patched };
+      return { id: str(a.ghsa_id), evil: false, aliases: str(a.cve_id) ? [str(a.cve_id)] : [], severity: WORDS[str(a.severity).toUpperCase()] ?? null, v4: false, vector: null, title: tidy(str(a.summary)), fixed: patched };
     }));
   };
   const queue = packs.filter((q) => q.ecosystem === 'SwiftURL');
@@ -133,13 +137,14 @@ async function swiftOf(net: Net, packs: readonly Pack[]): Promise<Swift> {
   return out;
 }
 
-/** Что нашла база о списке пакетов. */
-async function search(net: Net, packs: readonly Pack[]): Promise<{ hits: Hit[]; gaps: Gap[]; answered: boolean }> {
+/** Что нашла база о списке пакетов. `tools` пользователю не едут: у них считаем только вредоносное. */
+async function search(net: Net, packs: readonly Pack[], tools: readonly Pack[]): Promise<{ hits: Hit[]; gaps: Gap[]; answered: boolean }> {
   const swift = await swiftOf(net, packs);
   // Время пошло после GitHub: медленный `gh` не должен отнять его у osv.dev.
   const { ask, post } = client(net);
   const gaps: Gap[] = [...swift.gaps];
-  const ids = new Map<Pack, Set<string>>(packs.map((p) => [p, new Set()]));
+  const ids = new Map<Pack, Set<string>>([...packs, ...tools].map((p) => [p, new Set()]));
+  const aside = new Set(tools);
   let silent = 0;
   let odd = 0;
   const query = async (part: { pack: Pack; name: string; page?: string }[]): Promise<void> => {
@@ -158,7 +163,7 @@ async function search(net: Net, packs: readonly Pack[]): Promise<{ hits: Hit[]; 
       left = more;
     }
   };
-  const all = packs.flatMap((pack) => (pack.ecosystem === 'SwiftURL' ? swift.names.get(pack) ?? [] : [pack.name]).map((name) => ({ pack, name })));
+  const all = [...packs, ...tools].flatMap((pack) => (pack.ecosystem === 'SwiftURL' ? swift.names.get(pack) ?? [] : [pack.name]).map((name) => ({ pack, name })));
   const parts: (typeof all)[] = [];
   for (let i = 0; i < all.length; i += 500) parts.push(all.slice(i, i + 500));
   await Promise.all(parts.map(query));
@@ -175,9 +180,11 @@ async function search(net: Net, packs: readonly Pack[]): Promise<{ hits: Hit[]; 
       if (about.length > 0 && about.every(Boolean)) return null;
       const s = scoreOf(v);
       // У записи о вредоносном пакете нет оценки опасности: он опасен весь.
-      return { id, aliases: Array.isArray(v.aliases) ? v.aliases.map(str) : [], severity: id.startsWith('MAL-') ? 'critical' : wordOf(v), ...s, title: tidy(str(v.summary)), fixed: fixOf(v, pack) };
+      const evil = isMalware(id, v);
+      return { id, evil, aliases: Array.isArray(v.aliases) ? v.aliases.map(str) : [], severity: evil ? 'critical' : wordOf(v), ...s, title: tidy(str(v.summary)), fixed: fixOf(v, pack) };
     }))).filter((e) => e !== null);
     await Promise.all(merge([...entries, ...(swift.entries.get(pack) ?? [])]).map(async (g) => {
+      if (aside.has(pack) && !g.some((e) => e.evil)) return;
       const h = await judge(g, pack, ask);
       if (h === undefined) lost += 1; else if (h) hits.push(h);
     }));
@@ -188,7 +195,7 @@ async function search(net: Net, packs: readonly Pack[]): Promise<{ hits: Hit[]; 
 }
 
 const RANK = { critical: 0, high: 1, low: 2 } as const;
-const rank = (h: Hit): number => (h.pack.ships === true ? 0 : 10) + (h.severity ? RANK[h.severity] : 3);
+const rank = (h: Hit): number => (h.evil ? -10 : h.pack.ships === true ? 0 : 10) + (h.severity ? RANK[h.severity] : 3);
 
 /** Одно доказательство на пакет. В задание идут номера и версии, а чужие заголовки остаются в пометке: её видно только на экране. */
 function proof(hits: readonly Hit[]): Fact['evidence'] {
@@ -196,7 +203,7 @@ function proof(hits: readonly Hit[]): Fact['evidence'] {
   for (const h of hits) by.set(`${h.pack.ecosystem} ${label(h.pack)}`, [...(by.get(`${h.pack.ecosystem} ${label(h.pack)}`) ?? []), h]);
   return [...by.values()].slice(0, 8).map((l) => {
     const fixes = l.map((h) => h.fixed).filter((f) => f !== null).sort(compareVersions);
-    const to = fixes.length === 0 ? 'исправления нет' : `исправлено в ${fixes.at(-1)!}${fixes.length < l.length ? ', но не всё' : ''}`;
+    const to = l.some((h) => h.evil) ? 'вредоносный, удалить' : fixes.length === 0 ? 'исправления нет' : `исправлено в ${fixes.at(-1)!}${fixes.length < l.length ? ', но не всё' : ''}`;
     const e = measured('сверка версий с osv.dev', `${label(l[0]!.pack)}, ${to}: ${few(l.map((h) => `${h.id}${h.severity ? ` ${h.severity}` : ''}`), 6)}`);
     const titles = l.map((h) => h.title).filter(Boolean);
     return { ...e, ...(titles.length > 0 ? { note: few(titles, 3) } : {}) };
@@ -205,8 +212,8 @@ function proof(hits: readonly Hit[]): Fact['evidence'] {
 
 const swiftName = (gh: string): string => `github.com/${gh}`;
 
-/** Что из зависимостей продукта точно или возможно едет пользователю. */
-function shipped(d: Deps, more: Packages): { packs: Pack[]; gaps: Gap[] } {
+/** Что из зависимостей продукта точно или возможно едет пользователю. `tools` — средства разработки из общего реестра npm, `closed` — сколько из других мест: их имена наружу не отправляем. */
+function shipped(d: Deps, more: Packages): { packs: Pack[]; tools: Pack[]; closed: number; gaps: Gap[] } {
   const lock = d.locks[0] ?? 'package.json';
   const npm: Pack[] = [
     ...d.all.map((p): Pack => ({ ecosystem: 'npm', name: p.name, version: p.version, ships: p.ships, from: lock })),
@@ -223,7 +230,9 @@ function shipped(d: Deps, more: Packages): { packs: Pack[]; gaps: Gap[] } {
     // Один и тот же пакет в двух файлах: точное «едет» важнее «неясно».
     if (!was || (was.ships === null && p.ships === true)) uniq.set(key, p);
   }
-  return { packs: [...uniq.values()], gaps: [
+  const dev = d.all.filter((p) => p.ships === false && !uniq.has(`npm ${p.name}@${p.version}`));
+  const tools = sane(dev.filter((p) => p.open).map((p): Pack => ({ ecosystem: 'npm', name: p.name, version: p.version, ships: false, from: lock }))).packs;
+  return { packs: [...uniq.values()], tools, closed: dev.length - tools.length, gaps: [
     ...d.blind.map((from) => ({ from, why: 'библиотека без версии или не с GitHub' })),
     ...d.unread.map((from) => ({ from, why: 'не удалось прочитать версии' })),
     ...d.loose.filter((f) => !isAside(f)).map((from) => ({ from, why: 'нет файла блокировки, точных версий не узнать' })), ...good.gaps, ...more.gaps,
@@ -238,20 +247,30 @@ function counted(packs: readonly Pack[]): string {
 
 /** Б2. «Да» бывает, только когда известны все версии и опасность каждой находки. */
 export async function vulnerable(x: FactInput, d: Deps, more: Packages): Promise<Fact> {
-  const { packs, gaps } = shipped(d, more);
+  const { packs, tools, closed, gaps } = shipped(d, more);
   const aside = more.aside.length > 0 ? ` Не смотрели: ${few(more.aside.map((f) => tidy(f)), 3)}.` : '';
-  if (packs.length === 0 && gaps.length === 0) {
-    return hasAny(d) || more.any ? { verdict: 'yes', why: `Пользователю не едет ни одной сторонней библиотеки.${aside}`, evidence: [looked(...new Set([...d.manifests, ...more.locks, 'только средства разработки']))] } : none();
+  const every = packs.length + tools.length;
+  const known = tools.length + closed > 0 ? ` Среди средств разработки вредоносных пакетов не известно: сверено ${tools.length}${closed > 0 ? `, адрес не указан или это другой реестр, не сверено ${closed}` : ''}.` : '';
+  // Без блокировки версий не знаем. Пакеты, которые едут пользователю, такой файл называет среди пробелов сам.
+  const blind = d.unlocked.filter((f) => !d.loose.includes(f));
+  const dev = `${known}${blind.length > 0 ? ` Средства разработки не сверены, нет файла блокировки: ${few(blind.map((f) => tidy(f)), 3)}.` : ''}`;
+  if (every === 0 && gaps.length === 0) {
+    return hasAny(d) || more.any ? { verdict: 'yes', why: `Пользователю не едет ни одной сторонней библиотеки.${dev}${aside}`, evidence: [looked(...new Set([...d.manifests, ...more.locks, 'только средства разработки']))] } : none();
   }
-  if (packs.length > 0 && !x.net) return offline();
-  const r = packs.length > 0 && x.net ? await search(x.net, packs) : { hits: [], gaps: [], answered: true };
+  if (every > 0 && !x.net) return offline();
+  const r = every > 0 && x.net ? await search(x.net, packs, tools) : { hits: [], gaps: [], answered: true };
   const hits = r.hits.sort((a, b) => rank(a) - rank(b) || label(a.pack).localeCompare(label(b.pack)) || a.id.localeCompare(b.id));
   const left = [...gaps, ...r.gaps];
   const missing = left.length > 0 ? `Не проверено: ${left.slice(0, 4).map((g) => `${tidy(g.from)} — ${g.why}`).join('; ')}${left.length > 4 ? ` и ещё ${left.length - 4}` : ''}.` : '';
   const names = (l: readonly Hit[]): string => few([...new Set(l.map((h) => label(h.pack)))], 4);
   // Вместе с причиной: стёртая версия — новый пробел в том же файле, и задание им не закроешь.
   const files = [...new Set(gaps.flatMap(partsOf))];
-  const sure = hits.filter((h) => h.pack.ships === true && h.severity !== null);
+  const evil = hits.filter((h) => h.evil);
+  const sure = hits.filter((h) => !h.evil && h.pack.ships === true && h.severity !== null);
+  if (evil.length > 0) {
+    const also = sure.length > 0 ? ` Ещё критические или высокие уязвимости в ${names(sure)}.` : '';
+    return { verdict: 'no', why: `${EVIL}: ${names(evil)}. Удалите эту версию и смените ключи и пароли, которые были на компьютере, где его ставили.${also}${missing ? ` ${missing}` : ''}`, evidence: proof(hits), gaps: files };
+  }
   if (sure.length > 0) return { verdict: 'no', why: `Критические или высокие уязвимости в ${names(sure)}${missing ? `. ${missing}` : ''}`, evidence: proof(hits), gaps: files };
   if (hits.length > 0) {
     const maybe = hits.filter((h) => h.severity !== null);
@@ -267,5 +286,7 @@ export async function vulnerable(x: FactInput, d: Deps, more: Packages): Promise
     if (!r.answered && gaps.length === 0) return { ...offline(), why: `База уязвимостей ответила не полностью. ${missing}` };
     return { verdict: 'unknown', why: `${packs.length > 0 ? `Среди прочитанного опасных уязвимостей не известно: ${counted(packs)}. ` : ''}${missing}${aside}`, evidence: packs.length > 0 ? [measured('сверка версий с osv.dev', `пакетов ${packs.length}, критических и высоких 0`)] : [], ...(r.gaps.length === 0 ? { gaps: files } : {}) };
   }
-  return { verdict: 'yes', why: `В том, что едет пользователю, опасных уязвимостей не известно: ${counted(packs)}${aside ? `.${aside}` : ''}`, evidence: [measured('сверка версий с osv.dev', `пакетов ${packs.length}, критических и высоких 0`)] };
+  const done = measured('сверка версий с osv.dev', `пакетов ${packs.length}, критических и высоких 0${tools.length > 0 ? `; средств разработки ${tools.length}, вредоносных 0` : ''}`);
+  if (packs.length === 0) return { verdict: 'yes', why: `Пользователю не едет ни одной сторонней библиотеки.${dev}${aside}`, evidence: [done] };
+  return { verdict: 'yes', why: `В том, что едет пользователю, опасных уязвимостей не известно: ${counted(packs)}${dev || aside ? `.${dev}${aside}` : ''}`, evidence: [done] };
 }

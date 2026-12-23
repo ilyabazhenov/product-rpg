@@ -9,6 +9,8 @@ export interface RawProbe {
   flaws: Flaw[];
   /** Прежние исключения, которых больше нет: номер из вопроса и цитата исправления. */
   fixed: { n: number; file: string; line?: number; quote: string }[];
+  /** Номера просмотренных мест из списка программы. */
+  seen?: number[];
   why: string;
 }
 
@@ -83,6 +85,7 @@ export interface Weighed {
 export const combine = (first: RawProbe, next: RawProbe): RawProbe => ({
   ...next, outcome: first.flaws.length > 0 ? 'found' : next.outcome, places: [...first.places, ...next.places.filter((p) => !first.places.some((x) => x.file === p.file && x.what === p.what))],
   flaws: [...first.flaws, ...(next.outcome === 'clean' ? [] : next.flaws)], fixed: [...first.fixed, ...next.fixed],
+  ...(first.seen || next.seen ? { seen: [...new Set([...first.seen ?? [], ...next.seen ?? []])] } : {}),
 });
 
 /** Объяснение составила программа из найденных исключений. Слова модели сюда не относятся: в них может быть сказано больше. */
