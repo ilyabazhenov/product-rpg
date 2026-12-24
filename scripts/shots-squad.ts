@@ -54,7 +54,7 @@ const { page } = r;
 page.on('console', (m) => { if (m.type() === 'error') console.log('console:', m.text()); });
 const shot = async (n: string): Promise<void> => { await page.waitForTimeout(250); await page.screenshot({ path: join(dir, `${n}.png`) }); };
 await shot('40-armory');
-await page.locator('.pr-stage').evaluate((e) => { e.scrollLeft = 9_999; }); await shot('40a-armory-end');
+await page.locator('.pr-stage-more').click(); await shot('40a-armory-all'); await page.locator('.pr-stage-more').click();
 for (let i = 0; i < NAMES.length; i++) { await page.locator('.pr-rail-list .pr-rail-item').nth(i).click(); await shot(`41-${String(i).padStart(2, '0')}-${BEASTS[i % 7]!}`); }
 await page.locator('.pr-rail-list .pr-rail-item').first().click();
 if (await page.locator('.pr-path').count() > 0) {

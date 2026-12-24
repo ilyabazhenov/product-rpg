@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { STOPPED } from '../contract/api.ts';
+import { STOPPED, type MenuPlace } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
 import { AppContext, messageOf, moved, useApp, useHero, type App, type Place, type ToastSpec } from './app.ts';
 import { Button } from './kit/Button.tsx';
@@ -11,7 +11,7 @@ import { back as before, enter, inOrder, valid, visit } from './places.ts';
 import { Toasts, type Shown } from './parts/Toasts.tsx';
 import { UpdateAlone, UpdateRow, useUpdate } from './parts/Update.tsx';
 import { AddHero } from './screens/AddHero.tsx';
-import { Armory } from './screens/Armory.tsx';
+import { Armory, type Unfolded } from './screens/Armory.tsx';
 import { Assess, Run } from './screens/Assess.tsx';
 import type { LogView } from './parts/History.tsx';
 import { HeroCard } from './screens/HeroCard.tsx';
@@ -37,9 +37,9 @@ function Unsaved() {
   return <div className="pr-notice is-bad pr-unsaved" role="alert"><Icon name="alert" /><p><b>{T.unsaved}.</b> {state.unsaved}. {T.unsavedText}</p><Button size="sm" disabled={busy} onClick={() => void again()}>{T.saveAgain}</Button></div>;
 }
 
-function Screen({ place, last }: { place: Place; last: string | null }) {
+function Screen({ place, unfolded }: { place: Place; unfolded: Unfolded }) {
   switch (place.at) {
-    case 'armory': return <Armory last={last} />;
+    case 'armory': return <Armory unfolded={unfolded} />;
     case 'add': return <AddHero />;
     case 'settings': return <SettingsScreen place={place} />;
     // Ключ отделяет героев друг от друга: согласие, команда тестов и набранный текст живут в экранах и к другому герою не переходят.
@@ -70,13 +70,13 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 function Root() {
   const [state, setState] = useState<AppState | null>(null);
   const [raw, setPlace] = useState<Place>({ at: 'armory' });
-  const [last, setLast] = useState<string | null>(null);
+  const unfolded = useState(false);
   const [toasts, setToasts] = useState<Shown[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);
   const [showUpdate, setShowUpdate] = useState(false);
   // Подписка на просьбу из меню — раньше первого вопроса об обновлении: после него главный процесс считает, что его слышат.
   useEffect(() => window.prpg.onShowUpdate(() => { setShowUpdate(true); setPlace({ at: 'settings', part: 'about' }); }), []);
-  const [menuAsk, setMenuAsk] = useState<'settings' | 'add' | null>(null);
+  const [menuAsk, setMenuAsk] = useState<MenuPlace | null>(null);
   useEffect(() => window.prpg.onMenu(setMenuAsk), []);
   const update = useUpdate();
   const next = useRef(1);
@@ -86,11 +86,11 @@ function Root() {
     setToasts((all) => [{ ...t, id }, ...all.filter((x) => (x.key ?? x.text) !== (t.key ?? t.text))].filter((x, i) => i < 3 || x.key !== undefined));
   }, []);
   useEffect(moved, [raw]);
-  const go = useCallback((p: Place) => { if ('id' in p) setLast(p.id); setPlace((now) => enter(now, p)); }, []);
+  const go = useCallback((p: Place) => setPlace((now) => enter(now, p)), []);
   const back = useCallback(() => setPlace(before), []);
   /** Где оставили каждого героя. Помним, пока открыта программа. */
   const left = useRef(new Map<string, Place>());
-  const toHero = useCallback((id: string) => { setLast(id); setPlace((now) => visit(now, id, left.current)); }, []);
+  const toHero = useCallback((id: string) => setPlace((now) => visit(now, id, left.current)), []);
   const ask = useCallback<App['ask']>(async (method, ...args) => {
     try {
       const value = await window.prpg.call(method, ...args);
@@ -131,6 +131,8 @@ function Root() {
       const cmd = e.metaKey || e.ctrlKey;
       if (cmd && e.key === 'n') { e.preventDefault(); go({ at: 'add' }); return; }
       if (cmd && e.key === ',') { e.preventDefault(); if (place.at !== 'settings') go({ at: 'settings' }); return; }
+      // По месту клавиши: в русской раскладке буква другая.
+      if (cmd && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); go({ at: 'armory' }); return; }
       const n = cmd && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) ? inOrder(state?.heroes ?? [])[Number(e.key) - 1] : undefined;
       if (n) { e.preventDefault(); toHero(n.id); return; }
       const field = e.target instanceof HTMLElement && e.target.matches('input:not([type=checkbox]):not([type=radio]), textarea, select');
@@ -155,7 +157,7 @@ function Root() {
       {fatal !== null && !state ? (
         <main className="pr-empty" role="alert"><div className="pr-fatal"><h2>{T.fatal}</h2><p>{fatal}</p><p className="pr-muted">{T.fatalText}</p><Button variant="primary" disabled={fatal === ''} onClick={() => void restart()}>{fatal === '' ? T.restarting : T.reload}</Button><Button variant="ghost" onClick={() => void window.prpg.journal()}>{T.settings.journal}</Button>{update && update.phase !== 'source' && <UpdateRow view={update} />}</div></main>
       ) : !app ? <main className="pr-empty"><div className="pr-fatal"><p className="pr-muted" role="status"><span className="hx-spin" /> {T.loading}</p>{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
-        <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} last={last} /><Unsaved /></div></>}</AppContext.Provider>
+        <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} unfolded={unfolded} /><Unsaved /></div></>}</AppContext.Provider>
       )}
       <Toasts list={toasts} onClose={(x) => setToasts((all) => all.filter((t) => t.id !== x))} />
     </div>

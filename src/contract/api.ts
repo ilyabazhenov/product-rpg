@@ -136,12 +136,15 @@ export interface Shell {
   installUpdate(): Promise<void>;
 }
 
+/** Экраны, на которые ведёт меню программы. */
+export type MenuPlace = 'settings' | 'add' | 'armory';
+
 export interface Bridge extends Shell {
   call<M extends Method>(method: M, ...args: Args<M>): Promise<Result<M>>;
   onState(listener: (s: AppState) => void): () => void;
   onUpdate(listener: (v: UpdateView) => void): () => void;
   /** В меню выбрали «Проверить обновления»: пора показать, что вышло. */
   onShowUpdate(listener: () => void): () => void;
-  /** В меню выбрали «Настройки» или «Новый герой». */
-  onMenu(listener: (to: 'settings' | 'add') => void): () => void;
+  /** В меню выбрали экран. */
+  onMenu(listener: (to: MenuPlace) => void): () => void;
 }

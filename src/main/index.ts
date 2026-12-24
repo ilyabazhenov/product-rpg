@@ -1,13 +1,14 @@
 import { accessSync, constants, existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { format } from 'node:util';
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
-import { METHODS, NEW_ISSUE, type Method } from '../contract/api.ts';
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { METHODS, NEW_ISSUE, type MenuPlace, type Method } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
 import { isChatLink } from '../link/link.ts';
 import { exists, readJson } from '../platform/files.ts';
 import { Journal } from '../platform/journal.ts';
 import { explain } from '../platform/trouble.ts';
+import { placeOf, rememberPlace, savedPlace, SMALLEST } from './bounds.ts';
 import { Host } from './host.ts';
 import { INDEX, isOwnPage, SCHEME, serve } from './scheme.ts';
 import { createUpdater } from './updater.ts';
@@ -47,17 +48,21 @@ let updates: Updates | null = null;
 let showUpdate = false;
 let listening = false;
 /** Куда просили перейти из меню, пока страница не слушала. */
-let menuAsk: 'settings' | 'add' | null = null;
+let menuAsk: MenuPlace | null = null;
 
 const background = (): string => (nativeTheme.shouldUseDarkColors ? '#1b1b1a' : '#fdfdfc');
 
+/** Где окно стояло в прошлый раз. */
+let place: unknown;
+
 function open(): void {
   const w = new BrowserWindow({
-    width: 1200, height: 820, minWidth: 900, minHeight: 600, show: false, title: 'ProductRPG', backgroundColor: background(),
+    ...placeOf(place, [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map((d) => d.workArea)), minWidth: SMALLEST.width, minHeight: SMALLEST.height, show: false, title: 'ProductRPG', backgroundColor: background(),
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } } : {}),
     webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   window = w;
+  rememberPlace(w, dataDir, (now) => { place = now; });
   w.once('ready-to-show', () => { if (!hidden) w.show(); });
   w.on('closed', () => { window = null; });
   listening = false;
@@ -78,10 +83,10 @@ function open(): void {
 function menu(): void {
   const items: MenuItemConstructorOptions[] = [
     { label: 'ProductRPG', submenu: [{ role: 'about', label: 'О ProductRPG' }, { label: 'Проверить обновления…', enabled: updates !== null && updates.view().phase !== 'source', click: askUpdate }, { type: 'separator' }, { label: 'Настройки…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => fromMenu('settings') }, { type: 'separator' }, { role: 'hide', label: 'Скрыть ProductRPG' }, { role: 'hideOthers', label: 'Скрыть остальные' }, { role: 'unhide', label: 'Показать все' }, { type: 'separator' }, { role: 'quit', label: 'Завершить ProductRPG' }] },
-    // ⌘N и ⌘, ловит само окно и гасит: тогда меню не срабатывает второй раз. Без окна или до него сочетание доходит до меню.
+    // ⌘N, ⌘, и ⇧⌘H ловит само окно и гасит: тогда меню не срабатывает второй раз. Без окна или до него сочетание доходит до меню.
     { label: 'Файл', submenu: [{ label: 'Новый герой…', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => fromMenu('add') }] },
     { label: 'Правка', submenu: [{ role: 'undo', label: 'Отменить' }, { role: 'redo', label: 'Повторить' }, { type: 'separator' }, { role: 'cut', label: 'Вырезать' }, { role: 'copy', label: 'Скопировать' }, { role: 'paste', label: 'Вставить' }, { role: 'selectAll', label: 'Выбрать всё' }] },
-    { label: 'Вид', submenu: [{ role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
+    { label: 'Вид', submenu: [{ label: 'Оружейная', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, click: () => fromMenu('armory') }, { type: 'separator' }, { role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
     { label: 'Окно', submenu: [{ role: 'minimize', label: 'Свернуть' }, { role: 'zoom', label: 'Увеличить' }, { role: 'close', label: 'Закрыть' }] },
     { role: 'help', label: 'Справка', submenu: [{ label: 'Сообщить о сбое…', click: () => { void shell.openExternal(NEW_ISSUE); } }, { label: 'Показать журнал сбоев', click: showJournal }] },
   ];
@@ -142,7 +147,7 @@ function showSettings(): void {
   if (!window) open(); else if (!hidden) window.show();
 }
 /** Пункт меню ведёт на экран окна. Пока окно не открыто или страница не слушает, просьба ждёт её первого вопроса об обновлении. */
-function fromMenu(to: 'settings' | 'add'): void {
+function fromMenu(to: MenuPlace): void {
   if (window && listening) tell('prpg:menu', to); else menuAsk = to;
   if (!window) open(); else if (!hidden) window.show();
 }
@@ -208,6 +213,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     app.setAboutPanelOptions({ applicationName: 'ProductRPG', applicationVersion: app.getVersion(), copyright: 'Уровень нельзя получить. Его можно доказать' });
+    place = await savedPlace(dataDir);
     await startUpdates();
     menu();
     serveWindow();

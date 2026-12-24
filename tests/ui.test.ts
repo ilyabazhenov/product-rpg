@@ -17,7 +17,7 @@ import type { PathItem, Step } from '../src/core/path.ts';
 import { graded } from '../src/core/rank.ts';
 import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
 import { gateText } from '../src/ui/gate.ts';
-import { linesOf, reasonOf, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { byUrgency, criticalOf, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
@@ -412,6 +412,28 @@ describe('Оружейная', () => {
     // Проверяют одно, а в работе ещё одно: его видно.
     expect(linesOf(view({ tasks: [taken('b', { state: 'checking' }), taken('c')] }), [check]).map((l) => l.title)).toEqual(['Проверяю работу', 'Задание c']);
     expect(linesOf(h, [{ ...job('assess'), heroId: 'другой' }])[0]!.title).toBe('Задание b');
+  });
+  it('дела разных героев: начатое, ранения, продукты для всех, у кого критичного больше; идущее само — в конце', () => {
+    const shelf = (key: string, s: 'critical' | 'important' | 'rest', wound = false): QuestPlan => ({ ...task(key, wound), shelf: s });
+    const h = (id: string, more: Partial<HeroView>): HeroView => view({ id, ...more });
+    const squad = [
+      h('идёт', { quests: [shelf('a', 'critical', true)] }), h('мелочь', { quests: [shelf('a', 'rest')] }), h('важно', { quests: [shelf('a', 'important')] }),
+      h('себе', { stage: 'me', quests: [shelf('a', 'critical')] }), h('одно', { quests: [shelf('a', 'critical')] }), h('два', { quests: [shelf('a', 'critical'), shelf('b', 'critical')] }),
+      h('рана', { stage: 'me', quests: [shelf('a', 'critical', true)] }), h('взято', { tasks: [taken('a')] }),
+    ];
+    const lines = squad.map((x) => linesOf(x, [{ ...job('assess'), heroId: 'идёт' }])[0]!).sort(byUrgency);
+    expect(lines.map((l) => l.hero.id)).toEqual(['взято', 'рана', 'два', 'одно', 'себе', 'важно', 'мелочь', 'идёт']);
+    expect(squad.map((x) => criticalOf(rowsOf(x)))).toEqual([1, 0, 0, 1, 1, 2, 1, 0]);
+  });
+  it('сданное ждёт проверки само: ни главной кнопки, ни первого места', () => {
+    const sent = taken('b', { state: 'checking', queued: 2, works: [work('demo')] });
+    expect(linesOf(view({ tasks: [sent] }), []).map((l) => [l.rank === RUNNING, l.label])).toEqual([[true, 'Открыть']]);
+    // Рядом взятое, где уже есть что проверить: оно рук просит.
+    expect(linesOf(view({ tasks: [sent, taken('c', { works: [work('demo')] })] }), [])[0]!.rank).toBe(1);
+  });
+  it('критичный черновик не прячется за мелким предложением', () => {
+    const draft = taken('c', { state: 'open', edited: true, plan: { ...task('c'), shelf: 'critical' } });
+    expect(linesOf(view({ quests: [{ ...task('a'), shelf: 'rest' }], tasks: [draft] }), []).map((l) => l.title)).toEqual(['Задание c', 'Задание a']);
   });
   it('сделанное задание местом не занимает', () => expect(linesOf(view({ quests: [task('a')], tasks: [taken('b', { state: 'done' })] }), []).map((l) => l.show)).toEqual(['a']));
 });

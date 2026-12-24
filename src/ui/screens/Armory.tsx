@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { kitFor } from '../../core/checks.ts';
 import { useApp, useShow } from '../app.ts';
@@ -7,9 +7,10 @@ import { about, estimate, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Menu } from '../kit/Menu.tsx';
-import { byLevel, linesOf, rowsOf } from '../lines.ts';
+import { byLevel, byUrgency, criticalOf, linesOf, RUNNING, rowsOf, STARTED } from '../lines.ts';
 import { Gain, Head, HeroInfo, Proof, TopBar } from '../parts/common.tsx';
 import { Face, Figure, hueOf, lookOf } from '../parts/Figure.tsx';
+import { isTight, stageOf, tallOf } from '../stage.ts';
 import { T } from '../texts.ts';
 import { Solo } from './Solo.tsx';
 
@@ -17,14 +18,38 @@ const A = T.armory;
 /** Сколько заданий видно, пока герой один. Остальные — в его карточке. */
 const SOLO_LINES = 3;
 
-/** Рост героя — его уровень из 100, а не сравнение с соседями. Неизученный стоит самым маленьким: первая оценка его только вырастит. */
-const grown = (hero: HeroView): CSSProperties => ({ '--grown': (hero.level.level ?? 0) / 100 } as CSSProperties);
-function Column({ hero, last, onOpen }: { hero: HeroView; last: boolean; onOpen: () => void }) {
+/** Развёрнута ли сетка. Помним, пока открыто окно: возвращаемся к тем же героям. */
+export type Unfolded = [boolean, Dispatch<SetStateAction<boolean>>];
+
+/** Весь отряд без прокрутки вбок. */
+function Squad({ heroes, unfolded: [all, setAll] }: { heroes: HeroView[]; unfolded: Unfolded }) {
+  const { go } = useApp();
+  const root = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  // Первый размер узнаём до показа: иначе ряд мигнул бы сеткой.
+  useLayoutEffect(() => {
+    const measure = (): void => setWidth(root.current!.clientWidth);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(root.current!);
+    return () => watch.disconnect();
+  }, []);
+  const stage = stageOf(width, heroes.map(tallOf));
+  const grid = stage.as === 'grid';
+  const more = grid && stage.shown < heroes.length;
+  const size: Record<string, string | number> = { '--k': stage.k, ...(grid ? { '--cols': stage.cols } : { '--pic': `${stage.pic}px`, ...(stage.col === null ? {} : { '--col': `${stage.col}px` }) }) };
   return (
-    <button type="button" className={`pr-hero-col ${last ? 'is-last' : ''}`} style={{ ...hueOf(hero.hue), ...grown(hero) }} onClick={onOpen}>
-      <span className="pr-hero-pic"><Figure look={lookOf(hero)} /></span>
-      <span className="pr-hero-info"><HeroInfo hero={hero} /></span>
-    </button>
+    <section ref={root} className={`pr-stage is-${stage.as} ${isTight(stage) ? 'is-tight' : ''}`} style={size as CSSProperties} aria-label={A.heroes}>
+      <div className="pr-stage-row">
+        {(more && !all ? heroes.slice(0, stage.shown) : heroes).map((h) => (
+          <button key={h.id} type="button" className="pr-hero-col" style={{ ...hueOf(h.hue), '--tall': `${tallOf(h)}px` } as CSSProperties} onClick={() => go({ at: 'hero', id: h.id })}>
+            <span className="pr-hero-pic"><Figure look={lookOf(h)} /></span>
+            <span className="pr-hero-info"><HeroInfo hero={h} /></span>
+          </button>
+        ))}
+      </div>
+      {more && <Button variant="ghost" size="sm" iconRight={all ? 'chevronUp' : 'chevronDown'} className="pr-stage-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? A.fold : A.showAll(heroes.length)}</Button>}
+    </section>
   );
 }
 
@@ -42,6 +67,14 @@ function CheckChanged() {
       }))}
     />
   );
+}
+
+/** От каждого героя видно одно дело. Сколько их всего и сколько критичных — рядом, и нажатие ведёт к списку. */
+function AllQuests({ hero }: { hero: HeroView }) {
+  const { go } = useApp();
+  const rows = rowsOf(hero);
+  if (rows.count < 2) return null;
+  return <button type="button" className="pr-line-all" aria-label={`${hero.name}. ${A.allQuestsOf(rows.count, criticalOf(rows))}`} onClick={() => go({ at: 'hero', id: hero.id, tab: 'quests' })}>{A.allQuestsOf(rows.count, criticalOf(rows))}</button>;
 }
 
 /** Копии от прерванных испытаний. Вернуть их нельзя, поэтому сначала спрашиваем. */
@@ -64,13 +97,15 @@ function Leftovers() {
   );
 }
 
-export function Armory({ last }: { last: string | null }) {
+export function Armory({ unfolded }: { unfolded: Unfolded }) {
   const { state, update, go } = useApp();
   const show = useShow();
   // Герой один — показываем его подробно. Несколько — по одному делу на каждого.
   const solo = state.heroes.length === 1 ? state.heroes[0]! : null;
   const all = state.heroes.map((h) => linesOf(h, state.jobs));
-  const lines = all.flatMap((x) => x.slice(0, solo ? SOLO_LINES : 1)).sort((a, b) => a.rank - b.rank);
+  const lines = all.flatMap((x) => x.slice(0, solo ? SOLO_LINES : 1)).sort(byUrgency);
+  // Идущая работа рук не просит: главная кнопка — у первого дела, которое ждёт человека.
+  const first = lines.find((l) => l.rank !== RUNNING);
   const studied = state.heroes.some((h) => h.grade !== null);
   return (
     <>
@@ -88,22 +123,18 @@ export function Armory({ last }: { last: string | null }) {
           <div className="pr-empty"><Proof mood="checking" quiet action={<Button variant="primary" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>}><h2>{A.emptyTitle}</h2><p>{A.emptyText}</p></Proof></div>
         ) : (
           <>
-            {solo ? <Solo hero={solo} /> : (
-              <section className="pr-stage" aria-label={A.heroes}><div className="pr-stage-row">
-                {[...state.heroes].sort(byLevel).map((h) => <Column key={h.id} hero={h} last={h.id === last} onOpen={() => go({ at: 'hero', id: h.id })} />)}
-              </div></section>
-            )}
+            {solo ? <Solo hero={solo} /> : <Squad heroes={[...state.heroes].sort(byLevel)} unfolded={unfolded} />}
             <section className="pr-work">
               {/* Неизученного героя Solo уже предложил изучить: второй раз не говорим. */}
-              {(lines.length > 0 || !solo || studied) && <Head title={A.quests} hint={lines.length > 1 ? A.order : undefined} />}
+              {(lines.length > 0 || !solo || studied) && <Head title={A.quests} hint={lines.length > 1 ? (lines.some((l) => l.rank <= STARTED) ? A.orderStarted : A.order) : undefined} />}
               {lines.length === 0 && (!solo || studied) && <Proof mood={studied ? 'proven' : 'unknown'}><p>{studied ? A.allDone : A.noQuestsText}</p></Proof>}
               <ul className="pr-lines">
-                {lines.map((l, i) => (
+                {lines.map((l) => (
                   <li key={l.key}>
                     {!solo && <Face hero={l.hero} />}
-                    <span className="pr-line-main"><b>{l.wound && <Icon name="alert" size={14} className="pr-wound-icon" label={T.hero.wound} />}{l.title}</b><span>{!solo && <><em>{l.hero.name}.</em> </>}{l.why}</span></span>
+                    <span className="pr-line-main"><b>{l.wound && <Icon name="alert" size={14} className="pr-wound-icon" label={T.hero.wound} />}{l.title}</b><span>{!solo && <><em>{l.hero.name}.</em> </>}{l.why}</span>{!solo && <AllQuests hero={l.hero} />}</span>
                     {l.gain && <Gain>{l.gain}</Gain>}
-                    <Button variant={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => (l.show ? void show(l.hero, 'showQuest', l.show) : go(l.to))}>{l.label}</Button>
+                    <Button variant={l === first ? 'primary' : 'secondary'} size="sm" onClick={() => (l.show ? void show(l.hero, 'showQuest', l.show) : go(l.to))}>{l.label}</Button>
                   </li>
                 ))}
               </ul>

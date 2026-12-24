@@ -38,7 +38,7 @@ export const T = {
     later: 'Без исполнителя героев можно добавить, но не изучить.',
   },
 
-  rail: { keys: { add: '⌘N', settings: '⌘,', hero: (n: number) => `⌘${n}` }, title: 'Отряд', fresh: 'Не изучен', update: (v: string) => `Готова версия ${v}`, waits: 'Идёт в фоне', waitForms: ['дело', 'дела', 'дел'] as const },
+  rail: { keys: { armory: '⇧⌘H', add: '⌘N', settings: '⌘,', hero: (n: number) => `⌘${n}` }, title: 'Отряд', fresh: 'Не изучен', update: (v: string) => `Готова версия ${v}`, waits: 'Идёт в фоне', waitForms: ['дело', 'дела', 'дел'] as const },
 
   /** Уровень словом, числом и насколько ему верить. */
   level: {
@@ -55,13 +55,14 @@ export const T = {
     allChecked: 'Проверено всё',
     study: 'Изучить, чтобы узнать силы',
     changed: (n: number) => `Проверить изменившихся: ${n}`, changedTitle: 'Код изменился после оценки. Кого проверить?', edits: (edited: string, studied: string) => `Правки ${edited}, оценка ${studied}`,
-    quests: 'Куда вложить силы', order: 'Сначала критичное',
+    quests: 'Куда вложить силы', order: 'Сначала критичное', orderStarted: 'Сначала начатое, потом критичное',
     /** Разделы заданий по важности находок. */
     shelves: { critical: 'Критично', important: 'Важно', rest: 'Остальное' }, shelfHints: { critical: 'Можно потерять данные, деньги или доступ', important: 'Мешает работать или бывает редко', rest: 'Отдельные места не названы' }, shelfHintPaper: 'Могут принять неверное решение или увидеть чужие данные',
     emptyTitle: 'Здесь пока никого', emptyText: 'Добавьте первый продукт: папку на этом Mac или репозиторий GitHub.',
     unread: 'Не всех героев удалось прочитать', unreadText: 'Файлы на месте, мы их не меняли.',
     noQuestsText: 'Изучите героя, и здесь появится, что починить первым.', allDone: 'Всё проверенное в порядке. Новые задания появятся после следующей оценки.',
-    check: 'Проверить работу', continue: 'Продолжить', watch: 'Смотреть', toQuests: 'К заданиям', working: (s: string) => `В работе ${s}`, taskForms: ['задание', 'задания', 'заданий'] as const, allQuests: (n: number) => `Все задания: ${n}`,
+    check: 'Проверить работу', continue: 'Продолжить', watch: 'Смотреть', toQuests: 'К заданиям', working: (s: string) => `В работе ${s}`, taskForms: ['задание', 'задания', 'заданий'] as const, allQuests: (n: number) => `Все задания: ${n}`, allQuestsOf: (n: number, critical: number) => `Все задания: ${n}${critical > 0 ? `, критичных ${critical}` : ''}`,
+    showAll: (n: number) => `Показать всех: ${n}`, fold: 'Свернуть',
     leftovers: (n: string) => `Остались копии от прерванных испытаний: ${n}`, removeLeftovers: 'Удалить копии',
     sureLeftovers: (n: string) => `Удалить ${n}? Вернуть будет нельзя. Сами проекты не тронем.`, sureRemove: 'Удалить',
   },

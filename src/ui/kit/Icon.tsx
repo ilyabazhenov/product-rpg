@@ -11,6 +11,7 @@ const PATHS = {
   chevronRight: 'M6 3.5L10.5 8 6 12.5',
   chevronLeft: 'M10 3.5L5.5 8 10 12.5',
   chevronDown: 'M3.5 6L8 10.5 12.5 6',
+  chevronUp: 'M3.5 10L8 5.5 12.5 10',
   arrowUp: 'M8 13V3M3.5 7.5L8 3l4.5 4.5',
   arrowDown: 'M8 3v10M3.5 8.5L8 13l4.5-4.5',
   /** Filled, see FILLED: an outlined square reads as an empty checkbox. */

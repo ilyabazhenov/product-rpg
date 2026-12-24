@@ -65,7 +65,7 @@ export function Rail({ onHero }: { onHero: (id: string) => void }) {
   const item = (key: string, title: string, text: string | undefined, onClick: () => void, children: ReactNode, className = '', keys?: string, expanded?: boolean): ReactNode => {
     const show = (e: HTMLElement, now: boolean): void => { if (!expanded) setTip({ key, title, ...(text ? { text } : {}), ...(keys ? { keys } : {}), top: middle(e), now }); };
     return (
-      <button key={key} type="button" className={`pr-rail-item ${className}`} aria-label={text ? `${title}. ${text}` : title} aria-current={here === key ? 'page' : undefined} aria-expanded={expanded} aria-keyshortcuts={keys?.replace('⌘', 'Meta+')} tabIndex={stop === key ? 0 : -1}
+      <button key={key} type="button" className={`pr-rail-item ${className}`} aria-label={text ? `${title}. ${text}` : title} aria-current={here === key ? 'page' : undefined} aria-expanded={expanded} aria-keyshortcuts={keys?.replace('⇧', 'Shift+').replace('⌘', 'Meta+')} tabIndex={stop === key ? 0 : -1}
         onClick={() => { setTip(null); onClick(); }} onFocus={(e) => { setFocused(key); if (e.currentTarget.matches(':focus-visible')) show(e.currentTarget, true); }}
         onMouseEnter={(e) => { if (moved(e)) show(e.currentTarget, false); }} onMouseLeave={(e) => { if (moved(e)) setTip(null); }}>{children}</button>
     );
@@ -74,11 +74,11 @@ export function Rail({ onHero }: { onHero: (id: string) => void }) {
   return (
     <nav ref={nav} className="pr-rail" aria-label={R.title} onKeyDown={onKey} onBlur={onBlur}>
       <div className="pr-rail-top" />
-      {item('armory', T.armory.title, undefined, () => go({ at: 'armory' }), <span className="pr-rail-pic"><Icon name="home" size={22} /></span>, 'is-home')}
+      {item('armory', T.armory.title, undefined, () => go({ at: 'armory' }), <span className="pr-rail-pic"><Icon name="home" size={22} /></span>, 'is-home', T.rail.keys.armory)}
       <div className="pr-rail-list" onScroll={onScroll}>
         {heroes.map((h, i) => {
           const job = jobOf(state.jobs, h.id);
-          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc part={partOf(job)} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className={`tnum ${h.grade === 'few' ? 'is-few' : ''}`}>{h.level.level ?? '?'}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
+          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc part={partOf(job)} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className={`tnum ${h.grade === 'few' ? 'is-few' : ''}`}>{h.grade === 'few' ? '?' : h.level.level ?? '?'}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
         })}
       </div>
       <RailWaits list={waits} open={open} onClose={() => setOpen(false)}>

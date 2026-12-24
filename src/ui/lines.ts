@@ -9,6 +9,10 @@ import { T } from './texts.ts';
 
 const A = T.armory;
 
+/** Очередь строк: прерванное и сданное, взятое в работу, потом по разделам. Идущее само — в конце: его ход виден в полосе и на карточке. */
+export const STARTED = 2, RUNNING = 6;
+const RANK: Record<Shelf, number> = { critical: 3, important: 4, rest: 5 };
+
 /** Строка «Куда вложить силы». `show` — ключ предложения: задание соберём по нажатию. */
 export interface Line { key: string; hero: HeroView; title: string; why: string; gain: string; wound: boolean; label: string; to: Place; rank: number; show?: string }
 
@@ -65,19 +69,33 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const add = (key: string, line: Omit<Line, 'key' | 'hero'>): void => { out.push({ key: `${hero.id}:${key}`, hero, ...line }); };
   const job = jobOf(jobs, hero.id);
   const rows = rowsOf(hero);
-  if (job) add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: 0, to: watchAt(job) });
+  if (job) add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: RUNNING, to: watchAt(job) });
   else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => kitFor(hero).names[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
   // Перепроверка задания уже стоит первой строкой.
   const working = rows.working.filter((q) => q.id !== job?.quest);
-  const rank = working.some((q) => q.works.length > 0) ? 1 : 2;
+  // Сданное ждёт проверки само: рук не просит.
+  const mine = working.filter((q) => q.state !== 'checking');
+  const rank = mine.length === 0 ? RUNNING : mine.some((q) => q.works.length > 0) ? 1 : STARTED;
   const [q] = working;
   // Несколько — одной строкой: иначе они вытеснили бы совет, с чего начать.
   if (working.length > 1) add('working', { title: A.working(plural(working.length, ...A.taskForms)), why: working.map((x) => x.plan.title).join('; '), gain: '', wound: working.some((x) => x.plan.wound), label: A.toQuests, to: { at: 'hero', id: hero.id, tab: 'quests' }, rank });
-  else if (q) add('quest', { title: q.plan.title, why: workText(q), gain: gains(hero, q.plan), wound: q.plan.wound, label: q.works.length ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
-  for (const { plan } of rows.offers) add(plan.key, { title: plan.title, why: reasonOf(plan), gain: gains(hero, plan), wound: plan.wound, rank: shelfOf(plan) === 'critical' ? 3 : 4, label: T.open, to: { at: 'hero', id: hero.id, tab: 'quests' }, show: plan.key });
-  for (const d of rows.drafts) add(d.id, { title: d.plan.title, why: reasonOf(d.plan), gain: gains(hero, d.plan), wound: d.plan.wound, rank: shelfOf(d.plan) === 'critical' ? 3 : 4, label: T.open, to: { at: 'quest', id: hero.id, quest: d.id } });
+  else if (q) add('quest', { title: q.plan.title, why: workText(q), gain: gains(hero, q.plan), wound: q.plan.wound, label: q.works.length && q.state !== 'checking' ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
+  const line = (plan: QuestPlan): Omit<Line, 'key' | 'hero' | 'to'> => ({ title: plan.title, why: reasonOf(plan), gain: gains(hero, plan), wound: plan.wound, rank: RANK[shelfOf(plan)], label: T.open });
+  // Критичный черновик не должен ждать за мелкими предложениями.
+  const rest = [
+    ...rows.offers.map(({ plan }) => ({ key: plan.key, ...line(plan), to: { at: 'hero', id: hero.id, tab: 'quests' } as Place, show: plan.key })),
+    ...rows.drafts.map((d) => ({ key: d.id, ...line(d.plan), to: { at: 'quest', id: hero.id, quest: d.id } as Place })),
+  ].sort((a, b) => a.rank - b.rank);
+  for (const { key, ...x } of rest) add(key, x);
   return out;
 }
+
+/** Сколько критичных среди всех дел героя. */
+export const criticalOf = (r: Rows): number => [...r.working.map((q) => q.plan), ...r.offers.map((o) => o.plan), ...r.drafts.map((q) => q.plan)].filter((p) => shelfOf(p) === 'critical').length;
+
+/** Дела разных героев. В одном разделе вперёд идут ранения, потом продукты для всех: их ошибка заденет больше людей. Дальше — у кого критичного больше. */
+export const byUrgency = (a: Line, b: Line): number =>
+  a.rank - b.rank || Number(b.wound) - Number(a.wound) || STAGES.indexOf(b.hero.stage) - STAGES.indexOf(a.hero.stage) || criticalOf(rowsOf(b.hero)) - criticalOf(rowsOf(a.hero));
 
 /** Сначала раненые, потом слабые, за ними те, где мало ответов. Те, что ещё не оценивали, — в конце, неподходящие — последними. */
 export const weakFirst = (hero: HeroView): Stat[] => {

@@ -7,18 +7,25 @@
 @media (max-height: 700px) { .pr-welcome aside { padding-top: 32px; } .pr-welcome aside img[width='220'] { width: 160px; height: 160px; } .pr-welcome .pr-form { padding-top: 32px; } }
 
 /* Оружейная */
-.pr-armory { display: flex; flex-direction: column; overflow-y: auto; }
+.pr-armory { display: flex; flex-direction: column; overflow-y: auto; scrollbar-gutter: stable; }
 .pr-armory .pr-empty { flex: 1; }
 .pr-armory .pr-unread { margin: 16px 24px 0; }
-.pr-stage { flex: none; overflow-x: auto; overflow-y: hidden; background: linear-gradient(var(--bg-3) 0 296px, var(--border) 296px 100%); }
-.pr-stage-row { display: flex; gap: 8px; width: max-content; min-width: 100%; padding: 0 12px 12px; }
-.pr-hero-col { display: flex; flex-direction: column; flex: none; min-width: 188px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; --tall: calc(132px + 112px * var(--grown)); width: var(--tall); }
-.pr-hero-pic { display: flex; align-items: flex-end; height: 296px; }
-.pr-hero-col .pr-figure { width: var(--tall); transition: transform var(--dur-base) var(--ease-out); transform-origin: bottom; }
+/* Ряд или сетка — решает `stageOf`: `--k` — во сколько раз герои меньше обычного, `--col` — ширина места, `--pic` — высота сцены до пола. */
+.pr-stage { flex: none; overflow: hidden; background: linear-gradient(var(--bg-3) 0 var(--pic), var(--border) var(--pic) 100%); }
+.pr-stage-row { display: flex; gap: 4px; padding: 0 12px 4px; }
+.pr-hero-col { display: flex; flex-direction: column; flex: none; min-width: min(188px, var(--col, 188px)); width: var(--col, var(--tall)); padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.pr-hero-pic { display: flex; align-items: flex-end; flex: none; height: var(--pic); }
+.pr-hero-col .pr-figure { width: calc(var(--tall) * var(--k)); transition: transform var(--dur-base) var(--ease-out); transform-origin: bottom; }
 .pr-hero-col:hover .pr-figure { transform: scale(1.03); }
 .pr-hero-col:focus-visible { outline-offset: -2px; border-radius: var(--radius-md); }
 .pr-hero-info { display: flex; flex-direction: column; flex: 1; gap: 2px; padding: 12px 12px 16px; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
-.is-last .pr-hero-info, .pr-hero-col:hover .pr-hero-info { background: var(--bg-1); }
+.pr-hero-col:hover .pr-hero-info { background: var(--bg-1); }
+.is-tight .pr-level small { display: block; } .is-tight .pr-level strong { font: 600 16px/24px var(--font-sans); white-space: nowrap; } .is-tight .pr-hero-info { padding: 8px 4px 12px 12px; } .is-tight .pr-hero-info > small { text-wrap: balance; }
+.pr-stage.is-grid { background: var(--border); }
+.is-grid .pr-stage-row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); padding: 8px 12px; }
+.is-grid .pr-hero-col { flex-direction: row; align-items: center; width: auto; min-width: 0; border-radius: var(--radius-lg); } .is-grid .pr-hero-col:hover { background: var(--bg-1); }
+.is-grid .pr-hero-pic { justify-content: center; align-self: flex-end; width: 80px; height: auto; padding: 8px 0 8px 4px; } .is-grid .pr-hero-col .pr-hero-info { min-width: 0; padding: 8px; background: none; }
+.pr-stage-more { margin: 0 0 8px 14px; }
 .pr-hero-info > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Зелёный чуть темнее обычного: на полу Оружейной тот не дотягивает до 4,5. */
 .pr-growth.is-up { color: color-mix(in srgb, var(--success) 85%, var(--fg)); font-weight: 500; }
@@ -53,6 +60,8 @@
 .pr-line-main > * { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .pr-line-main > b { font-weight: 500; } .pr-line-main > span { color: var(--fg-muted); } .pr-line-main em { font-style: normal; color: var(--fg); }
 .pr-wound-icon { display: inline-block; vertical-align: -2px; margin-right: 6px; color: var(--danger); }
+/* Лежит поверх растянутой кнопки: ведёт не к этому делу, а ко всему списку. */
+.pr-line-all { position: relative; z-index: 1; align-self: flex-start; padding: 0; border: 0; background: none; color: var(--fg-muted); font: 400 12px/16px var(--font-sans); text-align: left; cursor: pointer; } .pr-line-main > .pr-line-all { display: block; margin-top: 2px; } .pr-line-all:hover { color: var(--fg); text-decoration: underline; }
 .pr-lines .hx-btn { min-width: 104px; } .pr-lines .pr-gain { max-width: 300px; }
 /* В широком окне дела идут в две колонки по строкам: слева важнее. Прирост встаёт под текст, чтобы не сжимать его. */
 @media (min-width: 1200px) {

@@ -20,6 +20,8 @@ describe('меню программы', () => {
     await expect.poll(() => title(r)).toBe('Настройки');
     await pick(r, 'Файл', 'Новый герой…');
     await expect.poll(() => title(r)).toBe('Новый герой');
+    await pick(r, 'Вид', 'Оружейная');
+    await expect.poll(() => title(r)).toBe('Оружейная');
     // В меню видны сочетания, которые ловит само окно.
     expect(await r.app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.flatMap((m) => m.submenu!.items).filter((i) => i.accelerator === 'CmdOrCtrl+N' || i.accelerator === 'CmdOrCtrl+,').map((i) => i.label))).toEqual(['Настройки…', 'Новый герой…']);
 

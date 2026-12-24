@@ -76,7 +76,7 @@ page.on('console', (m) => { if (m.type() === 'error') console.log('console:', m.
 const shot = async (n: string): Promise<void> => { await page.waitForTimeout(250); await page.screenshot({ path: join(dir, `${n}.png`) }); const x = await page.evaluate(() => [...document.querySelectorAll('main, main *')].filter((e) => e.scrollWidth > e.clientWidth + 12 && !e.matches('[data-tip], :has([data-tip])') && getComputedStyle(e).overflowX === 'visible' && e.clientWidth > 0 && !(e instanceof SVGElement)).map((e) => `${e.className || e.tagName} ${e.scrollWidth}>${e.clientWidth}`).slice(0, 5)); if (x.length) console.log(n, 'выходит за край:', x); };
 /** Герои — в полосе, поэтому снимки не зависят от того, где мы сейчас: сперва Оружейная, потом герой с «Характеристик». */
 const home = (): Promise<void> => page.locator('.pr-rail-item').first().click();
-const open = async (name: string): Promise<void> => { await home(); await page.locator('.pr-hero-col').filter({ hasText: name }).click(); };
+const open = async (name: string): Promise<void> => { await home(); const rest = page.locator('.pr-stage-more[aria-expanded=false]'); if (await rest.count() > 0) await rest.click(); await page.locator('.pr-hero-col').filter({ hasText: name }).click(); };
 const back = (): Promise<void> => page.locator('.pr-back').click();
 const gear = (stat: string): Promise<void> => page.locator('.pr-stats button').filter({ hasText: stat }).first().click();
 const tab = (name: string): Promise<void> => page.locator('.pr-tabs nav button').filter({ hasText: name }).click();
