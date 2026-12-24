@@ -77,6 +77,54 @@ describe('почему изменился уровень', () => {
     expect(last(two)).toMatchObject({ from: 2, to: 0, code: 'same', items: [{ check: 'И8', from: 'yes', to: 'no', cause: 'again' }] });
   });
 
+  it('файл менялся в стороне от процитированного: причина не в коде, решает второе мнение; правка вплотную — в коде', async () => {
+    let say: Say = yes;
+    const f = fake((id, n) => (id === 'И8' ? say(id, n) : yes(id)));
+    const e = await engine(f);
+    const far = Array.from({ length: 20 }, (_, i) => `// ${i}\n`).join('');
+    const d = repo({ ...APP, 'src/sum.ts': `${APP['src/sum.ts']}${far}` });
+    const id = await e.api.addHero(draft(d));
+    await study(e, id);
+    say = no;
+    commit(d, { 'src/sum.ts': `${APP['src/sum.ts']}${far}// правка в конце\n` });
+    let asked = f.asks.length;
+    const two = await study(e, id);
+    expect(f.asks.slice(asked).map((x) => x.ids)).toContainEqual(['И8']);
+    expect(two.answers['И8']!.second).toBe('Связанные места не менялись, но второе мнение подтвердило новый ответ');
+    expect(last(two)).toMatchObject({ code: 'apart', items: [{ check: 'И8', from: 'yes', to: 'no', cause: 'again' }] });
+    say = yes;
+    commit(d, { 'src/sum.ts': `// вплотную\n${APP['src/sum.ts']}${far}` });
+    asked = f.asks.length;
+    const three = await study(e, id);
+    expect(f.asks.slice(asked).map((x) => x.ids)).not.toContainEqual(['И8']);
+    expect(last(three)).toMatchObject({ code: 'touched', items: [{ check: 'И8', from: 'no', to: 'yes', cause: 'code' }] });
+  });
+
+  it('выдуманная цитата из изменившегося файла причиной не становится; сделанному заданию правка в файле — причина', async () => {
+    let say: Say = yes;
+    const f = fake((id, n) => (id === 'И8' ? say(id, n) : yes(id)));
+    const e = await engine(f);
+    const far = Array.from({ length: 20 }, (_, i) => `// ${i}\n`).join('');
+    const d = repo({ ...APP, 'src/sum.ts': `${APP['src/sum.ts']}${far}` });
+    const id = await e.api.addHero(draft(d));
+    await study(e, id);
+    say = (x) => ({ ...no(x), evidence: [...(no(x).evidence as unknown[]), { ...none, kind: 'quote', file: 'src/sum.ts', line: 9, quote: 'такого здесь нет' }] });
+    commit(d, { 'src/sum.ts': `${APP['src/sum.ts']}${far}// раз\n` });
+    const two = await study(e, id);
+    expect(two.answers['И8']!.evidence.map((x) => x.status)).toContain('failed');
+    expect(last(two)).toMatchObject({ code: 'apart', items: [{ check: 'И8', from: 'yes', to: 'no', cause: 'again' }] });
+    await e.show(id, 'И8');
+    await e.start(id);
+    say = yes;
+    commit(d, { 'src/sum.ts': `${APP['src/sum.ts']}${far}// раз\n// два\n` });
+    await e.api.refreshHeroes();
+    const asked = f.asks.length;
+    await e.check(id, (await e.view(id)).works[0]!.path, null, false);
+    await e.idle();
+    expect(f.asks.slice(asked).filter((x) => x.ids.includes('И8'))).toHaveLength(1);
+    expect(last(await e.view(id))).toMatchObject({ note: 'Задание', code: 'touched', items: [{ check: 'И8', from: 'no', to: 'yes', cause: 'code' }] });
+  });
+
   it('путь героя: оценка — один шаг, задание без коммита — прогресс, откат его снимает; второй запуск ничего не дописывает', async () => {
     let say: Say = no;
     const f = fake((id, n) => say(id, n));

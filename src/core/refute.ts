@@ -30,9 +30,9 @@ export function stillThere(lines: readonly string[], f: Flaw): number | null {
   if (at || !MASK.test(f.quote)) return at;
   const row = f.quote.split('\n').find((l) => MASK.test(l))!.trim();
   const parts = row.split(MASK).map((s) => s.trim()).filter(Boolean);
-  // На месте секрета пусто — его убрали.
-  const i = lines.findIndex((l) => parts.length > 0 && parts.every((s) => l.includes(s)) && l.trim() !== row.replace(MASK, '').trim());
-  return i < 0 ? null : i + 1;
+  // На месте секрета пусто — его убрали. Таких строк бывает несколько: берём ближайшую к названной.
+  const hits = lines.flatMap((l, i) => (parts.length > 0 && parts.every((s) => l.includes(s)) && l.trim() !== row.replace(MASK, '').trim() ? [i + 1] : []));
+  return hits.length === 0 ? null : hits.reduce((a, b) => (Math.abs(b - (f.line ?? 1)) < Math.abs(a - (f.line ?? 1)) ? b : a));
 }
 
 const rowsOf = (quote: string): string[] => quote.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -47,6 +47,17 @@ export function same(a: Flaw, b: Flaw): boolean {
 export function sameText(a: Flaw, b: Flaw): boolean {
   const [x, y] = [rowsOf(a.quote), rowsOf(b.quote)];
   return a.file === b.file && (MASK.test(a.quote) || MASK.test(b.quote) || x.some((p) => y.some((q) => p.includes(q) || q.includes(p))));
+}
+/** Сколько строк вокруг цитаты считаем тем же местом: правка вплотную могла изменить её смысл. */
+const AROUND = 5;
+/** Цитата и строки вокруг неё в обеих версиях файла те же, даже если место сдвинулось. */
+export function untouched(was: readonly string[], now: readonly string[], q: { quote: string; line?: number }): boolean {
+  const f: Flaw = { what: '', harm: false, file: '', ...q };
+  const [i, j] = [stillThere(was, f), stillThere(now, f)];
+  if (!i || !j) return false;
+  const size = rowsOf(q.quote).length;
+  const near = (l: readonly string[], at: number): string => l.slice(Math.max(0, at - 1 - AROUND), at - 1 + size + AROUND).map((x) => x.trimEnd()).join('\n');
+  return near(was, i) === near(now, j);
 }
 /** Добавить находку; то же место второй раз не считаем, но опасность, названную хоть раз, помним. */
 function put(list: Flaw[], f: Flaw): void {

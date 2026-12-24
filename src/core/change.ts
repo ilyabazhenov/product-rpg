@@ -7,7 +7,7 @@ export const STALE_DAYS = 30;
 /** Причина у ответа по прежним условиям проверки. По ней же узнаём, что ответ пора пересчитать. */
 export const OUTDATED = 'Условия этой проверки изменились: нужна новая оценка';
 /** Пометка второго мнения, когда три запуска ответили по-разному. */
-export const SPLIT = 'Файлы не менялись, а ответы разошлись';
+export const SPLIT = 'Связанные места не менялись, а ответы разошлись';
 
 /** Герой тускнеет, если оценке больше 30 дней и после неё были коммиты. */
 export function isStale(assessedAt: string | undefined, lastCommitAt: string | undefined, now: number): boolean {
@@ -52,8 +52,8 @@ export function accept(was: Answer | undefined, now: Answer, quest = false): Ans
  * Три разных ответа — не знает никто: «неизвестно», а не молчаливое «да».
  */
 export function settle(before: Answer, next: Answer, second: Verdict | null): Answer {
-  if (second === next.verdict) return { ...next, second: 'Файлы не менялись, но второе мнение подтвердило новый ответ' };
-  if (second === null || second === 'unknown') return { ...before, second: 'Новый ответ был другим, хотя файлы не менялись. Второго мнения получить не вышло, поэтому остался прежний' };
+  if (second === next.verdict) return { ...next, second: 'Связанные места не менялись, но второе мнение подтвердило новый ответ' };
+  if (second === null || second === 'unknown') return { ...before, second: 'Новый ответ был другим, хотя связанные места не менялись. Второго мнения получить не вышло, поэтому остался прежний' };
   if (second !== before.verdict) return { ...next, verdict: 'unknown', why: `Три проверки дали три разных ответа. Последняя сказала: ${next.why}`, second: SPLIT };
-  return { ...before, at: next.at, second: 'Файлы не менялись, поэтому остался прежний ответ: второе мнение новый не подтвердило' };
+  return { ...before, at: next.at, second: 'Связанные места не менялись, поэтому остался прежний ответ: второе мнение новый не подтвердило' };
 }

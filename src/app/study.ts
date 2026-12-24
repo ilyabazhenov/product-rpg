@@ -4,7 +4,7 @@ import { unasked } from '../core/levels.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { originalOf } from '../core/files.ts';
-import { same, stillThere } from '../core/refute.ts';
+import { same, stillThere, untouched } from '../core/refute.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
 import { LEAK_CHECKS, LIBRARY_CHECKS, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
@@ -54,13 +54,34 @@ async function changedSince(c: Pick<Ctx, 'git'>, base: Record<string, string> | 
   return out;
 }
 
+/** Файл в том коде, по которому дан прежний ответ; null — его там не было или прочитать нельзя. */
+async function linesBefore(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, base: Record<string, string>, m: Material, name: string): Promise<readonly string[] | null> {
+  const p = m.parts.find((x) => !x.sub || name.startsWith(`${x.sub}/`));
+  if (!p?.repo) return null;
+  const [at, file] = [{ ...p.repo, ref: base[p.source.id]! }, p.sub ? name.slice(p.sub.length + 1) : name];
+  return originalOf(file) !== file ? paperLines(c, at, originalOf(file)) : (await showFile(c.git, at, file))?.split('\n') ?? null;
+}
+
 /** Было ли найденное исключение уже в прежнем коде: правка рядом с давней дырой её не создала. */
 async function wasThere(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, base: Record<string, string>, m: Material, f: Flaw): Promise<boolean> {
-  const p = m.parts.find((x) => !x.sub || f.file.startsWith(`${x.sub}/`));
-  if (!p?.repo) return false;
-  const [at, file] = [{ ...p.repo, ref: base[p.source.id]! }, p.sub ? f.file.slice(p.sub.length + 1) : f.file];
-  const lines = originalOf(file) !== file ? await paperLines(c, at, originalOf(file)) : (await showFile(c.git, at, file))?.split('\n') ?? null;
+  const lines = await linesBefore(c, base, m, f.file);
   return lines !== null && stillThere(lines, f) !== null;
+}
+
+/** Изменившиеся файлы без тех, где правка прошла мимо: всё, что прежний и новый ответ оттуда цитируют, стоит как стояло. Иначе строка в CLAUDE.md объясняла бы любой ответ, который на него ссылается. */
+async function related(before: (file: string) => Promise<readonly string[] | null>, m: Material, changed: readonly string[], was: Answer, now: Answer): Promise<string[]> {
+  const cites = [was, now].flatMap((a) => [...a.evidence, ...(a.probe?.flaws ?? [])]).filter((e) => e.file !== undefined);
+  const keep = await Promise.all(changed.map(async (f) => {
+    const own = cites.filter((e) => e.file === f || originalOf(e.file!) === f);
+    // Цитата, которой в файле нет, ни о какой правке не говорит.
+    const same = await Promise.all(own.filter((e) => !('status' in e) || e.status !== 'failed').map(async (e) => {
+      if (!e.quote) return false;
+      const [then, today] = await Promise.all([before(e.file!), m.reader.lines(e.file!)]);
+      return then !== null && today !== null && untouched(then, today, { quote: e.quote, ...(e.line ? { line: e.line } : {}) });
+    }));
+    return own.length === 0 || same.includes(false);
+  }));
+  return changed.filter((_, i) => keep[i]);
 }
 
 /** Сравнение с прежним кодом для каждой проверки: ответы одной характеристики бывают даны по разным коммитам. */
@@ -125,7 +146,20 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
   const r = await askParts(x, named, ask);
   const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest, map: () => m.dangers() });
-  const answers = await merge(h.answers, [...own, ...tried], (id) => seen.get(id)?.changed ?? null, async (doubt) => {
+  // Один файл цитируют много раз, а текст слайдов из истории достаётся долго: читаем его однажды.
+  const past = new Map<string, ReturnType<typeof linesBefore>>();
+  const before = (base: Record<string, string>) => (file: string): ReturnType<typeof linesBefore> => {
+    const key = JSON.stringify([base, file]);
+    if (!past.has(key)) past.set(key, linesBefore(c, base, m, file));
+    return past.get(key)!;
+  };
+  // Задание сделали ради этого ответа: там правка файла — уже причина, и спорить с ней второму мнению незачем.
+  const near = new Map(quest ? [] : await Promise.all(tried.map(async (a) => {
+    const [was, s] = [ofProgram(h.answers[a.id]), seen.get(a.id)];
+    const moved = was?.judge.by === 'model' && was.verdict !== a.verdict && s?.base && s.changed ? await related(before(s.base), m, s.changed, was, a) : s?.changed;
+    return [a.id, moved ?? null] as const;
+  })));
+  const answers = await merge(h.answers, [...own, ...tried], (id) => near.get(id) ?? seen.get(id)?.changed ?? null, async (doubt) => {
     x.onMode?.('second');
     try {
       return (await askChecks(x, named, ask.filter((k) => doubt.includes(k.id)), 'second')).answers;
@@ -143,6 +177,8 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     const fresh = a.probe?.flaws.filter((f) => !prior.get(a.id)?.some((x) => same(x, f))) ?? [];
     const flaws = fresh.some((f) => f.harm) ? fresh.filter((f) => f.harm) : fresh;
     if (s?.base && s.changed && flaws.length > 0) s.old = (await Promise.all(flaws.map(async (f) => !s.changed!.includes(originalOf(f.file)) || wasThere(c, s.base!, m, f)))).some(Boolean);
+    const rest = near.get(a.id);
+    if (s?.changed && rest && rest.length < s.changed.length) Object.assign(s, { changed: rest, aside: true });
   }
   return { answers: stamped(kept), summary: r.summary, unreleased: r.unreleased, asked: true, seen };
 }

@@ -241,7 +241,7 @@ describe('что получает агент', () => {
     const e = await start([make('Раз', d, { answers: ans('К6', 'no', { judge: { by: 'trial' } }), trials: [trial] })]);
     const u = await user(e.sock, d);
     expect((await u.tool('list_tasks')).text).toContain('Закрыть тестом: Скидка считается дважды');
-    expect((await u.tool('get_task', { task: 'К6:a1' })).text).toMatch(/Было: x \* 1\nСтало: x \* 2/);
+    expect((await u.tool('get_task', { task: 'К6:a1' })).text).toMatch(/> Было: x \* 1\n> Стало: x \* 2/);
     // У каждой атаки свой ключ: взяли первую — он по-прежнему о ней, а вторая свободна, даже с черновиком.
     const work = (id: string, state: Quest['state']): Quest => ({ id: `q-${id}`, plan: { key: 'К6', checks: ['К6'], title: 'x', why: '', wound: false, gains: [] }, text: 'Мой черновик', edited: true, state, openedAt: AT, base: {}, attackId: id });
     const two = { ...trial, attacks: [attack, { ...attack, id: 'a2', title: 'Округление вниз' }] };

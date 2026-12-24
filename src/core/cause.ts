@@ -26,7 +26,7 @@ export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: 
 export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage; run?: string }
 
 /** Чем нынешний код отличается от того, по которому дан прежний ответ. */
-export interface Compared { /** null — сравнить нельзя. */ changed: readonly string[] | null; /** Найденное сейчас исключение было и в прежнем коде. */ old: boolean; /** Правка задела файлы, по которым считает программа. Нет — неизвестно, по каким. */ near?: boolean }
+export interface Compared { /** null — сравнить нельзя. Файлов, где правка прошла мимо процитированного, здесь нет. */ changed: readonly string[] | null; /** Такие файлы были: код менялся, но в стороне. */ aside?: boolean; /** Найденное сейчас исключение было и в прежнем коде. */ old: boolean; /** Правка задела файлы, по которым считает программа. Нет — неизвестно, по каким. */ near?: boolean }
 const NOTHING: Compared = { changed: null, old: true };
 
 /** Место ответа для сравнения «стало ниже»; «не подходит» ни с чем не сравниваем. */
@@ -81,7 +81,7 @@ export function explain(kit: Kit, stat: Stat, before: Answers, after: Answers, s
   const pairs = moved.map((c, i) => [[ofProgram(before[c.id]), ofProgram(after[c.id])], all[i]!] as const);
   if (pairs.some(([a, s]) => touches(a, s))) return { items, code: 'touched' };
   if (!pairs.every(([a, s]) => placed(a, s))) return { items };
-  return { items, code: all.some((x) => x.changed!.length > 0) ? 'apart' : 'same' };
+  return { items, code: all.some((x) => x.changed!.length > 0 || x.aside) ? 'apart' : 'same' };
 }
 
 /** Ответы на проверки, которых больше нет: из счёта они ушли. Характеристику узнаём по букве номера. */
