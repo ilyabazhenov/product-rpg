@@ -194,6 +194,31 @@ describe('разбор молчит', () => {
   });
 });
 
+describe('код тот же', () => {
+  it('прежнюю модель сменили, а второе мнение подтвердило её ответ — это теперь ответ нынешней', async () => {
+    let round = 0;
+    const claude = fake((id, n) => (id === 'И3' && round === 1 && n === 2 ? no(id) : say(id, n)), { hunt: (id) => all(id) });
+    const { e, id } = await start(claude, 'ui');
+    round = 1;
+    const by = { ...BY, model: 'sonnet' };
+    await e.api.assess(id, ['ui'], by, true); await e.idle();
+    const now = (await e.view(id)).answers['И3']!;
+    expect(claude.asks.filter((x) => x.ids.includes('И3'))).toHaveLength(2);
+    expect(now).toMatchObject({ verdict: 'yes', second: expect.stringContaining('остался прежний') as string, judge: { asked: 'sonnet' } });
+    expect(await e.api.changesOf(id, ['ui'], by)).toMatchObject({ block: null, files: 0, ask: 0 });
+  });
+  it.each([['Код не менялся', false], ['Изменения не задели', true]])('у характеристики без вопросов написано «%s»', async (note, edit) => {
+    const claude = fake(say, { hunt: (id) => all(id) });
+    const { e, id, dir } = await start(claude, 'ui');
+    if (edit) commit(dir, { 'docs/note.md': 'Заметка\n' });
+    await e.api.assess(id, ['ui'], BY, true, edit ? 'changes' : 'free');
+    // Запись о запуске живая: после конца в ней последние слова.
+    const { jobs } = await e.api.state();
+    await e.idle();
+    expect(jobs.flatMap((j) => j.stats.map((x) => x.note))).toEqual([note]);
+  });
+});
+
 describe('код тот же, а ответ держался не только на нём', () => {
   it('поставили простую метку: причина названа, остальное сохранено, «бесплатно» больше не обещаем', async () => {
     const claude = fake(say, { hunt: (id) => all(id) });

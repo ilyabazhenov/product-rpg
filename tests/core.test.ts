@@ -613,6 +613,10 @@ describe('старение и второе мнение', () => {
     const next = answer('Б4', 'no', { at: '2026-12-21T00:00:00Z' });
     expect(settle(before, next, 'no')).toMatchObject({ verdict: 'no' });
     expect(settle(before, next, 'yes')).toMatchObject({ verdict: 'yes', at: next.at });
+    // Прежний ответ дала другая модель, а нынешняя его подтвердила: второй раз о нём не спрашиваем.
+    const other = { by: 'model' as const, runner: 'claude' as const, model: 'другая', effort: 'high' };
+    expect(settle({ ...before, judge: other }, next, 'yes').judge).toEqual(next.judge);
+    expect(settle({ ...before, judge: other }, next, null).judge).toEqual(other);
     expect(settle(before, next, null)).toMatchObject({ verdict: 'yes', at: before.at, second: expect.stringContaining('получить не вышло') as string });
     expect(settle(before, next, 'almost')).toMatchObject({ verdict: 'unknown', why: expect.stringContaining('три разных') as string });
   });

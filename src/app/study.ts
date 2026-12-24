@@ -8,6 +8,7 @@ import { isOffice, originalOf, textOf } from '../core/files.ts';
 import { firstOf, onRelease } from '../core/keep.ts';
 import { same, sameText, stillThere, unfinished, union, untouched } from '../core/refute.ts';
 import type { Answer, Check, Flaw, Stat } from '../core/types.ts';
+import { isPaper } from '../core/names.ts';
 import { ownerOnly } from '../core/usage.ts';
 import { LEAK_CHECKS, LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { hideSecrets } from '../facts/secrets.ts';
@@ -77,6 +78,9 @@ const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS
 const NOT_FREE = 'Без исполнителя ответить не получилось: код изменился';
 /** Код тот же, но ответ держался не только на нём. */
 const NOT_SAME = 'Без исполнителя ответить не получилось: вышел новый выпуск или пропали прежние доказательства';
+
+/** Характеристику не спрашивали, потому что меняться ей было не от чего. */
+const SAME = { code: 'Код не менялся', paper: 'Файлы не менялись' };
 
 export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal>; /** На что ответа не вышло: прежний ответ остаётся, а характеристика ждёт «Продолжить». `why` — почему. */ undone?: { ids: string[]; why: string } }
 /** Места одной проверки, за которые отвечает задание. `closed` — номера исправленных; нет — о них не спрашивали. */
@@ -256,6 +260,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     }
     r.view.note = old;
     c.changed();
+    const same = plan !== null && plan.since.size > 0 && [...plan.since.values()].every((s) => s.changed.length === 0);
     const { left, error } = await pool(stats, width, async (stat) => {
       if (r.stop.signal.aborted) throw new Error('Остановлено');
       const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (only !== 'missing' || !h.answers[k.id])).map((k) => k.id);
@@ -282,7 +287,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         if (only !== 'missing' || h.assessedAt === null) h.assessedAt = at;
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
         done.push(stat);
-        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? 'Изменения не задели' : null });
+        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? (same ? SAME[isPaper(h.type) ? 'paper' : 'code'] : 'Изменения не задели') : null });
         await c.save(h);
       } catch (e) {
         // Остановка — не сбой: недочитанное снова ждёт.

@@ -63,5 +63,6 @@ export function settle(before: Answer, next: Answer, second: Verdict | null): An
   if (second === next.verdict) return { ...next, second: 'Связанные места не менялись, но второе мнение подтвердило новый ответ' };
   if (second === null || second === 'unknown') return { ...before, second: NO_SECOND };
   if (second !== before.verdict) return { ...next, verdict: 'unknown', why: `Три проверки дали три разных ответа. Последняя сказала: ${next.why}`, second: SPLIT };
-  return { ...before, at: next.at, second: 'Связанные места не менялись, поэтому остался прежний ответ: второе мнение новый не подтвердило' };
+  // Подтвердила его нынешняя модель: теперь это и её ответ. Иначе он числился бы за прежней, и его спрашивали бы при каждом пересчёте.
+  return { ...before, at: next.at, judge: next.judge, second: 'Связанные места не менялись, поэтому остался прежний ответ: второе мнение новый не подтвердило' };
 }
