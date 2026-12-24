@@ -9,16 +9,50 @@ export const NOT_PATH = /^(https?:|~|\/|@[\w-]+\/[\w-]+$)|[<>{}$…]|\.\.\.|^nod
 
 export interface Paths { /** Такой файл или папка в проекте есть. */ ok(from: string, p: string): boolean; /** Путь внутри проекта, а не адрес метода, имя репозитория или файл соседней папки. */ about(from: string, p: string): boolean }
 
+/** `updat*.ts` против `updater.ts`. Без регулярных выражений: образец приходит из чужих правил и мог бы их подвесить. */
+function fits(mask: string, name: string): boolean {
+  const [head = '', ...rest] = mask.split('*');
+  if (rest.length === 0) return mask === name;
+  const tail = rest.pop()!;
+  if (name.length < head.length + tail.length || !name.startsWith(head) || !name.endsWith(tail)) return false;
+  let at = head.length;
+  for (const part of rest) {
+    const found = name.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return at <= name.length - tail.length;
+}
+
+/** Звёздочка заменяет часть имени, но не папку. Путь может начинаться и не от корня проекта. */
+const matches = (want: readonly string[], path: readonly string[]): boolean => want.length <= path.length && want.every((w, i) => fits(w, path[path.length - want.length + i]!));
+/** Каждый образец сверяем со всеми файлами. Дальше предела не сверяем и устаревшим не называем: чужие правила не должны занять программу надолго. */
+const MASKS = 200;
+
 export function projectPaths(x: Pick<FactInput, 'files' | 'left'>): Paths {
   const all = [...x.files, ...x.left];
   const have = new Set(all);
   const dirs = new Set(all.flatMap((f) => f.split('/').slice(0, -1).map((_, i, s) => s.slice(0, i + 1).join('/'))));
   const names = new Set(all.map((f) => f.split('/').at(-1)!));
   const roots = new Set(all.map((f) => f.split('/')[0]!));
+  let parts: string[][] | null = null;
+  const masks = new Map<string, boolean>();
   return {
     ok(from, p) {
-      const clean = p.replace(/[/*]+$/, '').replace(/\/\*\*?.*$/, '').replace(/:\d+(-\d+)?$/, '');
+      // `src/*` и `src/**` — это папка, а `src/a*` — часть имени.
+      const clean = p.replace(/\/\*.*$/, '').replace(/\/+$/, '').replace(/:\d+(-\d+)?$/, '');
       const tries = [normalize(clean), normalize(join(from, '..', clean))].map((t) => t.replace(/^\.\//, '').replace(/\/$/, ''));
+      if (clean.includes('*')) {
+        const paths = parts ??= [...all, ...dirs].map((f) => f.split('/'));
+        return tries.some((t) => {
+          const known = masks.get(t);
+          if (known !== undefined || masks.size >= MASKS || t.length > 300) return known ?? true;
+          const want = t.split('/');
+          const found = paths.some((f) => matches(want, f));
+          masks.set(t, found);
+          return found;
+        });
+      }
       return tries.some((t) => have.has(t) || dirs.has(t)) || (!clean.includes('/') && names.has(clean)) || all.some((f) => f.endsWith(`/${clean}`)) || [...dirs].some((d) => d.endsWith(`/${clean}`));
     },
     about(from, p) {

@@ -1,16 +1,19 @@
 import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Git } from '../platform/git.ts';
+import { NO_GIT, type Git } from '../platform/git.ts';
 import { exists, removeDir } from '../platform/files.ts';
 import { tryRun } from '../platform/process.ts';
 import type { Programs } from '../platform/programs.ts';
+import { explain } from '../platform/trouble.ts';
 import { githubName } from './repo.ts';
 
-export type GithubFail = 'noGh' | 'noLogin' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'stopped';
+export type GithubFail = 'noGh' | 'noLogin' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'stopped' | 'disk' | 'failed';
 export class GithubError extends Error {
   constructor(readonly kind: GithubFail, message: string) { super(message); }
 }
 
+const NO_LINK = 'GitHub не отвечает. Проверьте интернет и повторите';
 const NAME = '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+';
 /** Вход `gh` разрешает и запись, поэтому читать можно только то, что здесь названо. */
 const READS: readonly RegExp[] = [
@@ -40,14 +43,33 @@ export function repoInfo(v: unknown): RepoInfo | null {
   };
 }
 
+/** Код отказа своего диска. Сеть и GitHub тоже отвечают «Permission denied», их строки пропускаем. */
+function diskCode(said: string): string | null {
+  const own = said.split('\n').filter((l) => !/failed to connect|couldn't connect|dial tcp|remote:|HTTP \d/i.test(l)).join('\n');
+  if (/No space left on device|Disk quota exceeded/i.test(own)) return 'ENOSPC';
+  if (/Read-only file system/i.test(own)) return 'EROFS';
+  if (/: Operation not permitted/i.test(own)) return 'EPERM';
+  return /: Permission denied|insufficient permission for adding/i.test(own) ? 'EACCES' : null;
+}
+const OFFLINE = /could not resolve|failed to connect|couldn't connect|error connecting|connection (?:was|reset|refused|closed|timed)|network is|timed? ?out|dial tcp|no such host|\b(?:SSL|TLS|EOF\b)|hung up|RPC failed|too slow|HTTP 5\d\d/i;
+/** Имена папок и адреса в ответе — чужие слова: репозиторий `connect-app` не должен сойти за обрыв связи. */
+const plain = (raw: string): string => raw.replace(/\r/g, '\n').replace(/(?<!\w)'[^'\n]*'/g, '').replace(/https?:\/\/\S+/g, '').replace(/returned error: (?=\d)/g, 'HTTP ');
+
 export function githubFailure(raw: string, repo?: string): GithubError {
   const name = repo ? `«${repo}»` : 'репозиторию';
-  if (/not logged|gh auth login|authentication|HTTP 401|bad credentials/i.test(raw)) return new GithubError('noLogin', 'В gh не выполнен вход. Выполните в терминале: gh auth login');
-  if (/SAML|SSO/i.test(raw)) return new GithubError('sso', `Организация требует отдельного входа. Откройте ${name} в браузере и подтвердите доступ для GitHub CLI`);
-  if (/rate limit|HTTP 429/i.test(raw)) return new GithubError('offline', 'Исчерпан лимит запросов GitHub. Он вернётся в течение часа');
-  if (/HTTP 403|permission|denied/i.test(raw)) return new GithubError('noAccess', `Нет доступа к ${name}`);
-  if (/HTTP 404|not found|could not read/i.test(raw)) return new GithubError('gone', `${repo ? `Репозиторий ${name}` : 'Репозиторий'} удалён, или к нему нет доступа`);
-  return new GithubError('offline', 'Нет связи с GitHub');
+  const text = plain(raw);
+  const disk = diskCode(text);
+  if (disk) return new GithubError('disk', explain({ code: disk }));
+  if (raw === NO_GIT) return new GithubError('failed', 'Нет программы git. Выполните в терминале: xcode-select --install');
+  if (/not logged|gh auth login|authentication|HTTP 401|bad credentials/i.test(text)) return new GithubError('noLogin', 'В gh не выполнен вход. Выполните в терминале: gh auth login');
+  if (/SAML|SSO/i.test(text)) return new GithubError('sso', `Организация требует отдельного входа. Откройте ${name} в браузере и подтвердите доступ для GitHub CLI`);
+  if (/rate limit|HTTP 429/i.test(text)) return new GithubError('offline', 'Исчерпан лимит запросов GitHub. Он вернётся в течение часа');
+  if (/HTTP 403|permission|denied/i.test(text)) return new GithubError('noAccess', `Нет доступа к ${name}`);
+  if (/HTTP 404|not found|could not read/i.test(text)) return new GithubError('gone', `${repo ? `Репозиторий ${name}` : 'Репозиторий'} удалён, или к нему нет доступа`);
+  if (raw.trim() === '' || OFFLINE.test(text)) return new GithubError('offline', NO_LINK);
+  const lines = raw.split(/[\r\n]/).map((l) => l.trim()).filter((l) => l !== '' && !/^[[{]/.test(l));
+  const said = (lines.findLast((l) => /^(fatal|error|gh):/i.test(l)) ?? lines.at(-1) ?? 'непонятный').replaceAll(homedir(), '~');
+  return new GithubError('failed', `Не удалось получить ${repo ? name : 'данные'} с GitHub. Повторите через несколько минут. Ответ: ${said.slice(0, 200)}`);
 }
 
 export interface Github {
@@ -79,7 +101,7 @@ export function createGithub(programs: Programs, git: Git, origin = 'https://git
   /** Открытый репозиторий читается и без `gh`. */
   const open = async (path: string, signal?: AbortSignal): Promise<unknown> => {
     let r: Response;
-    try { r = await fetch(`https://api.github.com/${path}`, { signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal ? [signal] : [])]), headers: { Accept: 'application/vnd.github+json' } }); } catch { throw new GithubError('offline', 'Нет связи с GitHub'); }
+    try { r = await fetch(`https://api.github.com/${path}`, { signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal ? [signal] : [])]), headers: { Accept: 'application/vnd.github+json' } }); } catch { throw new GithubError('offline', NO_LINK); }
     if (!r.ok) throw githubFailure(`HTTP ${r.status} ${r.headers.get('x-ratelimit-remaining') === '0' ? 'rate limit' : ''}`, path.split('/').slice(1, 3).join('/'));
     return await r.json() as unknown;
   };
@@ -136,7 +158,7 @@ export function createGithub(programs: Programs, git: Git, origin = 'https://git
       if (!(await exists(join(dir, 'HEAD')))) {
         await mkdir(dir, { recursive: true });
         const r = await git(dir, ['init', '--bare', '--quiet', '.']);
-        if (r.code !== 0) throw new Error('Не удалось создать копию репозитория');
+        if (r.code !== 0) throw githubFailure(r.stderr, repo);
       }
       const take = async (more: string[]): Promise<void> => {
         const r = await git(dir, [...auth, 'fetch', '--progress', '--prune', '--no-recurse-submodules', ...more, from, '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*', '+HEAD:refs/prpg/head'], {

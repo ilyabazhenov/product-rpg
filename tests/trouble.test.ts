@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,8 @@ import { createSaving } from '../src/app/saving.ts';
 import type { Hero } from '../src/contract/state.ts';
 import { Journal } from '../src/platform/journal.ts';
 import { explain } from '../src/platform/trouble.ts';
+import { problemOf } from '../src/app/download.ts';
+import { Store } from '../src/store/store.ts';
 import { failure } from '../src/runners/failure.ts';
 import { refusal } from '../src/runners/apiWire.ts';
 import { put, tmp } from './helpers.ts';
@@ -21,6 +23,20 @@ describe('ошибка говорит, что делать', () => {
     expect(explain(refused('EPERM'))).toContain('Конфиденциальность и безопасность');
     expect(explain(refused('EROFS', '/v/x'))).toContain('только для чтения: /v/x');
     expect([explain(new Error('Свой текст')), explain('строка'), explain(null)]).toEqual(['Свой текст', 'строка', 'null']);
+  });
+  it('сбой источника: диск — это диск, незнакомое — не «нет сети»', () => {
+    expect([problemOf(refused('ENOSPC')), problemOf(refused('EACCES')), problemOf(new Error('сломалось')), problemOf(null)]).toEqual(['disk', 'disk', 'failed', 'failed']);
+  });
+  it('папку героев не прочитать — говорим почему, а первый запуск молчит', async () => {
+    const fresh = new Store(tmp());
+    expect([await fresh.heroes(), fresh.problems]).toEqual([[], []]);
+    const d = tmp(); put(d, { 'heroes/hero-one.json': '{}' });
+    chmodSync(join(d, 'heroes'), 0o000);
+    try {
+      const shut = new Store(d);
+      expect(await shut.heroes()).toEqual([]);
+      expect(shut.problems).toEqual([expect.stringMatching(/^Нет доступа к .*heroes\. .+откройте ProductRPG заново$/)]);
+    } finally { chmodSync(join(d, 'heroes'), 0o700); }
   });
   it('сырой ответ программы и сервиса идёт после совета', () => {
     expect(failure('Codex', 'panic: 0x1').message).toMatch(/^Codex прервал работу\. Повторите.+Он ответил: panic: 0x1$/);

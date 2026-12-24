@@ -1,6 +1,7 @@
 import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
+import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
 import { savedChanges } from '../core/cause.ts';
 import { savedPath } from '../core/path.ts';
@@ -91,7 +92,11 @@ export class Store {
   }
 
   async heroes(): Promise<Hero[]> {
-    const names = await readdir(join(this.dir, 'heroes')).catch(() => [] as string[]);
+    const names = await readdir(join(this.dir, 'heroes')).catch((e: unknown) => {
+      // Папки ещё нет — это первый запуск. Остальное — беда: без объяснения герои выглядели бы пропавшими.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.problems.push(explain(e).replace(/ и повторите$/, '. Потом откройте ProductRPG заново'));
+      return [] as string[];
+    });
     // Читаем один раз, при запуске: писать в эту папку ещё некому. Не убрался — не беда, уберём в другой раз.
     for (const n of names.filter((x) => CUT.test(x))) await removeDir(join(this.dir, 'heroes', n)).catch(() => undefined);
     const out: Hero[] = [];
@@ -103,7 +108,7 @@ export class Store {
         const hero = readHero(await readJson(this.file(id)), id) ?? readHero(await readJson(`${this.file(id)}.bak`), id);
         if (hero) out.push(hero);
         else this.problems.push(`Не прочитан файл ${this.file(id)}`);
-      } catch (e) { this.problems.push(e instanceof Error ? e.message : String(e)); }
+      } catch (e) { this.problems.push(explain(e)); }
     }
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }

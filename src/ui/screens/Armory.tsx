@@ -82,11 +82,12 @@ export function Armory({ last }: { last: string | null }) {
           && <Button size="sm" disabled={update.phase === 'installing'} onClick={() => void window.prpg.installUpdate()}>{update.phase === 'ready' ? T.updates.to(update.next) : T.updates.installing(update.next)}</Button>}
         <CheckChanged />
         {/* Пока героев нет, такая же кнопка стоит посреди экрана. */}
-        {state.heroes.length > 0 && <Button size="sm" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>}
+        {(state.heroes.length > 0 || state.problems.length > 0) && <Button size="sm" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>}
       </TopBar>
       <main className="pr-armory">
         {state.problems.length > 0 && <div className="pr-notice is-bad pr-unread"><Icon name="alert" /><p><b>{A.unread}.</b> {A.unreadText} {state.problems.join('. ')}</p></div>}
-        {state.heroes.length === 0 ? (
+        {/* Герои есть, но не прочитались: «здесь пока никого» было бы неправдой. */}
+        {state.heroes.length === 0 ? state.problems.length === 0 && (
           <div className="pr-empty"><Proof mood="checking" quiet action={<Button variant="primary" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>}><h2>{A.emptyTitle}</h2><p>{A.emptyText}</p></Proof></div>
         ) : (
           <>

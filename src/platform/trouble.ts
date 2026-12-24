@@ -4,6 +4,9 @@ import { dirname } from 'node:path';
 /** Что стоит в ошибке, когда отказала система: место кончилось, прав нет. */
 interface Refusal { code?: unknown; path?: unknown }
 
+/** Отказал диск: нет места или прав. */
+export const isRefusal = (e: unknown): boolean => ['ENOSPC', 'EDQUOT', 'EPERM', 'EACCES', 'EROFS'].includes(String((e as Refusal | null)?.code));
+
 /** Текст ошибки для человека. Системный текст не говорит, что делать, поэтому отказ диска называем своими словами. Точки в конце нет: её ставит экран. */
 export function explain(e: unknown): string {
   const { code, path } = (typeof e === 'object' && e !== null ? e : {}) as Refusal;

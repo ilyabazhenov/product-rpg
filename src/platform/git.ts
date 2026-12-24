@@ -11,6 +11,9 @@ const QUIET = [
 /** Команды, которые прогоняют файлы через фильтры из настроек. */
 const FILTERED = new Set(['status', 'diff', 'checkout-index', 'blame']);
 
+/** Ответ вместо git, когда самой программы нет. */
+export const NO_GIT = 'git не найден';
+
 export interface Git {
   (dir: string, args: readonly string[], opts?: RunOptions): Promise<RunResult>;
   /** stdout удачного запуска; null — git отказал. */
@@ -26,7 +29,7 @@ export function stoppable(git: Git, signal: AbortSignal): Git {
 export function createGit(programs: Programs): Git {
   const raw = async (dir: string, args: readonly string[], opts: RunOptions): Promise<RunResult> => {
     const file = await programs.find('git');
-    if (!file) return { stdout: '', stderr: 'git не найден', code: -1, stopped: null, crashed: false, ms: 0 };
+    if (!file) return { stdout: '', stderr: NO_GIT, code: -1, stopped: null, crashed: false, ms: 0 };
     const env = await programs.env({ GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1', GIT_NO_LAZY_FETCH: '1', GIT_ATTR_SOURCE: NO_ATTRS, LC_ALL: 'en_US.UTF-8', ...opts.env });
     return tryRun(file, [...QUIET, '-C', dir, ...args], { timeoutMs: 120_000, keep: 200_000_000, ...opts, env });
   };

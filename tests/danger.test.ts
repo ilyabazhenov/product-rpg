@@ -1,12 +1,10 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { dangers, type Danger } from '../src/facts/danger.ts';
+import { put, tmp } from './helpers.ts';
 
 const look = async (files: Record<string, string>): Promise<Danger[]> => {
-  const dir = mkdtempSync(join(tmpdir(), 'prpg-danger-'));
-  for (const [f, t] of Object.entries(files)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), t); }
+  const dir = tmp();
+  put(dir, files);
   return dangers({ dir, files: Object.keys(files) });
 };
 const kinds = async (file: string, text: string): Promise<string[]> => (await look({ [file]: text })).map((d) => d.kind);

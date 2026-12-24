@@ -400,6 +400,17 @@ describe('окно', () => {
     await text(r, 'Первый').waitFor();
   });
 
+  it('папка героев не читается: говорим почему и не уверяем, что героев нет', async () => {
+    const w = world('unread');
+    seed(w, [hero('one', { name: 'Первый' })]);
+    chmodSync(join(w.data, 'heroes'), 0o000);
+    try {
+      const r = await start(w);
+      await text(r, /Нет доступа к .*heroes\..*откройте ProductRPG заново/).waitFor();
+      expect(await r.page.getByText('Здесь пока никого').count()).toBe(0);
+    } finally { chmodSync(join(w.data, 'heroes'), 0o700); }
+  });
+
   it('работу можно остановить, а закрытие посреди работы не портит данные', async () => {
     const w = world('stop');
     const dir = project(w, 'demo', APP);

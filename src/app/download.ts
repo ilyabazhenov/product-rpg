@@ -1,12 +1,13 @@
 import { join } from 'node:path';
 import type { Hero, RepoSource, SourceProblem } from '../contract/state.ts';
 import { exists, removeDir } from '../platform/files.ts';
+import { isRefusal } from '../platform/trouble.ts';
 import { GithubError } from '../sources/github.ts';
 import { message, startJob, type Ctx, type Running } from './context.ts';
 import { repoDir } from './material.ts';
 
 export function problemOf(e: unknown): SourceProblem {
-  if (!(e instanceof GithubError)) return 'offline';
+  if (!(e instanceof GithubError)) return isRefusal(e) ? 'disk' : 'failed';
   return e.kind === 'stopped' ? 'notLoaded' : e.kind;
 }
 
@@ -71,7 +72,8 @@ export function downloadTo(c: Ctx, h: Hero, sourceId: string, parent: string): v
       c.sourceViews.delete(s.id);
       await c.save(h);
     } catch (e) {
-      if (!r.stop.signal.aborted) c.sourceViews.set(s.id, { id: s.id, problem: 'notLoaded', note: message(e), lastCommitAt: null, git: true, behind: 0 });
+      // Папка уже занята и подобное — не беда источника: он просто ещё не в папке.
+      if (!r.stop.signal.aborted) c.sourceViews.set(s.id, { id: s.id, problem: e instanceof GithubError || isRefusal(e) ? problemOf(e) : 'notLoaded', note: message(e), lastCommitAt: null, git: true, behind: 0 });
     }
   });
 }

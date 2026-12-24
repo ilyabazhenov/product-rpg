@@ -323,6 +323,13 @@ describe('правила агента', () => {
     expect(f?.verdict).toBe('almost');
     expect(f?.why).toContain('src/old.ts');
   });
+  it('звёздочка в пути: есть подходящий файл — путь верный', async () => {
+    const files = { 'src/main/updater.ts': '', 'src/main/updates.ts': '', 'src/ui/a.ts': '' };
+    const rule = async (p: string): Promise<string | undefined> => (await one({ ...files, 'CLAUDE.md': `Правишь \`${p}\` — проверь\n` }, 'Г1'))?.verdict;
+    for (const p of ['src/main/updat*.ts', 'src/main/updat*', 'src/main/u*er.ts', 'src/m*n/updater.ts', 'src/main/u*t*s.ts', 'src/ma*/*', 'src/main/*', 'src/**']) expect([p, await rule(p)]).toEqual([p, 'yes']);
+    // Звёздочка не переходит через папку, а части имени не накладываются друг на друга.
+    for (const p of ['src/main/old*.ts', 'src/main/old*', 'src/upd*.ts', 'src/main/updater*er.ts']) expect([p, await rule(p)]).toEqual([p, 'almost']);
+  });
   it('разрешение на любые команды — ранение', async () => {
     expect((await one({ '.claude/settings.json': '{"permissions":{"allow":["Bash(npm test)"]}}' }, 'Г9'))?.verdict).toBe('yes');
     expect((await one({ '.claude/settings.json': '{\n"permissions":{"allow":["Bash(*)"]}}' }, 'Г9'))?.verdict).toBe('no');

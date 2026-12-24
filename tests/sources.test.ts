@@ -226,6 +226,29 @@ describe('GitHub только на чтение', () => {
     expect(githubFailure('HTTP 403: API rate limit exceeded').kind).toBe('offline');
     expect(githubFailure('dial tcp: lookup api.github.com').kind).toBe('offline');
   });
+  it('диск и незнакомый ответ за «нет сети» не выдаём', () => {
+    const said = (raw: string): [string, string] => { const e = githubFailure(raw, 'o/r'); return [e.kind, e.message]; };
+    expect(said('remote: Counting objects\nfatal: write error: No space left on device')).toEqual(['disk', 'На диске нет места. Освободите его и повторите']);
+    expect(said("fatal: cannot create directory at 'a': Permission denied")[0]).toBe('disk');
+    expect(said('fatal: could not open x: Read-only file system')[0]).toBe('disk');
+    // Те же слова от сети и от GitHub — не про диск.
+    expect(said("fatal: unable to access 'https://github.com/o/r.git/': Failed to connect to github.com port 443: Operation not permitted")[0]).toBe('offline');
+    expect(said('remote: Permission to o/r.git denied to user.')[0]).toBe('noAccess');
+    expect(said('gh: Permission denied (HTTP 403)')[0]).toBe('noAccess');
+    for (const raw of ['', 'error: RPC failed; curl 56', 'fatal: early EOF', 'gh: Server Error (HTTP 502)']) expect([raw, said(raw)[0]]).toEqual([raw, 'offline']);
+    // Имя репозитория и папки причину не меняет.
+    expect(said("fatal: could not create work tree dir '/x/connect-app': Permission denied")).toEqual(['disk', expect.stringContaining('Finder')]);
+    expect(said("fatal: could not create leading directories of '/x/network': No space left on device")[0]).toBe('disk');
+    expect(said("Cloning into '/x/lessons-connect'...\nfatal: index-pack failed")[0]).toBe('failed');
+    // macOS закрыла папку: права в Finder не помогут.
+    expect(said("fatal: could not create work tree dir '/x/a': Operation not permitted")[1]).toContain('Конфиденциальность');
+    expect(said("fatal: unable to access 'https://github.com/o/r.git/': Couldn't connect to server")[0]).toBe('offline');
+    expect(said("fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403")[0]).toBe('noAccess');
+    expect(said('git не найден')[1]).toContain('xcode-select');
+    expect(said('gh: Validation Failed (HTTP 422)\n{"message":"Validation Failed"}')[1]).toMatch(/Ответ: gh: Validation Failed \(HTTP 422\)$/);
+    const [kind, text] = said('error: bad pack\nfatal: index-pack failed\n');
+    expect([kind, text]).toEqual(['failed', 'Не удалось получить «o/r» с GitHub. Повторите через несколько минут. Ответ: fatal: index-pack failed']);
+  });
   it('своя копия: вся история, без рабочих файлов, обновляется, пустой репозиторий узнаётся', async () => {
     const root = tmp();
     const src = repo();

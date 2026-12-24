@@ -178,7 +178,7 @@ export interface Hero {
   left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Спрашивали только недостающее. */ missing?: true } | null;
 }
 
-export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded';
+export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded' | /** Нет места или прав. */ 'disk' | /** Причину не узнали: ответ стоит в примечании. */ 'failed';
 export interface SourceView { id: string; problem: SourceProblem | null; note: string | null; lastCommitAt: string | null; git: boolean; /** GitHub ушёл вперёд папки. */ behind: number }
 
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }

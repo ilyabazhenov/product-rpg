@@ -9,6 +9,7 @@
 /* Оружейная */
 .pr-armory { display: flex; flex-direction: column; overflow-y: auto; }
 .pr-armory .pr-empty { flex: 1; }
+.pr-armory .pr-unread { margin: 16px 24px 0; }
 .pr-stage { flex: none; overflow-x: auto; overflow-y: hidden; background: linear-gradient(var(--bg-3) 0 296px, var(--border) 296px 100%); }
 .pr-stage-row { display: flex; gap: 8px; width: max-content; min-width: 100%; padding: 0 12px 12px; }
 .pr-hero-col { display: flex; flex-direction: column; flex: none; min-width: 172px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; --tall: calc(132px + 112px * var(--grown)); width: var(--tall); }
