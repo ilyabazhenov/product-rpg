@@ -1,7 +1,7 @@
 import type { Kind } from '../core/accepted.ts';
 import type { ApiId, Flaw, HeroType, Stage, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
-import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView, WaitKind } from './state.ts';
+import type { AppState, Candidate, Changes, Draft, Effort, FilePreview, Only, Settings, Source, UpdateView, WaitKind } from './state.ts';
 
 /** Ответ на запрос, который человек отменил сам: ошибкой его не показываем. */
 export const STOPPED = 'Остановлено';
@@ -47,8 +47,10 @@ export interface Api {
   reload(id: string): void;
   download(id: string, sourceId: string, parent: string): void;
 
-  /** `missing` — только проверки, на которые ответа ещё не было. */
-  assess(id: string, stats: Stat[], by: Effort, allowReader: boolean, missing?: boolean): void;
+  /** Нет `only` — читаем весь продукт. */
+  assess(id: string, stats: Stat[], by: Effort, allowReader: boolean, only?: Only): void;
+  /** Что изменилось с прежних ответов: исполнителя не спрашиваем. */
+  changesOf(id: string, stats: Stat[], by: Effort): Changes;
   /** Узнать важность старых находок прежним исполнителем и с прежним согласием. Продукт заново не оцениваем. */
   rankFlaws(id: string): void;
   resume(id: string, by: Effort | null): void;
@@ -103,7 +105,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
-  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'rankFlaws', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'changesOf', 'rankFlaws', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
   'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'unqueueQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
 ];
 

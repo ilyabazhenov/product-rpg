@@ -6,7 +6,7 @@ import { proven, repairs, same, tally, union } from '../core/refute.ts';
 import { graded, higher, isMinor, rankBy, rankOf } from '../core/rank.ts';
 import type { Answer, AskKind, Check, Flaw } from '../core/types.ts';
 import { RunnerError } from '../runners/types.ts';
-import { ASK_MS, runId, type AskContext } from './assess.ts';
+import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
 import { together } from './parts.ts';
 import { rateRules, type PromptInput } from './prompts.ts';
 
@@ -59,7 +59,7 @@ export function reopened(f: Flaw, changed: readonly string[] | null | undefined)
   return graded(higher(was, now) ? { ...rest, floor: was as 'critical' | 'important' } : isMinor(rest) ? { ...rest, floor: 'important' } : rest);
 }
 
-export interface Talk<T> { kind: AskKind; system: (paper: boolean) => string; prompt: (x: PromptInput) => string; schema: Record<string, unknown>; read: (json: unknown, run: string) => T }
+export interface Talk<T> { kind: AskKind; system: (paper: boolean) => string; prompt: (x: PromptInput) => string; schema: Record<string, unknown>; read: (json: unknown, run: string) => T; /** Сколько ходов хватит. */ turns?: number; /** Обрыв тоже стоит одного повтора. */ again?: true }
 /** Один разговор о порции находок. Ответ не по форме стоит одного повтора; null — ответа нет. */
 export async function talk<T>(c: AskContext, t: Talk<T>, must: boolean): Promise<T | null> {
   const { runner, by, material, signal } = c;
@@ -67,12 +67,13 @@ export async function talk<T>(c: AskContext, t: Talk<T>, must: boolean): Promise
     const run = runId();
     const x = material.prompt(run);
     try {
-      const reply = await runner.ask({ kind: t.kind, dir: material.dir, system: t.system(x.paper === true), prompt: t.prompt(x), schema: t.schema, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
+      const reply = await runner.ask({ kind: t.kind, dir: material.dir, system: t.system(x.paper === true), prompt: t.prompt(x), schema: t.schema, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(t.turns ? { turns: t.turns } : {}), ...(c.onStep ? { onStep: c.onStep } : {}) });
       return t.read(reply.json, run);
     } catch (e) {
       if (signal.aborted) throw e;
       if (e instanceof FormError || (e instanceof RunnerError && e.kind === 'format')) continue;
       if (must) throw e;
+      if (t.again && !isFinal(e)) continue;
       // Лимит или обрыв: ответы уже есть, находки остаются опасными. Лимит остановит следующую характеристику сам.
       return null;
     }

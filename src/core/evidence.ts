@@ -145,6 +145,8 @@ export const NO_CHATS = 'Чаты о продукте приложение не 
 
 /** Ответ был, а доказательство не сошлось: с этих слов начинается причина. */
 export const UNPROVEN = 'Доказательство не подтвердилось';
+/** Модель ответила, но об этой проверке не сказала. */
+export const NO_FORM = 'Исполнитель не дал ответа по форме';
 
 /** Можно ли принять ответ: «да» без принятого доказательства не считается. */
 export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness, chats = true, /** Потом исключения ищут отдельно. */ hunted = false): Promise<Judged> {

@@ -35,6 +35,23 @@ export interface KindSpent {
   looks?: { searches: number; around: number; reads: number; places: number; named?: number; found?: number; text?: number; lines?: number; again?: number };
 }
 
+/** Чего не читать заново: `missing` — всё, на что ответ уже был; `changes` — то, чего изменения не задели; `free` — то же без исполнителя. */
+export type Only = 'missing' | 'changes' | 'free';
+
+/** Что изменилось с прежних ответов. */
+export interface Changes {
+  /** Почему прочитать только изменения нельзя: ответов ещё нет, отвечала другая модель, сравнить не с чем, изменилось слишком много. */
+  block: 'none' | 'model' | 'base' | 'big' | null;
+  files: number;
+  /** День самого давнего из ответов, с которых считаем. */
+  since: string | null;
+  /** На сколько проверок спросить придётся в любом случае. */
+  ask: number;
+  /** Когда последний раз читали всё и давно ли это было. */
+  readAt: string | null;
+  old: boolean;
+}
+
 export interface RunRecord {
   id: string;
   reason: 'assess' | 'recheck' | 'trial' | 'rank';
@@ -47,6 +64,8 @@ export interface RunRecord {
   asked?: number;
   /** Спрашивали только о том, на что ответа не было: остальное не перечитывали. */
   missing?: true;
+  /** Читали только изменения: остальные ответы оставили прежними. */
+  changes?: true;
   input: number;
   output: number;
   usd: number | null;
@@ -184,6 +203,8 @@ export interface Hero {
   assessedAt: string | null;
   /** Коммит каждого источника на последней оценке характеристики. */
   assessedHeads: Partial<Record<Stat, Record<string, string>>>;
+  /** Когда характеристику последний раз читали целиком, а не только изменения. */
+  readAt?: Partial<Record<Stat, string>>;
   runs: RunRecord[];
   changes: Change[];
   /** Уровень героя по датам. Окну отдаём последние месяцы. */
@@ -205,7 +226,7 @@ export interface Hero {
   /** Что известно о пользователях, со слов владельца. Лежит только на этом Mac: исполнителю, в задание и в журнал не попадает. */
   usage: Usage | null;
   /** Характеристики, которые осталось оценить после остановки. */
-  left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Спрашивали только недостающее. */ missing?: true } | null;
+  left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Спрашивали только недостающее. */ missing?: true; /** Проверки, на которые ответа не вышло, а прежний оставили: пересчётом их не решить. */ ask?: string[]; /** Читали только изменения. */ changes?: true } | null;
 }
 
 export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded' | /** Нет места или прав. */ 'disk' | /** Причину не узнали: ответ стоит в примечании. */ 'failed';

@@ -26,6 +26,46 @@ const folder = (id: string, path: string) => [{ id: `src-${id}`, kind: 'folder' 
 const levelOf = (a: Answers): number => heroLevel(KIT, a).level!;
 const state = (r: Running) => r.page.evaluate(() => window.prpg.call('state'));
 
+describe('повторная оценка', () => {
+  it('код тот же — пересчёт без модели, правка — только изменения, другая модель — весь продукт', async () => {
+    const w = world('again');
+    const dir = project(w, 'demo', APP);
+    // Живых прогонов в коде нет: честный ответ о них — «неизвестно».
+    plan(w, { answers: { '*': { verdict: 'да', why: 'Найдено в коде' }, ...Object.fromEntries(KIT.of('sp').filter((c) => c.measured).map((c) => [c.id, { verdict: 'неизвестно', why: 'Замеров в коде нет' }])) } });
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), readers: ['claude'] })]);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    await button(r, 'Изучить').click();
+    // Первую оценку сравнивать не с чем.
+    expect(await text(r, 'Что прочитать').count()).toBe(0);
+    const only = async (): Promise<void> => { for (const c of await r.page.locator('.pr-aside-list input').all()) await c.setChecked(false); await r.page.locator('.pr-aside-list .pr-check').filter({ hasText: 'Скорость' }).locator('input').check(); };
+    await only();
+    await button(r, 'Начать оценку').click();
+    const idle = (): Promise<unknown> => expect.poll(async () => { const s = await state(r); return s.jobs.length === 0 && s.heroes[0]!.runs.length; }, { timeout: 60_000 }).toBeTruthy();
+    await idle();
+    const again = async (): Promise<void> => { await button(r, /^Проверить заново|^Проверить: |^Изучить/).click(); await text(r, 'Что прочитать').waitFor(); await only(); };
+    await again();
+    await button(r, 'Пересчитать').click();
+    await expect.poll(async () => (await state(r)).heroes[0]!.runs.length, { timeout: 60_000 }).toBe(2);
+    expect((await state(r)).heroes[0]!.runs.at(-1)).toMatchObject({ changes: true, by: null, input: 0 });
+    commit(dir, { 'docs/note.md': 'Заметка\n' });
+    await again();
+    await text(r, /изменился 1 файл\./).waitFor();
+    // Другой моделью сравнить нельзя: выбран весь продукт.
+    await button(r, 'Sonnet').click();
+    await text(r, 'Прошлый раз отвечала другая модель').waitFor();
+    expect(await r.page.locator('input[name=read]').first().isDisabled()).toBe(true);
+    await button(r, 'Начать оценку').waitFor();
+    await button(r, 'Opus').click();
+    await button(r, 'Проверить изменения').click();
+    await expect.poll(async () => (await state(r)).heroes[0]!.runs.length, { timeout: 60_000 }).toBe(3);
+    const h = (await state(r)).heroes[0]!;
+    expect(h.left).toBeNull();
+    expect(h.runs.at(-1)!.kinds!.sift).toMatchObject({ asks: 1 });
+    expect(Object.values(h.answers).some((a) => a.kept)).toBe(true);
+  });
+});
+
 describe('весь круг', () => {
   it('первый запуск → герой → оценка → задание → новый уровень', async () => {
     const w = world('circle');

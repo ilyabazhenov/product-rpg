@@ -37,7 +37,7 @@ describe('для кого продукт', () => {
 
     const before = f.asks.length;
     const lacks = unasked(kitFor(two), two.answers).map((c) => c.id);
-    await e.api.assess(id, [...kitFor(two).assessed], BY, true, true);
+    await e.api.assess(id, [...kitFor(two).assessed], BY, true, 'missing');
     await e.idle();
     const three = await e.view(id);
     const extra = f.asks.slice(before).flatMap((x) => x.ids);
@@ -46,7 +46,7 @@ describe('для кого продукт', () => {
     expect(unasked(kitFor(three), three.answers)).toEqual([]);
     for (const x of me.checks) expect(three.answers[x.id]).toEqual(one.answers[x.id]);
     expect([three.runs.at(-1)!.missing, three.assessedAt, three.left]).toEqual([true, one.assessedAt, null]);
-    await expect(e.api.assess(id, ['ui'], BY, true, true)).rejects.toThrow('Ответы есть на все');
+    await expect(e.api.assess(id, ['ui'], BY, true, 'missing')).rejects.toThrow('Ответы есть на все');
 
     // Вниз и после перезапуска: ответы выше ступени не теряются.
     await e.api.updateHero(id, { stage: 'me' });
@@ -107,7 +107,7 @@ describe('для кого продукт', () => {
     await e.idle();
     await e.api.updateHero(id, { stage: 'all' });
     limited = true;
-    await e.api.assess(id, ['ui', 'sec'], BY, true, true);
+    await e.api.assess(id, ['ui', 'sec'], BY, true, 'missing');
     await e.idle();
     expect((await e.view(id)).left).toMatchObject({ stats: ['ui'], missing: true });
     limited = false;
@@ -180,7 +180,7 @@ describe('для кого продукт', () => {
     const was = await two.view(id);
     expect(was.changes.at(-1)).toMatchObject({ stat: 'ui', from: 9, note: 'Новые условия', items: [] });
     expect(whyLine(was.changes.at(-1)!)).toBe('Сменился список проверок или их вес');
-    await two.api.assess(id, ['ui'], BY, true, true);
+    await two.api.assess(id, ['ui'], BY, true, 'missing');
     await two.idle();
     expect(f.asks.flatMap((x) => x.ids).sort()).toEqual(fresh);
     expect((await two.view(id)).level.stats.ui.unknown).toBe(was.level.stats.ui.unknown - fresh.length);

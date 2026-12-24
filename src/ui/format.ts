@@ -102,6 +102,9 @@ export const judgeName = (j: Judge): string => (j.by === 'program' ? T.judge.pro
 /** «20 декабря»: день из поля даты, без «сегодня» и «вчера». */
 export const calendar = (date: string): string => new Date(`${date}T12:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 
+/** «22 декабря» и для сегодняшнего дня: после «с» и «от» слова «сегодня» не поставить. */
+export const dated = (iso: string): string => { const t = new Date(iso); return t.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(t.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }).replace(' г.', ''); };
+
 /** День по часам пользователя, ГГГГ-ММ-ДД: так его понимает поле даты. */
 export const isoDay = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -120,7 +123,7 @@ export const partOf = (job: Job): number | null => (job.kind === 'assess' && job
 /** Сколько займёт оценка: по прошлым запускам, а без них — около четырёх минут на характеристику. */
 /** `part` — какую долю проверок спросят, если не все. */
 export function estimate(hero: HeroView, stats: number, part = 1): number {
-  const runs = hero.runs.filter((r) => r.reason === 'assess' && !r.missing && r.stats.length > 0).slice(-3);
+  const runs = hero.runs.filter((r) => r.reason === 'assess' && !r.missing && !r.changes && r.stats.length > 0).slice(-3);
   const one = runs.length ? runs.reduce((a, r) => a + r.ms / r.stats.length, 0) / runs.length : 4 * 60_000;
   return one * stats * part;
 }
@@ -131,7 +134,7 @@ const OLD_FULL = 9;
 export interface Usual { from: number; to: number; runs: number }
 /** Сколько минут шли такие же оценки у всех героев: тот же исполнитель, модель, усилие и число характеристик. Брошенные и со сбоем не в счёт. */
 export function usual(heroes: readonly HeroView[], by: Effort, stats: number): Usual | null {
-  const same = heroes.flatMap((h) => h.runs).filter((r) => r.reason === 'assess' && !r.missing && r.stats.length === stats && (r.asked ?? OLD_FULL) === stats
+  const same = heroes.flatMap((h) => h.runs).filter((r) => r.reason === 'assess' && !r.missing && !r.changes && r.stats.length === stats && (r.asked ?? OLD_FULL) === stats
     && r.by?.runner === by.runner && r.by.model === by.model && r.by.effort === by.effort);
   const last = same.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5).map((r) => Math.max(1, Math.round(r.ms / 60_000)));
   return last.length ? { from: Math.min(...last), to: Math.max(...last), runs: last.length } : null;
@@ -191,8 +194,10 @@ function dangerLine(p: Probe): string | null {
 /** Чем кончился поиск исключений. С картой места считает программа, и числом мест, названных моделью, его уже не описать. */
 export function huntLines(p: Probe): string[] {
   const S = T.stat;
-  const said = p.outcome === 'found' ? (p.note ? S.huntKept(p.note) : null) : p.outcome === 'skipped' ? (p.map && p.map.left < p.map.total ? S.huntCut : S.huntSkipped)(p.note ?? '') : p.minor?.length ? S.huntMinor(p.minor.length) : p.map ? S.huntNone : S.huntClean(plural(p.places.length, 'место', 'места', 'мест'));
-  const map = p.map ? S.huntMap(plural(p.map.total, 'место', 'места', 'мест'), p.map.left > 0 ? plural(p.map.left, 'месте', 'местах', 'местах') : null, p.map.total === 1) : null;
+  // Опасных мест в коде нет — говорить о них нечего.
+  const spots = p.map?.total ? p.map : null;
+  const said = p.outcome === 'found' ? (p.note ? S.huntKept(p.note) : null) : p.outcome === 'skipped' ? (spots && spots.left < spots.total ? S.huntCut : S.huntSkipped)(p.note ?? '') : p.minor?.length ? S.huntMinor(p.minor.length) : spots ? S.huntNone : S.huntClean(plural(p.places.length, 'место', 'места', 'мест'));
+  const map = spots ? S.huntMap(plural(spots.total, 'место', 'места', 'мест'), spots.left > 0 ? plural(spots.left, 'месте', 'местах', 'местах') : null, spots.total === 1) : null;
   return [said, map, dangerLine(p)].filter((x) => x !== null);
 }
 

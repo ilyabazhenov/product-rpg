@@ -55,6 +55,8 @@ const MADE = /(^|\/)(vendor|third_party|node_modules|generated|dist|build|docs?|
 const LINE = 2000;
 const ROWS = 12;
 const isPage = (f: string): boolean => (PAGE.test(f) || /\.blade\.php$/i.test(f)) && !isTest(f) && !MADE.test(f);
+/** Где программа ищет опасные места: свой код и шаблоны страниц. */
+export const isSource = (f: string): boolean => isOwnCode(f) || isPage(f);
 const COMMENT = /^(?:\/\/|\/?\*|<!--)/;
 /** В JavaScript с решётки начинается приватное поле, а не комментарий. */
 const HASH = /\.(py|rb|sh|php|ex|exs|pl|r)$/i;

@@ -7,7 +7,7 @@ import { GEAR_NAMES } from '../../core/names.ts';
 import { hasGear } from '../parts/Figure.tsx';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
 import { useApp, useShow } from '../app.ts';
-import { day, huntLines, judgeName, knownText, levelText, plural, uncertain } from '../format.ts';
+import { dated, day, huntLines, judgeName, knownText, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -89,7 +89,7 @@ function Row({ hero, check, answer, wound, main, onData, shown }: { hero: HeroVi
       </button>
       {open && answer && (
         <div className="pr-answer-more">
-          <div className="pr-facts"><small>{S.judged}: {waiting ? `${T.hero.notYetFit}. ${T.hero.notYetFitTip}` : T.verdicts[v]} · {judgeName(answer.judge)} · {S.at(day(answer.at))}</small><p><b>{S.need}.</b> {check.proof}.</p></div>
+          <div className="pr-facts"><small>{S.judged}: {waiting ? `${T.hero.notYetFit}. ${T.hero.notYetFitTip}` : T.verdicts[v]} · {judgeName(answer.judge)} · {answer.kept ? T.reading.kept(dated(answer.at)) : S.at(day(answer.at))}</small><p><b>{S.need}.</b> {check.proof}.</p></div>
           {answer.before && !own && <p>{S.was(T.verdicts[answer.before.verdict], answer.before.why)}</p>}
           {answer.second && <p>{S.second}: {answer.second}</p>}
           {program && flaws.length > 0 && <Findings hero={hero} answer={program} list={flaws} />}

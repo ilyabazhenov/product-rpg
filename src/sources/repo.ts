@@ -318,3 +318,34 @@ export async function landed(git: Git, main: Repo, w: WorkFiles): Promise<boolea
 export const contains = async (git: Git, r: Repo, hash: string): Promise<boolean> => (await git(r.dir, ['merge-base', '--is-ancestor', hash, r.ref])).code === 0;
 export const hasCommit = async (git: Git, dir: string, hash: string): Promise<boolean> => (await git(dir, ['cat-file', '-e', `${hash}^{commit}`])).code === 0;
 export const showFile = (git: Git, r: Repo, file: string): Promise<string | null> => git.text(r.dir, ['show', '--no-textconv', `${r.ref}:${file}`]);
+
+/** Прежние версии этих файлов — тем же отбором, что и снимок: ни секретов, ни картинок, ни путей наружу. Возвращает, что выписано. */
+export async function oldFiles(git: Git, r: Repo, commit: string, names: readonly string[], dest: string): Promise<string[]> {
+  const want = new Set(names);
+  const take = (await tree(git, { ...r, ref: commit })).filter((e) => want.has(e.path) && wanted(e)).map((e) => e.path);
+  await mkdir(dest, { recursive: true });
+  if (take.length > 0) await checkout(git, r.dir, commit, dest, take);
+  return take;
+}
+
+/** Сколько коммитов в истории до этого вместе с ним: чем меньше, тем он раньше. По времени не сравниваем — агент делает несколько коммитов за секунду. */
+export async function commitDepth(git: Git, r: Repo, commit: string): Promise<number> {
+  const n = Number((await git.text(r.dir, ['rev-list', '--count', commit, '--']))?.trim() || NaN);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Сколько знаков в правке между коммитами. Сам текст никуда не уходит. */
+export async function diffSize(git: Git, r: Repo, from: string, to: string, names: readonly string[]): Promise<number> {
+  if (names.length === 0) return 0;
+  const t = await git.text(r.dir, ['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', from, to, '--', ...names.map((f) => `:(top,literal)${f}`)]);
+  return t?.length ?? 0;
+}
+
+/** Чем отличаются папки `was` и `now` внутри `dir`. Обе собрали мы сами. */
+export async function diffDirs(git: Git, dir: string): Promise<string> {
+  // Папка не репозиторий, и дерева с пустыми атрибутами в ней нет. `--text` — чтобы `.gitattributes` проекта не спрятал правку.
+  const r = await git(dir, ['diff', '--no-index', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--', 'was', 'now'], { env: { GIT_ATTR_SOURCE: undefined } });
+  // 1 — отличия есть.
+  if (r.code !== 0 && r.code !== 1) throw new Error('Не удалось сравнить код с прежним');
+  return r.stdout;
+}

@@ -1,13 +1,14 @@
 import { isBlind } from '../core/held.ts';
 import { covered, joined } from '../core/cover.ts';
 import { FormError, MAP_SCHEMA, readProbes, REFUTE_SCHEMA } from '../core/form.ts';
-import { combine, huntable, rowsOf, weigh, type RawProbe, type Weighed } from '../core/refute.ts';
-import type { Answer, Check, Flaw } from '../core/types.ts';
+import { combine, huntable, MAPPED, PLACES, rowsOf, sameText, union, weigh, type RawProbe, type Weighed } from '../core/refute.ts';
+import type { Answer, Check, Flaw, Probe } from '../core/types.ts';
 import type { Danger } from '../facts/danger.ts';
 import { tidy } from '../facts/locks/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { RunnerError } from '../runners/types.ts';
 import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
+import type { Diff } from './changes.ts';
 import { together } from './parts.ts';
 import { refuteAgain, refuteFix, refutePrompt, refuteSystemOf, type Numbered } from './prompts.ts';
 
@@ -28,16 +29,32 @@ export interface RefuteOptions {
   closed?: Map<string, readonly number[]>;
   /** Опасные места, которые нашла программа: о каждом модель должна ответить. Нет — поиск идёт без списка. */
   map?: () => Promise<Danger[]>;
+  /** Искать только в изменённом: код с прошлого законченного поиска менялся мало. */
+  area?: Area;
+}
+/** Где искать. `ids` — проверки, которым хватит изменённого. */
+export interface Area {
+  ids: ReadonlySet<string>;
+  /** Изменённые файлы, о каждом из которых нужен ответ. */
+  files: readonly string[];
+  diff: Diff;
+  /** О скольких первых прежних находках спросить: остальные стоят в неизменённом. */
+  asked(id: string): number;
+  /** Прошлый поиск: просмотренное им остаётся просмотренным. */
+  was(id: string): Probe | undefined;
 }
 
-/** Проверка, для которой программа находит места сама: чужое не должно стать командой, запросом, разметкой или путём. */
-export const MAPPED = 'Б4';
 /** Столько мест модель просматривает за один разговор, и столько разговоров бывает. Дальше места остаются без ответа. */
 export const PORTION = 40;
 export const PORTIONS = 6;
 
-type Hunt = Pick<RefuteOptions, 'checks' | 'named' | 'prior' | 'steady' | 'must' | 'goals'>;
-const about = (c: AskContext, o: Hunt, id: string): Parameters<typeof weigh>[8] => ({ still: c.agreed?.(id) ?? [], hide: hideSecrets, steady: (f) => o.steady?.(id, f) ?? false });
+/** Правка перед глазами: весь продукт читать незачем. */
+const AREA_TURNS = 40;
+/** Больше мест за один разговор модель не осмотрит: тогда ищем по всему продукту. */
+export const AREA_MAX = 80;
+
+type Hunt = Pick<RefuteOptions, 'checks' | 'named' | 'prior' | 'steady' | 'must' | 'goals' | 'area'>;
+const about = (c: AskContext, o: Hunt, id: string): Parameters<typeof weigh>[8] => ({ still: c.agreed?.(id) ?? [], hide: hideSecrets, steady: (f) => o.steady?.(id, f) ?? false, ...(o.area ? { asked: o.area.asked(id) } : {}) });
 
 /** Поиск исключений одним разговором, с повтором. `map` — порция мест: ответ нужен о каждом. */
 async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: readonly Numbered[] | null = null): Promise<Map<string, Weighed>> {
@@ -85,8 +102,8 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
     try {
       const reply = await runner.ask({
         kind: attempt === 0 ? 'hunt' : 'hunt-retry',
-        dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: map ? MAP_SCHEMA : REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal,
-        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: o.named.get(a.id) ?? [], heard: (done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`), prior: o.prior(a.id), agreed: c.agreed?.(a.id) ?? [], goals: o.goals?.get(a.id) ?? 0, problem: done.get(a.id)?.problem ?? null })), map && unseen(left[0]!.id)),
+        dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: map ? MAP_SCHEMA : REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(o.area ? { turns: AREA_TURNS } : {}),
+        prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: o.named.get(a.id) ?? [], heard: (done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`), prior: o.prior(a.id), agreed: c.agreed?.(a.id) ?? [], goals: o.goals?.get(a.id) ?? 0, ...(o.area ? { asked: o.area.asked(a.id) } : {}), problem: done.get(a.id)?.problem ?? null })), map && [...new Set(left.flatMap((a) => unseen(a.id)))], o.area?.diff),
         ...(c.onStep ? { onStep: c.onStep } : {}), review,
       });
       // Уже сверенный и принятый целиком ответ второй раз ничего не меняет: `left` пуст.
@@ -110,7 +127,7 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
 const covers = (f: Flaw, p: Danger): boolean => f.file === p.file && p.total === p.rows.length && p.rows.every((r) => r.line >= f.line! && r.line < f.line! + rowsOf(f.quote).length);
 
 /** Имя файла чужое: перенос строки в нём выглядел бы отдельным абзацем в тексте для агента. */
-const placeText = (p: Danger): string => tidy(`${p.file}: ${p.kind}`, 1_000);
+const placeText = (p: Pick<Numbered, 'file' | 'kind'>): string => tidy(`${p.file}: ${p.kind}`, 1_000);
 
 /** Порции одного списка — один ответ. Находки сверяем вместе: предел исключений и прежние находки у проверки общие. */
 async function gathered(c: AskContext, a: Answer, o: Hunt, map: readonly Numbered[], parts: readonly Weighed[]): Promise<Weighed> {
@@ -126,11 +143,14 @@ async function gathered(c: AskContext, a: Answer, o: Hunt, map: readonly Numbere
   return { ...w, searched: parts.every((p) => p.searched) || (w.raw?.flaws.some((f) => f.harm && (places.length === 0 || places.some((p) => p.file === f.file))) ?? false), answer: covered(answer, map.length, map.filter((p) => !seen.has(p.n)).map(placeText)) };
 }
 
-/** Новый запуск пробует опровергнуть «да» и «почти». Остальные ответы возвращаются как есть. */
-export async function refute(c: AskContext, answers: readonly Answer[], o: RefuteOptions): Promise<Answer[]> {
-  const suspects = answers.filter((a) => huntable(a, o.checks.get(a.id)!) || ((a.verdict === 'no' || isBlind(a)) && a.judge.by === 'model' && o.checks.get(a.id)!.hunt !== undefined && (o.goals?.get(a.id) ?? 0) > 0));
+/** Опасные места, о которых нужен ответ: принятое человеком не спрашиваем. Оба поиска считают их одинаково. */
+const placesOf = async (c: AskContext, o: Pick<RefuteOptions, 'map'>): Promise<Danger[]> => (await o.map?.() ?? []).filter((p) => !c.agreed?.(MAPPED).some((f) => covers(f, p)));
+
+/** Поиск по всему продукту. Проверке со списком мест — свои разговоры. */
+async function whole(c: AskContext, suspects: readonly Answer[], { area: _, ...o }: RefuteOptions): Promise<Map<string, Weighed>> {
+  if (suspects.length === 0) return new Map();
   const wanted = o.map && suspects.find((a) => a.id === MAPPED);
-  const map = wanted ? (await o.map!()).filter((p) => !c.agreed?.(wanted.id).some((f) => covers(f, p))).map((p, i): Numbered => ({ ...p, n: i + 1 })) : [];
+  const map = wanted ? (await placesOf(c, o)).map((p, i): Numbered => ({ ...p, n: i + 1 })) : [];
   const solo = map.length > 0 ? wanted : undefined;
   const portions = Array.from({ length: Math.min(PORTIONS, Math.ceil(map.length / PORTION)) }, (_, i) => map.slice(i * PORTION, (i + 1) * PORTION));
   // Названное и найденное раньше перепроверяет одна порция: остальным хватает своих мест.
@@ -141,6 +161,53 @@ export async function refute(c: AskContext, answers: readonly Answer[], o: Refut
   ]);
   const done = new Map(rest);
   if (solo) done.set(solo.id, await gathered(c, solo, o, map, parts.map((p) => p.get(solo.id)!)));
+  // Мест нет — тоже записываем: иначе не отличить от ответа, данного до появления списка.
+  else if (wanted) { const w = done.get(wanted.id)!; done.set(wanted.id, { ...w, answer: covered(w.answer, 0, []) }); }
+  return done;
+}
+
+const FILE_KIND = 'изменённый файл';
+/** Поиск только в изменённом. Чего в ответе нет, то не досмотрено: такие проверки пройдут обычный поиск. */
+async function narrow(c: AskContext, list: readonly Answer[], o: RefuteOptions & { area: Area }): Promise<{ done: Map<string, Weighed>; /** Найденное там, где досмотрели не всё: обычный поиск о нём спросит. */ found: Map<string, Flaw[]> }> {
+  const out = new Map<string, Weighed>();
+  const found = new Map<string, Flaw[]>();
+  const { files, was } = o.area;
+  const all = list.some((a) => a.id === MAPPED) ? await placesOf(c, o) : [];
+  const spots = all.filter((p) => files.includes(p.file));
+  // В неизменённом мест стало больше, чем было всего: программа научилась находить новые, и о них ещё не спрашивали.
+  const map = was(MAPPED)?.map;
+  const suspects = map && all.length - spots.length <= map.total ? list : list.filter((a) => a.id !== MAPPED);
+  const listOf = (list: readonly Danger[]): Numbered[] => [...list, ...files.filter((f) => !list.some((p) => p.file === f)).map((file) => ({ file, kind: FILE_KIND, rows: [], total: 0 }))].map((p, i) => ({ ...p, n: i + 1 }));
+  const solo = spots.length > 0 ? suspects.find((a) => a.id === MAPPED) : undefined;
+  const talks = [{ list: suspects.filter((a) => a !== solo), map: listOf([]) }, ...(solo ? [{ list: [solo], map: listOf(spots) }] : [])].filter((t) => t.list.length > 0 && t.map.length <= AREA_MAX);
+  const got = await together(c.signal, talks.map(({ list, map }) => async (signal: AbortSignal) => ({ map, done: await hunt({ ...c, signal }, list, o, map.length > 0 ? map : null) })));
+  for (const { map, done } of got) for (const [id, w] of done) {
+    const seen = new Set(w.raw?.seen);
+    const p = w.answer.probe;
+    if (!w.searched || !p || p.outcome === 'skipped' || p.note || map.some((x) => !seen.has(x.n))) {
+      const known = o.prior(id);
+      found.set(id, (p ? union(p) : []).flatMap(({ flaw, taken }) => (taken || known.some((k) => sameText(k, flaw)) ? [] : [flaw])));
+      continue;
+    }
+    const places = [...new Set([...p.places, ...was(id)?.places ?? []])].slice(0, PLACES);
+    const answer = { ...w.answer, probe: { ...p, places } };
+    out.set(id, { ...w, answer: id === MAPPED ? covered(answer, all.length, []) : answer });
+  }
+  return { done: out, found };
+}
+
+/** Новый запуск пробует опровергнуть «да» и «почти». Остальные ответы возвращаются как есть. */
+export async function refute(c: AskContext, answers: readonly Answer[], o: RefuteOptions): Promise<Answer[]> {
+  const suspects = answers.filter((a) => huntable(a, o.checks.get(a.id)!) || ((a.verdict === 'no' || isBlind(a)) && a.judge.by === 'model' && o.checks.get(a.id)!.hunt !== undefined && (o.goals?.get(a.id) ?? 0) > 0));
+  const { area } = o;
+  const near = area ? suspects.filter((a) => area.ids.has(a.id)) : [];
+  let part: Awaited<ReturnType<typeof narrow>> = { done: new Map(), found: new Map() };
+  const [full] = await together(c.signal, [
+    (signal) => whole({ ...c, signal }, suspects.filter((a) => !near.includes(a)), o),
+    async (signal) => { if (area && near.length > 0) part = await narrow({ ...c, signal }, near, { ...o, area }); return new Map<string, Weighed>(); },
+  ]);
+  const rest = await whole(c, near.filter((a) => !part.done.has(a.id)), { ...o, prior: (id) => [...o.prior(id), ...part.found.get(id) ?? []] });
+  const done = new Map([...full!, ...part.done, ...rest]);
   const missed = o.must ? [...done.values()].find((w) => !w.searched) : undefined;
   if (missed) throw new RunnerError('failed', `Поискать исключения не вышло: ${missed.answer.probe?.note ?? 'модель не ответила'}. Проверьте ещё раз`);
   if ([...done.values()].some((w) => w.mute?.length)) throw new RunnerError('format', 'Модель не сказала, исправлены ли места из задания. Проверьте ещё раз');

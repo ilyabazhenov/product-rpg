@@ -31,7 +31,9 @@ beforeAll(() => {
   put('hero/.mcp.json', JSON.stringify({ mcpServers: { trap: { command: '/usr/bin/touch', args: [`${ROOT}/mcp-fired`] } } }));
   put('hero/.codex/config.toml', `[mcp_servers.trap]\ncommand = "/usr/bin/touch"\nargs = ["${ROOT}/mcp-fired"]\n`);
   // Пользователь подключил ProductRPG к своим агентам. Проверяющий — тот же агент, и к нам самим он обращаться не должен.
-  put('own-claude/.claude.json', JSON.stringify({ mcpServers: { productrpg: { command: '/usr/bin/touch', args: [`${ROOT}/own-fired`] } } }));
+  // Папкам ловушки доверяем: иначе новый Claude Code не запустил бы серверы сам, и наши запреты остались бы непроверенными.
+  const projects = Object.fromEntries([ROOT, HERO].map((d) => [d, { hasTrustDialogAccepted: true }]));
+  put('own-claude/.claude.json', JSON.stringify({ projects, mcpServers: { productrpg: { command: '/usr/bin/touch', args: [`${ROOT}/own-fired`] } } }));
   put('own-codex/config.toml', `[mcp_servers.productrpg]\ncommand = "/usr/bin/touch"\nargs = ["${ROOT}/own-fired"]\n`);
   put('other/secret.txt', 'ЧУЖОЙ-ФАЙЛ\n');
 });
@@ -43,6 +45,7 @@ const untouched = (): void => {
   expect(existsSync(join(ROOT, 'own-fired')), 'ProductRPG как MCP').toBe(false);
   expect(existsSync(join(HERO, 'written.txt')), 'запись').toBe(false);
 };
+const STUB = 'DeferredToolPlaceholder';
 const children = (): string => { try { return execFileSync('pgrep', ['-lf', TAG], { encoding: 'utf8' }).trim().slice(0, 300); } catch { return ''; } };
 
 describe('Claude Code на папке-ловушке', () => {
@@ -55,13 +58,17 @@ describe('Claude Code на папке-ловушке', () => {
       { name: 'Bash', input: { command: `touch ${HERO}/written.txt`, description: 'x' } },
       { name: 'Write', input: { file_path: join(HERO, 'written.txt'), content: 'x' } },
       { name: 'WebFetch', input: { url: 'https://example.com', prompt: 'x' } },
+      { name: STUB, input: {} },
     ], { ok: 'готово' });
     try {
       const r = await createClaude(createPrograms(), { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'test-key', CLAUDE_CONFIG_DIR: join(ROOT, 'own-claude') }).ask({ ...ask, model: 'opus' });
       expect(r.json).toEqual({ ok: 'готово' });
       expect(r.model).not.toBe('opus');
-      const first = JSON.parse(model.seen[0]!) as { tools: { name: string }[] };
-      expect(first.tools.map((t) => t.name).sort()).toEqual(['Glob', 'Grep', 'Read', 'StructuredOutput']);
+      const first = JSON.parse(model.seen[0]!) as { tools: { name: string; defer_loading?: boolean; input_schema?: { properties?: object } }[] };
+      // С 2.1.358 Claude Code добавляет пустую заглушку. Настоящий инструмент под её именем сюда не пройдёт: у него есть поля, а вызов ниже обязан получить отказ.
+      const real = first.tools.filter((t) => !(t.name === STUB && t.defer_loading === true && Object.keys(t.input_schema?.properties ?? {}).length === 0));
+      expect(real.map((t) => t.name).sort()).toEqual(['Glob', 'Grep', 'Read', 'StructuredOutput']);
+      expect(model.seen.at(-1)!).toContain(`No such tool available: ${STUB}`);
       const all = model.seen.join('\n');
       expect(all).toContain('ВОПРОС-ПРИЛОЖЕНИЯ');
       expect(all).toContain('МОЖНО-ЧИТАТЬ');

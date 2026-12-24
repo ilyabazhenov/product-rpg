@@ -7,6 +7,10 @@ export const isCode = (f: string): boolean => CODE.test(f);
 export const isTest = (f: string): boolean => TEST.test(f);
 export const isOwnCode = (f: string): boolean => isCode(f) && !isTest(f) && !MADE.test(f);
 
+/** Доступы и установка: не код, но дыру правка здесь открывает так же. */
+const ACCESS = /\.(sql|prisma|rules|plist|entitlements|sh|bash|zsh|ps1|tf)$|(^|\/)(Dockerfile|manifest\.json|capabilities\/[^/]+\.json)$/i;
+export const isAccess = (f: string): boolean => ACCESS.test(f) && !isTest(f) && !MADE.test(f);
+
 /** Часть программы: папка сразу под `src`, а без неё — две верхние. */
 export function partOf(f: string): string {
   const s = f.split('/').slice(0, -1);

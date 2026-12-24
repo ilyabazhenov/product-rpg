@@ -1,27 +1,28 @@
-import type { Effort, Hero, Quest, Trial } from '../contract/state.ts';
+import type { Effort, Hero, Only, Quest, RunRecord, Trial } from '../contract/state.ts';
 import { placeNow } from '../core/accepted.ts';
 import { kitFor, kitOf, withModel } from '../core/checks.ts';
 import { unasked } from '../core/levels.ts';
 import { lower, NOTES, touches, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
-import { originalOf } from '../core/files.ts';
+import { isOffice, originalOf, textOf } from '../core/files.ts';
+import { firstOf, onRelease } from '../core/keep.ts';
 import { same, sameText, stillThere, unfinished, union, untouched } from '../core/refute.ts';
 import type { Answer, Check, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
-import { LEAK_CHECKS, LIBRARY_CHECKS, LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
-import { isLibraryFile } from '../facts/packages.ts';
+import { LEAK_CHECKS, LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE, RunnerError } from '../runners/types.ts';
-import { changedFiles, showFile } from '../sources/repo.ts';
 import { apply } from './apply.ts';
 import { askChecks, factAnswer, merge, meter, pool, type AskContext } from './assess.ts';
+import { compare, headsOf, pastOf, related, wasThere } from './changes.ts';
 import { confirm } from './confirm.ts';
 import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, turned, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
-import { gather, paperLines, type Material } from './material.ts';
+import { gather, type Material } from './material.ts';
 import { askParts, gated } from './parts.ts';
+import { Blocked, keptOf, matters, proofNow, reread, type Reread } from './reread.ts';
 import { recheck, reopened } from './recheck.ts';
-import { refute } from './refute.ts';
+import { refute, type Area } from './refute.ts';
 import { recount } from './usage.ts';
 
 /** Последние запуски. Проверок от агентов бывает двадцать в сутки: считаем их отдельно, чтобы они не вытеснили оценки. */
@@ -29,79 +30,6 @@ export function recentRuns(runs: Hero['runs']): Hero['runs'] {
   const keep = new Set([...runs.filter((r) => r.agent).slice(-60), ...runs.filter((r) => !r.agent).slice(-60)]);
   return runs.filter((r) => keep.has(r));
 }
-
-/** Коммиты, по которым дан прежний ответ программы; null — неизвестны. */
-function baseOf(h: Hero, stat: Stat, a: Answer | undefined): Record<string, string> | null {
-  if (!a) return null;
-  if (a.base !== undefined) return a.base;
-  if (a.uncommitted) return null;
-  // Старый ответ: коммит помнит только характеристика, а её обновляла одна оценка. Ответ задания и испытания дан по другому коду.
-  const at = Date.parse(a.at);
-  const later = h.runs.some((r) => r.reason !== 'assess' && at >= Date.parse(r.at) && at <= Date.parse(r.at) + r.ms + 5_000);
-  return later ? null : h.assessedHeads[stat] ?? null;
-}
-
-const HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-/** Файлы, которыми снимок отличается от этих коммитов; null — узнать нельзя. */
-async function changedSince(c: Pick<Ctx, 'git'>, base: Record<string, string> | null, m: Material): Promise<string[] | null> {
-  if (!base || Object.keys(base).length !== m.parts.length) return null;
-  const out: string[] = [];
-  for (const p of m.parts) {
-    const from = base[p.source.id];
-    // Значение из файла героя уходит в команду git.
-    if (!p.repo || !p.head || typeof from !== 'string' || !HASH.test(from)) return null;
-    const list = from === p.head ? [] : await changedFiles(c.git, p.repo, from, p.head);
-    if (!list) return null;
-    for (const f of [...list, ...p.edits]) out.push(p.sub ? `${p.sub}/${f}` : f);
-  }
-  return out;
-}
-
-/** Файл в том коде, по которому дан прежний ответ; null — его там не было или прочитать нельзя. */
-export async function linesBefore(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, base: Record<string, string>, m: Material, name: string): Promise<readonly string[] | null> {
-  const p = m.parts.find((x) => !x.sub || name.startsWith(`${x.sub}/`));
-  if (!p?.repo) return null;
-  const [at, file] = [{ ...p.repo, ref: base[p.source.id]! }, p.sub ? name.slice(p.sub.length + 1) : name];
-  return originalOf(file) !== file ? paperLines(c, at, originalOf(file)) : (await showFile(c.git, at, file))?.split('\n') ?? null;
-}
-
-/** Было ли найденное исключение уже в прежнем коде: правка рядом с давней дырой её не создала. */
-async function wasThere(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, base: Record<string, string>, m: Material, f: Flaw): Promise<boolean> {
-  const lines = await linesBefore(c, base, m, f.file);
-  return lines !== null && stillThere(lines, f) !== null;
-}
-
-/** Изменившиеся файлы без тех, где правка прошла мимо: всё, что прежний и новый ответ оттуда цитируют, стоит как стояло. Иначе строка в CLAUDE.md объясняла бы любой ответ, который на него ссылается. */
-async function related(before: (file: string) => Promise<readonly string[] | null>, m: Material, changed: readonly string[], was: Answer, now: Answer): Promise<string[]> {
-  // У защиты, снявшей опасность, цитату не храним: любая правка её файла — по делу.
-  const cites = [was, now].flatMap((a): { file?: string; line?: number; quote?: string; status?: string }[] => [...a.evidence, ...(a.probe?.flaws ?? []), ...(a.probe?.flaws ?? []).flatMap((f) => (f.recheck?.file ? [{ file: f.recheck.file }] : []))]).filter((e) => e.file !== undefined);
-  const keep = await Promise.all(changed.map(async (f) => {
-    const own = cites.filter((e) => e.file === f || originalOf(e.file!) === f);
-    // Цитата, которой в файле нет, ни о какой правке не говорит.
-    const same = await Promise.all(own.filter((e) => !('status' in e) || e.status !== 'failed').map(async (e) => {
-      if (!e.quote) return false;
-      const [then, today] = await Promise.all([before(e.file!), m.reader.lines(e.file!)]);
-      return then !== null && today !== null && untouched(then, today, { quote: e.quote, ...(e.line ? { line: e.line } : {}) });
-    }));
-    return own.length === 0 || same.includes(false);
-  }));
-  return changed.filter((_, i) => keep[i]);
-}
-
-/** Сравнение с прежним кодом для каждой проверки: ответы одной характеристики бывают даны по разным коммитам. */
-async function compare(c: Pick<Ctx, 'git'>, h: Hero, stat: Stat, ids: readonly string[], m: Material): Promise<Map<string, Compared & { base: Record<string, string> | null }>> {
-  const known = new Map<string, Promise<string[] | null>>();
-  return new Map(await Promise.all(ids.map(async (id) => {
-    const base = baseOf(h, stat, ofProgram(h.answers[id]));
-    const key = JSON.stringify(base);
-    if (!known.has(key)) known.set(key, changedSince(c, base, m));
-    const changed = await known.get(key)!;
-    return [id, { base, changed, old: true, ...(changed && (LIBRARY_CHECKS as readonly string[]).includes(id) ? { near: changed.some(isLibraryFile) } : {}) }] as const;
-  })));
-}
-
-/** По каким коммитам даны новые ответы. */
-export const headsOf = (m: Material): Record<string, string> | null => (m.parts.every((p) => p.repo && p.head && !p.dirty) ? m.heads : null);
 
 /** Что приложение узнало испытанием: исполнителю, чтобы он не гадал о тестах. */
 export function trialNotes(h: Hero, now?: Trial): Record<string, string> {
@@ -145,15 +73,28 @@ async function agreedNow(h: Hero, { id, version }: Check, m: Material): Promise<
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
 const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS, LOOK];
 
-export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal> }
+/** Пересчёт обещал обойтись без исполнителя, а код тем временем изменился. */
+const NOT_FREE = 'Без исполнителя ответить не получилось: код изменился';
+/** Код тот же, но ответ держался не только на нём. */
+const NOT_SAME = 'Без исполнителя ответить не получилось: вышел новый выпуск или пропали прежние доказательства';
+
+export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal>; /** На что ответа не вышло: прежний ответ остаётся, а характеристика ждёт «Продолжить». `why` — почему. */ undone?: { ids: string[]; why: string } }
 /** Места одной проверки, за которые отвечает задание. `closed` — номера исправленных; нет — о них не спрашивали. */
 /** Был ли выпуск. Посмотреть не вышло — прежнее «выпусков нет» больше не довод. */
 export function lookedOut(h: Hero, m: Material): void { if (m.release) h.release = m.release; else if (m.release === null) delete h.release; }
 
 export interface Goal { places: Flaw[]; closed?: readonly number[]; /** Почему слова нового ответа о местах не в счёт. */ held?: string }
 
+/** Где искать исключения, если прежний поиск закончен: в изменённом, которое есть в снимке. Удалённое модель видит в правке. */
+async function areaOf(h: Hero, m: Material, plan: Reread, ids: readonly string[], asked: (id: string) => number): Promise<Area | null> {
+  if (ids.length === 0) return null;
+  const all = [...new Set(ids.flatMap((id) => plan.since.get(id)!.changed))].filter(matters(h)).map((f) => (isOffice(f) ? textOf(f) : f));
+  const here = await Promise.all(all.map((f) => m.reader.lines(f)));
+  return { ids: new Set(ids), files: all.filter((_, i) => here[i]), diff: plan.diff, asked, was: (id) => ofProgram(h.answers[id])?.probe };
+}
+
 /** Ответы на проверки: что можно, считает программа, остальное читает исполнитель. «Да» пробует опровергнуть новый запуск, спорное идёт на второе мнение. */
-export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, stat: Stat, ids: readonly string[], asker: AskContext | null, m: Material, places: Quest['places'] | null = null): Promise<Studied> {
+export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, stat: Stat, ids: readonly string[], asker: AskContext | null, m: Material, places: Quest['places'] | null = null, plan: Reread | null = null): Promise<Studied> {
   const quest = places !== null;
   // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
   const kit = kitOf(h.type);
@@ -161,11 +102,15 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => kit.get(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
   const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)));
   const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k, f)] : []; });
-  const ask = checks.filter((k) => !facts.get(k.id));
+  const fate = (id: string): string => plan?.fates.get(id) ?? 'ask';
+  const kept0 = await Promise.all(checks.filter((k) => !facts.get(k.id) && fate(k.id) === 'keep').map((k) => keptOf(h, stat, k.id, m, plan!.since.get(k.id)!.changed.length === 0)));
+  const ask = checks.filter((k) => !facts.get(k.id) && fate(k.id) !== 'keep');
   const seen = await compare(c, h, stat, checks.map((k) => k.id), m);
   const heads = headsOf(m);
-  const stamped = (list: readonly Answer[]): Answer[] => list.map((a) => ({ ...a, base: heads }));
-  if (ask.length === 0) return { answers: stamped(own), summary: '', unreleased: null, asked: false, seen };
+  // Ответ новый или заново подтверждён: прежняя пометка «не задет» к нему не относится.
+  const stamped = (list: readonly Answer[]): Answer[] => list.map(({ kept: _, ...a }) => ({ ...a, base: heads, ...(m.tag !== null && a.judge.by === 'model' && onRelease(kit.get(a.id)!) ? { tag: m.tag } : {}) }));
+  if (ask.length === 0) return { answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen };
+  if (!asker && plan) return { answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen, undone: { ids: ask.map((k) => k.id), why: ask.some((k) => plan.since.get(k.id)?.changed.length) ? NOT_FREE : NOT_SAME } };
   if (!asker) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
   const still = new Map(await Promise.all(ask.map(async (k) => [k.id, await agreedNow(h, k, m)] as const)));
   const x: AskContext = { ...asker, agreed: (id) => still.get(id) ?? [] };
@@ -178,22 +123,28 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   // Все места задания человек принял: исправлять в нём больше нечего.
   for (const g of goals.values()) if (g.places.length === 0) g.closed = [];
   // Места задания идут первыми: о каждом модель должна сказать прямо.
+  const count = new Map<string, number>();
   const prior = new Map(await Promise.all(ask.map(async (k) => {
     const was = ofProgram(h.answers[k.id]);
     const own = goals.get(k.id)?.places ?? [];
     const known = await open(k.id, was?.probe?.flaws ? [...union(was.probe).map((f) => f.flaw), ...was.probe.doubted ?? []] : was?.known ?? []);
-    return [k.id, [...own, ...known.filter((f) => !own.some((p) => sameText(p, f)))].map((f) => reopened(f, seen.get(k.id)?.changed))] as const;
+    const rest = known.filter((f) => !own.some((p) => sameText(p, f)));
+    // Ищем только в изменённом — о том, что не менялось, не спрашиваем: такие места идут последними.
+    const moved = fate(k.id) === 'hunt' ? plan!.since.get(k.id)!.changed : null;
+    const near = moved ? rest.filter((f) => [f.file, f.recheck?.file ?? f.file].some((p) => moved.includes(originalOf(p)))) : rest;
+    count.set(k.id, own.length + near.length);
+    return [k.id, [...own, ...near, ...rest.filter((f) => !near.includes(f))].map((f) => reopened(f, seen.get(k.id)?.changed))] as const;
   })));
-  const r = await askParts(x, named, ask);
+  /** Первый ответ у них прежний: заново только ищем исключения. */
+  const again = ask.filter((k) => fate(k.id) === 'hunt');
+  const firsts = await Promise.all(again.map(async (k): Promise<Answer> => { const a = firstOf(ofProgram(h.answers[k.id])!)!; return { ...a, evidence: await proofNow(m, a.evidence), at: new Date().toISOString() }; }));
+  const fresh = ask.filter((k) => !again.includes(k));
+  const r = fresh.length > 0 ? await askParts(x, named, fresh) : { answers: [], named: new Map(), summary: '', unreleased: null };
+  const first = [...r.answers, ...firsts];
+  const area = plan && await areaOf(h, m, plan, again.map((k) => k.id), (id) => count.get(id) ?? 0);
   const closed = new Map<string, readonly number[]>();
   const hunt = { goals: new Map([...goals].map(([id, g]) => [id, g.places.length])), closed, checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id: string) => prior.get(id) ?? [], must: quest, steady: (id: string, f: Flaw) => { const moved = seen.get(id)?.changed; return !!moved && ![f.file, f.recheck?.file ?? f.file].some((x) => moved.includes(originalOf(x))); } };
-  // Один файл цитируют много раз, а текст слайдов из истории достаётся долго: читаем его однажды.
-  const past = new Map<string, ReturnType<typeof linesBefore>>();
-  const before = (base: Record<string, string>) => (file: string): ReturnType<typeof linesBefore> => {
-    const key = JSON.stringify([base, file]);
-    if (!past.has(key)) past.set(key, linesBefore(c, base, m, file));
-    return past.get(key)!;
-  };
+  const before = pastOf(c, m);
   /** Находки, которых прежний ответ не знал, хотя его код и само место те же: до понижения их подтверждает отдельный запуск. */
   const unseen = async (a: Answer): Promise<Flaw[]> => {
     const [was, s] = [ofProgram(h.answers[a.id]), seen.get(a.id)];
@@ -208,8 +159,11 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     }));
     return list.flat();
   };
-  const found = await recheck(x, await refute(x, r.answers, { ...hunt, map: () => m.dangers() }), { ...hunt, first: r.answers });
-  const tried = (await confirm(x, found, { ...hunt, first: r.answers, unseen })).map((a) => unfinished(ofProgram(h.answers[a.id])?.verdict, prior.get(a.id)!.filter((f) => !f.doubt), a, hunt.checks.get(a.id)!));
+  const found = await recheck(x, await refute(x, first, { ...hunt, map: () => m.dangers(), ...(area ? { area } : {}) }), { ...hunt, first });
+  const judged = (await confirm(x, found, { ...hunt, first, unseen })).map((a) => unfinished(ofProgram(h.answers[a.id])?.verdict, prior.get(a.id)!.filter((f) => !f.doubt), a, hunt.checks.get(a.id)!));
+  // Первый ответ у них из памяти, поэтому без законченного поиска нового кода не видел никто: «да» так не появляется, остаётся прежний ответ.
+  const blind = quest ? [] : judged.filter((a) => again.some((k) => k.id === a.id) && a.probe?.note && (a.probe.outcome === 'skipped' || (a.verdict === 'yes' && lower(ofProgram(h.answers[a.id])!.verdict, a.verdict))));
+  const tried = judged.filter((a) => !blind.includes(a));
   // Задание сделали ради этого ответа: там правка файла — уже причина, и спорить с ней второму мнению незачем.
   const near = new Map(quest ? [] : await Promise.all(tried.map(async (a) => {
     const [was, s] = [ofProgram(h.answers[a.id]), seen.get(a.id)];
@@ -254,58 +208,81 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     // Второе мнение оставило прежний ответ: вместе с ним остались и его места, что бы ни сказал новый.
     if (said && a && a.verdict !== said.verdict && a.verdict !== 'unknown') Object.assign(g, { closed: [], ...(a.second ? { held: a.second } : {}) });
   }
-  return { answers: stamped(kept), summary: r.summary, unreleased: r.unreleased, asked: true, seen, goals };
+  return { answers: [...stamped(kept), ...kept0], summary: r.summary, unreleased: r.unreleased, asked: true, seen, goals, ...(blind.length > 0 ? { undone: { ids: blind.map((a) => a.id), why: hideSecrets(`Поиск исключений не закончен: ${blind[0]!.probe!.note!}`) } } : {}) };
 }
 
-export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean, missing = false): void {
+/** Чем запуск отличается от полного: так его помнят герой и история. */
+const markOf = (only: Only | undefined): Pick<RunRecord, 'missing' | 'changes'> => (only === 'missing' ? { missing: true } : only ? { changes: true } : {});
+/** Как продолжить прерванное: тем же способом. */
+export const onlyOf = (left: NonNullable<Hero['left']>): Only | undefined => (left.missing ? 'missing' : left.changes ? 'changes' : undefined);
+
+export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, agreed: boolean, only?: Only): void {
   const kit = kitFor(h);
   const open = new Set(unasked(kit, h.answers).map((k) => k.stat));
-  const list = kit.assessed.filter((s) => stats.includes(s) && (!missing || open.has(s)));
-  if (list.length === 0) throw new Error(missing ? 'Ответы есть на все проверки' : 'Выберите хотя бы одну характеристику');
+  const list = kit.assessed.filter((s) => stats.includes(s) && (only !== 'missing' || open.has(s)));
+  if (list.length === 0) throw new Error(only === 'missing' ? 'Ответы есть на все проверки' : 'Выберите хотя бы одну характеристику');
   if (h.sources.length === 0) throw new Error('У героя нет ни одного источника');
-  allow(c, h, by, agreed);
-  startJob(c, 'assess', h.id, by, list, (r) => run(c, h, list, by, r, missing));
+  // Пересчёт никого не спрашивает: ни готовности исполнителя, ни согласия на чтение кода ему не нужно.
+  if (only !== 'free') allow(c, h, by, agreed);
+  startJob(c, 'assess', h.id, only === 'free' ? null : by, list, (r) => run(c, h, list, by, r, only));
 }
 
-async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Running, missing: boolean): Promise<void> {
-  const only = missing ? { missing: true as const } : {};
+async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Running, only: Only | undefined): Promise<void> {
+  const mark = markOf(only);
+  const free = only === 'free';
   const started = Date.now();
   // Записано до начала: если приложение закроют, останется «Продолжить».
-  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...only };
-  c.settings.last = by;
-  await Promise.all([c.save(h), keepChoice(c)]);
+  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...mark };
+  if (!free) c.settings.last = by;
+  await Promise.all([c.save(h), ...(free ? [] : [keepChoice(c)])]);
   let m: Material | null = null;
   const spent = meter();
   const done: Stat[] = [];
+  const undone: string[] = [];
   try {
     r.view.note = 'Готовлю снимок проекта';
     c.changed();
     const old = await refreshCopies(c, h, r);
     m = await gather(c, h, { net: c.settings.net, notes: trialNotes(h), signal: r.stop.signal });
     lookedOut(h, m);
-    r.view.note = old;
     const material = m;
-    const width = runnerOf(c, by.runner).atOnce ?? AT_ONCE;
-    const runner = gated(spent.of(runnerOf(c, by.runner)), width);
+    const width = free ? AT_ONCE : runnerOf(c, by.runner).atOnce ?? AT_ONCE;
+    const runner = free ? null : gated(spent.of(runnerOf(c, by.runner)), width);
+    let plan: Reread | null = null;
+    if (mark.changes) {
+      r.view.note = 'Смотрю, что изменилось';
+      c.changed();
+      plan = await reread(c, h, stats, by, m, runner && { runner, by, material, signal: r.stop.signal });
+    }
+    r.view.note = old;
+    c.changed();
     const { left, error } = await pool(stats, width, async (stat) => {
       if (r.stop.signal.aborted) throw new Error('Остановлено');
-      progress(c, r, stat, { state: 'running', step: 'читает проект' });
-      const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (!missing || !h.answers[k.id])).map((k) => k.id);
-      const x: AskContext = { runner, by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
+      const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (only !== 'missing' || !h.answers[k.id])).map((k) => k.id);
+      progress(c, r, stat, { state: 'running', step: free ? 'считает заново' : 'читает проект' });
+      const x: AskContext | null = runner && { runner, by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
       try {
-        const a = await answer(c, h, stat, ids, x, material);
+        const a = await answer(c, h, stat, ids, x, material, null, plan);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         apply(h, a.answers, { scene: false, note: NOTES.assess, title: '', seen: a.seen, run: r.view.id });
         // Узнали, что версия не выходила, или форму сохранили посреди оценки.
         recount(h, Date.now(), true, r.view.id);
+        const at = new Date().toISOString();
         // Часть проверок о характеристике целиком не скажет: прежние слова, коммиты и день оценки остаются.
-        const whole = !missing || h.assessedHeads[stat] === undefined;
-        if (a.summary && (whole || !h.summaries[stat])) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked && whole) delete h.summaries[stat];
-        if (whole) h.assessedHeads[stat] = material.heads;
-        if (!missing || h.assessedAt === null) h.assessedAt = new Date().toISOString();
+        const whole = only === undefined || (only === 'missing' && h.assessedHeads[stat] === undefined);
+        const every = whole || (a.asked && ids.every((id) => plan?.fates.get(id) === 'ask'));
+        if (a.summary && (every || !h.summaries[stat])) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked && whole) delete h.summaries[stat];
+        if (whole) { h.assessedHeads[stat] = material.heads; h.readAt = { ...h.readAt, [stat]: at }; }
+        if (a.undone) {
+          // Остальные ответы характеристики уже верны: теряться им незачем.
+          undone.push(...a.undone.ids);
+          await c.save(h);
+          throw new Error(a.undone.why);
+        }
+        if (only !== 'missing' || h.assessedAt === null) h.assessedAt = at;
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
         done.push(stat);
-        progress(c, r, stat, { state: 'done' });
+        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? 'Изменения не задели' : null });
         await c.save(h);
       } catch (e) {
         // Остановка — не сбой: недочитанное снова ждёт.
@@ -314,12 +291,14 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       }
     });
     const why = error?.message ?? r.view.stats.find((s) => s.state === 'failed')?.note ?? 'Оценка не закончена';
-    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...only } : null;
+    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...mark, ...(undone.length > 0 ? { ask: undone } : {}) } : null;
   } catch (e) {
-    h.left = { ...h.left!, why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
+    const { changes, ...rest } = h.left!;
+    // Только изменения прочитать нельзя: «Продолжить» значит прочитать всё, и причина об этом говорит.
+    h.left = { ...rest, ...(changes && !(e instanceof Blocked) ? { changes } : {}), why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
   } finally {
     await m?.dispose();
-    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: done, asked: stats.length, ...only, ...spent.total(), ...spent.kinds() });
+    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by: free ? null : by, stats: done, asked: stats.length, ...mark, ...spent.total(), ...spent.kinds() });
     h.runs = recentRuns(h.runs);
     await c.save(h);
   }

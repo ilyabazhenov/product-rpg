@@ -107,7 +107,7 @@ export function createApi(o: ApiOptions): Runner {
       const read: Lines = new Map();
       let reader = createReader(a.dir, signal, a.onStep, read);
       /** Когда начали, с какого хода и сколько можно: у исправления всё своё. */
-      let part = { at: started, turn: 0, turns: o.turns ?? TURNS, ms: a.timeoutMs };
+      let part = { at: started, turn: 0, turns: Math.min(o.turns ?? TURNS, a.turns ?? TURNS), ms: a.timeoutMs };
       /** Потраченное до замечания; есть — значит, идёт исправление. */
       let first: Fix | null = null;
       const window = known?.find((m) => m.id === a.model)?.window ?? null;

@@ -19,7 +19,7 @@ export interface RawProbe {
 
 /** Больше стольких исключений — уже не «почти». */
 const FEW = 3;
-const PLACES = 30;
+export const PLACES = 30;
 /** Столько мест храним: не названное в задании агент не исправит. */
 export const FLAWS = 40;
 const EVIDENCE = 8;
@@ -52,6 +52,8 @@ export function sameText(a: Flaw, b: Flaw): boolean {
   const [x, y] = [rowsOf(a.quote), rowsOf(b.quote)];
   return a.file === b.file && (MASK.test(a.quote) || MASK.test(b.quote) || x.some((p) => y.some((q) => p.includes(q) || q.includes(p))));
 }
+/** Проверка, для которой программа находит места сама: чужое не должно стать командой, запросом, разметкой или путём. */
+export const MAPPED = 'Б4';
 /** Сколько строк вокруг цитаты считаем тем же местом: правка вплотную могла изменить её смысл. */
 const AROUND = 5;
 /** Цитата и строки вокруг неё в обеих версиях файла те же, даже если место сдвинулось. */
@@ -233,7 +235,7 @@ export function without(a: Answer, gone: readonly Flaw[], first: Answer, named: 
  * `still` — места, которые человек принял и которые ещё на месте: ответ они не понижают, но лежат рядом с находками.
  * `goals` — сколько первых мест в `prior` названо в задании: о них нужен прямой ответ. Пропавшая строка ещё не исправление, её могли переписать иначе.
  */
-export async function weigh(first: Answer, named: number, prior: readonly Flaw[], raw: RawProbe | null, check: Check, reader: EvidenceReader, failure = '', goals = 0, { still = [], hide = (s) => s, steady = () => false, gap = '' }: { /** Почему не закончила поиск одна из порций. */ gap?: string; still?: readonly Flaw[]; hide?: (s: string) => string; /** Файл прежней находки с тех пор не менялся: решённая важность держится. */ steady?: (f: Flaw) => boolean } = {}): Promise<Weighed> {
+export async function weigh(first: Answer, named: number, prior: readonly Flaw[], raw: RawProbe | null, check: Check, reader: EvidenceReader, failure = '', goals = 0, { still = [], hide = (s) => s, steady = () => false, gap = '', asked = Infinity }: { /** О скольких первых прежних находках спрашивали. Остальные стоят там, где код не менялся: молчать о них можно, и они остаются. */ asked?: number; /** Почему не закончила поиск одна из порций. */ gap?: string; still?: readonly Flaw[]; hide?: (s: string) => string; /** Файл прежней находки с тех пор не менялся: решённая важность держится. */ steady?: (f: Flaw) => boolean } = {}): Promise<Weighed> {
   const flaws: Flaw[] = [];
   /** Назвал то, что человек уже принял: это тоже состоявшийся поиск. */
   let heard = false;
@@ -286,7 +288,7 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
     if (gone) { if (i < goals) closed.push(i + 1); continue; }
     if (f.doubt) { doubted.push({ ...f, line }); continue; }
     // О мелочи молчать можно: она остаётся мелочью.
-    if (!isMinor(f)) silent.push(i + 1);
+    if (!isMinor(f) && i < asked) silent.push(i + 1);
     flaws.push({ ...f, line });
   }
   const places: string[] = [];

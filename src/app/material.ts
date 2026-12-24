@@ -45,6 +45,10 @@ export interface Material {
   chats: boolean;
   /** Видит ли программа выпуск. Не смотрели или прочитать не вышло — нет. */
   release?: { seen: boolean; repos: string[] } | null;
+  /** Когда вышел последний выпуск. */
+  releasedAt: string | null;
+  /** Последние метки версий всех источников; null — не смотрели. */
+  tag: string | null;
   /** Где программа точно нашла обращение к модели: «модели нет» от исполнителя тогда не принимаем. */
   models: string[];
   /** Места всех источников, где чужое значение может стать командой, запросом, разметкой или путём. */
@@ -289,6 +293,8 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
     return {
       dangers: () => (map ??= Promise.all(parts.map(async (p) => (await dangers(input(p))).map((d) => ({ ...d, file: under(p.sub, d.file) })))).then((l) => inOrder(l.flat()))),
       ...(ready.length > 0 ? { release: outOf(ready) } : {}),
+      releasedAt: ready.flatMap((r) => r.releasedAt ?? []).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null,
+      tag: ready.some((r) => r.tag !== undefined) ? ready.map((r) => r.tag ?? '').join(' ').trim() : null,
       released: async () => outOf(await Promise.all(parts.map((p, i) => releasedYet(input(p), i === 0 ? github : [], github)))),
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),

@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import type { AppState, Effort, RunnerView } from '../../contract/state.ts';
+import { peakEnd } from '../../core/peak.ts';
 import { isApi, type RunnerId } from '../../core/types.ts';
-import { moment } from '../format.ts';
+import { moment, time } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { TextInput } from '../kit/Field.tsx';
 import { T } from '../texts.ts';
@@ -39,7 +40,7 @@ export function effortProblem(s: AppState, by: Effort): string | null {
   return by.model.trim() ? null : A.needModel;
 }
 
-export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort; onChange: (e: Effort) => void; title?: string }) {
+export function RunnerPicker({ value, onChange, title = A.who, idle = false }: { /** Модель в этот раз не понадобится: о её цене молчим. */ idle?: boolean; value: Effort; onChange: (e: Effort) => void; title?: string }) {
   const { state, ask } = useApp();
   const [adding, setAdding] = useState(false);
   const names = useId();
@@ -49,6 +50,8 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
   // Имя не из списка вписано раньше. Пока программы ищутся, судить об этом рано.
   const typing = own || !now?.models.length || (!known && value.model !== '');
   const efforts = now?.models.find((m) => m.id === value.model)?.efforts ?? now?.models[0]?.efforts ?? EFFORTS;
+  const link = state.settings.apis.find((a) => a.id === value.runner && !a.removed);
+  const peak = link && !idle ? peakEnd(link.url, Date.now()) : null;
   const busy = state.waits.some((w) => w.kind === 'runners');
   const again = <Button variant="ghost" size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.refresh}</Button>;
   return (
@@ -69,6 +72,7 @@ export function RunnerPicker({ value, onChange, title = A.who }: { value: Effort
           })}
           {state.runners.length === 0 && <WaitLine kind="runners" />}
         </div>
+        {link && peak !== null && <div className="pr-notice"><p><b>{T.reading.peak(link.name)}</b> {T.reading.peakEnd(time(new Date(peak).toISOString()))}</p></div>}
         {adding ? <ApiForm onClose={() => setAdding(false)} onDone={(id, model) => { setAdding(false); setOwn(false); onChange({ runner: id, model, effort: OWN }); }} />
           : state.runners.length > 0 && <Button className="pr-api-add" variant="ghost" size="sm" icon="plus" onClick={() => setAdding(true)}>{T.api.add}</Button>}
       </section>

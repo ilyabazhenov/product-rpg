@@ -8,7 +8,7 @@ import { apply } from './apply.ts';
 import { factAnswer } from './assess.ts';
 import { busy, type Ctx } from './context.ts';
 import { gather } from './material.ts';
-import { headsOf } from './study.ts';
+import { headsOf } from './changes.ts';
 import { recount } from './usage.ts';
 
 /** Сеть не ответила: когда спросить снова. */

@@ -52,13 +52,16 @@ export function accept(was: Answer | undefined, now: Answer, quest = false): Ans
   return under(was, now);
 }
 
+/** Спор не решён: ответ остался прежним только потому, что судить было некому. */
+export const NO_SECOND = 'Новый ответ был другим, хотя связанные места не менялись. Второго мнения получить не вышло, поэтому остался прежний';
+
 /**
  * Второе мнение решает спор: побеждает ответ, который оно подтвердило. Нет мнения — остаётся прежний.
  * Три разных ответа — не знает никто: «неизвестно», а не молчаливое «да».
  */
 export function settle(before: Answer, next: Answer, second: Verdict | null): Answer {
   if (second === next.verdict) return { ...next, second: 'Связанные места не менялись, но второе мнение подтвердило новый ответ' };
-  if (second === null || second === 'unknown') return { ...before, second: 'Новый ответ был другим, хотя связанные места не менялись. Второго мнения получить не вышло, поэтому остался прежний' };
+  if (second === null || second === 'unknown') return { ...before, second: NO_SECOND };
   if (second !== before.verdict) return { ...next, verdict: 'unknown', why: `Три проверки дали три разных ответа. Последняя сказала: ${next.why}`, second: SPLIT };
   return { ...before, at: next.at, second: 'Связанные места не менялись, поэтому остался прежний ответ: второе мнение новый не подтвердило' };
 }

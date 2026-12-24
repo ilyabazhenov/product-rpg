@@ -109,8 +109,8 @@ export type ApiId = `api-${string}`;
 export type RunnerId = 'claude' | 'codex' | ApiId;
 export const isApi = (id: string): id is ApiId => id.startsWith('api-');
 
-/** Зачем шёл разговор с исполнителем: ответ, повтор недоказанного, поиск исключений, его повтор, исправление в том же разговоре, перепроверка «опасно», второе мнение. */
-export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'fix' | 'danger' | 'confirm' | 'second';
+/** Зачем шёл разговор с исполнителем: ответ, повтор недоказанного, поиск исключений, его повтор, исправление в том же разговоре, перепроверка «опасно», второе мнение, разбор изменений. */
+export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'fix' | 'danger' | 'confirm' | 'second' | 'sift';
 
 /** Кто дал ответ. Модель — точное имя из ответа программы, а не слово «Opus». */
 export type Judge =
@@ -119,7 +119,7 @@ export type Judge =
   | { by: 'user' }
   /** Программа посчитала по форме владельца: сверить это не с чем. */
   | { by: 'owner' }
-  | { by: 'model'; runner: RunnerId; model: string; effort: string };
+  | { by: 'model'; runner: RunnerId; model: string; effort: string; /** Как модель назвали при выборе, если программа ответила другим именем: `opus`. */ asked?: string };
 
 export interface Answer {
   id: string;
@@ -133,6 +133,10 @@ export interface Answer {
   gaps?: string[];
   /** Коммит каждого источника, по которому дан ответ. null — сравнить будет не с чем: незакоммиченное или папка без git. В старых ответах нет. */
   base?: Record<string, string> | null;
+  /** До какого коммита изменения уже разобраны: ответ они не задели. Дан он по-прежнему по `base`. */
+  kept?: { base: Record<string, string>; at: string };
+  /** Последняя метка версии, когда отвечали о выпуске; пусто — меток не было. */
+  tag?: string;
   /** Отпечаток кода, по которому дан ответ, если коммита у него нет: по нему видно, правили ли код с тех пор. */
   print?: string;
   /** Работа есть, но не закоммичена. */

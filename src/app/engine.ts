@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STOPPED, type Api } from '../contract/api.ts';
-import type { AppState, Candidate, GithubView, Hero, HeroView, RunnerView } from '../contract/state.ts';
+import type { AppState, Candidate, GithubView, Hero, HeroView, Only, RunnerView } from '../contract/state.ts';
 import { isStale, OUTDATED } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
@@ -31,7 +31,8 @@ import { downloadTo, loadCopies } from './download.ts';
 import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
 import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
-import { startAssess } from './study.ts';
+import { changesOf } from './reread.ts';
+import { onlyOf, startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, edit, freeAttack, lessonsOf, noLessons, renewTasks, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { placeOf, pump, unqueue } from './queue.ts';
 import { createRefresher } from './refresh.ts';
@@ -92,6 +93,7 @@ function current(a: Answer, version: number): Answer {
 
 const MOVED = 'Источники героя сменились';
 const ASSESSED = 'Началась оценка: её ответы новее сданного';
+const ONLY: readonly Only[] = ['missing', 'changes', 'free'];
 const VERDICTS: readonly Verdict[] = ['yes', 'almost', 'no', 'unknown', 'na'];
 
 export async function createEngine(o: EngineOptions): Promise<Engine> {
@@ -334,12 +336,13 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     },
     async reload(id) { loadCopies(c, hero(c, id), true); },
     async download(id, sourceId, parent) { downloadTo(c, hero(c, id), sourceId, parent); },
-    async assess(id, stats, by, agreed, missing) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, missing === true); clear(hero(c, id), ASSESSED); forgotten.delete(id); c.ranks.delete(id); },
+    async changesOf(id, stats, by) { return changesOf(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by); },
+    async assess(id, stats, by, agreed, only) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, ONLY.find((o) => o === only)); clear(hero(c, id), ASSESSED); forgotten.delete(id); c.ranks.delete(id); },
     async rankFlaws(id) { startRank(c, hero(c, id)); },
     async resume(id, by) {
       const h = hero(c, id);
       if (!h.left) throw new Error('Продолжать нечего');
-      startAssess(c, h, h.left.stats, by ?? h.left.by, false, h.left.missing === true);
+      startAssess(c, h, h.left.stats, by ?? h.left.by, false, onlyOf(h.left));
       clear(h, ASSESSED);
     },
     async forgetLeft(id) { const h = hero(c, id); free(h); if (h.left) forgotten.set(id, h.left); h.left = null; await c.save(h); },

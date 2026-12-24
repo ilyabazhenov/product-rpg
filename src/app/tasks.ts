@@ -12,14 +12,16 @@ import { chatLink } from '../link/link.ts';
 import { isDirectory } from '../platform/files.ts';
 import { apply, trifling, TRIFLES } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
+import { headsOf } from './changes.ts';
 import { allow, bound, busy, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { judgeGoal, placesAt } from './goal.ts';
 import { gather, repoDir, workPlace, type Material } from './material.ts';
 import { gated } from './parts.ts';
+import { near } from './reread.ts';
 import { AT_ONCE, RunnerError } from '../runners/types.ts';
-import { answer, headsOf, lookedOut, recentRuns, trialNotes, type Goal } from './study.ts';
+import { answer, lookedOut, recentRuns, trialNotes, type Goal } from './study.ts';
 import { recount } from './usage.ts';
 import { shoot, type Shot } from './shot.ts';
 import { look, remember } from './watch.ts';
@@ -458,7 +460,9 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
         const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
         const x: AskContext | null = by && runner ? { runner: gated(spent.of(runner), runner.atOnce ?? AT_ONCE), by, material, signal: r.stop.signal, onStep: (what, why) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, doing(what, why)); }, onMode: (mode) => { reach(c, r, h, q, mode); progress(c, r, stat, turned(mode)); } } : null;
-        const a = await answer(c, h, stat, rest, x, material, q.places ?? {});
+        // Исключения, которые уже искали до конца, ищем снова только в изменённом.
+        const plan = x && by ? await near(c, h, stat, rest, by, material) : null;
+        const a = await answer(c, h, stat, rest, x, material, q.places ?? {}, plan);
         for (const [id, g] of a.goals ?? []) goals.set(id, g);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
         got.push(...a.answers);

@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Hero, Quest, Work } from '../contract/state.ts';
 import { ofProgram } from '../core/change.ts';
@@ -10,18 +8,16 @@ import { isBlind, placesOf } from '../core/held.ts';
 import { stillThere } from '../core/refute.ts';
 import { flat } from '../core/quest.ts';
 import type { Answer, Flaw } from '../core/types.ts';
+import { HASH, linesBefore, sameContent } from './changes.ts';
 import type { Ctx } from './context.ts';
 import type { Material } from './material.ts';
-import { linesBefore, type Goal } from './study.ts';
+import type { Goal } from './study.ts';
 import type { Place } from './watch.ts';
 
 /** Места, за которые отвечает задание: находки проверок, как их знали, когда его взяли. */
 export function placesAt(h: Hero, checks: readonly string[]): Record<string, Flaw[]> {
   return Object.fromEntries(checks.flatMap((id) => { const flaws = placesOf(ofProgram(h.answers[id]), kitOf(h.type).get(id)); return flaws.length > 0 ? [[id, structuredClone(flaws)]] : []; }));
 }
-
-/** Значения из файла героя уходят в команды git. */
-const HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 /** Каким было место работы, когда задание взяли. Рабочую копию заводят и позже: тогда её начало — общий коммит с папкой продукта. */
 async function startOf(c: Pick<Ctx, 'git'>, q: Quest, dir: string, main: string | null): Promise<Place | null> {
@@ -30,12 +26,6 @@ async function startOf(c: Pick<Ctx, 'git'>, q: Quest, dir: string, main: string 
   const from = main ? q.base[main]?.head : null;
   const head = from && HASH.test(from) ? (await c.git.text(dir, ['merge-base', from, 'HEAD']))?.trim() : null;
   return head ? { head, print: '', files: {} } : null;
-}
-
-/** Содержимое файла так же, как его считает git. Длина прежнего значения говорит, чем считали. */
-async function sameContent(file: string, was: string): Promise<boolean> {
-  const body = await readFile(file).catch(() => null);
-  return body !== null && createHash(was.length === 64 ? 'sha256' : 'sha1').update(`blob ${body.length}\0`).update(body).digest('hex') === was;
 }
 
 /** Находки, которые лежали в коде до начала задания. Узнать нельзя — находки здесь нет. */

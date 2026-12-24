@@ -37,6 +37,10 @@ export interface Prepared {
   models: string[];
   /** Видит ли программа выпуск на GitHub и где смотрела. Прочитать не вышло — нет. */
   release?: { seen: boolean; repos: string[] };
+  /** Когда вышел последний выпуск или поставили последнюю метку. */
+  releasedAt?: string;
+  /** Последняя метка версии; пусто — меток нет. */
+  tag?: string;
 }
 
 export interface PrepareOptions {
@@ -127,7 +131,9 @@ async function versionStart(x: FactInput, lastCode: string | undefined): Promise
 }
 
 /** Что увидели, пока читали выпуски. `blind` — хоть один репозиторий прочитать не вышло. */
-interface Sight { seen: boolean; blind: boolean; repos: string[] }
+interface Sight { seen: boolean; blind: boolean; repos: string[]; at?: string; tag?: string }
+
+const later = (s: Sight, at: unknown): void => { if (typeof at === 'string' && Date.parse(at) > Date.parse(s.at ?? '1970-01-01')) s.at = at; };
 
 /** Выпуски: что скачивают пользователи и какие исправления до них не дошли. */
 async function releases(x: FactInput, github: string[], known: string[], sight: Sight): Promise<string> {
@@ -145,7 +151,9 @@ async function releases(x: FactInput, github: string[], known: string[], sight: 
     const v = await x.net.github(`repos/${repo}/releases?per_page=10`).catch(() => null);
     if (!Array.isArray(v)) { sight.blind = true; parts.push('', `GitHub ${repo}: не удалось прочитать выпуски`); continue; }
     sight.repos.push(repo);
-    if (v.filter(isObj).some((r) => !r.draft)) sight.seen = true;
+    const out = v.filter(isObj).filter((r) => !r.draft);
+    if (out.length > 0) sight.seen = true;
+    for (const r of out) later(sight, r.published_at);
     const seen = v.filter(isObj).filter((r) => feeds === null || !r.draft);
     parts.push('', `GitHub ${repo}: выпусков ${v.length === 10 ? 'не меньше ' : ''}${seen.length}${feeds === null ? '' : feeds ? '. Сюда публикует сборщик или отсюда берутся обновления' : '. На эти выпуски ссылается описание продукта'}`);
     const latest = seen.find((r) => !r.draft && !r.prerelease);
@@ -158,7 +166,9 @@ async function releases(x: FactInput, github: string[], known: string[], sight: 
   }
   if (x.repo) {
     const tag = await lastTag(x);
+    sight.tag = tag ?? '';
     if (tag) {
+      later(sight, (await x.git.text(x.repo.dir, ['for-each-ref', '--sort=-creatordate', '--count=1', '--format=%(creatordate:iso-strict)', 'refs/tags']))?.trim());
       const old = new Date(x.now - 14 * DAY).toISOString();
       const left = await x.git.text(x.repo.dir, ['log', '--no-merges', `--until=${old}`, '--format=- %h %cs %s', `${tag}..${x.repo.ref}`]);
       parts.push('', `Последняя метка версии: ${tag}. Коммиты старше 14 дней, которых в ней нет:`, (left ?? '').split('\n').slice(0, 120).join('\n').trim() || 'таких нет');
@@ -167,7 +177,7 @@ async function releases(x: FactInput, github: string[], known: string[], sight: 
   return parts.join('\n');
 }
 
-const sightOf = (s: Sight): Pick<Prepared, 'release'> => (s.seen || !s.blind ? { release: { seen: s.seen, repos: s.repos } } : {});
+const sightOf = (s: Sight): Pick<Prepared, 'release' | 'releasedAt' | 'tag'> => ({ ...(s.seen || !s.blind ? { release: { seen: s.seen, repos: s.repos } } : {}), ...(s.at ? { releasedAt: s.at } : {}), ...(s.tag !== undefined ? { tag: s.tag } : {}) });
 /** Только сам факт выпуска, без остальной подготовки. Прочитать не вышло — пусто. */
 export async function releasedYet(x: FactInput, github: string[], known: string[]): Promise<Pick<Prepared, 'release'>> {
   const sight: Sight = { seen: false, blind: false, repos: [] };

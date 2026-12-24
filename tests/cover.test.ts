@@ -73,7 +73,8 @@ describe('учёт просмотренных мест', () => {
     const h = await study(m.runner, APP);
     expect(m.talks).toEqual([]);
     expect(m.base.hunts.filter((x) => x.ids.includes('Б4'))).toHaveLength(1);
-    expect(h.answers['Б4']!.probe).not.toHaveProperty('map');
+    // Пустой список тоже запоминаем: по нему видно, что места искали. На экране о нём ни слова.
+    expect(h.answers['Б4']!.probe).toMatchObject({ map: { total: 0, left: 0 } });
   });
   it('о пропущенных переспрашивает один раз и только о них; осталось — «неизвестно», и видно что', async () => {
     const m = mapper((t) => ({ seen: t.n === 1 ? [1, 3, 3, 99, -1, 'x'] : [2] }));
@@ -145,7 +146,8 @@ describe('учёт просмотренных мест', () => {
       await e.show(id, 'Б4');
       await e.start(id);
       quest = true;
-      commit(d, { 'src/p001.ts': 'await rm(own);\n' });
+      // Правка задела и строку, на которой держался первый ответ: поиск идёт по всему продукту, порциями.
+      commit(d, { 'src/p001.ts': 'await rm(own);\n', 'src/sum.ts': 'export const sum = (a: number, b: number): number => b + a;\n' });
       await e.api.refreshHeroes();
       await e.check(id, (await e.view(id)).works[0]!.path, BY, true);
       await e.idle();
