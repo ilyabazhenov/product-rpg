@@ -2,6 +2,7 @@
 export const CHECKS_EN: Record<string, string> = {
   И1: 'A new user reaches a first useful result without hints', И2: 'Every main screen handles empty, loading and error states', И3: 'Error messages say what happened and what to do', И4: 'Main screens have been looked over live: smallest window, long text, both themes',
   И7: 'Body text has a contrast of at least 4.5:1 in every theme', И8: 'Deleting and other irreversible actions can be undone or ask for confirmation',
+  И11: 'The look rests on one system of sizes and colors', И12: 'Every main screen shows what to do next', И13: 'What people type is never lost, and an error shows up next to its field', И14: 'The program works from the keyboard and with a screen reader',
   С1: 'Cold start to a working screen takes 2 seconds or less', С2: 'The main action never keeps users waiting longer than it should', С3: 'Anything longer than 2 seconds shows progress and can be cancelled, and a stuck operation stops by itself', С5: 'Screens stay smooth with a lot of data',
   С6: 'The program does not eat memory or CPU, idle or over a long session',
   Б1: 'None of the owner’s keys or passwords are in the code, the git history or the build', Б2: 'No known dangerous vulnerabilities in dependencies', Б3: 'The user’s keys and passwords are kept in secure storage', Б4: 'Everything that comes from outside is validated on the way in', Б5: 'Data goes only where the user was told it goes',

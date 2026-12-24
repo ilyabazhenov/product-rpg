@@ -12,11 +12,11 @@
 <p align="center">
   <a href="https://ilyabazhenov.github.io/product-rpg/en/">Website</a> ·
   <a href="https://ilyabazhenov.github.io/product-rpg/en/#hero-builder">Build your hero in twelve questions</a> ·
-  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 70 checks</a> ·
+  <a href="https://ilyabazhenov.github.io/product-rpg/en/checks/">All 74 checks</a> ·
   <a href="docs/README.ru.md">Русский</a>
 </p>
 
-ProductRPG is a Mac app that shows each of your products as a hero, measures it with 70 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
+ProductRPG is a Mac app that shows each of your products as a hero, measures it with 74 checks, and names the one thing to fix first. It works with any project and helps most when AI wrote the code.
 
 **[Download for Mac](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg)** · Apple silicon, macOS 13 or later
 
@@ -60,7 +60,7 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
 
 ## Where to start
 
-Out of 70 answers the app picks the task to start with: first whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
+Out of 74 answers the app picks the task to start with: first whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
 An agent can also ask by itself. Turn on access in Settings → Агенты (Agents) and copy the ready MCP config for Claude Code, Codex, VS Code or any other agent. It sees the hero of the folder it works in and gets the tasks. A separate switch shows agents all your heroes. Another one lets them submit work: the agent takes a task, fixes the code and asks ProductRPG to check it. The same model judges as before, each check spends your subscription, and there are at most 20 a day. Checks that run tests stay with you. Everything is off until you turn it on.
 
@@ -68,7 +68,7 @@ An agent can also ask by itself. Turn on access in Settings → Агенты (Ag
   <picture>
     <source media="(max-width: 1165px)" srcset="docs/images/en/task-phone.png 3x">
     <source srcset="docs/images/en/task.png 2x">
-    <img src="docs/images/en/task.png" alt="A sample card: a grid of cells, one of them red. Next task: remove secrets from the code and history, security 4 to 5.">
+    <img src="docs/images/en/task.png" alt="A sample card: a grid of cells, one of them red. Next task: remove secrets from the code and history, security 6 to 7.">
   </picture>
 </p>
 

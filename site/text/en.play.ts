@@ -62,8 +62,8 @@ export const play: Play = {
     alt: 'A fox in a knight’s armor. Without the lens the armor is whole. Under the lens you can see cracks.',
   },
   gear: {
-    title: '70 checks you can wear', intro: 'Each area has its own piece of gear and its own checks. The more you prove, the stronger the piece.',
-    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 70 checks', items: gear,
+    title: '74 checks you can wear', intro: 'Each area has its own piece of gear and its own checks. The more you prove, the stronger the piece.',
+    slider: 'Drag the level', level: (name, n) => `${name}: level ${n}\u00a0of\u00a010`, all: 'See all 74 checks', items: gear,
   },
   trial: {
     title: 'Twelve strikes', intro: 'Every test is green. Let’s put 12 bugs into a copy of the project and see how many the tests notice. Place your bet first.',

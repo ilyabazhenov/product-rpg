@@ -46,7 +46,12 @@ describe('тексты сайта', () => {
     expect(Object.values(GRID).join('').match(/w/g)).toHaveLength(1);
   });
   it('пример ранения растит уровень так, как написано на карточке', () => {
-    const points = (row: string): number => Math.floor(([...row].reduce((a, c) => a + (c === 'y' ? 1 : c === 'a' ? 0.5 : 0), 0) * 10) / row.length);
+    const weights = data.checks.filter((c) => c.stat === 'sec').map((c) => c.weight);
+    // Как в приложении: доля с учётом веса и только среди проверенного.
+    const points = (row: string): number => {
+      const known = [...row].map((c, i) => ({ c, w: weights[i]! })).filter((x) => x.c !== 'u');
+      return Math.floor((known.reduce((a, x) => a + x.w * (x.c === 'y' ? 1 : x.c === 'a' ? 0.5 : 0), 0) * 10) / known.reduce((a, x) => a + x.w, 0));
+    };
     expect(ru.quest.gain).toContain(`${points(GRID.sec)} → ${points(GRID.sec.replace('w', 'y'))}`);
   });
 });
