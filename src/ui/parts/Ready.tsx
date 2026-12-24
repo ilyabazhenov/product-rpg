@@ -20,10 +20,11 @@ export function Ready({ hero, open, onOpen }: { hero: HeroView; open: boolean; o
   const { tone, title, text } = gateText(hero, g);
   const mark = TONES[tone];
   const row = (c: Check, v: Verdict) => {
-    const m = v === 'no' ? WOUND_MARK : MARK[v];
+    const hurt = g.wounds.includes(c);
+    const m = hurt ? WOUND_MARK : MARK[v];
     return (
       <li key={c.id}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: c.stat })}>
-        <span className={`pr-mark is-${m.tone}`}><Icon name={m.icon} label={v === 'no' ? T.hero.wound : T.verdicts[v]} /></span>
+        <span className={`pr-mark is-${m.tone}`}><Icon name={m.icon} label={hurt ? T.hero.wound : T.verdicts[v]} /></span>
         <b>{v === 'unknown' ? c.title : c.todo}</b>{v === 'unknown' && <em className="pr-tag">{R.noAnswer}</em>}<small>{kit.names[c.stat]}</small><Icon name="chevronRight" className="pr-chevron" />
       </button></li>
     );

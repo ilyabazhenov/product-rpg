@@ -5,12 +5,12 @@ import { heldBack, isBlind } from '../core/held.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
-import { about, inWork, needs, onlyGoals, plain, QUEST_MARK, quests, questFor, questText, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
+import { about, inWork, needs, onlyGoals, plain, QUEST_MARK, quests, questFor, questText, planNow, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
 import type { Answer, Stat, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
 import { isDirectory } from '../platform/files.ts';
-import { apply } from './apply.ts';
+import { apply, trifling, TRIFLES } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
 import { allow, bound, busy, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
 import { lastFight, replay, rerun } from './fight.ts';
@@ -207,7 +207,7 @@ export function openTasks(h: Hero): OpenTask[] {
     ? [{ plan, text: questText(kit, h.name, plan, onlyGoals(h.answers, goalsOf(h, doing(plan))), {}, AGENT_LIMIT), quest: doing(plan) }]
     : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, quest: h.tasks.find((q) => inWork(q) && q.attackId === a.id) ?? null }; })));
   // Взятое, которого среди предложений нет: осталось от ступени выше или проверка ответила «неизвестно». Агент его ещё делает.
-  const apart = own.filter((q) => !rows.some((r) => r.quest === q)).map((q): OpenTask => ({ plan: { ...q.plan, gains: [] }, text: questText(kit, h.name, q.plan, onlyGoals(open, goalsOf(h, q)), {}, AGENT_LIMIT), quest: q }));
+  const apart = own.filter((q) => !rows.some((r) => r.quest === q)).map((q): OpenTask => ({ plan: { ...(q.attackId ? q.plan : planNow(kit, q.plan, open)), gains: [] }, text: questText(kit, h.name, q.plan, onlyGoals(open, goalsOf(h, q)), {}, AGENT_LIMIT), quest: q }));
   return [...rows, ...apart];
 }
 
@@ -468,6 +468,8 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     }
     if (r.stop.signal.aborted) throw new Error('Остановлено');
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
+    // Коммита у ответа нет — помним сам код: по нему увидим, правили ли его потом.
+    if (print) for (const a of got) if (a.base === null) a.print = print;
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
     const mine = new Set(shot.mine ? q.plan.checks : []);
     apply(h, got, { scene: true, note: NOTES.recheck, title: q.plan.title, quest: true, seen, run: r.view.id, mine });
@@ -486,6 +488,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (open.length === 0) q.run = r.view.id;
     if (open.length === 0 && partly.length > 0) q.reason = `Опасного больше нет, но уровень пока не вырос. ${partly.map(({ a }) => a!.why).join(' ')}`;
     if (open.length === 0 && rest.some(({ a }) => isBlind(a))) q.reason = PROVED;
+    if (open.length === 0 && trifling(h, q)) q.reason = TRIFLES;
     if (open.length > 0) q.reason = open.map((a) => judges.get(a.id)?.why ?? a.why).join(' ');
     judged = [...stats];
     if (q.agent) delete q.agent.faults;

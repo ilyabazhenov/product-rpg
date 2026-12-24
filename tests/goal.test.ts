@@ -167,7 +167,9 @@ describe('цель задания не сдвигается', () => {
 it('деление находок: сомнение — против задания', () => {
   const [a, b] = PLACES as [Flaw, Flaw];
   const [x, y] = [place('Новое', 'x();', 'src/x.ts'), place('Давнее', 'y();', 'src/y.ts')];
-  expect(divide([a, b], [1], [{ ...b, line: 9 }, x, y], new Set([y]))).toEqual({ left: [{ ...b, line: 9 }], broke: [x], others: [y] });
+  expect(divide([a, b], [1], [{ ...b, line: 9 }, x, y], new Set([y]))).toEqual({ left: [{ ...b, line: 9 }], broke: [x], others: [y], small: [] });
   // Строки уже нет, но исправленным место никто не назвал.
   expect(divide([a, b], [1], [y], new Set([y])).left).toEqual([b]);
+  // Место на месте, но оказалось мелочью: сдаче оно не мешает.
+  expect(divide([a, b], [1], [y], new Set([y]), [{ ...b, line: 9 }])).toEqual({ left: [], broke: [], others: [y], small: [b] });
 });

@@ -182,12 +182,73 @@ describe('что агенту сдавать нельзя', () => {
   });
 });
 
+/** Герой, у которого ответ помнит коммит. */
+async function rated(more: Partial<Answer> = {}, f?: Fake): Promise<{ e: Test; d: string; u: User }> {
+  const d = code();
+  const e = await engine([hero('one', d, { answers: { И8: answer('И8', 'no', { base: { 'src-one': g(d, 'rev-parse', 'HEAD') }, ...more }) } })], f);
+  return { e, d, u: await e.agent(d) };
+}
+describe('исправили до того, как взяли', () => {
+  it('код новее ответа — принимаем, закоммичен он или нет; повтор без правок — нет', async () => {
+    for (const save of [put, commit]) {
+      const { e, d, u } = await rated();
+      save(d, { 'src/a.ts': 'export const a = 2;\n' });
+      const id = await take(u);
+      await sent(u, id);
+      await e.idle();
+      expect(await e.task(id)).toMatchObject({ state: 'failed', agent: { runs: 1 } });
+      const asked = e.f.asked;
+      expect(await refused(u, id)).toContain('С прошлой проверки в коде ничего не изменилось');
+      expect(e.f.asked).toBe(asked);
+    }
+  });
+  it('пустой коммит кода не меняет', async () => {
+    const { e, d, u } = await rated();
+    commit(d, {});
+    expect(await refused(u, await take(u))).toContain('по этому же коду');
+    expect(e.f.asked).toBe(0);
+  });
+  it('у прежнего ответа коммита нет — верим один раз', async () => {
+    for (const base of [null, undefined, { 'src-one': 'f'.repeat(40) }, { 'src-one': '--upload-pack=x' }]) {
+      const { e, u } = await rated({ base: base as never });
+      const id = await take(u);
+      await sent(u, id);
+      await e.idle();
+      expect(await refused(u, id)).toContain('С прошлой проверки в коде ничего не изменилось');
+    }
+  });
+  it('ответ по незакоммиченному помнит сам код: следующее задание по нему без правок не сдать', async () => {
+    const { e, d, u } = await rated();
+    const id = await take(u);
+    put(d, { 'src/a.ts': 'export const a = 2;\n' });
+    await sent(u, id);
+    await e.idle();
+    expect(e.saved().answers['И8']).toMatchObject({ base: null, print: expect.any(String) as string });
+    await e.api.dropQuest('hero-one', id);
+    const next = await take(u);
+    expect(next).not.toBe(id);
+    expect(await refused(u, next)).toContain('по этому же коду');
+    put(d, { 'src/a.ts': 'export const a = 3;\n' });
+    await sent(u, next);
+  });
+  it('сдал из копии, не засчитали — нетронутая папка продукта уже не работа', async () => {
+    const { e, d, u } = await rated();
+    const id = await take(u);
+    const w = join(tmp(), 'w');
+    g(d, 'worktree', 'add', '-q', '-b', 'fix', w);
+    put(w, { 'src/a.ts': 'export const a = 2;\n' });
+    await sent(u, id, { place: 'копия fix' });
+    await e.idle();
+    expect((await e.task(id))!.state).toBe('failed');
+    expect(await refused(u, id, { place: d.split('/').at(-1)! })).toContain('с начала задания ничего не изменилось');
+  });
+});
+
 describe('пределы', () => {
   it('ничего не меняли с начала — отказ без исполнителя; правка той же длины — уже работа', async () => {
-    const { e, d, u } = await one();
-    put(d, { 'src/a.ts': 'export const a = 2;\n' });
+    const { e, d, u } = await rated();
     const id = await take(u);
-    expect(await refused(u, id)).toContain('с начала задания ничего не изменилось');
+    expect(await refused(u, id)).toContain('с начала задания ничего не изменилось, и оценка дана по этому же коду');
     expect([e.f.asked, (await e.view()).runs.length, (await e.task(id))!.agent!.runs]).toEqual([0, 1, 0]);
     put(d, { 'src/a.ts': 'export const a = 3;\n' });
     await sent(u, id);
@@ -460,8 +521,8 @@ describe('где сделана работа', () => {
   it('пустая копия от старого коммита — не работа, а папка продукта из-за неё не меняется', async () => {
     const d = repo({ 'src/a.ts': '1\n' });
     const old = commit(d, { 'src/a.ts': '2\n' }, 'c', '2026-12-02T10:00:00Z');
-    commit(d, { 'src/a.ts': '3\n' });
-    const e = await engine([hero('one', d)]);
+    const base = { 'src-one': commit(d, { 'src/a.ts': '3\n' }) };
+    const e = await engine([hero('one', d, { answers: { И8: answer('И8', 'no', { base }) } })]);
     const u = await e.agent(d);
     const id = await take(u);
     const w = join(d, 'copies/fix');

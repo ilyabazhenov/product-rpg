@@ -19,12 +19,12 @@ function hold(was: number, level: number): number {
 }
 
 /** `path` — прежние уровни героя: по ним слово не мигает у границы. Другая формула и другой набор проверок начинают счёт заново, а уровень, которому не хватало данных, слова не держит. null — героя не изучали. */
-export function gradeOf(l: Pick<HeroLevel, 'level' | 'checked' | 'studied' | 'wounds'>, path: readonly Step[] = []): Grade | null {
+export function gradeOf(l: Pick<HeroLevel, 'level' | 'checked' | 'studied' | 'failed'>, path: readonly Step[] = []): Grade | null {
   if (!l.studied) return null;
   if (l.level === null || l.checked < ENOUGH) return 'few';
   const start = path.findLastIndex((s) => s.note === NOTES.scale || s.stage !== undefined);
   const levels = [...path.slice(Math.max(0, start)).flatMap((s) => (s.scale && s.to !== null && (s.checked ?? 100) >= ENOUGH ? [s.to] : [])), l.level];
   const band = levels.slice(1).reduce(hold, bandOf(levels[0]!));
-  // Опасное место и «отлично» рядом не стоят.
-  return band === 0 && l.wounds.length > 0 ? 'good' : BANDS[band]!.grade;
+  // Невыполненное обязательное и «отлично» рядом не стоят.
+  return band === 0 && l.failed.length > 0 ? 'good' : BANDS[band]!.grade;
 }

@@ -15,10 +15,10 @@ import { isFresh } from '../../core/levels.ts';
 import { inWork } from '../../core/quest.ts';
 import { WhyChanged } from '../parts/Change.tsx';
 import { Bar, Chips, MARK, Proof, WOUND_MARK } from '../parts/common.tsx';
-import { Doubted, Findings, Objected, Taken } from '../parts/Findings.tsx';
+import { Doubted, Findings, Objected, Taken, Trifles } from '../parts/Findings.tsx';
 import { Back } from '../parts/HeroFrame.tsx';
 import { Proofs } from '../parts/Proofs.tsx';
-import { flawsOf, restOfProofs } from '../proofs.ts';
+import { flawsOf, foundText, restOfProofs } from '../proofs.ts';
 import { T } from '../texts.ts';
 import { Usage } from './Usage.tsx';
 
@@ -84,7 +84,7 @@ function Row({ hero, check, answer, wound, main, onData, shown }: { hero: HeroVi
     <li ref={ref} className={open ? 'is-open' : ''}>
       <button type="button" className="pr-answer" aria-expanded={open} disabled={!answer} onClick={() => setOpen(!open)}>
         <span className={`pr-mark is-${mark.tone}`}><Icon name={mark.icon} label={T.verdicts[v]} /></span>
-        <span className="pr-answer-main"><b>{check.title}{wound && <> <em className="pr-tag is-bad">{S.wound}</em></>}</b><span className={open ? undefined : 'pr-answer-why'}>{(open && listed && answer?.judge.by !== 'user' ? S.flaws(flaws.length) : answer?.why) || (byTrial ? S.byTrial : check.by === 'owner' ? T.usage.byForm : S.none)}</span>{notes.length > 0 && <span className="pr-notes">{notes.map((n) => <em key={n} className="pr-tag">{n}</em>)}</span>}</span>
+        <span className="pr-answer-main"><b>{check.title}{wound && <> <em className="pr-tag is-bad">{S.wound}</em></>}</b><span className={open ? undefined : 'pr-answer-why'}>{(open && listed && answer?.judge.by !== 'user' ? foundText(program!.probe!) : answer?.why) || (byTrial ? S.byTrial : check.by === 'owner' ? T.usage.byForm : S.none)}</span>{notes.length > 0 && <span className="pr-notes">{notes.map((n) => <em key={n} className="pr-tag">{n}</em>)}</span>}</span>
         {answer && <Icon name={open ? 'chevronDown' : 'chevronRight'} className="pr-chevron" />}
       </button>
       {open && answer && (
@@ -94,6 +94,7 @@ function Row({ hero, check, answer, wound, main, onData, shown }: { hero: HeroVi
           {answer.second && <p>{S.second}: {answer.second}</p>}
           {program && flaws.length > 0 && <Findings hero={hero} answer={program} list={flaws} />}
           {program && <Taken hero={hero} answer={program} />}
+          {program?.probe?.minor && <Trifles hero={hero} list={program.probe.minor} />}
           {program?.probe?.doubted && <Doubted hero={hero} list={program.probe.doubted} />}
           {answer.probe && <Hunt probe={answer.probe} />}
           {flaws.length > 0 && rest.length > 0 && <details className="pr-hunt pr-fold"><summary>{S.rest(rest.length)}</summary><Proofs hero={hero} list={rest} own={own} /></details>}

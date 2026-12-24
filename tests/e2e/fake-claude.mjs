@@ -21,9 +21,13 @@ const answer = (id) => {
   return { id, exceptions: a.verdict === 'почти' ? ['одно место'] : [], evidence, ...a };
 };
 /** «Попробуй опровергнуть»: по умолчанию исключений нет, `plan.hunt` задаёт другое. */
-const probe = (id) => ({ id, outcome: 'не нашёл', places: [{ file: plan.file, what: 'главное место' }, { file: 'README.md', what: 'описание' }], flaws: [], fixed: [], why: 'Просмотрено', ...plan.hunt?.[id] });
+const RATE = { way: 'обычная работа', cost: 'потеря', story: 'Вы закрыли программу и потеряли запись.' };
+/** В планах тестов вместо двух ответов о важности стоит одно слово `harm`. */
+const rated = ({ harm, ...x }) => (harm === undefined || x.way ? x : { ...RATE, cost: harm === 'опасно' ? 'потеря' : 'помеха', named: null, ...x });
+const inWords = (p) => ({ ...p, flaws: p.flaws.map(rated) });
+const probe = (id) => inWords({ id, outcome: 'не нашёл', places: [{ file: plan.file, what: 'главное место' }, { file: 'README.md', what: 'описание' }], flaws: [], fixed: [], why: 'Просмотрено', ...plan.hunt?.[id] });
 /** Перепроверка «опасно»: по умолчанию опасность подтверждается. */
-const doubts = [...prompt.matchAll(/^Находка (\d+)\. /gm)].map((m) => ({ n: Number(m[1]), harm: 'опасно', verdict: 'нарушение', why: 'Данные пропадут', file: plan.file, line: 1, quote: plan.quote, ...plan.recheck }));
+const doubts = [...prompt.matchAll(/^Находка (\d+)\. /gm)].map((m) => ({ n: Number(m[1]), ...RATE, verdict: 'нарушение', why: 'Данные пропадут', file: plan.file, line: 1, quote: plan.quote, ...plan.recheck }));
 const out = /Перепроверь каждую находку|Нарушение ли это\?/.test(prompt) ? { run, findings: doubts } : prompt.includes('Попробуй опровергнуть') ? { run, checks: ids.map(probe) } : ids.length ? { run, summary: plan.summary, unreleased: null, answers: ids.map(answer) } : { run, attacks: plan.attacks };
 console.log(JSON.stringify({ type: 'system', subtype: 'init', model: plan.model }));
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: plan.file } }] } }));

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { socketPath } from '../src/app/agents.ts';
 import type { Hero } from '../src/contract/state.ts';
 import { kitOf } from '../src/core/checks.ts';
@@ -11,7 +11,7 @@ import { lessons } from '../src/core/mentor.ts';
 import { quests } from '../src/core/quest.ts';
 import type { Answer, Answers, Verdict } from '../src/core/types.ts';
 import type { Github } from '../src/sources/github.ts';
-import { BY, clean, closeAll, engine, fake, no, noGithub, yes, type Say } from './appWorld.ts';
+import { BY, clean, closeAll, engine, fake, no, noGithub, until, yes, type Say } from './appWorld.ts';
 import { commit, put, repo, tmp } from './helpers.ts';
 import { dropUsers, socketUser } from './socketUser.ts';
 
@@ -88,6 +88,24 @@ describe('подтверждает владелец', () => {
     expect(v.tasks.find((q) => q.id === id)!.state).toBe('failed');
     expect(v.answers['Н10']!.verdict).toBe('no');
   });
+  it('взяли с ранением, а ответ стал «неизвестно»: пометка и причина — от нынешнего ответа, у засчитанного — как было', async () => {
+    const plan = { key: 'Н10', checks: ['Н10'], title: 'Исправить', why: 'Прежняя причина', wound: true, gains: [] };
+    const places = { Н10: [{ what: 'Пропадает', harm: true, file: 'TODO.md', line: 2, quote: '- [ ] Запись пропадает при сбое диска' }] };
+    const tasks = [{ id: 'q-old', plan, text: 'Текст', state: 'sent' as const, openedAt: AT, base: {}, places }, { id: 'q-done', plan: { ...plan, key: 'И8', checks: ['И8'] }, text: 'Текст', state: 'done' as const, openedAt: AT, base: {} }];
+    const w = await world({ answers: { Н10: blind, И8: answer('И8', 'yes') }, tasks });
+    const text = (await w.u.tool('list_tasks')).text;
+    expect(text).toContain('Ключ: Н10. Уже в работе');
+    expect(text).not.toContain('Ранение');
+    expect(text).not.toContain('Прежняя причина');
+    expect(text).toContain('Открытых ошибок не нашлось');
+    const v = await w.view();
+    expect(v.tasks.map((q) => [q.plan.wound, q.plan.why])).toEqual([[false, blind.why], [true, 'Прежняя причина']]);
+  });
+  it('на проверку теперь отвечает владелец: агент видит прежнюю причину, а не слова из формы', async () => {
+    const plan = { key: 'И8', checks: ['И8'], title: 'Исправить', why: 'Прежняя причина', wound: false, gains: [] };
+    const w = await world({ answers: { И8: answer('И8', 'no', { why: 'Пользователей пятеро', judge: { by: 'owner' } }) }, tasks: [{ id: 'q-old', plan, text: 'Текст', state: 'sent', openedAt: AT, base: {} }] });
+    expect((await w.u.tool('list_tasks')).text).not.toContain('пятеро');
+  });
   it('чаты разрешены, ответил сам человек или нет ответа — владельцу ничего не отдаём', () => {
     expect(forOwner(KIT, { answers: { Н10: blind }, chats: true, unreleased: false })).toEqual([]);
     expect(forOwner(KIT, { answers: { Н10: { ...blind, verdict: 'yes', judge: { by: 'user' } } }, chats: null, unreleased: false })).toEqual([]);
@@ -152,6 +170,40 @@ describe('ждёт первого выпуска', () => {
     await w.e.api.assess('hero-one', ['arc'], BY, false);
     await w.e.idle();
     expect((await w.view()).waiting).toEqual([]);
+  });
+  it('оценили раньше, чем программа запоминала выпуски: узнаёт сама, без модели; GitHub молчит — задания остаются, и спрашиваем не без конца', async () => {
+    const quit = answers(Object.fromEntries(WAIT.map((id) => [id, 'no' as const])));
+    const start = async (list: () => unknown): Promise<{ w: Awaited<ReturnType<typeof world>>; asked: () => number }> => {
+      let asked = 0;
+      const github: Github = { ...noGithub, status: async () => ({ state: 'ready', login: 'me' }), repo: async (n: string) => ({ name: n, closed: true }) as never, read: async (p: string) => { if (!p.includes('/releases')) return []; asked += 1; return list(); } };
+      const w = await world({ unreleased: true, answers: quit, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/old-${Math.random()}` }] }, { github, net: true });
+      return { w, asked: () => asked };
+    };
+    const good = await start(() => []);
+    expect((await good.w.view()).quests.map((q) => q.key).sort()).toEqual(WAIT);
+    await good.w.e.api.refreshHeroes();
+    await until(async () => (await good.w.view()).waiting.length > 0);
+    expect(await good.w.view()).toMatchObject({ waiting: WAIT, quests: [] });
+    expect((await good.w.u.tool('list_tasks')).text).not.toContain('Ключ: Р4');
+    expect(good.w.f.asks).toHaveLength(0);
+
+    const out = await start(() => [{ draft: false, tag_name: 'v1' }]);
+    await out.w.e.api.refreshHeroes();
+    await until(async () => out.asked() > 0);
+    await out.w.e.idle();
+    expect((await out.w.view()).quests.map((q) => q.key).sort()).toEqual(WAIT);
+
+    const mute = await start(() => { throw new Error('нет сети'); });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let i = 0; i < 6; i += 1) {
+        // Прошлое обновление могло ещё идти: просим снова, пока не спросит. Лишних вопросов это не даёт: их держит время.
+        await until(async () => { await mute.w.e.api.refreshHeroes(); return mute.asked() > Math.min(i, 2) && (await mute.w.e.api.state()).waits.length === 0; });
+        vi.setSystemTime(Date.now() + 11 * 60_000);
+      }
+    } finally { vi.useRealTimers(); }
+    expect(mute.asked()).toBe(3);
+    expect((await mute.w.view()).quests.map((q) => q.key).sort()).toEqual(WAIT);
   });
   it('агенту — свой потолок: от ответов владельца он не меняется', async () => {
     const own = KIT.checks.filter((c) => c.by === 'owner').map((c) => c.id);

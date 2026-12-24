@@ -141,7 +141,7 @@ export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почем
 export const NO_CHATS = 'Чаты о продукте приложение не читало, поэтому «неизвестно».';
 
 /** Можно ли принять ответ: «да» без принятого доказательства не считается. */
-export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness, chats = true): Promise<Judged> {
+export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness, chats = true, /** Потом исключения ищут отдельно. */ hunted = false): Promise<Judged> {
   const evidence = await Promise.all(raw.evidence.slice(0, 8).map((e) => verifyEvidence(e, check, reader, fresh)));
   if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence } : { verdict: 'unknown', evidence, problem: 'Не сказано, почему неизвестно' };
   const good = evidence.filter((e) => e.status !== 'failed');
@@ -159,13 +159,15 @@ export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader
     if (good.every((e) => e.kind === 'searched')) return { verdict: 'unknown', evidence, note: 'Замера или записи о прогоне нет, поэтому «неизвестно», а не «нет».' };
     return { verdict: 'no', evidence, problem: 'Для «нет» нужен замер или запись с плохим итогом; не проверяли или запись устарела — «неизвестно»' };
   }
-  if (raw.verdict === 'almost' && check.strict && raw.exceptions.length > 0) return { verdict: 'no', evidence, note: 'В этой проверке хватает одного исключения, поэтому «нет», а не «почти».' };
+  // «Нет» только из-за названных исключений решает поиск: среди них бывают одни мелочи. Не подтвердит он их — ответ будет тем же «нет».
+  const later = hunted && check.hunt !== undefined && !blind && (!check.accepts?.length || good.some((e) => check.accepts!.includes(e.kind)));
+  if (!later && raw.verdict === 'almost' && check.strict && raw.exceptions.length > 0) return { verdict: 'no', evidence, note: 'В этой проверке хватает одного исключения, поэтому «нет», а не «почти».' };
   const accepts = check.accepts ?? [];
   if (accepts.length > 0 && !good.some((e) => accepts.includes(e.kind))) return { verdict: raw.verdict, evidence, problem: `Для «да» нужно другое доказательство: ${check.proof}` };
   if (raw.verdict === 'almost') {
     const n = raw.exceptions.length;
     if (n === 0) return { verdict: 'almost', evidence, problem: 'Не названы исключения' };
-    if (n > 3) return { verdict: 'no', evidence };
+    if (n > 3 && !later) return { verdict: 'no', evidence };
   }
   if (blind) return { verdict: 'unknown', evidence, note: blind };
   return { verdict: raw.verdict, evidence };

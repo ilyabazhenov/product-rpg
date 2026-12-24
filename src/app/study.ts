@@ -5,7 +5,7 @@ import { unasked } from '../core/levels.ts';
 import { lower, NOTES, touches, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { originalOf } from '../core/files.ts';
-import { same, sameText, stillThere, union, untouched } from '../core/refute.ts';
+import { same, sameText, stillThere, unfinished, union, untouched } from '../core/refute.ts';
 import type { Answer, Check, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
 import { LEAK_CHECKS, LIBRARY_CHECKS, LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
@@ -172,7 +172,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   /** Без того, что человек принял: спрашивать об этом незачем. */
   const open = async (id: string, list: readonly Flaw[]): Promise<Flaw[]> => {
     const all = await Promise.all((await located(list, m)).map(async (f) => { const lines = await m.reader.lines(f.file); return { f, line: lines && stillThere(lines, f) }; }));
-    return all.filter(({ f, line }) => !line || !still.get(id)!.some((s) => same(s, { ...f, line }))).map(({ f }) => f);
+    return all.filter(({ f, line }) => !line || !still.get(id)!.some((s) => same(s, { ...f, line }))).map(({ f: { agreed: _, ...f } }) => f);
   };
   const goals = new Map((await Promise.all(ask.filter((k) => places?.[k.id]?.length).map(async (k) => [k.id, { places: await open(k.id, places![k.id]!) } as Goal] as const))));
   // Все места задания человек принял: исправлять в нём больше нечего.
@@ -186,7 +186,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   })));
   const r = await askParts(x, named, ask);
   const closed = new Map<string, readonly number[]>();
-  const hunt = { goals: new Map([...goals].map(([id, g]) => [id, g.places.length])), closed, checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id: string) => prior.get(id) ?? [], must: quest };
+  const hunt = { goals: new Map([...goals].map(([id, g]) => [id, g.places.length])), closed, checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id: string) => prior.get(id) ?? [], must: quest, steady: (id: string, f: Flaw) => { const moved = seen.get(id)?.changed; return !!moved && ![f.file, f.recheck?.file ?? f.file].some((x) => moved.includes(originalOf(x))); } };
   // Один файл цитируют много раз, а текст слайдов из истории достаётся долго: читаем его однажды.
   const past = new Map<string, ReturnType<typeof linesBefore>>();
   const before = (base: Record<string, string>) => (file: string): ReturnType<typeof linesBefore> => {
@@ -209,7 +209,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     return list.flat();
   };
   const found = await recheck(x, await refute(x, r.answers, { ...hunt, map: () => m.dangers() }), { ...hunt, first: r.answers });
-  const tried = await confirm(x, found, { ...hunt, first: r.answers, unseen });
+  const tried = (await confirm(x, found, { ...hunt, first: r.answers, unseen })).map((a) => unfinished(ofProgram(h.answers[a.id])?.verdict, prior.get(a.id)!.filter((f) => !f.doubt), a, hunt.checks.get(a.id)!));
   // Задание сделали ради этого ответа: там правка файла — уже причина, и спорить с ней второму мнению незачем.
   const near = new Map(quest ? [] : await Promise.all(tried.map(async (a) => {
     const [was, s] = [ofProgram(h.answers[a.id]), seen.get(a.id)];
@@ -230,7 +230,15 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     }
   });
   // Три разных ответа дают «неизвестно»: находку при этом не забываем.
-  const kept = answers.map((a) => (a.verdict === 'unknown' && !a.probe?.flaws.length && prior.get(a.id)?.length ? { ...a, known: prior.get(a.id)! } : a)).map((a) => (still.get(a.id)?.length && !a.probe?.taken ? { ...a, known: [...a.known ?? [], ...still.get(a.id)!] } : a));
+  const all = answers.map((a) => (a.verdict === 'unknown' && !a.probe?.flaws.length && prior.get(a.id)?.length ? { ...a, known: prior.get(a.id)! } : a)).map((a) => (still.get(a.id)?.length && !a.probe?.taken ? { ...a, known: [...(a.known ?? []).filter((f) => !still.get(a.id)!.some((s) => sameText(s, f))), ...still.get(a.id)!] } : a));
+  const kept = await Promise.all(all.map(async (a): Promise<Answer> => {
+    if (!a.known) return a;
+    // Строки больше нет — место исправили или убрали: помнить нечего.
+    const here = await Promise.all(a.known.map(async (f) => { const lines = await m.reader.lines(f.file); return lines !== null && stillThere(lines, f) !== null; }));
+    const { known, ...rest } = a;
+    const list = known!.filter((_, i) => here[i]);
+    return list.length > 0 ? { ...rest, known: list } : rest;
+  }));
   for (const a of kept) {
     const s = seen.get(a.id);
     // Известное раньше не в счёт: ответ понизило то, чего прежний ответ не знал, и прежде всего опасное.

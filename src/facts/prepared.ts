@@ -167,6 +167,14 @@ async function releases(x: FactInput, github: string[], known: string[], sight: 
   return parts.join('\n');
 }
 
+const sightOf = (s: Sight): Pick<Prepared, 'release'> => (s.seen || !s.blind ? { release: { seen: s.seen, repos: s.repos } } : {});
+/** Только сам факт выпуска, без остальной подготовки. Прочитать не вышло — пусто. */
+export async function releasedYet(x: FactInput, github: string[], known: string[]): Promise<Pick<Prepared, 'release'>> {
+  const sight: Sight = { seen: false, blind: false, repos: [] };
+  await releases(x, github, known, sight);
+  return sightOf(sight);
+}
+
 /** Сколько последних отзывов посторонних нужно Ц7 и сколько страниц ради них читаем. */
 const FEEDBACK = 10;
 const PAGES = 3;
@@ -385,5 +393,5 @@ export async function prepare(x: FactInput, o: PrepareOptions): Promise<Prepared
   ]);
   const version = await versionStart(x, changes.code);
   if (talk.length) files.push(`${FACTS_DIR}/chats/ — ${talk.length} выписок из чатов`);
-  return { files, chats: heard, ...(sight.seen || !sight.blind ? { release: { seen: sight.seen, repos: sight.repos } } : {}), models: use.places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`), ...(ai === undefined ? {} : { lastAi: ai }), ...(changes.ui ? { lastUi: changes.ui } : {}), ...(changes.code ? { lastCode: changes.code } : {}), ...(version ? { version } : {}) };
+  return { files, chats: heard, ...sightOf(sight), models: use.places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`), ...(ai === undefined ? {} : { lastAi: ai }), ...(changes.ui ? { lastUi: changes.ui } : {}), ...(changes.code ? { lastCode: changes.code } : {}), ...(version ? { version } : {}) };
 }

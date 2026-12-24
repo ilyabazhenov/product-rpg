@@ -9,7 +9,7 @@ import { recount } from '../src/app/usage.ts';
 import { EMPTY_USAGE, type Usage } from '../src/core/usage.ts';
 import { createApi } from '../src/runners/api.ts';
 import { NO_LOOKS, RunnerError } from '../src/runners/types.ts';
-import { still, programs, open, BY, APP, none, yes, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
+import { still, programs, open, BY, APP, none, yes, inWords, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
 import { fakeApi, results } from './fakeApi.ts';
 import { commit, put, repo } from './helpers.ts';
 
@@ -729,7 +729,7 @@ describe('поиск исключений', () => {
     const s = await fakeApi((_n, x) => {
       const prompt = String(x.body!.messages[1]!.content);
       const [run, ids] = [/Номер оценки: (\w+)/.exec(prompt)![1]!, [...prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!)];
-      const sent = (v: object) => ({ calls: [{ name: 'answer', args: { run, ...v } }] });
+      const sent = (v: object) => ({ calls: [{ name: 'answer', args: { run, ...(inWords(v) as object) } }] });
       if (prompt.includes('Перепроверь каждую находку')) return sent({ findings: [still(1)] });
       if (!prompt.includes('Попробуй опровергнуть')) return sent({ summary: 'Коротко', unreleased: null, answers: ids.map((id) => (id === 'И8' ? yes(id) : no(id))) });
       const said = String(x.body!.messages.at(-1)!.content);

@@ -13,6 +13,8 @@ import { recount } from './usage.ts';
 
 /** Сеть не ответила: когда спросить снова. */
 const AGAIN = 10 * 60_000;
+/** Столько раз подряд пробуем узнать о выпусках: дальше ждём перезапуска, иначе проект читался бы без конца. */
+const TRIES = 3;
 
 /** Условия сменились или готовую сборку прошлый раз прочитали не всю. */
 const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && (own.why === OUTDATED || (own.verdict === 'unknown' && own.why.includes(UNREAD))); };
@@ -30,6 +32,11 @@ export function createRefresher(c: Ctx): Refresher {
   /** Без сети считаем то, чему она не нужна. */
   const able = (): readonly string[] => (c.settings.net ? RECOUNTED : OFFLINE);
   const waits = (h: Hero): boolean => able().some((id) => outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`));
+  /** Сколько раз узнать о выпусках не вышло. Сеть включили — счёт заново. */
+  const tried = new Map<string, number>();
+  const keyOf = (h: Hero): string => `${h.id}:${c.settings.net}`;
+  /** Героя оценили раньше, чем программа стала запоминать, был ли выпуск: без этого задания о выпусках висели бы у невыпущенного. */
+  const unseen = (h: Hero): boolean => h.unreleased && !h.release && (tried.get(keyOf(h)) ?? 0) < TRIES;
   let going: Promise<void> | null = null;
   let closed = false;
   const allowed = (signal: AbortSignal): boolean => c.settings.welcomed && c.jobs.size === 0 && !closed && !signal.aborted;
@@ -37,9 +44,16 @@ export function createRefresher(c: Ctx): Refresher {
   async function one(h: Hero, signal: AbortSignal): Promise<void> {
     // Т1 меняется и без новых условий: сроки поддержки идут. Историю ради остальных лишний раз не читаем.
     const net = c.settings.net;
-    const checks = able().flatMap((id) => kitOf(h.type).get(id) ?? []).filter(({ id }) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
+    const checks = !waits(h) ? [] : able().flatMap((id) => kitOf(h.type).get(id) ?? []).filter(({ id }) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
     const m = await gather(c, h, { net, bare: true, signal });
     try {
+      if (unseen(h)) {
+        tried.set(keyOf(h), (tried.get(keyOf(h)) ?? 0) + 1);
+        const out = await m.released();
+        if (!allowed(signal) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
+        if (out && h.unreleased && !h.release) { h.release = out; await c.save(h); }
+      }
+      if (checks.length === 0) return;
       const facts = await m.facts(checks);
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
       if (!allowed(signal) || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
@@ -54,7 +68,7 @@ export function createRefresher(c: Ctx): Refresher {
 
   return {
     run: () => (going ??= (async () => {
-      const due = (h: Hero): boolean => waits(h) && h.sources.length > 0 && (later.get(h.id) ?? 0) <= Date.now();
+      const due = (h: Hero): boolean => (waits(h) || unseen(h)) && h.sources.length > 0 && (later.get(h.id) ?? 0) <= Date.now();
       const list = [...c.heroes.values()].filter(due);
       if (list.length === 0 || !c.settings.welcomed || c.jobs.size > 0 || closed) return;
       let work: Promise<void> = Promise.resolve();

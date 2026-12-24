@@ -37,7 +37,7 @@ export interface KindSpent {
 
 export interface RunRecord {
   id: string;
-  reason: 'assess' | 'recheck' | 'trial';
+  reason: 'assess' | 'recheck' | 'trial' | 'rank';
   at: string;
   ms: number;
   by: Effort | null;
@@ -238,9 +238,13 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   noLessons: string | null;
   /** Ответов ещё нет: тип можно сменить. */
   canRetype: boolean;
+  /** Находки, о важности которых ещё не спрашивали. null — таких нет. */
+  unranked: Unranked | null;
 }
+/** `asks` — больше запросов не понадобится. `gone` — строк уже нет в коде, спросить не о чем. `note` — почему в прошлый раз вышло не всё. */
+export interface Unranked { flaws: number; asks: number; gone: number; note: string | null }
 
-export type JobKind = 'assess' | 'recheck' | 'trial' | 'download';
+export type JobKind = 'assess' | 'recheck' | 'trial' | 'rank' | 'download';
 export type StepMode = 'hunt' | 'second';
 export interface StatProgress {
   stat: Stat;

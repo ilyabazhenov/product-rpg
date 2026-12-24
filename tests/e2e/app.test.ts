@@ -301,7 +301,7 @@ describe('ничего не теряется', () => {
     await text(r, 'Демо').click();
     await button(r, 'Задания').click();
     const work = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: 'В работе' }) }).locator('.pr-quests button');
-    const rest = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: 'Куда вложить силы' }) }).locator('.pr-quests button');
+    const rest = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: /^(Критично|Важно|Остальное|Куда вложить силы)$/ }) }).locator('.pr-quests button');
     const count = await rest.count();
     for (const n of [1, 2]) {
       await rest.nth(0).click();

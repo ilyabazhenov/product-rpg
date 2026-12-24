@@ -1,0 +1,71 @@
+/** Снимки важности находок: разделы заданий, мелочи, метки, «можно выпускать». npx vite-node scripts/shots-rank.ts <папка> [light|dark] [ширина] [высота] */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { kitOf } from '../src/core/checks.ts';
+import { graded, isMinor } from '../src/core/rank.ts';
+import type { Answer, Cost, Flaw, Way } from '../src/core/types.ts';
+import { hero, launch, plan, project, sample, seed, world, type Running } from '../tests/e2e/world.ts';
+
+type Page = Running['page'];
+const KIT = kitOf('app');
+const [dir = '.e2e/rank', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
+mkdirSync(dir, { recursive: true });
+const day = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
+const by = { runner: 'claude' as const, model: 'opus', effort: 'medium' };
+const base = sample('c');
+const rows = Array.from({ length: 40 }, (_, i) => `step${i + 1}();`);
+const files = { 'package.json': '{"name":"demo"}', 'src/sum.ts': 'export const sum = (a: number, b: number): number => a + b;\n', 'src/a.ts': rows.join('\n') };
+const spot = (n: number, what: string): Flaw => ({ what, harm: false, file: 'src/a.ts', line: n, quote: rows[n - 1]!, near: { rows: [rows[n - 1]!], up: rows[n - 2] ?? null, down: rows[n] ?? null } });
+const shot = async (n: string, p: Page): Promise<void> => {
+  await p.waitForTimeout(300); await p.screenshot({ path: join(dir, `${n}.png`) });
+  const wide = await p.evaluate(() => [...document.querySelectorAll('main, main *')].filter((e) => e.scrollWidth > e.clientWidth + 12 && !e.matches('[data-tip], :has([data-tip]), pre, .pr-code *') && getComputedStyle(e).overflowX === 'visible').map((e) => e.className).slice(0, 3));
+  if (wide.length > 0) console.log(n, 'не помещается:', wide);
+};
+const flaw = (n: number, what: string, way: Way, cost: Cost, story: string): Flaw => graded({ ...spot(n, what), grade: { way, cost, story, v: 1 }, ...(cost === 'loss' && way !== 'rare' ? { recheck: { harm: true, why: 'Копии нет, очередь лежит только в памяти.' } } : {}) });
+const queue = flaw(3, 'Очередь расшифровок живёт только в памяти.', 'work', 'loss', 'Вы поставили пять записей в очередь и закрыли программу: очередь пропала, расшифровок нет, и об этом нигде не сказано.');
+const backup = flaw(9, 'Копия пишется поверх прежней, а не рядом.', 'rare', 'loss', 'Файл повредился ровно во время восстановления из копии: пропала и сама копия.');
+const import40 = Array.from({ length: 40 }, (_, i) => (i < 39 ? flaw(i + 1, `Шаг ${i + 1} не показывает ход и не отменяется.`, 'work', 'trouble', `Вы импортируете часовую запись, и на шаге ${i + 1} окно три минуты выглядит зависшим.`) : spot(40, 'Шаг 40 не показывает ход и не отменяется.')));
+const rules = flaw(14, 'В правилах для агента осталась старая команда сборки.', 'work', 'cosmetic', 'Агент запустит её, увидит ошибку и найдёт нужную рядом.');
+const button = flaw(31, 'Кнопка «Экспорт» в узком окне переносится на вторую строку.', 'work', 'cosmetic', 'Вы сузили окно, и кнопка стала выше на строку.');
+const rated = (id: string, all: Flaw[]): Answer => {
+  const [flaws, minor] = [all.filter((f) => !isMinor(f)), all.filter(isMinor)];
+  const a = { ...base['Б11']!, id, checkVersion: KIT.get(id)!.version };
+  if (flaws.length === 0) return { ...a, verdict: 'yes', why: 'Выполнено: нашли в коде.', probe: { outcome: 'clean', was: 'yes', places: ['src/a.ts: шаги'], flaws: [], minor } };
+  return { ...a, verdict: flaws.some((x) => x.harm) || flaws.length > 3 ? 'no' : 'almost', why: `Нашлись исключения: ${flaws.slice(0, 5).map((f) => f.what.replace(/\.$/, '')).join('; ')}.`,
+    evidence: flaws.slice(0, 8).map((f) => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what })),
+    probe: { outcome: 'found', was: 'yes', places: ['src/a.ts: шаги'], flaws, ...(minor.length ? { minor } : {}) } };
+};
+const calm = Object.fromEntries(KIT.checks.map((c): [string, Answer] => [c.id, { ...base['Б11']!, id: c.id, checkVersion: c.version, verdict: 'yes', why: 'Выполнено: нашли в коде и в истории.' }]));
+const scene = async (name: string, own: Record<string, Answer>, go: (p: Page) => Promise<void>): Promise<void> => {
+  const x = world(`shots-rank-${name}-${scheme}-${width}`);
+  plan(x, {});
+  const home = project(x, 'recorder', files);
+  seed(x, [hero('recorder', { name: 'Диктофон', about: 'Записывает и расшифровывает голосовые заметки', answers: own, assessedAt: day(0), readers: ['claude'], sources: [{ id: 'src-recorder', kind: 'folder', path: home, remote: null }], runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }], createdAt: day(12) })]);
+  const run = await launch(x, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
+  await run.page.locator('.pr-solo-hero, .pr-tabs').first().waitFor();
+  if (await run.page.locator('.pr-solo-hero').count() > 0) await run.page.locator('.pr-solo-hero').click();
+  await go(run.page); await run.close();
+};
+const open = (p: Page, name: string): Promise<void> => p.locator('.pr-tabs nav button').filter({ hasText: name }).click();
+await scene('mixed', { ...base, Н6: rated('Н6', [rules, backup, queue, button]), С3: rated('С3', import40) }, async (p) => {
+  await open(p, 'Задания'); await shot('12-shelves', p);
+  await p.getByText('Можно не трогать: 2').click(); await p.getByText('Можно не трогать: 2').evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('13-trifles', p);
+  await open(p, 'Характеристики'); await p.locator('.pr-stats button').filter({ hasText: 'Надёжность' }).first().click();
+  const line = p.locator('.pr-answers > li').filter({ hasText: KIT.get('Н6')!.title }); await line.locator('.pr-answer').click(); await line.evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('14-ranks', p);
+  await open(p, 'Задания'); await p.locator('.pr-quests button').filter({ hasText: KIT.get('С3')!.todo }).click(); await shot('15-quest', p);
+});
+await scene('ship', { ...calm, Н6: rated('Н6', [rules, button]), ...Object.fromEntries(['Р5', 'Г8', 'П9'].map((id) => [id, { ...calm[id]!, verdict: 'unknown' as const, evidence: [], why: 'Записи о живой проверке не нашлось.' }])) }, async (p) => {
+  await open(p, 'Задания'); await shot('16-ship', p);
+  await open(p, 'Характеристики'); await p.locator('.pr-stats button').filter({ hasText: 'Надёжность' }).first().click();
+  const line = p.locator('.pr-answers > li').filter({ hasText: KIT.get('Н6')!.title }); await line.locator('.pr-answer').click(); await line.evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('17-only-minor', p);
+});
+const need = KIT.checks.find((c) => c.wound)!.id;
+const hole = Object.fromEntries(Object.entries(calm).filter(([id]) => id !== need));
+await scene('early', { ...hole, Н6: rated('Н6', [rules]) }, async (p) => { await open(p, 'Задания'); await shot('18-early', p); });
+// Находки прежней версии: важность ещё не узнавали.
+const old = (n: number, harm = false): Flaw => ({ ...spot(n, `Шаг ${n} не показывает ход и не отменяется.`), harm });
+await scene('old', { ...calm, С3: { ...rated('С3', []), verdict: 'no', why: 'Нашлись исключения: долгие шаги не показывают ход.', probe: { outcome: 'found', was: 'yes', places: [], flaws: Array.from({ length: 40 }, (_, i) => old(i + 1)) } }, И8: { ...rated('И8', []), verdict: 'no', why: 'Нашлось исключение: очередь удаляется без вопроса.', probe: { outcome: 'found', was: 'yes', places: [], flaws: [old(3, true)] } } }, async (p) => {
+  await open(p, 'Задания'); await shot('19-unranked', p);
+  await p.getByRole('button', { name: 'Узнать важность' }).click(); await p.getByRole('button', { name: 'Узнать важность' }).waitFor({ state: 'detached' }); await shot('20-ranking', p);
+  await p.locator('.pr-notice.is-busy').waitFor({ state: 'detached' }); await shot('21-ranked', p);
+});

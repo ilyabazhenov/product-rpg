@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
-import { ACCEPTED, KINDS, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
+import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
 import { savedChanges } from '../core/cause.ts';
 import { savedPath } from '../core/path.ts';
 import { about } from '../core/quest.ts';
-import { BEASTS, HERO_TYPES, HUES, STAGES, type Flaw, type HeroType, type Stage } from '../core/types.ts';
+import { savedRank } from '../core/rank.ts';
+import { BEASTS, HERO_TYPES, HUES, STAGES, type Answer, type Flaw, type HeroType, type Probe, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 
 /** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
@@ -46,7 +47,9 @@ function savedAgent(v: unknown): Pick<Quest, 'agent' | 'stopped'> {
 /** Места задания: по ним судят работу. Испорченный список не берём, и задание судим по самой проверке, как раньше. */
 const isPlaces = (v: unknown): boolean => isObj(v) && Object.values(v).every((l) => Array.isArray(l) && l.every((f) => isObj(f) && ['what', 'file', 'quote'].every((k) => typeof f[k] === 'string') && typeof f.harm === 'boolean' && maybeNumber(f.line)));
 const maybeNumber = (v: unknown): boolean => v === undefined || typeof v === 'number';
-const savedPlaces = (q: Quest): Quest => { const { places, left, others, was, ...rest } = q; return { ...rest, ...(isObj(was) && (was.state === 'sent' || was.state === 'failed') && maybe(was.reason, 'string') && maybe(was.print, 'string') ? { was } : {}), ...(isPlaces(places) ? { places: places! } : {}), ...(isPlaces(left) ? { left: left! } : {}), ...(Number.isInteger(others) && others! > 0 ? { others: others! } : {}) }; };
+/** Места задания без негодной важности. */
+const rankedIn = (v: Record<string, Flaw[]>): Record<string, Flaw[]> => Object.fromEntries(Object.entries(v).map(([id, l]) => [id, l.map(savedRank)]));
+const savedPlaces = (q: Quest): Quest => { const { places, left, others, was, ...rest } = q; return { ...rest, ...(isObj(was) && (was.state === 'sent' || was.state === 'failed') && maybe(was.reason, 'string') && maybe(was.print, 'string') ? { was } : {}), ...(isPlaces(places) ? { places: rankedIn(places!) } : {}), ...(isPlaces(left) ? { left: rankedIn(left!) } : {}), ...(Number.isInteger(others) && others! > 0 ? { others: others! } : {}) }; };
 
 /** Задания из файла. Негодная запись выпадает одна. Прежняя версия хранила одно задание в `quest`; открытое без правок взятым не было. */
 function savedTasks(tasks: unknown, quest: unknown): Quest[] {
@@ -63,10 +66,26 @@ function savedTasks(tasks: unknown, quest: unknown): Quest[] {
 /** Место из файла героя: по нему сверяем код, и с ним же оно уходит в вопрос судье. */
 const isFlaw = (f: unknown): f is Flaw => isObj(f) && ['what', 'file', 'quote'].every((k) => typeof f[k] === 'string') && typeof f.harm === 'boolean' && maybeNumber(f.line)
   && (f.near === undefined || (isObj(f.near) && Array.isArray(f.near.rows) && f.near.rows.every((r) => typeof r === 'string') && [f.near.up, f.near.down].every((x) => x === null || typeof x === 'string')));
+/** Находка из файла без негодной важности. */
+const flawsIn = (v: unknown): Flaw[] => (Array.isArray(v) ? (v as unknown[]).filter(isFlaw).map(savedRank) : []);
+/** Ответ из файла: важность находок решает и ответ, и ранение, поэтому чужое слово в ней отбрасываем. */
+function savedAnswer({ known, ...own }: Answer): Answer {
+  const old = flawsIn(known);
+  const a: Answer = { ...own, ...(old.length > 0 ? { known: old } : {}) };
+  const p: unknown = a.probe;
+  if (!isObj(p)) return a.before ? { ...a, before: savedAnswer(a.before) } : a;
+  const { minor, ...rest } = p as unknown as Probe;
+  const small = flawsIn(minor);
+  const probe: Probe = {
+    ...rest, ...(Array.isArray(rest.flaws) ? { flaws: rest.flaws.map((f) => (isFlaw(f) ? savedRank(f) : f)) } : {}), ...(small.length > 0 ? { minor: small } : {}),
+    ...(Array.isArray(rest.doubted) ? { doubted: rest.doubted.map((f) => (isFlaw(f) ? savedRank(f) : f)) } : {}), ...(Array.isArray(rest.taken) ? { taken: rest.taken.map((x) => (isObj(x) && isFlaw(x.flaw) ? { ...x, flaw: savedRank(x.flaw) } : x)) } : {}),
+  };
+  return { ...a, probe, ...(a.before ? { before: savedAnswer(a.before) } : {}) };
+}
 const isWordOf = (v: unknown): v is Accepted => isObj(v) && isWord(v.check) && Number.isInteger(v.version) && KINDS.includes(v.kind as Kind) && typeof v.why === 'string' && isWord(v.at) && maybe(v.agent, 'string');
 /** Принятое и возражения. Негодная запись выпадает одна: герой от неё не пропадает. */
-const savedAccepted = (v: unknown): Accepted[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Accepted => isWordOf(x) && isFlaw(x.flaw)).slice(-ACCEPTED);
-const savedObjections = (v: unknown): Objection[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Objection => { if (!isWordOf(x) || !isWord(x.agent)) return false; const o: { flaw: unknown; decided?: unknown } = x; return (o.flaw === null || isFlaw(o.flaw)) && (o.decided === undefined || o.decided === 'yes' || o.decided === 'no'); });
+const savedAccepted = (v: unknown): Accepted[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Accepted => isWordOf(x) && isFlaw(x.flaw)).map((x) => ({ ...x, flaw: savedRank(x.flaw) })).slice(-ACCEPTED);
+const savedObjections = (v: unknown): Objection[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Objection => { if (!isWordOf(x) || !isWord(x.agent)) return false; const o: { flaw: unknown; decided?: unknown } = x; return (o.flaw === null || isFlaw(o.flaw)) && (o.decided === undefined || o.decided === 'yes' || o.decided === 'no'); }).map((x) => (x.flaw ? { ...x, flaw: savedRank(x.flaw) } : x));
 
 /** Файл из будущей версии не читаем и не перезаписываем. */
 export class NewerFormat extends Error {}
@@ -77,9 +96,11 @@ function readHero(v: unknown, id: string): Hero | null {
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
-  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), answers: Object.fromEntries(Object.entries(v.answers).map(([id, a]) => [id, isObj(a) ? savedAnswer(a as unknown as Answer) : a as Answer])), changes: savedChanges(v.changes), path: savedPath(v.path) };
   const [accepted, objections] = [savedAccepted(v.accepted), savedObjections(v.objections)];
   if (accepted.length > 0) h.accepted = accepted; else delete h.accepted;
+  // Прежняя версия принятые места в памяти ответа не помечала.
+  h.answers = Object.fromEntries(Object.entries(h.answers).map(([k, a]) => [k, isObj(a) ? remarked(a, accepted) : a]));
   if (objections.length > 0) h.objections = objections; else delete h.objections;
   // Имена репозиториев уходят в запросы.
   const r = v.release;

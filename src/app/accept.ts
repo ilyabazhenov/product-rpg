@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Hero } from '../contract/state.ts';
 import { ACCEPTED, acceptedFor, DECIDED, inForce, isArguable, isPending, isSealed, isSpot, judged, KINDS, objectionTo, WAITING, type Kind, type Objection } from '../core/accepted.ts';
-import { ofProgram } from '../core/change.ts';
+import { ofProgram, under } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { union } from '../core/refute.ts';
 import type { Answer, Flaw } from '../core/types.ts';
@@ -52,7 +52,7 @@ function settle(h: Hero, check: string, f: Flaw, decided: 'yes' | 'no'): void {
 function recount(h: Hero, check: string): void {
   const a = h.answers[check]!;
   const k = kitOf(h.type).get(check);
-  h.answers[check] = a.judge.by === 'user' && a.before ? { ...a, before: judged(a.before, h.accepted, k) } : judged(a, h.accepted, k);
+  h.answers[check] = a.judge.by === 'user' && a.before ? under(a, judged(a.before, h.accepted, k)) : judged(a, h.accepted, k);
 }
 
 export function acceptFlaw(h: Hero, check: string, asked: Flaw, kind: Kind, why: string, agent?: string): void {
@@ -102,10 +102,10 @@ export function objectTo(h: Hero, o: { key: string; kind: Kind; why: string; who
   if (!c || c.by === 'owner' || !a || a.judge.by === 'owner') throw new Error(gone);
   if (a.judge.by === 'user') throw new Error('На эту проверку человек ответил сам, его слово последнее');
   if (a.judge.by !== 'model') throw new Error('Этот ответ программа посчитала сама, по фактам: возразить можно только на слова проверяющей модели');
-  if (!isArguable(a)) throw new Error(gone);
   const flaws = a.probe?.flaws ?? [];
   const flaw = key === id ? null : flaws.find((f) => keyOf(id, f, flaws) === key);
-  if (flaw === undefined) throw new Error(gone);
+  if (flaw === undefined && a.probe?.minor?.some((f) => [[], [...a.probe!.flaws, ...a.probe!.minor!]].some((all) => keyOf(id, f, all) === key))) throw new Error('Это мелочь: исправлять её не нужно, и возражать не на что');
+  if (!isArguable(a) || flaw === undefined) throw new Error(gone);
   if (flaw === null && flaws.length > 0) throw new Error(`Возражайте на отдельные находки, их ключи есть в get_task: ${flaws.slice(0, 5).map((f) => keyOf(id, f, flaws)).join(', ')}`);
   if (flaw && isSealed(flaw)) throw new Error('В этой строке секрет: принять такую находку нельзя, уберите его из кода');
   const was = objectionTo(h, a, flaw);

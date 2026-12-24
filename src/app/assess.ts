@@ -1,3 +1,4 @@
+import { byRank } from '../core/cause.ts';
 import { randomBytes } from 'node:crypto';
 import type { Effort, KindSpent, RunRecord, StepMode } from '../contract/state.ts';
 import { filesOf, needsSecondOpinion, ofProgram, settle } from '../core/change.ts';
@@ -111,7 +112,7 @@ export async function askChecks(c: AskContext, stat: { id: Stat; name: string } 
     problems = new Map();
     for (const raw of form.answers) {
       const check = left.find((x) => x.id === raw.id)!;
-      const judged = await judge(raw, check, material.reader, material.fresh, material.chats);
+      const judged = await judge(raw, check, material.reader, material.fresh, material.chats, kind === 'answer');
       if (judged.problem) problems.set(raw.id, judged.problem);
       got.set(raw.id, { raw, judged });
     }
@@ -138,10 +139,11 @@ export function factAnswer({ id, version }: Check, f: Fact): Answer {
 /**
  * Новые ответы поверх прежних. Изменился ответ, а связанные файлы нет — просим второе мнение.
  * Найденное исключение спору не подлежит: второе мнение исключений не ищет и вернуло бы прежнее «да». С непросмотренными местами так же.
+ * Сдвиг из-за подтверждённой важности — тоже: место то же, а решение уже проверено.
  * Оспоренный ответ сравниваем не с мнением пользователя, а с прежним ответом программы.
  */
 export async function merge(before: Answers, next: readonly Answer[], changed: (id: string) => readonly string[] | null, second: (ids: string[]) => Promise<Answer[]>): Promise<Answer[]> {
-  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !a.probe?.map?.left && !(a.verdict === 'unknown' && a.why.endsWith(NO_CHATS)) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed(a.id)));
+  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !a.probe?.map?.left && !(a.verdict === 'unknown' && a.why.endsWith(NO_CHATS)) && !byRank(ofProgram(before[a.id]), a) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed(a.id)));
   const opinions = new Map<string, Answer>();
   if (doubt.length > 0) for (const a of await second(doubt.map((d) => d.id))) opinions.set(a.id, a);
   return next.map((a) => (doubt.includes(a) ? settle(ofProgram(before[a.id])!, a, opinions.get(a.id)?.verdict ?? null) : a));

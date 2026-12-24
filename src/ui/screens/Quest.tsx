@@ -19,7 +19,7 @@ import { Figure, hasGear, HEAD, lookOf } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
 import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
-import { flawsOf, restOf } from '../proofs.ts';
+import { flawsOf, foundText, restOf } from '../proofs.ts';
 import { T } from '../texts.ts';
 import { Next } from './HeroCard.tsx';
 import { Dispute } from './StatPanel.tsx';
@@ -163,7 +163,8 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
         <div className="pr-notice" role="status"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{Q.accepted(plural(places.length, ...Q.places))}</b> {Q.rest(plural(more.length, ...Q.places), more.length > 1, more.some((f) => f.harm))}</p>
           {(nextTask || offer) && <Button onClick={() => { if (nextTask) go({ at: 'quest', id, quest: nextTask.id }); else void show(hero, 'showQuest', offer!.key); }}>{Q.openNext}</Button>}</div>
       ) : q.state === 'done' ? (
-        <Proof mood="proven" action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
+        /* Закрыто без проверки: остались одни мелочи, и «засчитано» было бы неправдой. */
+        <Proof mood="proven" quiet={!q.run && !q.byUser && q.reason !== null} action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
           <h3>{q.plan.title}</h3><p>{q.byUser ? [Q.byYou, got].filter(Boolean).join(' ') : q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && !q.byUser && <p className="pr-muted">{Q.judge}</p>}{q.agent?.sent && !q.byUser && <p className="pr-muted">{Q.agentSent(q.agent.name)}</p>}
         </Proof>
       ) : q.state === 'failed' ? (
@@ -183,7 +184,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
           const open = q.state === 'done' && a?.verdict === 'unknown';
           // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
           const argue = q.state === 'failed' && !busy && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
-          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? T.stat.flaws(flaws.length) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
+          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? foundText(a!.probe!) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
         })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}

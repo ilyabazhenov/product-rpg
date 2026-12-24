@@ -276,6 +276,7 @@ async function treeOf(git: Git, dir: string, ref: string): Promise<Map<string, s
   const t = await git.text(dir, ['ls-tree', '-r', '--full-tree', '-z', ref]);
   return t === null ? null : new Map(t.split('\0').filter(Boolean).map((l) => { const [mode, , hash] = l.slice(0, l.indexOf('\t')).split(' '); return [l.slice(l.indexOf('\t') + 1), `${mode} ${hash}`]; }));
 }
+const printOf = (tree: ReadonlyMap<string, string>): string => createHash('sha256').update(JSON.stringify([...tree].sort(([x], [y]) => (x < y ? -1 : 1)))).digest('hex').slice(0, 16);
 /**
  * Отпечаток всего, что лежит в рабочей папке: файлы последнего коммита, а поверх них незакоммиченные. Номера коммита в нём нет: сам по себе коммит код не меняет.
  * `workPrint` правку внутри нового файла и правку той же длины не замечает. null — сравнить не с чем: нет git, он не ответил или файлов слишком много.
@@ -293,7 +294,12 @@ export async function contentPrint(git: Git, dir: string): Promise<string | null
     const s = await lstat(join(top, f)).catch(() => null);
     if (s) tree.set(f, files[f] ? `${s.mode & 0o100 ? '100755' : '100644'} ${files[f]}` : 'не файл'); else tree.delete(f);
   }
-  return createHash('sha256').update(JSON.stringify([...tree].sort(([x], [y]) => (x < y ? -1 : 1)))).digest('hex').slice(0, 16);
+  return printOf(tree);
+}
+/** Тот же отпечаток у коммита: с ним сравниваем папку, в которой после него работали. null — такого коммита здесь нет. */
+export async function commitPrint(git: Git, dir: string, commit: string): Promise<string | null> {
+  const tree = await treeOf(git, dir, commit);
+  return tree && printOf(tree);
 }
 
 /** Попала ли работа в историю продукта: каждый её файл встретился в новых коммитах с тем же содержимым. */

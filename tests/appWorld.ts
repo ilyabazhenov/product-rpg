@@ -27,6 +27,15 @@ export const no = (id: string): Record<string, unknown> => ({ id, verdict: 'не
 
 export const clean = (id: string): Record<string, unknown> => ({ id, outcome: 'не нашёл', places: [{ file: 'src/sum.ts', what: 'сложение' }], flaws: [], fixed: [], why: 'Просмотрел' });
 export const flaw = (id: string, harm = 'опасно', quote = 'export const quiet'): Record<string, unknown> => ({ ...clean(id), outcome: 'нашёл', flaws: [{ what: `Не защищено ${id}`, harm, file: 'src/sum.ts', line: 2, quote }] });
+/** Слова `harm` в тестах короче двух ответов о важности: «опасно» — потеря в обычной работе, «неопасно» — помеха. */
+export const rated = (f: unknown): unknown => {
+  const { harm, ...x } = f as Record<string, unknown>;
+  return harm === undefined || 'way' in x ? x : { ...x, way: 'обычная работа', cost: harm === 'опасно' ? 'потеря' : 'помеха', story: x.story ?? 'Вы закрыли программу и потеряли запись.' };
+};
+export const inWords = (json: unknown): unknown => {
+  const j = json as { checks?: { flaws?: unknown[] }[]; findings?: unknown[] };
+  return { ...j, ...(j.checks ? { checks: j.checks.map((c) => ({ ...c, ...(c.flaws ? { flaws: c.flaws.map(rated) } : {}) })) } : {}), ...(j.findings ? { findings: j.findings.map(rated) } : {}) };
+};
 /** Ответ перепроверки на одну находку. Без указаний опасность подтверждается. */
 export const still = (n: number): Record<string, unknown> => ({ n, harm: 'опасно', why: 'Запись пропадёт', file: 'src/sum.ts', line: 2, quote: 'export const quiet' });
 export const calm = (n: number): Record<string, unknown> => ({ ...still(n), harm: 'неопасно', why: 'Есть отмена', line: 1, quote: 'export const sum' });
@@ -49,7 +58,7 @@ export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void
       if (sure) confirms.push(a); else if (again) rechecks.push(a); else (hunt ? hunts : asks).push({ ids, a });
       await more.wait?.();
       if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
-      const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
+      const reply = (json: unknown): Reply => ({ json: inWords(json), model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
       if (again) {
         more.failRecheck?.(rechecks.length);
         const list = a.prompt.split(/^Находка \d+\. /m).slice(1);
@@ -63,7 +72,7 @@ export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void
         more.failHunt?.(hunts.length);
         const first = reply({ run, checks: ids.map((id) => ({ ...clean(id), ...more.hunt?.(id, hunts.length) })) });
         const note = more.fix && a.review ? await a.review(first.json) : null;
-        return note === null ? first : { ...first, json: more.fix!(note, run), fix: { usage: { input: 3, output: 2, usd: null, turns: 1, cached: 1 }, ms: 1 } };
+        return note === null ? first : { ...first, json: inWords(more.fix!(note, run)), fix: { usage: { input: 3, output: 2, usd: null, turns: 1, cached: 1 }, ms: 1 } };
       }
       if (ids.length === 0) return reply({ run, attacks: more.attacks?.() ?? [] });
       more.fail?.(ids, asks.length);

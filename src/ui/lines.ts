@@ -1,7 +1,7 @@
 import type { HeroView, Job, TaskView } from '../contract/state.ts';
 import { kitFor, kitOf, needed } from '../core/checks.ts';
 import { isFresh } from '../core/levels.ts';
-import { grows, inWork, plain, takenBy, type QuestPlan } from '../core/quest.ts';
+import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
 import { STAGES, type Stage, type Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
 import { doneOf, jobOf, plural, time } from './format.ts';
@@ -37,6 +37,11 @@ export function rowsOf(hero: HeroView, stage: Stage = 'all'): Rows {
   return { working, offers, drafts, count: working.length + offers.length + drafts.length };
 }
 
+/** Раздел задания. У урока, атаки и старого черновика важности нет: решает ранение. */
+export const shelfOf = (q: Pick<QuestPlan, 'shelf' | 'wound'>): Shelf => q.shelf ?? (q.wound ? 'critical' : 'rest');
+/** Что показать под названием: сценарий понятнее общей причины. */
+export const reasonOf = (q: Pick<QuestPlan, 'story' | 'why'>): string => q.story ?? q.why;
+
 /** Что с заданием в работе: проверяем, не засчитано, где видны изменения. */
 export function workText(q: TaskView): string {
   const by = q.agent?.sent && q.agent.sentAt ? { name: q.agent.name, at: time(q.agent.sentAt) } : null;
@@ -69,8 +74,8 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   // Несколько — одной строкой: иначе они вытеснили бы совет, с чего начать.
   if (working.length > 1) add('working', { title: A.working(plural(working.length, ...A.taskForms)), why: working.map((x) => x.plan.title).join('; '), gain: '', wound: working.some((x) => x.plan.wound), label: A.toQuests, to: { at: 'hero', id: hero.id, tab: 'quests' }, rank });
   else if (q) add('quest', { title: q.plan.title, why: workText(q), gain: gains(hero, q.plan), wound: q.plan.wound, label: q.works.length ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
-  for (const { plan } of rows.offers) add(plan.key, { title: plan.title, why: plan.why, gain: gains(hero, plan), wound: plan.wound, rank: plan.wound ? 3 : 4, label: T.open, to: { at: 'hero', id: hero.id, tab: 'quests' }, show: plan.key });
-  for (const d of rows.drafts) add(d.id, { title: d.plan.title, why: d.plan.why, gain: gains(hero, d.plan), wound: d.plan.wound, rank: d.plan.wound ? 3 : 4, label: T.open, to: { at: 'quest', id: hero.id, quest: d.id } });
+  for (const { plan } of rows.offers) add(plan.key, { title: plan.title, why: reasonOf(plan), gain: gains(hero, plan), wound: plan.wound, rank: shelfOf(plan) === 'critical' ? 3 : 4, label: T.open, to: { at: 'hero', id: hero.id, tab: 'quests' }, show: plan.key });
+  for (const d of rows.drafts) add(d.id, { title: d.plan.title, why: reasonOf(d.plan), gain: gains(hero, d.plan), wound: d.plan.wound, rank: shelfOf(d.plan) === 'critical' ? 3 : 4, label: T.open, to: { at: 'quest', id: hero.id, quest: d.id } });
   return out;
 }
 

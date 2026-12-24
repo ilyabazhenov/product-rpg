@@ -14,13 +14,14 @@ import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
 import { kitFor, kitOf } from '../src/core/checks.ts';
 import { gate, statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
-import { BEASTS, HUES, STATS, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
+import { graded } from '../src/core/rank.ts';
+import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
 import { gateText } from '../src/ui/gate.ts';
-import { linesOf, rowsOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { linesOf, reasonOf, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
-import { aligned, flawsOf, harmText, proofOf, restOf, restOfProofs } from '../src/ui/proofs.ts';
+import { aligned, byRank, flawsOf, foundText, harmText, proofOf, rankTag, rankWhy, restOf, restOfProofs } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
 
@@ -41,6 +42,36 @@ it('поиск исключений: с картой места считает �
   expect(huntLines({ ...p, outcome: 'found', flaws: [at(true, true), at(false, false), at(false, false), at(true), at(false)] })).toEqual(['Опасные места: подтвердилось 1, не подтвердилось 2, не перепроверено 1']);
   expect(huntLines({ ...p, outcome: 'found', flaws: [at(false)] })).toEqual([]);
   expect([at(true, true), at(false, false), at(true), at(false)].map(harmText)).toEqual(['Опасно: Есть копия', 'Не опасно: Есть копия', 'Опасно, отдельно не перепроверено', null]);
+});
+
+describe('важность находок на экране', () => {
+  const flaw = (what: string, way?: Way, cost?: Cost, more: Partial<Flaw> = {}): Flaw => graded({ what, harm: false, file: 'a.ts', line: 1, quote: 'x', ...(way && cost ? { grade: { way, cost, story: `Сценарий: ${what}.`, v: 1 as const } } : {}), ...more });
+  const [lost, rare, slow, old] = [flaw('Очередь', 'work', 'loss'), flaw('Копия', 'rare', 'loss'), flaw('Ожидание', 'fault', 'trouble'), flaw('Старая')] as const;
+  it('метка, сценарий и оба ответа; важность не узнали — так и сказано', () => {
+    expect([lost, rare, slow, old].map(rankTag)).toEqual([{ word: 'критично', bad: true }, { word: 'важно', bad: false }, { word: 'важно', bad: false }, { word: 'важность не определена', bad: false }]);
+    expect(rankWhy(lost)).toEqual(['Сценарий: Очередь.', 'Обычная работа, потеря без возврата. Отдельно не перепроверено.']);
+    expect(rankWhy({ ...lost, recheck: { harm: true, why: 'Копии нет.' } })[1]).toBe('Обычная работа, потеря без возврата. Копии нет.');
+    expect(rankWhy(rare)[1]).toBe('Редкое стечение, потеря без возврата.');
+    expect(rankWhy(old)).toEqual([]);
+    // Слова таблицы и метка расходятся — объясняем почему.
+    expect(rankWhy(flaw('Место', 'work', 'cosmetic', { floor: 'important' }))[1]).toBe('Обычная работа, косметика. Понижение ещё не подтверждено.');
+    expect(rankWhy(flaw('Место', 'work', 'cosmetic', { loss: true }))[1]).toBe('Обычная работа, косметика. Раньше это место называли потерей.');
+  });
+  it('счёт по важности, критичные первыми; у старых ответов слова прежние', () => {
+    const small = flaw('Мелочь', 'work', 'cosmetic');
+    expect(foundText({ flaws: [slow, old, lost], minor: [small, small] })).toBe('Нашлось критичное: 1, важное: 1, без оценки важности: 1, мелочи: 2');
+    expect([foundText({ flaws: [old] }), foundText({ flaws: [old, old] })]).toEqual(['Нашлось исключение', 'Нашлись исключения: 2']);
+    expect(byRank([slow, old, lost, rare]).map((f) => f.what)).toEqual(['Очередь', 'Ожидание', 'Старая', 'Копия']);
+  });
+  it('нашлись одни мелочи — «не нашли» не говорим', () => {
+    const p = { outcome: 'clean' as const, was: 'yes' as const, places: ['a'], flaws: [], minor: [flaw('Мелочь', 'work', 'cosmetic')] };
+    expect(huntLines(p)).toEqual(['Искали исключения: нашли только мелочи, 1']);
+    expect(huntLines({ ...p, outcome: 'found', flaws: [lost] })).toEqual([]);
+  });
+  it('раздел и причина задания', () => {
+    expect([shelfOf({ shelf: 'important', wound: false }), shelfOf({ wound: true }), shelfOf({ wound: false })]).toEqual(['important', 'critical', 'rest']);
+    expect([reasonOf({ story: 'Сценарий', why: 'Причина' }), reasonOf({ why: 'Причина' })]).toEqual(['Сценарий', 'Причина']);
+  });
 });
 
 describe('адреса окна', () => {
@@ -66,7 +97,7 @@ describe('доказательства', () => {
   };
   it('исключения отделены от остального', () => {
     expect(restOfProofs(answer)).toEqual([said]);
-    expect(proofOf(flaw)).toEqual({ ...answer.evidence[0], harm: 'Опасно, отдельно не перепроверено' });
+    expect(proofOf(flaw)).toEqual({ ...answer.evidence[0], rank: { word: 'критично', bad: true }, under: ['Опасно, отдельно не перепроверено'] });
     expect(flawsOf(answer)).toEqual({ flaws: [flaw], listed: true });
     // Своё объяснение ответа не прячем.
     expect(flawsOf({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);

@@ -3,6 +3,7 @@ import type { Kit } from './checks.ts';
 import { inFacts } from './evidence.ts';
 import { isFresh, levelAfter, lostBy, statLevel } from './levels.ts';
 import { isPaper } from './names.ts';
+import { gradeOf, isWound, rankOf, remembered } from './rank.ts';
 import { isFlawList, listed } from './refute.ts';
 import type { Answer, Answers, Evidence, Flaw, Stat } from './types.ts';
 
@@ -40,8 +41,15 @@ export interface QuestPlan {
   title: string;
   why: string;
   wound: boolean;
+  /** Раздел в списке. У заданий, взятых до появления важности, его нет. */
+  shelf?: Shelf;
+  /** Сценарий самой важной находки: что сделал человек и что потерял. */
+  story?: string;
   gains: Gain[];
 }
+/** `rest` — мест проверка не назвала, и важность не известна: выдавать такие за важные нельзя. */
+export const SHELVES = ['critical', 'important', 'rest'] as const;
+export type Shelf = (typeof SHELVES)[number];
 
 /** Отставшие библиотеки, все до одной названные в уязвимых или снятых с поддержки: их обновит то же задание. */
 function sameUpdate(answers: Answers): boolean {
@@ -78,6 +86,15 @@ export function gainsOf(kit: Kit, ids: readonly string[], answers: Answers): Gai
   });
 }
 
+/** Раздел и сценарий по нынешним находкам. */
+function shelfOf(kit: Kit, ids: readonly string[], answers: Answers): Pick<QuestPlan, 'shelf' | 'story'> {
+  const flaws = ids.flatMap((id) => (answers[id] ? [...flawsOf(answers[id]), ...(isOpen(answers[id]) ? remembered(answers[id]) : [])] : []));
+  const top = flaws.find((f) => rankOf(f) === 'critical');
+  const wound = ids.some((id) => { const c = kit.get(id); return c !== undefined && isWound(c, answers[id]); });
+  const story = (top ?? flaws.find((f) => gradeOf(f)?.story) ?? flaws[0]) as Flaw | undefined;
+  return { shelf: top || wound ? 'critical' : flaws.length > 0 ? 'important' : 'rest', ...(story && gradeOf(story)?.story ? { story: gradeOf(story)!.story } : {}) };
+}
+
 /** Одно задание на одну или несколько связанных проверок. */
 export function questFor(kit: Kit, ids: readonly string[], answers: Answers, title?: string): QuestPlan {
   const checks = ids.map((id) => kit.get(id)!);
@@ -88,12 +105,19 @@ export function questFor(kit: Kit, ids: readonly string[], answers: Answers, tit
     title: title ?? (ids[0] === 'Б2' && isEvil(answers) ? 'Удалить вредоносный пакет и сменить ключи' : checks[0]!.todo),
     why: answers[ids[0]!]?.why ?? '',
     wound: ids.some((id) => wounds.has(id)),
+    ...shelfOf(kit, ids, answers),
     gains: gainsOf(kit, ids, answers),
   };
 }
 
+/** План взятого задания по нынешним ответам: пометка, причина и прирост, сохранённые при взятии, могли устареть. Ответа нет — причина прежняя. */
+export const planNow = (kit: Kit, { story: _, ...plan }: QuestPlan, answers: Answers): QuestPlan => ({
+  ...plan, ...shelfOf(kit, plan.checks, answers), why: answers[plan.checks[0]!]?.why ?? plan.why, gains: gainsOf(kit, plan.checks, answers),
+  wound: plan.checks.some((id) => { const stat = kit.get(id)?.stat; return stat !== undefined && statLevel(kit, stat, answers).wounds.includes(id); }),
+});
+
 /**
- * Все задания героя: сначала ранения, потом обязательные проверки, доказанные не до конца: они держат «пока рано». Дальше то, из-за чего уровень теряет больше всего: вес × недоказанное.
+ * Все задания героя: сначала критичное, потом важное, потом те, где мест нет. Внутри — обязательные: они держат «пока рано». Дальше то, из-за чего уровень теряет больше всего: вес × недоказанное.
  * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить. `held` — что сейчас исправить нельзя (`heldBack`).
  */
 export function quests(kit: Kit, answers: Answers, held: ReadonlySet<string> = new Set()): QuestPlan[] {
@@ -116,7 +140,8 @@ export function quests(kit: Kit, answers: Answers, held: ReadonlySet<string> = n
   const must = (q: QuestPlan): boolean => q.checks.some((id) => kit.get(id)!.wound);
   const order = new Map(open.map((id, i) => [id, i]));
   return out.sort((a, b) =>
-    Number(b.wound) - Number(a.wound)
+    SHELVES.indexOf(a.shelf!) - SHELVES.indexOf(b.shelf!)
+    || Number(b.wound) - Number(a.wound)
     || Number(must(b)) - Number(must(a))
     || lost(b) - lost(a)
     || order.get(a.checks[0]!)! - order.get(b.checks[0]!)!);
@@ -124,7 +149,7 @@ export function quests(kit: Kit, answers: Answers, held: ReadonlySet<string> = n
 
 /** Чужое одной строкой: с переносом слова из файла встали бы отдельной строкой, как наши указания. */
 export const flat = (s: string): string => s.replace(/\p{Cf}/gu, '').replace(/[\p{C}\s]+/gu, ' ').trim();
-const short = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
+export const short = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
 
 const QUOTE = 160;
 /** Место и цитата. `quote` — сколько знаков цитаты оставить, 0 — только место. */
@@ -175,9 +200,15 @@ export function countOf(a: Answer, flaws: readonly Flaw[]): number {
   const more = isFlawList(a.why) ? / и ещё (\d+)\.$/.exec(a.why)?.[1] : undefined;
   return Math.max(flaws.length, more ? 5 + Number(more) : 0);
 }
-/** Опасные первыми: с них и начинать. Под «да» человека лежат находки, которые он не признал: чинить их незачем. */
+/** Критичные первыми: с них и начинать. Под «да» человека лежат находки, которые он не признал: чинить их незачем. */
 const flawsOf = (a: Answer): readonly Flaw[] => (a.probe?.outcome === 'found' && a.verdict !== 'yes' && a.verdict !== 'na' ? [...a.probe.flaws].sort((x, y) => Number(y.harm) - Number(x.harm)) : []);
-const whatOf = (f: Flaw, max: number): string => `${f.harm ? (f.recheck ? 'Опасно: ' : 'Опасно, не перепроверено: ') : ''}${short(flat(f.what), max)}`;
+/** Важность словами. Модель не ответила о ней — так и говорим: важной такую находку считаем из осторожности. */
+const RANKS = { critical: 'Критично', important: 'Важно', minor: 'Мелочь' } as const;
+const rankWord = (f: Flaw): string => (rankOf(f) === 'critical' ? `${RANKS.critical}${f.recheck ? '' : ', не перепроверено'}` : gradeOf(f) ? RANKS[rankOf(f)] : 'Важность не определена');
+function whatOf(f: Flaw, max: number): string {
+  const story = gradeOf(f)?.story;
+  return `${rankWord(f)}: ${short(`${flat(f.what).replace(/\.$/, '')}${story ? `. ${flat(story)}` : ''}`, max)}`;
+}
 
 /** Что не так, по одному ответу. Исключения — все до одного: не названное агент не исправит, а проверка его снова найдёт. */
 function finding(a: Answer, [what, quote]: readonly [number, number]): string[] {
@@ -195,7 +226,8 @@ function finding(a: Answer, [what, quote]: readonly [number, number]): string[] 
 const BRIEF = 220;
 /** Причина одной строкой: первая находка или начало объяснения. */
 export function brief(a: Answer): string {
-  const first = isFlawList(a.why) ? flawsOf(a)[0] : undefined;
+  const top = flawsOf(a)[0];
+  const first = isFlawList(a.why) || (top && gradeOf(top)) ? top : undefined;
   return `${MARK}${first ? whatOf(first, BRIEF) : short(flat(a.why), BRIEF)}`;
 }
 /** Причина целиком: все находки с местами или объяснение и где искали. */
@@ -206,7 +238,7 @@ export function workSize(list: readonly Answer[]): string | null {
   if (list.length === 0 || list.some((a) => flawsOf(a).length === 0)) return null;
   const total = list.reduce((n, a) => n + countOf(a, flawsOf(a)), 0);
   const harm = flaws.filter((f) => f.harm).length;
-  return `Найдено мест: ${total}, файлов: ${total > flaws.length ? 'не меньше ' : ''}${new Set(flaws.map((f) => f.file)).size}${harm > 0 ? `, опасных мест: ${harm}` : ''}`;
+  return `Найдено мест: ${total}, файлов: ${total > flaws.length ? 'не меньше ' : ''}${new Set(flaws.map((f) => f.file)).size}${harm > 0 ? `, критичных: ${harm}` : ''}`;
 }
 
 /** Находки под остаток места: сначала короче описания и цитаты, и только потом пропускаем целые строки и говорим сколько. */

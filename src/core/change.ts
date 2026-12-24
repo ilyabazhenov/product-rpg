@@ -35,6 +35,11 @@ export function needsSecondOpinion(before: Answer | undefined, after: Verdict, f
 /** Мнение программы: под оспоренным ответом лежит её собственный. */
 export const ofProgram = (a: Answer | undefined): Answer | undefined => (a?.judge.by === 'user' ? a.before : a);
 
+/** Слово человека поверх ответа программы. Места под ним — её нынешние: по ним считают раздел задания и совет выпускать. */
+export function under({ probe: _, known: __, ...word }: Answer, now: Answer): Answer {
+  return { ...word, ...(now.probe ? { probe: now.probe } : {}), ...(now.known ? { known: now.known } : {}), before: now };
+}
+
 /**
  * Единственное правило записи. Оспоренное пользователем остаётся за ним: обновляется только мнение программы.
  * Исключение — проверка сделанного задания: доказанный ответ заменяет «нет» и «почти» пользователя.
@@ -44,7 +49,7 @@ export function accept(was: Answer | undefined, now: Answer, quest = false): Ans
   if (now.judge.by === 'owner') { const own = was?.judge.by === 'owner' ? was.before : was; return own ? { ...now, before: own } : now; }
   if (was?.judge.by !== 'user') return now;
   if (quest && now.verdict !== 'unknown' && was.verdict !== 'yes') return now;
-  return { ...was, before: now };
+  return under(was, now);
 }
 
 /**

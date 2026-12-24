@@ -167,7 +167,7 @@ export function JobNote({ job, onWatch }: { job: Job; onWatch?: () => void }) {
   const ready = job.kind === 'assess' ? `: ${T.run.progress(doneOf(job), job.stats.length)}` : '';
   return (
     <div className="pr-notice is-busy"><span className="hx-spin" /><p>{T.run[job.kind]}{ready}{job.note ? `. ${job.note}` : ''}{job.done !== null ? ` ${Math.round(job.done * 100)}%` : ''}</p>
-      {job.kind === 'download' || !onWatch ? <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button> : <Button size="sm" onClick={onWatch}>{T.armory.watch}</Button>}</div>
+      {job.kind === 'download' || job.kind === 'rank' || !onWatch ? <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button> : <Button size="sm" onClick={onWatch}>{T.armory.watch}</Button>}</div>
   );
 }
 

@@ -1,11 +1,14 @@
-import type { Hero } from '../contract/state.ts';
+import type { Hero, Quest } from '../contract/state.ts';
 import { judged, standing } from '../core/accepted.ts';
 import { cut, explain, join, NOTES, SOON, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
-import { accept } from '../core/change.ts';
+import { accept, ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
 import { glue, keep, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
-import type { Answer, Evidence, Flaw, Probe, Stage } from '../core/types.ts';
+import { plain, short } from '../core/quest.ts';
+import { STORY } from '../core/rank.ts';
+import { sameText } from '../core/refute.ts';
+import type { Answer, Evidence, Flaw, Grade, Probe, Stage } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 
 interface TrackOptions {
@@ -38,10 +41,11 @@ export interface ApplyOptions extends TrackOptions {
 const KEYS = ['file', 'quote', 'output', 'command', 'note', 'url'] as const;
 type Edit = (s: string) => string;
 const inEvidence = (e: Evidence, f: Edit): Evidence => ({ ...e, ...Object.fromEntries(KEYS.flatMap((k) => (e[k] ? [[k, f(e[k])]] : []))), ...(e.where ? { where: e.where.map((x) => f(x)) } : {}) });
-export const inFlaw = (x: Flaw, f: Edit): Flaw => ({ ...x, what: f(x.what), file: f(x.file), quote: f(x.quote), ...(x.recheck ? { recheck: { ...x.recheck, why: f(x.recheck.why), ...(x.recheck.file ? { file: f(x.recheck.file) } : {}) } } : {}), ...(x.near ? { near: { ...x.near, rows: x.near.rows.map((r) => f(r)), up: x.near.up && f(x.near.up), down: x.near.down && f(x.near.down) } } : {}), ...(x.doubt ? { doubt: { why: f(x.doubt.why), ...(x.doubt.file ? { file: f(x.doubt.file) } : {}) } } : {}) });
+const inGrade = (x: { grade?: Grade }, f: Edit): { grade?: Grade } => (x.grade ? { grade: { ...x.grade, story: short(f(x.grade.story), STORY) } } : {});
+export const inFlaw = (x: Flaw, f: Edit): Flaw => ({ ...x, what: f(x.what), file: f(x.file), quote: f(x.quote), ...inGrade(x, f), ...(x.recheck ? { recheck: { ...x.recheck, why: f(x.recheck.why), ...inGrade(x.recheck, f), ...(x.recheck.file ? { file: f(x.recheck.file) } : {}) } } : {}), ...(x.near ? { near: { ...x.near, rows: x.near.rows.map((r) => f(r)), up: x.near.up && f(x.near.up), down: x.near.down && f(x.near.down) } } : {}), ...(x.doubt ? { doubt: { why: f(x.doubt.why), ...(x.doubt.file ? { file: f(x.doubt.file) } : {}) } } : {}) });
 const inWords = <T extends { why: string; evidence: Evidence[] }>(x: T, f: Edit): T => ({ ...x, why: f(x.why), evidence: x.evidence.map((e) => inEvidence(e, f)) });
 const inProbe = (p: Probe, f: Edit): Probe => ({
-  ...p, places: p.places.map((x) => f(x)), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map((x) => f(x)) } } : {}), flaws: p.flaws.map((x) => inFlaw(x, f)), ...(p.doubted ? { doubted: p.doubted.map((x) => inFlaw(x, f)) } : {}), ...(p.taken ? { taken: p.taken.map((x) => ({ ...x, flaw: inFlaw(x.flaw, f) })) } : {}),
+  ...p, places: p.places.map((x) => f(x)), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map((x) => f(x)) } } : {}), flaws: p.flaws.map((x) => inFlaw(x, f)), ...(p.minor ? { minor: p.minor.map((x) => inFlaw(x, f)) } : {}), ...(p.doubted ? { doubted: p.doubted.map((x) => inFlaw(x, f)) } : {}), ...(p.taken ? { taken: p.taken.map((x) => ({ ...x, flaw: inFlaw(x.flaw, f) })) } : {}),
   ...(p.full ? { full: inWords(p.full, f) } : {}), ...(p.first ? { first: inWords(p.first, f) } : {}), ...(p.note ? { note: f(p.note) } : {}),
 });
 /** Поправить каждый текст ответа: до того, как его обрежут. */
@@ -141,6 +145,24 @@ export function prune(hero: Hero): void {
   if (hero.objections.length === 0) delete hero.objections;
 }
 
+export const TRIFLES = 'Остались мелочи, исправлять не нужно';
+/** В задании остались одни мелочи: его проверки пройдены, а место, ради которого его взяли, ещё на месте. Исправлено всё — это обычная сдача. */
+export function trifling(hero: Hero, q: Quest): boolean {
+  const said = q.plan.checks.map((id) => ({ id, a: ofProgram(hero.answers[id]) }));
+  return plain(q) && said.every(({ a }) => (a?.verdict === 'yes' || a?.verdict === 'na') && !a.probe?.note) && said.some(({ id, a }) => {
+    const [small, places] = [a?.probe?.minor ?? [], q.places?.[id] ?? []];
+    return places.length > 0 ? places.some((p) => small.some((m) => sameText(p, m))) : small.length > 0;
+  });
+}
+/** Взятое, где исправлять больше нечего, закрываем сами: сдавать его не с чем. */
+function release(hero: Hero): void {
+  for (const q of hero.tasks) {
+    if ((q.state !== 'sent' && q.state !== 'failed') || !trifling(hero, q)) continue;
+    q.state = 'done'; q.reason = TRIFLES;
+    delete q.run; delete q.stopped; delete q.fault;
+  }
+}
+
 /** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */
 export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): void {
   const { before, after } = track(hero, o, () => put(hero, answers, o.gone, o.quest));
@@ -150,4 +172,5 @@ export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): 
     if (o.scene && ((n.level ?? 0) > (b.level ?? 0) || healed.length > 0)) hero.scenes.push({ stat, from: b.level, to: n.level, healed, title: o.title });
   }
   hero.scenes = hero.scenes.slice(-9);
+  release(hero);
 }

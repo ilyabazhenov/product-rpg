@@ -380,21 +380,21 @@ describe('что получает агент', () => {
     const u = await user(e.sock, d);
     const [hero, list] = [(await u.tool('get_hero')).text, (await u.tool('list_tasks')).text];
     for (const t of [hero, list]) {
-      expect(t).toMatch(/\n> Опасно, не перепроверено: Место 5\nНайдено мест: 6, файлов: 3, опасных мест: 1/);
+      expect(t).toMatch(/\n> Критично, не перепроверено: Место 5\nНайдено мест: 6, файлов: 3, критичных: 1/);
       // Сохранены не все: файлов может быть больше.
-      expect(t).toContain('Найдено мест: 14, файлов: не меньше 3, опасных мест: 1');
+      expect(t).toContain('Найдено мест: 14, файлов: не меньше 3, критичных: 1');
       expect(t).not.toMatch(/Место 0|искали:/);
     }
     // У половины связки мест не знаем: число за всю работу не выдаём.
     const bundle = /Ключ: Б2\+Т1[\s\S]*?(?=\n\n|$)/.exec(list)![0];
-    expect(bundle).toContain('\n> Место 1\n> Причина Т1');
+    expect(bundle).toContain('\n> Важность не определена: Место 1\n> Причина Т1');
     expect(bundle).not.toContain('Найдено мест');
     const full = (await u.tool('get_hero', { stat: 'Интерфейс' })).text;
-    expect(full).toMatch(/> 1\. Опасно, не перепроверено: Место 5 — src\/2\.ts:6 — «код 5»\n> 2\. Место 0 — /);
-    expect(full).toContain('> 6. Место 4 — ');
+    expect(full).toMatch(/> 1\. Критично, не перепроверено: Место 5 — src\/2\.ts:6 — «код 5»\n> 2\. Важность не определена: Место 0 — /);
+    expect(full).toContain('> 6. Важность не определена: Место 4 — ');
     expect(full).toContain('> Ещё найдено: 8.');
     expect((await u.tool('get_hero', { stat: 'Скорость' })).text).toContain('искали: docs, README.md');
-    expect((await u.tool('get_task', { task: 'И8' })).text).toContain('> 1. Опасно, не перепроверено: Место 5 — ');
+    expect((await u.tool('get_task', { task: 'И8' })).text).toContain('> 1. Критично, не перепроверено: Место 5 — ');
     // Находка одна — и лишних не обещаем.
     expect((await u.tool('get_hero', { stat: 'Безопасность' })).text).not.toContain('Ещё найдено');
     expect((await u.tool('get_task', { task: 'Б2+Т1' })).text).not.toContain('Ещё найдено');
@@ -424,7 +424,7 @@ describe('что получает агент', () => {
     const all = (await u.tool('get_hero', { all: true })).text;
     expect(all).toContain('> Не видно, зачем\n>   искали: docs');
     expect(all).toContain('> Так задумано');
-    expect(`${all}${(await u.tool('get_hero', { all: true, stat: 'Интерфейс' })).text}`).not.toMatch(/Опасно: |Найдено мест/);
+    expect(`${all}${(await u.tool('get_hero', { all: true, stat: 'Интерфейс' })).text}`).not.toMatch(/Критично: |Найдено мест/);
   });
   it('взятое задание: причина и название от модели не встают отдельной строкой, путь в атаке скрыт до обрезки', async () => {
     const d = repo();

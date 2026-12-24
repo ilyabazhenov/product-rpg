@@ -6,7 +6,7 @@ import { useApp } from '../app.ts';
 import { day } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
-import { proofOf } from '../proofs.ts';
+import { byRank, proofOf } from '../proofs.ts';
 import { T } from '../texts.ts';
 import { Chips } from './common.tsx';
 import { Proofs } from './Proofs.tsx';
@@ -61,7 +61,7 @@ export function Findings({ hero, answer, list, bare = false }: { hero: HeroView;
   const [all, setAll] = useState(false);
   // То, что ждёт ответа, — первым: иначе уведомление привело бы к списку, где его не видно.
   const waits = (f: Flaw): boolean => { const o = objectionTo(hero, answer, f); return o !== undefined && isPending(o); };
-  const sorted = [...list].sort((a, b) => Number(waits(b)) - Number(waits(a)));
+  const sorted = byRank(list).sort((a, b) => Number(waits(b)) - Number(waits(a)));
   const isTaking = (f: Flaw): boolean => taking?.file === f.file && taking.line === f.line && taking.quote === f.quote && taking.what === f.what;
   const long = list.length > SHOWN;
   const items = (long && !all ? sorted.slice(0, SHOWN) : sorted).map((f) => {
@@ -95,11 +95,26 @@ export function Taken({ hero, answer }: { hero: HeroView; answer: Answer }) {
       <Proofs hero={hero} own={false} flaws list={list.map((x) => {
         const now = live.find((t) => isSpot(t.flaw, x.flaw))?.flaw;
         return {
-          ...proofOf(now ?? x.flaw), harm: null,
+          ...proofOf(now ?? x.flaw), rank: null, under: [],
           act: <Button variant="ghost" size="sm" onClick={() => void ask('returnFlaw', hero.id, x.check, x.at)}>{S.giveBack}</Button>,
           foot: <><p><b>{S.whySo}</b> {x.why}</p><small>{[S.kinds[x.kind], S.byWord(day(x.at)), x.agent && S.byAgent(x.agent), x.version !== answer.checkVersion ? S.rulesMoved : !now && S.placeGone].filter(Boolean).join(' · ')}</small></>,
         };
       })} />
+    </details>
+  );
+}
+
+/** Мелочи: видны, но ничего не требуют. Метки у них нет: о важности сказано в заголовке. */
+export function Trifles({ hero, list }: { hero: HeroView; list: readonly Flaw[] }) {
+  const [all, setAll] = useState(false);
+  if (list.length === 0) return null;
+  const long = list.length > SHOWN;
+  return (
+    <details className="pr-hunt pr-fold">
+      <summary>{S.minor(list.length)}</summary>
+      <p className="pr-muted">{S.minorText}</p>
+      <Proofs hero={hero} own={false} flaws list={(long && !all ? list.slice(0, SHOWN) : list).map((f) => ({ ...proofOf(f), rank: null }))} />
+      {long && <Button variant="ghost" size="sm" className="pr-flaws-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? S.hide : S.allMinor(list.length)}</Button>}
     </details>
   );
 }
@@ -110,7 +125,7 @@ export function Doubted({ hero, list }: { hero: HeroView; list: readonly Flaw[] 
     <details className="pr-hunt pr-fold">
       <summary>{S.doubted(list.length)}</summary>
       <p className="pr-muted">{S.doubtedText}</p>
-      <Proofs hero={hero} own={false} flaws list={list.map((f) => ({ ...proofOf(f), harm: null, ...(f.doubt ? { foot: <p>{f.doubt.why}</p> } : {}) }))} />
+      <Proofs hero={hero} own={false} flaws list={list.map((f) => ({ ...proofOf(f), rank: null, under: [], ...(f.doubt ? { foot: <p>{f.doubt.why}</p> } : {}) }))} />
     </details>
   );
 }

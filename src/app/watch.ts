@@ -1,7 +1,8 @@
 import type { Hero, Quest, SourceView, Work } from '../contract/state.ts';
+import { ofProgram } from '../core/change.ts';
 import { inWork } from '../core/quest.ts';
 import { exists, realPath } from '../platform/files.ts';
-import { contains, contentPrint, dirtyHashes, hasCommit, headOf, isGit, landed, sameIn, type Repo, workPrint, worktrees } from '../sources/repo.ts';
+import { commitPrint, contains, contentPrint, dirtyHashes, hasCommit, headOf, isGit, landed, sameIn, type Repo, workPrint, worktrees } from '../sources/repo.ts';
 import { bound, folders, message, type Ctx } from './context.ts';
 import { problemOf } from './download.ts';
 import { repoOf } from './material.ts';
@@ -130,6 +131,29 @@ export async function changed(c: Ctx, q: Quest, w: Work): Promise<boolean | null
   const [here, head] = await Promise.all([place(c, w.path), headOf(c.git, { dir: w.path, git: true, ref: 'HEAD' })]);
   const fresh = here.print === '' && (Object.values(q.base).some((b) => b.head === here.head) || (head !== null && q.openedAt !== null && Date.parse(head.at) < Math.floor(Date.parse(q.begunAt ?? q.openedAt) / 1000) * 1000));
   return !fresh;
+}
+
+const HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+/**
+ * Менялся ли код с тех пор, как дан хоть один ответ этого задания: исправить могли и до того, как его взяли. null — узнать нельзя.
+ * Верно до первой законченной проверки: дальше ответы даны уже по сданной работе, и нетронутая папка отличалась бы от них всегда.
+ */
+export async function sinceAnswer(c: Ctx, h: Hero, q: Quest, w: Work): Promise<boolean | null> {
+  if (q.left !== undefined) return false;
+  const now = await printOf(c, w);
+  if (now === null) return null;
+  const seen = await Promise.all(q.plan.checks.map(async (id): Promise<boolean | null> => {
+    const a = ofProgram(h.answers[id]);
+    // Ответ дан по незакоммиченному в другом месте: здесь о нём судить нельзя.
+    if (a?.print) return a.work && a.work.path !== w.path ? false : a.print !== now;
+    // Значение из файла героя уходит в команду git.
+    const at = a?.base?.[w.sourceId];
+    const was = typeof at === 'string' && HASH.test(at) ? await commitPrint(c.git, w.path, at) : null;
+    // В рабочей копии без кода ответа — старый код, а не исправленный. Коммита не знаем — верим только папке продукта.
+    if (was === null) return w.kind === 'folder' ? null : false;
+    return was !== now && await contains(c.git, { dir: w.path, git: true, ref: 'HEAD' }, at!);
+  }));
+  return seen.includes(true) ? true : seen.includes(null) ? null : false;
 }
 
 /** Места, где могли сделать работу: папки героя и их рабочие копии. Герой бывает подпапкой общего репозитория: в копии он там же. */

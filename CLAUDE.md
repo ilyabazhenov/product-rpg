@@ -4,7 +4,7 @@
 
 ## Команды
 
-- `npm run check` — типы, линтер, тесты. Запускай после каждой правки.
+- `npm run check` — типы, линтер, тесты. Запускай один раз в конце работы, когда внесены все исправления, и повтори, если код потом менялся. После отдельной правки хватит типов и тестов затронутого кода: `npm run typecheck` и `npx vitest run tests/<файл>.test.ts`.
 - Тесты запускай по одному прогону: `check` и `e2e` не вместе, наборы на параллельные команды не дели, перед запуском проверь `pgrep -fl vitest`. Прогон сам занимает большую часть ядер, хотя потоков всего четверть от их числа, а несколько сразу вешают Mac и роняют тесты, которые следят за временем.
 - `npm run leaks` — ключи, токены и личные данные в том, что готово к коммиту; `npm run leaks -- --all` — во всех файлах под git.
 - `npm run e2e` — сборка и весь круг в настоящем окне, на подставных `claude`, `codex`, `gh` и сервисе с протоколом OpenAI.
@@ -12,6 +12,7 @@
 - `npx vite-node scripts/shots.ts .e2e/shots dark 900 600` — снимки всех экранов (тема, ширина, высота). Перед этим `npm run build`. Нужны после правки интерфейса.
 - `npx vite-node scripts/shots-squad.ts .e2e/squad light 1200 820` — 14 героев: все звери и цвета, путь в четырёх видах, бой. `docs/images/hero.png` — снимок `41-00-owl.png` отсюда.
 - `npx vite-node scripts/shots-agents.ts .e2e/agents dark 900 600` — задания агентов: возражения, принятые находки, очередь. Перед этим `npm run build`.
+- `npx vite-node scripts/shots-rank.ts .e2e/rank dark 900 600` — важность находок: разделы заданий, мелочи, «можно выпускать», «Узнать важность». Перед этим `npm run build`.
 - `npm run readme:art` — картинки README из `scripts/readme-look.ts` в `docs/images`, нужны Chrome и ImageMagick. Запускай, если об этом просит `tests/readme.test.ts`: тексты и рисунки берутся с сайта, и старые картинки с ними расходятся.
 - `npx vite-node scripts/icon.ts` — иконки Mac и сайта из `icon.svg` и `icon-small.svg` в `docs/brand/logos`, нужны Xcode 26, Chrome и ImageMagick. Запускай после правки этих двух рисунков: тесты расхождения не заметят. Группу `loupe` в `icon.svg` сохраняй: из неё слой с лупой для macOS 26.
 - `npx vite-node scripts/vulns-live.ts` — настоящие osv.dev и endoflife.date, без моделей: в каждом языке уязвимый пакет находится, чистый — нет. Запускай, если менялись `src/facts/locks`, `vulns.ts` или `platforms.ts`.

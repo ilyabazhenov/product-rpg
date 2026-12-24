@@ -10,6 +10,7 @@ import { stoppable as stoppableGit } from '../platform/git.ts';
 import type { Store } from '../store/store.ts';
 import type { Ground } from './material.ts';
 import type { Waiting } from './queue.ts';
+import type { Ranking } from './rank.ts';
 import type { Waits } from './waits.ts';
 
 export interface Running { view: Job; /** Почему сорвалась проверка задания и на ком. */ failed?: { fault: Fault; by: Effort | null }; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
@@ -26,6 +27,8 @@ export interface Ctx extends Ground {
   waits: Waits;
   /** Сданное агентами, до которого ещё не дошли. */
   queue: Waiting[];
+  /** Номер героя → чем кончился прошлый вопрос о важности находок. */
+  ranks: Map<string, Ranking>;
   /** Какая-то работа закончилась: можно начинать следующую. */
   freed(r: Running): void;
   sourceViews: Map<string, SourceView>;

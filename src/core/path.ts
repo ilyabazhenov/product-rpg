@@ -33,7 +33,7 @@ export const moving = (list: readonly PathItem[]): PathItem[] => list.filter((x)
 export function marked(items: readonly ChangeItem[], mine: ReadonlySet<string> = new Set()): PathItem[] {
   return items.map((x) => {
     const w = weightOf(x.check);
-    const own = diff(x) !== 0 && ((mine.has(x.check) && diff(x) > 0) || (x.cause === 'code' && x.from !== 'unknown'));
+    const own = diff(x) !== 0 && ((mine.has(x.check) && diff(x) > 0 && x.cause !== 'rank') || (x.cause === 'code' && x.from !== 'unknown'));
     return { ...x, ...(w === 1 ? {} : { w }), ...(own ? { own: true } : {}) };
   });
 }
@@ -67,7 +67,7 @@ export const whole = (s: Step): boolean => s.from !== null && s.to !== null && s
 export const SOURCES = ['code', 'model', 'rules', 'you', 'rest'] as const;
 export type Source = (typeof SOURCES)[number];
 const SOURCE: Record<Cause, Source> = {
-  code: 'code', trial: 'code', split: 'model', missed: 'model', judge: 'model', again: 'model', rules: 'rules', strict: 'rules', search: 'rules', cut: 'rules',
+  code: 'code', trial: 'code', split: 'model', missed: 'model', judge: 'model', again: 'model', rank: 'model', rules: 'rules', strict: 'rules', search: 'rules', cut: 'rules',
   said: 'you', form: 'you', proved: 'rest', lost: 'rest', learned: 'rest', data: 'rest', unsure: 'rest',
 };
 

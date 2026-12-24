@@ -9,7 +9,7 @@ import type { Check, Evidence, Verdict } from '../core/types.ts';
 import { compute, LEAK_CHECKS, LINK_CHECKS, LOOK, MODEL_CHECKS, NO_LOOK, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { dangers, inOrder, type Danger } from '../facts/danger.ts';
 import { OfficeError, officeText } from '../facts/office.ts';
-import { prepare, type Prepared } from '../facts/prepared.ts';
+import { prepare, releasedYet, type Prepared } from '../facts/prepared.ts';
 import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 import { getJson, linkState, urlAnswers } from '../platform/net.ts';
@@ -53,6 +53,8 @@ export interface Material {
   facts(checks: readonly Check[]): Promise<Map<string, Fact | null>>;
   /** Коммиты источников, по которым сделан снимок. */
   heads: Record<string, string>;
+  /** Был ли выпуск: только GitHub и файлы проекта, без остальной подготовки. null — посмотреть не вышло. */
+  released(): Promise<NonNullable<Hero['release']> | null>;
   dispose(): Promise<void>;
 }
 
@@ -278,13 +280,16 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
       urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u, o.signal),
     };
 
-    const looked = ready.flatMap((r) => r.release ?? []);
-    const seen = looked.some((r) => r.seen);
-    const out = ready.length > 0 && (seen || looked.length === ready.length) ? { seen, repos: [...new Set(looked.flatMap((r) => r.repos))] } : null;
+    const outOf = (list: readonly Pick<Prepared, 'release'>[]): NonNullable<Hero['release']> | null => {
+      const looked = list.flatMap((r) => r.release ?? []);
+      const seen = looked.some((r) => r.seen);
+      return list.length > 0 && (seen || looked.length === list.length) ? { seen, repos: [...new Set(looked.flatMap((r) => r.repos))] } : null;
+    };
     let map: Promise<Danger[]> | null = null;
     return {
       dangers: () => (map ??= Promise.all(parts.map(async (p) => (await dangers(input(p))).map((d) => ({ ...d, file: under(p.sub, d.file) })))).then((l) => inOrder(l.flat()))),
-      ...(ready.length > 0 ? { release: out } : {}),
+      ...(ready.length > 0 ? { release: outOf(ready) } : {}),
+      released: async () => outOf(await Promise.all(parts.map((p, i) => releasedYet(input(p), i === 0 ? github : [], github)))),
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({

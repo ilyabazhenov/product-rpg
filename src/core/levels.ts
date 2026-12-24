@@ -1,4 +1,5 @@
 import { kitFor, weightOf, type Kit } from './checks.ts';
+import { isWound } from './rank.ts';
 import { STAGES, STATS, type Answers, type Check, type HeroType, type Stage, type Stat, type Verdict } from './types.ts';
 
 export interface StatLevel {
@@ -48,7 +49,7 @@ export function statLevel(kit: Kit, stat: Stat, answers: Answers): StatLevel {
     if (v === 'unknown') { unknown += 1; continue; }
     known += c.weight;
     sum += c.weight * POINTS[v];
-    if (v === 'no' && c.wound) wounds.push(c.id);
+    if (isWound(c, answers[c.id])) wounds.push(c.id);
   }
   const thin = total > 0 && unknown * 2 > total;
   return { stat, level: total === 0 || thin ? null : Math.floor((sum * 10) / known), na: total === 0, thin, total, unknown, wounds };
@@ -67,6 +68,8 @@ export interface HeroLevel {
   /** Сколько из них ответит только испытание: его ещё не было. Остальным не хватило данных. */
   awaitTrial: number;
   wounds: string[];
+  /** Обязательные проверки с ответом «нет», и ранения, и остальные. */
+  failed: string[];
 }
 
 interface Vote { v: Verdict; w: number; c: Check }
@@ -97,6 +100,7 @@ export function heroLevel(kit: Kit, answers: Answers): HeroLevel {
     unknown: votes.filter((x) => x.v === 'unknown').length,
     awaitTrial: kit.checks.filter((c) => (c.stat === 'tst' || c.by === 'trial') && !answers[c.id]).length,
     wounds: list.flatMap((l) => l.wounds),
+    failed: votes.filter((x) => x.c.wound && x.v === 'no').map((x) => x.c.id),
   };
 }
 
@@ -131,7 +135,7 @@ export function readiness(type: HeroType, answers: Answers): Readiness[] {
 }
 
 /** Обязательные проверки набора — те, где «нет» ранит. «Не подходит» в счёт не идёт. */
-export interface Gate { total: number; no: Check[]; almost: Check[]; unknown: Check[]; /** День самого давнего ответа: перепроверили одну характеристику — остальные отвечены по старому коду. */ since: string | null }
+export interface Gate { total: number; no: Check[]; /** Какие из них ранения. */ wounds: Check[]; almost: Check[]; unknown: Check[]; /** День самого давнего ответа: перепроверили одну характеристику — остальные отвечены по старому коду. */ since: string | null }
 
 /** Что мешает пользоваться продуктом или отдать его тем, для кого он сделан. Пусты все три списка — ничего. */
 export function gate(kit: Kit, answers: Answers): Gate {
@@ -139,7 +143,7 @@ export function gate(kit: Kit, answers: Answers): Gate {
   const must = kit.checks.filter((c) => c.wound && said(c) !== 'na');
   const of = (v: Verdict): Check[] => must.filter((c) => said(c) === v);
   const since = must.flatMap((c) => answers[c.id]?.at ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  return { total: must.length, no: of('no'), almost: of('almost'), unknown: of('unknown'), since };
+  return { total: must.length, no: of('no'), wounds: must.filter((c) => isWound(c, answers[c.id])), almost: of('almost'), unknown: of('unknown'), since };
 }
 
 /** О чём ещё ни разу не спрашивали: герой перешёл на ступень выше или в наборе появились проверки. Испытание и форма владельца не в счёт. */

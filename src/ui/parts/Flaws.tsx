@@ -6,7 +6,7 @@ import type { Answer, Flaw } from '../../core/types.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Proofs } from './Proofs.tsx';
-import { proofOf } from '../proofs.ts';
+import { byRank, proofOf, rankTag } from '../proofs.ts';
 import { Findings } from './Findings.tsx';
 import { T } from '../texts.ts';
 
@@ -16,11 +16,12 @@ const FEW = 3;
 function Row({ hero, flaw, waiting, answer }: { hero: HeroView; flaw: Flaw; waiting: boolean; answer: Answer | undefined }) {
   const [open, setOpen] = useState(false);
   const said = answer && objectionTo(hero, answer, flaw);
+  const rank = rankTag(flaw);
   return (
     <li>
       <button type="button" className="pr-flaw" aria-expanded={open} onClick={() => setOpen(!open)}>
         {waiting && <span className="pr-mark"><Icon name="todo" /></span>}
-        <span className="pr-flaw-main"><span className={open ? undefined : 'pr-answer-why'}>{flaw.what}</span>{!open && <code>{placeName(flaw)}</code>}{!open && said && isPending(said) && <span className="pr-notes"><em className="pr-tag">{T.stat.objected}</em></span>}</span>
+        <span className="pr-flaw-main"><span className={open ? undefined : 'pr-answer-why'}>{!waiting && <><em className={`pr-tag ${rank.bad ? 'is-bad' : ''}`}>{rank.word}</em> </>}{flaw.what}</span>{!open && <code>{placeName(flaw)}</code>}{!open && said && isPending(said) && <span className="pr-notes"><em className="pr-tag">{T.stat.objected}</em></span>}</span>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} className="pr-chevron" />
       </button>
       {open && (answer ? <Findings hero={hero} answer={answer} list={[flaw]} bare /> : <Proofs hero={hero} own={false} list={[{ ...proofOf(flaw), note: '' }]} />)}
@@ -32,7 +33,8 @@ function Row({ hero, flaw, waiting, answer }: { hero: HeroView; flaw: Flaw; wait
 export function Flaws({ hero, list, waiting = false, answer }: { hero: HeroView; list: readonly Flaw[]; waiting?: boolean; answer?: Answer }) {
   const [all, setAll] = useState(false);
   const long = !waiting && list.length > FEW + 1;
-  const shown = long && !all ? list.slice(0, FEW) : list;
+  const sorted = byRank(list);
+  const shown = long && !all ? sorted.slice(0, FEW) : sorted;
   return (
     <>
       <ul className="pr-flaws">{shown.map((f) => <Row key={`${f.file}:${f.line}:${f.what}`} hero={hero} flaw={f} waiting={waiting} answer={answer} />)}</ul>

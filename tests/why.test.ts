@@ -311,7 +311,7 @@ describe('почему изменился уровень', () => {
 
   it('одно задание сдвинуло две характеристики: у каждой своя запись, причина и свой код', () => {
     const a = (id: string, verdict: 'yes' | 'no'): Hero['answers'][string] => ({ id, verdict, why: '', evidence: [{ kind: 'quote', file: 'a.ts', status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: '', checkVersion: 1 });
-    const h = { type: 'app', stage: 'all', answers: Object.fromEntries([...KIT.of('sec'), ...KIT.of('stk')].map((c) => [c.id, a(c.id, 'no')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
+    const h = { type: 'app', stage: 'all', answers: Object.fromEntries([...KIT.of('sec'), ...KIT.of('stk')].map((c) => [c.id, a(c.id, 'no')])), changes: [], tasks: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
     apply(h, [a('Б2', 'yes'), a('Т1', 'yes')], { scene: true, note: 'Задание', title: 'Обновить', quest: true, seen: new Map([['Б2', { changed: ['a.ts'], old: true }], ['Т1', { changed: [], old: true }]]) });
     expect(h.changes).toMatchObject([
       { stat: 'sec', from: 0, to: 1, code: 'touched', items: [{ check: 'Б2', cause: 'code' }] },
@@ -355,7 +355,7 @@ describe('почему изменился уровень', () => {
   it('форма не стирает запись о смене условий, поздний пересчёт с ней не склеивается', () => {
     const at = new Date().toISOString();
     const a = (id: string, why = ''): Hero['answers'][string] => ({ id, verdict: why ? 'unknown' : 'yes', why, evidence: [], judge: { by: 'program' }, at, checkVersion: 1 });
-    const make = (): Hero => ({ type: 'app', stage: 'all', answers: Object.fromEntries(KIT.of('use').filter((c) => c.by !== 'owner').map((c) => [c.id, c.id === 'Ц7' ? { ...a(c.id), verdict: 'no' } : a(c.id)])), usage: null, changes: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
+    const make = (): Hero => ({ type: 'app', stage: 'all', answers: Object.fromEntries(KIT.of('use').filter((c) => c.by !== 'owner').map((c) => [c.id, c.id === 'Ц7' ? { ...a(c.id), verdict: 'no' } : a(c.id)])), usage: null, changes: [], tasks: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
     const part = { ...EMPTY_USAGE, started: 20, returned: 15, from: 'Опрос', at: at.slice(0, 10) };
     const h = make();
     setUsage(h, part);
@@ -438,7 +438,7 @@ describe('почему изменился уровень', () => {
   it('пересчёт после смены условий: провала, которого человек не видел, в истории нет', () => {
     const at = new Date().toISOString();
     const a = (id: string, verdict: 'yes' | 'no' | 'unknown', why = ''): Hero['answers'][string] => ({ id, verdict, why, evidence: [], judge: { by: 'program' }, at, checkVersion: 2 });
-    const h = { type: 'app', stage: 'all', answers: Object.fromEntries(KIT.of('stk').map((c) => [c.id, a(c.id, c.id === 'Т6' ? 'no' : 'yes')])), changes: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
+    const h = { type: 'app', stage: 'all', answers: Object.fromEntries(KIT.of('stk').map((c) => [c.id, a(c.id, c.id === 'Т6' ? 'no' : 'yes')])), changes: [], tasks: [], path: [], scenes: [], unreleased: false } as unknown as Hero;
     const outdated = (): void => { h.answers['Т2'] = a('Т2', 'unknown', OUTDATED); h.answers['Т4'] = a('Т4', 'unknown', OUTDATED); };
     trackRules(h, outdated);
     expect(h.changes).toMatchObject([{ from: 6, to: 5 }]);

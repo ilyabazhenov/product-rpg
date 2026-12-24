@@ -15,7 +15,8 @@ export function gateText(hero: Pick<HeroView, 'type' | 'stage' | 'quests'>, g: G
   if (g.total === 0) return { tone: 'none', title: R.nothing, text: R.byLevel };
   const say = R.say[hero.stage === 'me' && isPaper(hero.type) ? 'paper' : hero.stage];
   const [no, almost, unknown] = [g.no.length, g.almost.length, g.unknown.length];
-  if (no > 0) return { tone: 'early', title: say.early, text: `${[plural(no, ...R.wounds), almost > 0 && R.half(almost), unknown > 0 && R.silent(unknown)].filter(Boolean).join(', ')}.` };
+  const hurt = g.wounds.length;
+  if (no > 0) return { tone: 'early', title: say.early, text: `${[hurt > 0 && plural(hurt, ...R.wounds), no > hurt && R.unmet(plural(no - hurt, ...R.mustForms), hurt > 0), almost > 0 && R.half(almost), unknown > 0 && R.silent(unknown)].filter(Boolean).join(', ')}.` };
   if (almost > 0) return { tone: 'early', title: say.early, text: `${R.calm(plural(almost, ...R.halfForms))}${unknown > 0 ? ` и ${R.silent(unknown)}` : ''}.` };
   if (unknown > 0) return { tone: 'unknown', title: say.unknown, text: `${R.calm(R.silent(plural(unknown, ...R.mustForms)))}.` };
   const when = g.since ? day(g.since) : null;

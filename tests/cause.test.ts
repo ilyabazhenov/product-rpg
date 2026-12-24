@@ -3,7 +3,8 @@ import { causeOf, explain, headline, join, savedChanges, trim, type Change, type
 import { OUTDATED, SPLIT } from '../src/core/change.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { statLevel } from '../src/core/levels.ts';
-import type { Answer, Answers, Judge, Probe, Verdict } from '../src/core/types.ts';
+import { graded, isMinor } from '../src/core/rank.ts';
+import type { Answer, Answers, Cost, Flaw, Judge, Probe, Verdict, Way } from '../src/core/types.ts';
 
 const KIT = kitOf('app');
 
@@ -11,6 +12,12 @@ const model: Judge = { by: 'model', runner: 'claude', model: 'm1', effort: 'high
 const program: Judge = { by: 'program' };
 const a = (verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id: 'Б3', verdict, why: '', evidence: [{ kind: 'quote', file: 'a.ts', status: 'verified' }], judge: model, at: '2026-12-01T10:00:00.000Z', checkVersion: 1, ...more });
 const probe = (outcome: Probe['outcome'], was: Verdict, quotes: string[] = []): Partial<Answer> => ({ probe: { outcome, was, places: [], flaws: quotes.map((quote) => ({ what: 'дыра', harm: true, file: 'a.ts', quote })) } });
+/** Ответ с местами: важность каждого — по двум словам. */
+const ranked = (verdict: Verdict, was: Verdict, list: [string, Way, Cost][]): Answer => {
+  const flaws = list.map(([quote, way, cost]): Flaw => graded({ what: 'дыра', harm: false, file: 'a.ts', quote, grade: { way, cost, story: 'Потерял запись', v: 1 } }));
+  const minor = flaws.filter(isMinor);
+  return a(verdict, { probe: { outcome: 'found', was, places: [], flaws: flaws.filter((f) => !isMinor(f)), ...(minor.length ? { minor } : {}) } });
+};
 const facts: Partial<Answer> = { evidence: [{ kind: 'quote', file: 'productrpg-facts/releases.md', status: 'verified' }] };
 const sized = (verdict: Verdict, output: string): Answer => a(verdict, { judge: program, evidence: [{ kind: 'measure', command: 'замер', output, status: 'verified' }] });
 const same: Compared = { changed: [], old: true };
@@ -24,6 +31,11 @@ describe('причина нового ответа', () => {
     ['исключений раньше не искали', a('yes'), a('no', probe('found', 'yes', ['q'])), 'search'],
     ['прошлый поиск сорвался', a('yes', probe('skipped', 'yes')), a('no', probe('found', 'yes', ['q'])), 'search'],
     ['прошлый поиск был', a('yes', probe('clean', 'yes')), a('no', probe('found', 'yes', ['q'])), 'missed'],
+    ['место стало мелочью, файл при этом правили', a('almost', probe('found', 'yes', ['q'])), ranked('yes', 'yes', [['q', 'rare', 'trouble']]), 'rank', near],
+    ['одно место стало мелочью, другое исправили', a('no', probe('found', 'yes', ['q', 'w'])), ranked('yes', 'yes', [['q', 'rare', 'trouble']]), 'code', near],
+    ['то же место назвали потерей', ranked('almost', 'yes', [['q', 'work', 'trouble']]), ranked('no', 'yes', [['q', 'work', 'loss']]), 'rank'],
+    ['важность выросла, но нашли и новое', ranked('almost', 'yes', [['q', 'work', 'trouble']]), ranked('no', 'yes', [['q', 'work', 'loss'], ['w', 'work', 'loss']]), 'missed'],
+    ['«почти» держалось на мелочах', a('almost', probe('clean', 'almost')), ranked('yes', 'almost', [['q', 'rare', 'trouble']]), 'rank'],
     ['то же исключение назвали опасным', a('almost', probe('found', 'yes', ['q'])), a('no', probe('found', 'yes', ['q'])), 'again'],
     ['рядом с давней дырой поправили код', a('yes'), a('no', probe('found', 'yes', ['q'])), 'search', near],
     ['дыра появилась с правкой', a('yes'), a('no', probe('found', 'yes', ['q'])), 'code', { changed: ['a.ts'], old: false }],

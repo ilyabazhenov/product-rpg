@@ -1,4 +1,5 @@
 import { bare, findQuote, verifyEvidence, type EvidenceReader } from './evidence.ts';
+import { again, graded, gradeOf, isMinor, twice } from './rank.ts';
 import type { Answer, Check, Evidence, Flaw, Near, Probe, Verdict } from './types.ts';
 
 /** Ответ поиска до сверки. */
@@ -87,10 +88,10 @@ export function nearOf(lines: readonly string[], f: Pick<Flaw, 'quote' | 'line'>
   const down = lines.slice(end).find((l) => WORDY.test(l));
   return { rows, up: up === undefined ? null : clip(up), down: down === undefined ? null : clip(down), ...(spots(lines, f.quote).length > 1 ? { twin: true } : {}) };
 }
-/** Добавить находку; то же место второй раз не считаем, но опасность, названную хоть раз, помним. */
+/** Добавить находку; то же место второй раз не считаем, но большую важность, названную хоть раз, помним. */
 function put(list: Flaw[], f: Flaw): void {
   const i = list.findIndex((x) => same(x, f));
-  if (i < 0) list.push(f); else if (f.harm && !list[i]!.harm) list[i] = f;
+  if (i < 0) list.push(f); else list[i] = twice(list[i]!, f);
 }
 
 /** Слова, от которых действие безопаснее не становится. */
@@ -126,7 +127,7 @@ export interface Weighed {
 
 /** Два круга одного поиска: повтор дополняет первый, а не отменяет его находок. */
 export const combine = (first: RawProbe, next: RawProbe): RawProbe => ({
-  ...next, outcome: first.flaws.length > 0 ? 'found' : next.outcome, places: [...first.places, ...next.places.filter((p) => !first.places.some((x) => x.file === p.file && x.what === p.what))],
+  ...next, outcome: first.flaws.length > 0 && next.outcome !== 'late' ? 'found' : next.outcome, places: [...first.places, ...next.places.filter((p) => !first.places.some((x) => x.file === p.file && x.what === p.what))],
   flaws: [...first.flaws, ...(next.outcome === 'clean' ? [] : next.flaws)], fixed: [...first.fixed, ...next.fixed],
   ...(first.cut || next.cut ? { cut: Math.max(first.cut ?? 0, next.cut ?? 0) } : {}),
   ...(first.seen || next.seen ? { seen: [...new Set([...first.seen ?? [], ...next.seen ?? []])] } : {}),
@@ -144,21 +145,34 @@ export function concluded(first: Answer, named: number, found: readonly Flaw[], 
   const total = Math.max(flaws.length + lost, first.verdict === 'almost' ? named : 0);
   // «Нет» до поиска могло стоять не только на этих местах: лучше от них оно не становится. Из «неизвестно» находка делает «нет»: остального никто не подтвердил.
   const verdict: Verdict = first.verdict === 'no' || first.verdict === 'unknown' || check.strict || flaws.some((f) => f.harm) || total > FEW ? 'no' : 'almost';
-  const why = first.verdict === 'no' || (verdict === first.verdict && flaws.length < named) ? first.why : listed(flaws, lost);
+  // Ответ назвал больше, чем подтвердилось, и понизили его не сами находки: его слова полнее.
+  const why = first.verdict === 'no' || (first.verdict === 'almost' && flaws.length < named && !flaws.some((f) => f.harm)) ? first.why : listed(flaws, lost);
   const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what, ...(f.place ? { place: f.place } : {}) })), ...first.evidence.filter((e) => e.status !== 'failed')];
   return { verdict, why, evidence: evidence.slice(0, EVIDENCE), flaws: flaws.slice(0, FLAWS) };
 }
 
+const STRICT = 'В этой проверке хватает одного исключения, поэтому «нет», а не «почти».';
+/** Поиск закончен, и мест в силе нет. `left` — сколько названных первым ответом исключений он не подтвердил мелочами: они остаются. `all` — подтвердил каждое. */
+function rested(first: Answer, left: number, all: boolean, check: Check): Pick<Answer, 'verdict' | 'why'> {
+  const { verdict, why } = first;
+  if (verdict !== 'almost') return { verdict, why };
+  if (all && first.evidence.some((e) => e.status !== 'failed')) return { verdict: 'yes', why: why.replace(/ ?Кроме: .*$/s, '') || 'Выполнено, остались только мелочи.' };
+  if (check.strict) return { verdict: 'no', why: `${why} ${STRICT}` };
+  return { verdict: left > FEW ? 'no' : verdict, why };
+}
+
 /** Все показанные находки приняли, а были и другие. */
 export const PARTIAL = 'Все показанные находки вы приняли, но список был неполным: проверьте заново';
+/** То же, когда всё показанное — мелочи. */
+const TRIFLES = 'Все показанные находки — мелочи, но список был неполным: проверьте заново';
 
 /** Находка и принял ли её человек. */
 export interface Sorted { flaw: Flaw; taken: boolean }
-/** Все находки поиска в прежнем порядке, вместе с принятыми. */
+/** Все находки поиска в прежнем порядке, вместе с принятыми, а за ними мелочи. */
 export function union(p: Probe): Sorted[] {
   const out = p.flaws.map((flaw): Sorted => ({ flaw, taken: false }));
   for (const { at, flaw } of p.taken ?? []) out.splice(at, 0, { flaw, taken: true });
-  return out;
+  return [...out, ...(p.minor ?? []).map((flaw): Sorted => ({ flaw, taken: false }))];
 }
 /** Разложить находки: какие в силе, какие приняты и где они стояли. */
 export const sorted = (list: readonly Sorted[]): Pick<Probe, 'flaws' | 'taken'> => ({
@@ -168,15 +182,39 @@ export const sorted = (list: readonly Sorted[]): Pick<Probe, 'flaws' | 'taken'> 
 
 /** Ответ по находкам поиска за вычетом принятых человеком. Не хватает данных — «неизвестно», а не «да». `probe` — остальное о поиске: чем кончился, что просмотрено. */
 export function tally(first: Answer, named: number, list: readonly Sorted[], check: Check, probe: Probe): Answer {
-  const all = [...list].sort((a, b) => Number(b.flaw.harm) - Number(a.flaw.harm));
-  const { flaws, ...whole } = concluded(first, named, all.map((x) => x.flaw), check, probe.cut);
+  const { minor: _, ...found } = probe;
+  const every = list.map((x) => ({ ...x, flaw: graded(x.flaw) }));
+  // Мелочь в счёт не идёт, даже если её когда-то приняли.
+  const [all, small] = [every.filter((x) => x.taken || !isMinor(x.flaw)).sort((a, b) => Number(b.flaw.harm) - Number(a.flaw.harm)), every.filter((x) => isMinor(x.flaw))];
+  const known = new Set(small.flatMap((x) => x.flaw.named ?? []));
+  const left = Math.max(0, named - known.size);
+  const minor = small.flatMap((x) => (x.taken ? [] : [x.flaw])).slice(0, FLAWS);
+  // Поиск не закончен — «почти» не становится «да»: о чём он промолчал, не известно.
+  const calm = rested(first, left, named > 0 && left === 0 && !probe.note, check);
+  const count = all.filter((x) => !isMinor(x.flaw)).map((x) => x.flaw);
+  const { flaws: kept, ...whole } = count.length > 0 ? concluded(first, left, count, check, probe.cut) : { flaws: [], ...calm, evidence: first.evidence };
+  const flaws = [...kept, ...all.filter((x) => isMinor(x.flaw)).map((x) => x.flaw)];
   const cut = (probe.cut ?? 0) + all.length - flaws.length;
   const { taken, flaws: rest } = sorted(all.filter((x) => x.taken || flaws.includes(x.flaw)));
-  const about: Probe = { ...probe, flaws: rest, first: { why: first.why, evidence: first.evidence, named }, ...(cut > 0 ? { cut } : {}) };
-  if (!taken) return { ...first, ...whole, probe: { ...about, outcome: 'found' } };
-  const kept = { ...about, taken, full: whole };
-  if (rest.length > 0) { const { flaws: _, ...said } = concluded(first, named, rest, check, cut); return { ...first, ...said, probe: { ...kept, outcome: 'found' } }; }
-  return { ...first, ...(cut > 0 && (first.verdict === 'yes' || first.verdict === 'almost') ? { verdict: 'unknown' as const, why: PARTIAL } : {}), probe: kept };
+  const about: Probe = { ...found, flaws: rest, ...(minor.length > 0 ? { minor } : {}), first: { why: first.why, evidence: first.evidence, named }, ...(cut > 0 ? { cut } : {}) };
+  const short = (why: string): Partial<Answer> => (cut > 0 && (first.verdict === 'yes' || first.verdict === 'almost') ? { verdict: 'unknown', why } : {});
+  if (!taken) return rest.length > 0 ? { ...first, ...whole, probe: { ...about, outcome: 'found' } } : { ...first, ...calm, ...short(TRIFLES), probe: { ...about, outcome: probe.note ? 'skipped' : 'clean' } };
+  const agreed = { ...about, taken, full: whole };
+  if (rest.length > 0) { const { flaws: __, ...said } = concluded(first, left, rest, check, cut); return { ...first, ...said, probe: { ...agreed, outcome: 'found' } }; }
+  return { ...first, ...calm, ...short(PARTIAL), probe: { ...agreed, outcome: probe.note ? 'skipped' : 'clean' } };
+}
+
+/**
+ * Прежде ответ (`was`) не был «да», теперь его места (`places`) — мелочи, но новый поиск не закончен: что он пропустил рядом, не известно. «Да» такой ответ не даёт, сколько бы раз поиск ни срывался.
+ * Правим и то, от чего ответ считают заново: рядом может лежать важная находка, и человек её потом примет.
+ */
+export function unfinished(was: Verdict | undefined, places: readonly Flaw[], now: Answer, check: Pick<Check, 'strict'>): Answer {
+  const p = now.probe;
+  if (!p?.note || (now.verdict !== 'yes' && p.was !== 'yes') || !was || was === 'yes' || was === 'na') return now;
+  if (!places.some((f) => p.minor?.some((m) => sameText(f, m)))) return now;
+  const said = { verdict: check.strict ? 'no' as const : 'almost' as const, why: `Прежние места оказались мелочами, но поиск не закончен: ${p.note}. Проверьте заново.` };
+  const probe: Probe = { ...p, was: 'almost', ...(p.first ? { first: { ...p.first, why: said.why } } : {}), ...(p.full?.verdict === 'yes' ? { full: { ...p.full, ...said } } : {}) };
+  return { ...now, ...(now.verdict === 'yes' ? said : {}), probe };
 }
 
 /** Тот же ответ без находок, которые перепроверка не подтвердила. Они остаются в нём отдельным списком. */
@@ -185,7 +223,7 @@ export function without(a: Answer, gone: readonly Flaw[], first: Answer, named: 
   const { full: _, taken: __, ...bare } = p;
   const list = union(p).filter((x) => !gone.includes(x.flaw));
   const probe: Probe = { ...bare, flaws: [], ...(gone.length > 0 ? { doubted: [...gone, ...(p.doubted ?? []).filter((d) => !gone.some((g) => sameText(g, d)))].slice(0, FLAWS) } : {}) };
-  const said = list.length > 0 ? tally(first, named, list, check, probe) : { ...first, probe };
+  const said = list.length > 0 ? tally(first, named, list, check, probe) : { ...first, ...rested(first, named, false, check), probe };
   return { ...a, verdict: said.verdict, why: said.why, evidence: said.evidence, probe: said.probe!.flaws.length > 0 ? said.probe! : { ...said.probe!, outcome: p.note ? 'skipped' : 'clean' } };
 }
 
@@ -195,18 +233,26 @@ export function without(a: Answer, gone: readonly Flaw[], first: Answer, named: 
  * `still` — места, которые человек принял и которые ещё на месте: ответ они не понижают, но лежат рядом с находками.
  * `goals` — сколько первых мест в `prior` названо в задании: о них нужен прямой ответ. Пропавшая строка ещё не исправление, её могли переписать иначе.
  */
-export async function weigh(first: Answer, named: number, prior: readonly Flaw[], raw: RawProbe | null, check: Check, reader: EvidenceReader, failure = '', goals = 0, { still = [], hide = (s) => s }: { still?: readonly Flaw[]; hide?: (s: string) => string } = {}): Promise<Weighed> {
+export async function weigh(first: Answer, named: number, prior: readonly Flaw[], raw: RawProbe | null, check: Check, reader: EvidenceReader, failure = '', goals = 0, { still = [], hide = (s) => s, steady = () => false, gap = '' }: { /** Почему не закончила поиск одна из порций. */ gap?: string; still?: readonly Flaw[]; hide?: (s: string) => string; /** Файл прежней находки с тех пор не менялся: решённая важность держится. */ steady?: (f: Flaw) => boolean } = {}): Promise<Weighed> {
   const flaws: Flaw[] = [];
   /** Назвал то, что человек уже принял: это тоже состоявшийся поиск. */
   let heard = false;
   const refused: string[] = [];
+  /** Потерю назвали, а строку не подтвердили: мимо такого не проходим, даже если рядом есть другие находки. */
+  let lost = false;
   for (const [i, f] of (raw && raw.outcome !== 'clean' ? raw.flaws : []).entries()) {
     const e = await proven(f, check, reader);
-    if (typeof e === 'string') refused.push(raw!.flaws.length > 1 ? `${i + 1}-е — ${e}` : e);
+    if (typeof e === 'string') { refused.push(raw!.flaws.length > 1 ? `${i + 1}-е — ${e}` : e); if (f.loss || f.harm) lost = true; }
     else if (still.some((s) => same(s, { ...f, line: e.line! }))) heard = true;
-    else put(flaws, { ...f, line: e.line!, ...(e.place ? { place: e.place } : {}) });
+    else {
+      const { named: which, ...bare } = f;
+      const at = { ...bare, ...(which && which <= named ? { named: which } : {}), line: e.line!, ...(e.place ? { place: e.place } : {}) };
+      // Мелочь в обязательной проверке подтверждает отдельный запрос.
+      put(flaws, graded(check.wound && isMinor(at) ? { ...at, floor: 'important' } : at));
+    }
   }
   const fresh = [...flaws];
+  const blank = fresh.filter((f) => !gradeOf(f));
   /** Модель прямо назвала место исправленным и показала, что там теперь. Файла больше нет — показывать нечего. */
   const told = async (n: number, gone: boolean): Promise<boolean> => {
     for (const x of raw?.fixed ?? []) if (x.n === n && (gone || typeof await proven(x, check, reader) !== 'string')) return true;
@@ -218,7 +264,8 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
   const doubted: Flaw[] = [];
   const mute: number[] = [];
   const closed: number[] = [];
-  for (const [i, f] of prior.entries()) {
+  // Номер исключения относится к прошлому ответу: у нынешнего они свои.
+  for (const [i, { named: _, ...f }] of prior.entries()) {
     const lines = await reader.lines(f.file);
     const line = lines && stillThere(lines, f);
     if (!line) {
@@ -228,7 +275,8 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
       else if (!flaws.some((x) => x.file === f.file)) mute.push(i + 1);
       continue;
     }
-    if (flaws.some((x) => same(x, { ...f, line }))) { if (!f.doubt) put(flaws, { ...f, line }); continue; }
+    const at = flaws.findIndex((x) => same(x, { ...f, line }));
+    if (at >= 0) { if (!f.doubt) flaws[at] = again({ ...f, line }, flaws[at]!, steady(f)); continue; }
     let gone = false;
     for (const x of raw?.fixed ?? []) {
       const e = x.n === i + 1 ? await proven(x, check, reader) : '';
@@ -237,33 +285,38 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
     }
     if (gone) { if (i < goals) closed.push(i + 1); continue; }
     if (f.doubt) { doubted.push({ ...f, line }); continue; }
-    silent.push(i + 1);
+    // О мелочи молчать можно: она остаётся мелочью.
+    if (!isMinor(f)) silent.push(i + 1);
     flaws.push({ ...f, line });
   }
   const places: string[] = [];
   for (const p of raw?.places ?? []) if (places.length < PLACES && await reader.lines(p.file)) places.push(p.what ? `${p.file}: ${p.what}` : p.file);
 
+  /** Поиск не закончен: не досмотрел или назвал исключение, которое не подтвердил. */
+  const open: { note: string; problem: string } | null = raw?.outcome === 'late' ? { note: 'модель не успела просмотреть всё', problem: 'Просмотр не закончен: досмотри оставшееся, начиная с самых важных мест, и назови эти места в places. «Не нашёл» — только если досмотрел' }
+    : raw?.outcome === 'found' && (refused.length > 0 || (fresh.length === 0 && !heard)) ? { note: `модель назвала исключение, но не подтвердила его: ${(refused[0]?.replace(/^\d+-е — /, '') ?? 'нет цитаты').toLowerCase()}`, problem: `${refused.length > 1 ? 'Исключения не приняты' : 'Исключение не принято'}: ${refused.join('; ') || 'нет цитаты'}` } : null;
+  // Важная находка ответ уже понизила. Мелочь его не меняет, поэтому незаконченный поиск за ней не прячем: переспрашиваем, как без находок.
+  const soft = flaws.every((f) => { const { floor: _, ...x } = f; return isMinor(x); });
   const was = first.verdict;
-  const searched = fresh.length > 0 || heard || (raw?.outcome === 'clean' && places.length > 0);
+  const searched = (fresh.length > 0 && !(soft && open)) || (heard && !open) || (raw?.outcome === 'clean' && places.length > 0);
   const rest = { searched, raw: raw && { ...raw, flaws: fresh }, ...(mute.length > 0 ? { mute } : {}), ...(goals > 0 ? { closed } : {}) };
   const unsaid = mute.length > 0 ? `Не сказано, исправлены ли места задания: ${mute.map((n) => `№${n}`).join(', ')}. Прежней строки там нет. Осталось нарушение — назови его в flaws, исправлено — дай в fixed номер и строку, которая стоит там теперь` : '';
   const agreed = still.map((flaw): Sorted => ({ flaw, taken: true }));
   const old = doubted.length > 0 ? { doubted: doubted.slice(0, FLAWS) } : {};
   /** Находок в силе нет. Принятые помним: вернут — ответ станет ниже. */
   const quiet = (about: Probe): Answer => settled({ ...about, ...old });
-  const settled = (probe: Probe): Answer => (agreed.length > 0 ? tally(first, named, agreed, check, { ...probe, ...(raw?.cut ? { cut: raw.cut } : {}) }) : { ...first, probe });
+  const settled = (probe: Probe): Answer => (agreed.length > 0 ? tally(first, named, agreed, check, { ...probe, ...(raw?.cut ? { cut: raw.cut } : {}) }) : { ...first, ...rested(first, named, false, check), probe });
   if (flaws.length > 0) {
     const at = await Promise.all(flaws.map(async (f): Promise<Flaw> => { const lines = await reader.lines(f.file); return lines ? { ...f, near: nearOf(lines, f, hide) } : f; }));
     return {
       ...rest,
-      answer: tally(first, named, [...at.map((flaw) => ({ flaw, taken: false })), ...agreed], check, { outcome: 'found', was, places, flaws: [], ...old, ...(raw?.cut ? { cut: raw.cut } : {}), ...(searched ? {} : { note: raw ? 'модель не закончила просмотр' : failure || 'поиск не удался' }) }),
-      ...(raw && (silent.length > 0 || unsaid) ? { problem: [silent.length > 0 ? `Не сказано о прежних исключениях: ${silent.map((n) => `№${n}`).join(', ')}. Каждое назови снова или покажи исправление в fixed` : '', unsaid].filter(Boolean).join('. ') } : {}),
+      answer: tally(first, named, [...at.map((flaw) => ({ flaw, taken: false })), ...agreed], check, { outcome: 'found', was, places, flaws: [], ...old, ...(raw?.cut ? { cut: raw.cut } : {}), ...(gap || open || !searched ? { note: gap || open?.note || (raw ? 'модель не закончила просмотр' : failure || 'поиск не удался') } : {}) }),
+      ...(raw && (silent.length > 0 || unsaid || blank.length > 0 || (open && (soft || lost))) ? { problem: [open && (soft || lost) ? open.problem : '', silent.length > 0 ? `Не сказано о прежних исключениях: ${silent.map((n) => `№${n}`).join(', ')}. Каждое назови снова или покажи исправление в fixed` : '', unsaid, blank.length > 0 ? `Не хватает way, cost или story у исключений: ${blank.map((f) => `«${bare(f.what)}» (${f.file}:${f.line})`).join('; ')}. Повтори каждое в flaws вместе с ними` : ''].filter(Boolean).join('. ') } : {}),
     };
   }
   const skipped = (note: string, problem?: string): Weighed => ({ ...rest, answer: quiet({ outcome: 'skipped', was, places, flaws: [], note }), ...(problem ? { problem } : {}) });
   if (!raw) return skipped(failure || 'поиск не удался');
-  if (raw.outcome === 'late') return skipped('модель не успела просмотреть всё', 'Просмотр не закончен: досмотри оставшееся, начиная с самых важных мест, и назови эти места в places. «Не нашёл» — только если досмотрел');
-  if (raw.outcome === 'found' && !(heard && refused.length === 0)) return skipped(`модель назвала исключение, но не подтвердила его: ${(refused[0]?.replace(/^\d+-е — /, '') ?? 'нет цитаты').toLowerCase()}`, `${refused.length > 1 ? 'Исключения не приняты' : 'Исключение не принято'}: ${refused.join('; ') || 'нет цитаты'}`);
+  if (open) return skipped(open.note, open.problem);
   if (places.length === 0 && !heard) return skipped('модель не назвала, что просмотрела', 'В places нет ни одного файла из снимка');
   return { ...rest, answer: quiet({ outcome: 'clean', was, places, flaws: [] }), ...(unsaid ? { problem: unsaid } : {}) };
 }

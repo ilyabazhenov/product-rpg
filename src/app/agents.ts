@@ -7,8 +7,10 @@ import { kitFor, kitOf } from '../core/checks.ts';
 import { gradeOf, type Grade } from '../core/grade.ts';
 import { forOwner, forRelease, forWord, heldBack } from '../core/held.ts';
 import { ceiling, heroLevel, type HeroLevel } from '../core/levels.ts';
-import { AGENT_FAULTS, AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, quests, workSize } from '../core/quest.ts';
+import { AGENT_FAULTS, AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, quests, workSize, type Shelf } from '../core/quest.ts';
 import { isPaper, STAGE_NAMES } from '../core/names.ts';
+import { isWound } from '../core/rank.ts';
+import { ship } from '../core/ship.ts';
 import type { Answer, Answers, Check, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { clientName, session } from '../mcp/protocol.ts';
@@ -42,7 +44,7 @@ const WORDS: Record<Verdict, string> = { yes: 'да', almost: 'почти', no: 
 /** Почему сменился ответ. В окне слова другие: там говорим с самим владельцем. */
 const CAUSES: Record<Cause, string> = {
   said: 'так решил человек', form: 'изменилась форма владельца', proved: 'проверка доказала прежний ответ', rules: 'изменились условия проверки', cut: 'проверку убрали', strict: 'проверка стала строже', search: 'впервые искали исключения', trial: 'показало испытание',
-  code: 'изменился связанный код', split: 'запуски модели разошлись', missed: 'нашлось пропущенное раньше', judge: 'ответила другая модель', again: 'модель ответила иначе, само место не менялось', lost: 'не хватило данных', learned: 'появились данные', data: 'пересчитано по новым данным', unsure: 'точная причина неизвестна',
+  rank: 'узнали важность находок', code: 'изменился связанный код', split: 'запуски модели разошлись', missed: 'нашлось пропущенное раньше', judge: 'ответила другая модель', again: 'модель ответила иначе, само место не менялось', lost: 'не хватило данных', learned: 'появились данные', data: 'пересчитано по новым данным', unsure: 'точная причина неизвестна',
 };
 const NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'codex-mcp-client': 'Codex', 'claude-ai': 'Claude Desktop' };
 
@@ -132,12 +134,21 @@ function heroText(h: Hero, args: Args): string {
     ...(!l.studied ? [] : [list.length === 0 ? 'Незасчитанных ответов нет.' : `${args.all === true ? 'Ответы проверок' : 'Незасчитанные проверки'}${full ? '' : ' коротко. Все места в коде и где искали — с аргументом stat'}. ${MATERIAL}`]),
   ].join('\n');
   const items = list.map(({ c, a }) => [
-    `${c.id}. ${c.title}: ${waiting.has(c.id) ? 'пока неприменимо, ждёт первого выпуска' : WORDS[a.verdict]}${a.verdict === 'no' && c.wound ? ', ранение' : ''}${a.uncommitted ? ' (по незакоммиченной работе)' : ''}`,
+    `${c.id}. ${c.title}: ${waiting.has(c.id) ? 'пока неприменимо, ждёт первого выпуска' : WORDS[a.verdict]}${isWound(c, a) ? ', ранение' : ''}${a.uncommitted ? ' (по незакоммиченной работе)' : ''}`,
     // Отдельно «Пользу» не спросить: её уровень скрыт.
     ...(full || c.stat === 'use' ? details(a) : [brief(a), workSize([a]) ?? '']).filter(Boolean),
   ].join('\n'));
   return paged(head, [...changesText(h, new Set(mine.map(({ c }) => c.id))), ...items], Number(args.page ?? 1));
 }
+
+/** Править дальше или выпускать. Форму владельца не учитываем: по числу обязательных без ответа её можно вычислить. */
+function shipText(h: Hero): string {
+  const s = ship(kitFor(h), { ...h, answers: openTo(h) }, h.tasks);
+  if (!s) return '';
+  if (s.say === 'ship') return ` Критичного и важного не осталось. Дальше выгоднее ${isPaper(h.type) ? 'отдавать' : 'выпускать'}, чем править.`;
+  return ` Критичного и важного не осталось, но ${isPaper(h.type) ? 'отдавать' : 'выпускать'} рано: обязательные проверки без ответа — ${s.checks.map((c) => `${c.id} «${c.title}»`).join(', ')}. Оценку запускает человек в ProductRPG.`;
+}
+const SHELF: Record<Shelf, string> = { critical: '. Критично', important: '. Важно', rest: '' };
 
 /** Почему задание есть и сколько в нём работы: по строке на проверку. */
 function reasons(h: Hero, { key, checks, why }: OpenTask['plan']): string[] {
@@ -148,13 +159,13 @@ function reasons(h: Hero, { key, checks, why }: OpenTask['plan']): string[] {
 /** `may` — агентам разрешено сдавать работу. */
 function tasksText(h: Hero, page: number, may: boolean, full = false): string {
   const list = openTasks(h);
-  const apart = [...ownerText(h), ...waitText(h)].map((t) => ` ${t}`).join('');
+  const apart = `${shipText(h)}${[...ownerText(h), ...waitText(h)].map((t) => ` ${t}`).join('')}`;
   if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет.${apart} ${!levelOf(h).studied ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
   const work = (q: Quest | null): string => (q ? `. Уже в работе${may ? `, номер ${q.id}` : ''}` : '');
-  if (full) return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. ${may ? 'До первой правки возьмите задание: take_task с его ключом.' : BY_HAND} ${MATERIAL}${apart}`, list.map(({ plan: q, quest, text }, i) => `${i + 1}. Ключ: ${q.key}${work(quest)}\n${text}`), page);
+  if (full) return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. ${may ? 'До первой правки возьмите задание: take_task с его ключом.' : BY_HAND} ${MATERIAL}${apart}`, list.map(({ plan: q, quest, text }, i) => `${i + 1}${q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}. Ключ: ${q.key}${work(quest)}\n${text}`), page);
   return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}${apart}`, list.map(({ plan: q, quest }, i) => {
     const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && grows(g)).map((g) => `${kitFor(h).names[g.stat]} с ${g.from} до ${g.to}`);
-    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${work(quest)}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
+    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${quest?.attackId || q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}${q.wound ? '. Ранение' : ''}${work(quest)}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }
 

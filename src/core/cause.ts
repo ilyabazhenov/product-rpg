@@ -3,16 +3,17 @@ import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
 import { FACTS_DIR } from './evidence.ts';
 import { isFresh, POINTS, shift, statLevel } from './levels.ts';
 import { STAT_LETTERS } from './names.ts';
-import { sameText } from './refute.ts';
-import { STAGES, STATS, type Answer, type Answers, type Check, type Stage, type Stat, type Verdict } from './types.ts';
+import { gradeOf, higher, isMinor, rankOf } from './rank.ts';
+import { sameText, union } from './refute.ts';
+import { STAGES, STATS, type Answer, type Answers, type Check, type Flaw, type Stage, type Stat, type Verdict } from './types.ts';
 
 /** Почему сменился ответ. Имена остаются в файлах героев: старое не переиспользуем. */
-export const CAUSES = ['said', 'form', 'proved', 'rules', 'strict', 'trial', 'split', 'lost', 'code', 'search', 'missed', 'learned', 'data', 'judge', 'unsure', 'again', 'cut'] as const;
+export const CAUSES = ['said', 'form', 'proved', 'rules', 'strict', 'trial', 'split', 'lost', 'code', 'search', 'missed', 'learned', 'data', 'judge', 'unsure', 'again', 'cut', 'rank'] as const;
 export type Cause = (typeof CAUSES)[number];
-export type Group = 'you' | 'rules' | 'cut' | 'trial' | 'code' | 'model' | 'data' | 'unsure';
+export type Group = 'you' | 'rules' | 'cut' | 'trial' | 'code' | 'model' | 'data' | 'unsure' | 'rank';
 const GROUP: Record<Cause, Group> = {
   said: 'you', form: 'you', proved: 'data', rules: 'rules', strict: 'rules', search: 'rules', cut: 'cut', trial: 'trial', code: 'code',
-  split: 'model', missed: 'model', judge: 'model', again: 'model', lost: 'data', learned: 'data', data: 'data', unsure: 'unsure',
+  split: 'model', missed: 'model', judge: 'model', again: 'model', lost: 'data', learned: 'data', data: 'data', unsure: 'unsure', rank: 'rank',
 };
 
 export const CODE = ['same', 'apart', 'touched'] as const;
@@ -20,7 +21,7 @@ export const CODE = ['same', 'apart', 'touched'] as const;
 export type CodeState = (typeof CODE)[number];
 
 /** Причины, которые знает сам сценарий: искать их не нужно. */
-export type Said = 'said' | 'form' | 'rules';
+export type Said = 'said' | 'form' | 'rules' | 'rank';
 export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: Cause }
 /** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок или, если есть `stage`, их набор: продукт теперь для неё. `run` — номер запуска: его записи на экране одно событие; в старых записях нет. */
 export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage; run?: string; /** Уровень посчитан по проверенному. Нет — по старой формуле, где «неизвестно» весило как «нет». */ scale?: 2 }
@@ -38,6 +39,22 @@ export const touches = (list: readonly (Answer | undefined)[], c: Compared): boo
 /** Известно, на каких файлах держится ответ: только тогда о правке можно сказать, что она в стороне. */
 const placed = (list: readonly (Answer | undefined)[], c: Compared): boolean => c.changed !== null && (c.changed.length === 0 || c.near !== undefined || list.some((a) => a?.evidence.some((e) => isCode(e.file))));
 
+/** Сменилась только важность: прежние места все целы, а нового ничего не нашли. Исправлено хоть одно — это уже работа. */
+export function byRank(p: Answer | undefined, n: Answer): boolean {
+  // Поиск не закончен: ответ сдвинула не только важность.
+  if (!p?.probe || !n.probe || n.probe.note || p.judge.by !== 'model' || n.judge.by !== 'model' || p.verdict === 'unknown' || n.verdict === 'unknown') return false;
+  const [was, now] = [union(p.probe).map((x) => x.flaw), union(n.probe).map((x) => x.flaw)];
+  const next = (f: Flaw): Flaw | undefined => now.find((x) => sameText(x, f));
+  if (p.probe.flaws.some((f) => !next(f))) return false;
+  if (lower(n.verdict, p.verdict)) {
+    return n.probe.flaws.every((f) => was.some((x) => sameText(x, f))) && was.some((f) => { const x = next(f); return x !== undefined && gradeOf(x) !== undefined && higher(rankOf(x), rankOf(f)); });
+  }
+  if (!lower(p.verdict, n.verdict)) return false;
+  // «Почти» держалось на исключениях, которые оказались мелочами.
+  if (lower(n.probe.was, n.verdict)) return now.some(isMinor);
+  return !lower(p.probe.was, n.verdict) && p.probe.flaws.some((f) => higher(rankOf(f), rankOf(next(f)!)));
+}
+
 /** Причина ищется по ответам программы: слово пользователя лежит поверх них. */
 export function causeOf(was: Answer | undefined, now: Answer | undefined, check: Pick<Check, 'strict'>, seen: Compared = NOTHING): Cause {
   const [p, n] = [ofProgram(was), ofProgram(now)];
@@ -45,6 +62,8 @@ export function causeOf(was: Answer | undefined, now: Answer | undefined, check:
   if (n.why === OUTDATED || p?.why === OUTDATED || (p && p.checkVersion !== n.checkVersion)) return 'rules';
   if (p && was?.judge.by === 'user' && p.verdict === n.verdict) return 'proved';
   if (n.judge.by === 'trial') return 'trial';
+  // Файл могли и править: место цело, значит, ответ сдвинула не правка.
+  if (byRank(p, n)) return 'rank';
   if (check.strict && p?.verdict === 'almost' && n.verdict === 'no') return 'strict';
   if (n.verdict === 'unknown') return n.second === SPLIT ? 'split' : 'lost';
   const flaws = n.probe?.outcome === 'found' ? n.probe.flaws : [];
@@ -116,7 +135,7 @@ export function headline(c: Pick<Change, 'from' | 'to' | 'items' | 'scale'>): He
 }
 
 /** Как дела называют свои записи. По названиям лента узнаёт старые записи, поэтому прежние не переименовываем. */
-export const NOTES = { assess: 'Оценка', trial: 'Испытание', recheck: 'Задание', again: 'Пересчёт', /** Ответы формы владельца. */ form: 'С ваших слов', /** Уровень стали считать только по проверенному. */ scale: 'Новый подсчёт', /** Пересчёт сразу после смены условий сливается с ней. */ rules: 'Новые условия' } as const;
+export const NOTES = { assess: 'Оценка', trial: 'Испытание', recheck: 'Задание', again: 'Пересчёт', /** Спросили о важности находок, а продукт заново не оценивали. */ rank: 'Важность находок', /** Ответы формы владельца. */ form: 'С ваших слов', /** Уровень стали считать только по проверенному. */ scale: 'Новый подсчёт', /** Пересчёт сразу после смены условий сливается с ней. */ rules: 'Новые условия' } as const;
 /** Пересчёт позже этого — уже отдельная запись: падение успели увидеть. */
 export const SOON = 5 * 60_000;
 

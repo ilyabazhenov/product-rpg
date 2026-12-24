@@ -7,7 +7,7 @@ import { MAP_SCHEMA, REFUTE_SCHEMA } from '../src/core/form.ts';
 import type { RawProbe } from '../src/core/refute.ts';
 import type { Answer } from '../src/core/types.ts';
 import { NO_USAGE, RunnerError, type Ask, type Runner } from '../src/runners/types.ts';
-import { APP, BY, clean, closeAll, draft, engine, fake, none, yes, type Fake } from './appWorld.ts';
+import { inWords, APP, BY, clean, closeAll, draft, engine, fake, none, yes, type Fake } from './appWorld.ts';
 import { commit, repo } from './helpers.ts';
 
 afterEach(closeAll);
@@ -33,7 +33,7 @@ function mapper(say: (t: Talk) => Reply, more: { base?: Fake; mends?: boolean; a
           talks.push(t);
           const r = say(t);
           if (r instanceof Error) throw r;
-          return { run, checks: [{ ...clean('Б4'), seen: t.asked, ...r }] };
+          return inWords({ run, checks: [{ ...clean('Б4'), seen: t.asked, ...r }] });
         };
         await new Promise((r) => setTimeout(r, 5));
         let json = turn(a.prompt);
@@ -92,6 +92,11 @@ describe('учёт просмотренных мест', () => {
   it('подтверждённая опасная дыра — «нет» при любых пропусках', async () => {
     const m = mapper((t) => ({ ...hole('src/p001.ts'), seen: t.n === 1 ? [1] : [] }));
     expect((await study(m.runner, places(2))).answers['Б4']).toMatchObject({ verdict: 'no', gaps: ['src/p002.ts: удаление файла'], probe: { outcome: 'found', flaws: [{ file: 'src/p001.ts' }], map: { left: 1 } } });
+  });
+  it('рядом с подтверждённой дырой назвали другую без верной цитаты — в ответе сказано, что поиск не закончен', async () => {
+    const m = mapper(() => ({ outcome: 'нашёл', flaws: [...hole('src/p001.ts').flaws as unknown[], ...hole('src/p002.ts', 'опасно', 'такой строки нет').flaws as unknown[]] }));
+    const p = (await study(m.runner, places(2))).answers['Б4']!.probe!;
+    expect(p).toMatchObject({ outcome: 'found', flaws: [{ file: 'src/p001.ts' }], note: expect.stringContaining('не подтвердила') as string });
   });
   it('сбой одной порции не стирает найденного в других; сразу спрашиваем не больше трёх', async () => {
     const m = mapper((t) => (t.asked[0] === 1 ? new RunnerError('failed', 'Обрыв связи') : t.asked.includes(PORTION + 1) ? hole('src/p041.ts') : {}));

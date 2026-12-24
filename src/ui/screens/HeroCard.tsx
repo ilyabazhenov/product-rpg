@@ -4,18 +4,21 @@ import { isPending, type Objection } from '../../core/accepted.ts';
 import { kitFor, kitOf, needed, titleOf } from '../../core/checks.ts';
 import { isPaper, STAGE_NAMES } from '../../core/names.ts';
 import { isFresh, unasked, unassessed } from '../../core/levels.ts';
-import { grows, type QuestPlan } from '../../core/quest.ts';
+import { ofProgram } from '../../core/change.ts';
+import { grows, SHELVES, type QuestPlan, type Shelf } from '../../core/quest.ts';
+import { ship } from '../../core/ship.ts';
 import { STAGES, type Stage, type Stat } from '../../core/types.ts';
 import { useApp, useHero, useLook, useShow } from '../app.ts';
 import { about, big, estimate, jobOf, knownText, levelText, moment, plural, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { gains, queueTags, rowsOf, watchAt, weakFirst, workText } from '../lines.ts';
+import { gains, queueTags, reasonOf, rowsOf, shelfOf, watchAt, weakFirst, workText } from '../lines.ts';
 import type { HeroTab } from '../places.ts';
 import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
 import { History, type LogView } from '../parts/History.tsx';
 import { Ready } from '../parts/Ready.tsx';
+import { Trifles } from '../parts/Findings.tsx';
 import { firstEffort } from '../parts/RunnerPicker.tsx';
 import { Goal } from '../parts/Whom.tsx';
 import { T } from '../texts.ts';
@@ -128,9 +131,10 @@ function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s:
 
 function QuestRow({ hero, plan, text, tags, onOpen }: { hero: HeroView; plan: QuestPlan; text: string; tags: string[]; onOpen: () => void }) {
   const g = gains(hero, plan);
+  const bad = shelfOf(plan) === 'critical';
   return (
     <li><button type="button" onClick={onOpen}>
-      <span className={`pr-mark ${plan.wound ? 'is-bad' : ''}`}><Icon name={plan.wound ? 'alert' : 'todo'} label={plan.wound ? H.wound : undefined} /></span>
+      <span className={`pr-mark ${bad ? 'is-bad' : ''}`}><Icon name={bad ? 'alert' : 'todo'} label={plan.wound ? H.wound : bad ? T.stat.ranks.critical : undefined} /></span>
       <span className="pr-answer-main"><b>{plan.title}</b><span>{text}</span>{tags.length > 0 && <span className="pr-notes">{tags.map((t) => <em key={t} className="pr-tag">{t}</em>)}</span>}</span>{g && <Gain>{g}</Gain>}<Icon name="chevronRight" className="pr-chevron" />
     </button></li>
   );
@@ -152,6 +156,29 @@ function Unknown({ hero, stage }: { hero: HeroView; stage: Stage }) {
   return <div className="pr-notice"><Icon name="question" /><p><b>{T.ready.unknown(ids.length)}.</b> {T.ready.unknownText}</p>{!jobOf(state.jobs, hero.id) && <Button size="sm" onClick={to}>{stats.length > 0 ? (first ? H.assess : H.recheck) : trial ? H.toTrial : T.open}</Button>}</div>;
 }
 
+/** Критичного и важного не осталось: дальше выпускать или сначала ответить на обязательное. */
+function Shipping({ hero, small }: { hero: HeroView; small: boolean }) {
+  const kit = kitFor(hero);
+  const s = ship(kit, hero, hero.tasks);
+  if (!s) return null;
+  const paper = isPaper(hero.type);
+  const blank = kit.checks.filter((c) => (hero.answers[c.id]?.verdict ?? 'unknown') === 'unknown' && !hero.waiting.includes(c.id)).length;
+  return s.say === 'ship'
+    ? <div className="pr-notice"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{T.ready.clear}</b> {T.ready.ship(paper, small)}{blank > 0 && ` ${T.ready.shipBlank(plural(blank, ...T.ready.checks))}`}</p></div>
+    : <div className="pr-notice"><Icon name="info" /><p><b>{T.ready.clear}</b> {T.ready.shipEarly(paper, `${s.checks.slice(0, 3).map((c) => `«${c.title}»`).join(', ')}${s.checks.length > 3 ? ` ${T.stat.more(s.checks.length - 3)}` : ''}`)}</p></div>;
+}
+
+/** Старые находки без важности. Сама программа о них не спрашивает: это запросы человека. */
+function Unranked({ hero }: { hero: HeroView }) {
+  const { state, ask } = useApp();
+  const u = hero.unranked;
+  if (!u || jobOf(state.jobs, hero.id)) return null;
+  const many = (n: number): string => plural(n, ...H.unrankedForms);
+  return u.flaws === 0
+    ? <div className="pr-notice"><Icon name="info" /><p><b>{H.rankGone(many(u.gone))}</b> {H.rankGoneText}</p></div>
+    : <div className="pr-notice"><Icon name="info" /><p><b>{H.unranked(many(u.flaws))}</b> {H.unrankedText(plural(u.asks, ...H.askForms))}{u.note && ` ${H.rankLast(u.note)}`}</p><Button size="sm" onClick={() => void ask('rankFlaws', hero.id)}>{H.rank}</Button></div>;
+}
+
 function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
   const { state, go } = useApp();
   const show = useShow();
@@ -161,20 +188,28 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
   const unknown = hero.ready.find((r) => r.stage === stage)?.unknown.length ?? 0;
   const teacher = (q: TaskView): string[] => { const t = state.heroes.find((h) => h.id === q.lesson?.teacher); return t ? [H.lessonAt(t.name)] : []; };
   const open = (q: TaskView) => (): void => go({ at: 'quest', id: hero.id, quest: q.id });
+  const small = kitOf(hero.type).checks.filter((c) => needed(c, stage)).flatMap((c) => ofProgram(hero.answers[c.id])?.probe?.minor ?? []);
+  // Совет — о своей ступени: на чужой он говорил бы не о том, что видно.
+  const advice = stage === hero.stage && ship(kitFor(hero), hero, hero.tasks) !== null;
+  const shelves = SHELVES.map((shelf) => ({ shelf, offers: offers.filter((o) => shelfOf(o.plan) === shelf), drafts: drafts.filter((q) => shelfOf(q.plan) === shelf) })).filter((s) => s.offers.length + s.drafts.length > 0);
+  const single = shelves.length === 1 && shelves[0]!.shelf === 'rest';
+  const hint = (shelf: Shelf): string | undefined => (single ? undefined : shelf === 'critical' && isPaper(hero.type) ? T.armory.shelfHintPaper : T.armory.shelfHints[shelf]);
   return (
     <>
       {hero.stage !== 'me' && <div className="pr-whom"><Chips label={T.ready.stage} value={stage} options={STAGES.filter((s) => needed({ from: s }, hero.stage)).map((s) => ({ value: s, label: STAGE_NAMES[s] }))} onPick={(s) => go({ at: 'hero', id: hero.id, tab: 'quests', stage: s })} /><small>{T.ready.hints[stage]}</small></div>}
-      {count === 0 && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none(STAGE_NAMES[stage])}</h3><p>{T.ready.noneText}</p></Proof>}
+      {stage === hero.stage && <Unranked hero={hero} />}
+      {advice && <Shipping hero={hero} small={small.length > 0} />}
+      {count === 0 && !advice && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none(STAGE_NAMES[stage])}</h3><p>{T.ready.noneText}</p></Proof>}
       {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={workText(q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
-      {offers.length + drafts.length > 0 && (
-        <section>
-          <Head title={T.armory.quests} hint={offers.length > 1 ? T.armory.order : undefined} />
+      {shelves.map((s) => (
+        <section key={s.shelf}>
+          <Head title={single ? T.armory.quests : T.armory.shelves[s.shelf]} hint={hint(s.shelf)} />
           <ul className="pr-quests">
-            {offers.map(({ plan, draft }) => <QuestRow hero={hero} key={plan.key} plan={plan} text={plan.why} tags={draft ? [H.draft] : []} onOpen={() => void show(hero, 'showQuest', plan.key)} />)}
-            {drafts.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={q.plan.why} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}
+            {s.offers.map(({ plan, draft }) => <QuestRow hero={hero} key={plan.key} plan={plan} text={reasonOf(plan)} tags={draft ? [H.draft] : []} onOpen={() => void show(hero, 'showQuest', plan.key)} />)}
+            {s.drafts.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={reasonOf(q.plan)} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}
           </ul>
         </section>
-      )}
+      ))}
       {owner.length > 0 && (
         <section>
           <Head title={H.owner} hint={H.ownerHint} />
@@ -182,6 +217,7 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
         </section>
       )}
       <Unknown hero={hero} stage={stage} />
+      <Trifles hero={hero} list={small} />
     </>
   );
 }

@@ -70,13 +70,14 @@ export interface Judged { /** Засчитать мешают эти места.
 export async function judgeGoal(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, q: Quest, work: Work | null, m: Material, a: Answer, goal: Goal | undefined): Promise<Judged | null> {
   const flaws = a.probe?.outcome === 'found' ? a.probe.flaws : [];
   if (!goal?.closed || (!isBlind(a) && (flaws.length === 0 || (a.verdict !== 'no' && a.verdict !== 'almost')))) return null;
-  const { left, broke, others } = divide(goal.places, goal.closed, flaws, await oldOnes(c, h, q, work, m, flaws));
-  const done = goal.places.length - left.length;
+  const { left, broke, others, small } = divide(goal.places, goal.closed, flaws, await oldOnes(c, h, q, work, m, flaws), a.probe?.minor);
+  const done = goal.places.length - left.length - small.length;
   return {
     left: [...left, ...broke], others: others.length,
     why: [
       ...(goal.held ? [`${goal.held}.`] : []),
       ...(goal.places.length > 0 ? [`Исправлено мест из задания: ${done} из ${goal.places.length}.`] : []),
+      ...(small.length > 0 ? [`Оказались мелочами, исправлять не нужно: ${small.length}.`] : []),
       ...(left.length > 0 ? [`Осталось: ${some(left)}.`] : []),
       ...(broke.length > 0 ? [`Появилось вместе с правкой: ${some(broke)}.`] : []),
       ...(others.length > 0 ? [`Другие нарушения, которые были и раньше, заданию не мешают: ${others.length}.`] : []),

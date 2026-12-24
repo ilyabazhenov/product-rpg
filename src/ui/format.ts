@@ -1,3 +1,4 @@
+import { gradeOf } from '../core/rank.ts';
 import type { AppState, Effort, HeroView, Job, RunnerView, StatProgress, UpdateView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
 import { isFresh, POINTS, type StatLevel } from '../core/levels.ts';
@@ -178,6 +179,8 @@ export function aboutNote(v: UpdateView | null): PartNote | null {
 
 /** Что сказала перепроверка об опасных местах. null — опасного не находили. */
 function dangerLine(p: Probe): string | null {
+  // Важность посчитана — о перепроверке сказано у самой находки.
+  if (p.flaws.some(gradeOf)) return null;
   const D = T.stat.danger;
   const n = (f: (x: Probe['flaws'][number]) => boolean): number => p.flaws.filter(f).length;
   const [yes, no, raw] = [n((f) => f.harm && !!f.recheck), n((f) => !f.harm && !!f.recheck), n((f) => f.harm && !f.recheck)];
@@ -188,7 +191,7 @@ function dangerLine(p: Probe): string | null {
 /** Чем кончился поиск исключений. С картой места считает программа, и числом мест, названных моделью, его уже не описать. */
 export function huntLines(p: Probe): string[] {
   const S = T.stat;
-  const said = p.outcome === 'found' ? (p.note ? S.huntKept(p.note) : null) : p.outcome === 'skipped' ? (p.map && p.map.left < p.map.total ? S.huntCut : S.huntSkipped)(p.note ?? '') : p.map ? S.huntNone : S.huntClean(plural(p.places.length, 'место', 'места', 'мест'));
+  const said = p.outcome === 'found' ? (p.note ? S.huntKept(p.note) : null) : p.outcome === 'skipped' ? (p.map && p.map.left < p.map.total ? S.huntCut : S.huntSkipped)(p.note ?? '') : p.minor?.length ? S.huntMinor(p.minor.length) : p.map ? S.huntNone : S.huntClean(plural(p.places.length, 'место', 'места', 'мест'));
   const map = p.map ? S.huntMap(plural(p.map.total, 'место', 'места', 'мест'), p.map.left > 0 ? plural(p.map.left, 'месте', 'местах', 'местах') : null, p.map.total === 1) : null;
   return [said, map, dangerLine(p)].filter((x) => x !== null);
 }

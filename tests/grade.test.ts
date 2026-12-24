@@ -18,10 +18,10 @@ import { put, repo, tmp } from './helpers.ts';
 afterEach(closeAll);
 const at = new Date().toISOString();
 const step = (from: number | null, to: number, more: Partial<Step> = {}): Step => ({ at, from, to, note: 'Оценка', title: '', scale: 2, of: 100, items: [], ...more });
-const now = (level: number | null, checked = 100, wounds: string[] = []) => ({ level, checked, wounds, studied: level !== null });
+const now = (level: number | null, checked = 100, failed: string[] = []) => ({ level, checked, failed, studied: level !== null });
 
 describe('уровень словом', () => {
-  it('границы; мало данных; с ранением «отлично» не бывает', () => {
+  it('границы; мало данных; без обязательного «отлично» не бывает', () => {
     expect([0, 39, 40, 64, 65, 84, 85, 100].map((n) => gradeOf(now(n)))).toEqual(['weak', 'weak', 'fair', 'fair', 'good', 'good', 'top', 'top']);
     expect([gradeOf(now(90, 49)), gradeOf(now(90, 50)), gradeOf(now(90, 100, ['Б2'])), gradeOf(now(null, 0))]).toEqual(['few', 'top', 'good', null]);
     // Изучили, а ответов нет: это «мало данных», а не «не изучен».

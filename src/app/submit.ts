@@ -9,7 +9,7 @@ import { isGit } from '../sources/repo.ts';
 import { busy, type Ctx } from './context.ts';
 import { enqueue, HUMAN, inLine, judge, QUEUE } from './queue.ts';
 import { shoot } from './shot.ts';
-import { changed, placesOf, printOf } from './watch.ts';
+import { changed, placesOf, printOf, sinceAnswer } from './watch.ts';
 
 /** Проверка тратит подписку человека, а сдаёт агент. Суточный предел считает запуски, а не итоги: сорвавшийся тоже стоил денег. Предел задания (`AGENT_RUNS`) — только проверки, дошедшие до конца: наш сбой попытки не стоит. */
 const PER_DAY = 20;
@@ -100,10 +100,10 @@ export async function submit(c: Ctx, h: Hero, o: { id: string; place: string | u
   const work = await placeFor(c, h, q, o.place, o.here);
   // Без git сравнить не с чем: там держит число запусков.
   if (await isGit(c.git, work.path) && !q.plan.checks.some((id) => BEYOND.includes(id))) {
+    if (q.print && q.print === await printOf(c, work)) throw new Error('С прошлой проверки в коде ничего не изменилось, и ответ будет тот же. Прочитайте в get_task, что осталось, и исправьте');
     // Человек принял находку уже после того, как задание взяли: с тем же кодом ответ может стать другим.
     const ruled = !q.print && (h.accepted ?? []).some((x) => q.plan.checks.includes(x.check) && Date.parse(x.at) >= Date.parse(q.begunAt ?? q.openedAt ?? ''));
-    if (!ruled && await changed(c, q, work) === false) throw new Error(`В «${work.label}» с начала задания ничего не изменилось. Сделали в другом месте — назовите его в place`);
-    if (q.print && q.print === await printOf(c, work)) throw new Error('С прошлой проверки в коде ничего не изменилось, и ответ будет тот же. Прочитайте в get_task, что осталось, и исправьте');
+    if (!ruled && await changed(c, q, work) === false && await sinceAnswer(c, h, q, work) === false) throw new Error(`В «${work.label}» с начала задания ничего не изменилось${q.left === undefined ? ', и оценка дана по этому же коду' : ''}. Сделали в другом месте — назовите его в place`);
   }
   // Пока смотрели на диск, задание могли убрать или проверить, а доступ — выключить.
   o.signal.throwIfAborted();
