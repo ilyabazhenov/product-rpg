@@ -203,7 +203,7 @@ describe('productrpg-mcp и приложение', () => {
     await page.getByText(/^Claude Code, только что: взял «.+» у героя «Диктофон»$/).waitFor();
     commit(dir, { 'src/undo.ts': 'export const undo = 1;\n' });
     expect((await a.tool('submit_task', { task })).bad).toBe(false);
-    expect((await a.tool('get_task', { task, wait: true })).text).toMatch(/Пока не засчитано\. Удаление идёт сразу, без вопроса\./);
+    expect((await a.tool('get_task', { task, wait: true })).text).toMatch(/Пока не засчитано\.\n> Удаление идёт сразу, без вопроса/);
 
     plan(w, { file: 'src/undo.ts', quote: 'export const undo' });
     commit(dir, { 'src/undo.ts': 'export const undo = 2;\n' });

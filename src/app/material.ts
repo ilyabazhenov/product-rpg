@@ -6,7 +6,7 @@ import { isOwnCode, originalOf, textOf } from '../core/files.ts';
 import { isPaper } from '../core/names.ts';
 import { AGENT_MARK, QUEST_MARK } from '../core/quest.ts';
 import type { Check, Evidence, Verdict } from '../core/types.ts';
-import { compute, LEAK_CHECKS, LINK_CHECKS, MODEL_CHECKS, NO_RULES, type Fact, type Net } from '../facts/index.ts';
+import { compute, LEAK_CHECKS, LINK_CHECKS, LOOK, MODEL_CHECKS, NO_LOOK, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { dangers, inOrder, type Danger } from '../facts/danger.ts';
 import { OfficeError, officeText } from '../facts/office.ts';
 import { prepare, type Prepared } from '../facts/prepared.ts';
@@ -261,13 +261,16 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
         // Модель могут звать из скриптов и держать отдельно от кода: её ищем во всех источниках. Кода нет нигде — судить не по чему.
         const ofModel = (id: string): boolean => (MODEL_CHECKS as readonly string[]).includes(id);
         const onPaper = (id: string): boolean => ([...LEAK_CHECKS, ...LINK_CHECKS] as readonly string[]).includes(id);
-        const scope = (id: string): Part[] => (id === 'Б1' || ofModel(id) || onPaper(id) ? parts : main);
+        const scope = (id: string): Part[] => (id === 'Б1' || id === LOOK || ofModel(id) || onPaper(id) ? parts : main);
         const all = await Promise.all(parts.map((p) => compute(ids.filter((id) => scope(id).includes(p)), input(p))));
         const out = new Map<string, Fact | null>();
         for (const id of ids) {
+          // Сервер без экранов рядом с сайтом о виде не судит. Экранов нет нигде — решает исполнитель.
+          const seen = id === LOOK ? all.filter((m) => m.get(id) !== NO_LOOK) : all;
+          if (seen.length === 0) { out.set(id, null); continue; }
           // Правила могут лежать в одном источнике из нескольких: «файла нет» — ответ, только когда его нет нигде.
           const ruled = all.some((m, i) => main.includes(parts[i]!) && m.get(id) !== NO_RULES);
-          const got = all.flatMap((m, i) => { const f = m.get(id); return f && !(ruled && f === NO_RULES) ? [{ f, sub: parts[i]!.sub }] : []; }).sort((a, b) => RANK[a.f.verdict] - RANK[b.f.verdict]);
+          const got = all.flatMap((m, i) => { const f = m.get(id); return f && f !== NO_LOOK && !(ruled && f === NO_RULES) ? [{ f, sub: parts[i]!.sub }] : []; }).sort((a, b) => RANK[a.f.verdict] - RANK[b.f.verdict]);
           const worst = got[0];
           // Об одной из частей расчёт судить не может: его «да» за остальные её не заменит, нужен исполнитель.
           if (ofModel(id) && withCode.length === 0) { out.set(id, null); continue; }

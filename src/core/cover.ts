@@ -12,13 +12,13 @@ export function joined(parts: readonly (RawProbe | null)[]): RawProbe | null {
 /** Больше мест не перечисляем: остальные — числом. */
 const SHOWN = 30;
 
-/** Места, о которых модель не ответила, не дают сказать «да». Подтверждённая находка остаётся находкой. */
-export function covered(a: Answer, total: number, missed: readonly string[]): Answer {
-  const probe = a.probe && { ...a.probe, map: { total, left: missed.length, missed: missed.slice(0, SHOWN) } };
+/** Места, о которых модель не ответила, не дают сказать «да». Подтверждённая находка остаётся находкой. `left` — сколько их всего, если в `missed` не все. */
+export function covered(a: Answer, total: number, missed: readonly string[], left = missed.length): Answer {
+  const probe = a.probe && { ...a.probe, map: { total, left, missed: missed.slice(0, SHOWN) } };
   const known = { ...a, ...(probe ? { probe } : {}) };
   if (missed.length === 0) return known;
   const gaps = [...new Set([...a.gaps ?? [], ...missed])];
   if (a.verdict !== 'yes' && a.verdict !== 'almost') return { ...known, gaps };
-  const some = `${missed.slice(0, 3).join('; ')}${missed.length > 3 ? ` и ещё ${missed.length - 3}` : ''}`;
-  return { ...known, verdict: 'unknown', gaps, why: `Опасных мест в коде ${total}, без ответа модели осталось ${missed.length}: ${some}. Об остальном модель сказала: ${a.why}` };
+  const some = `${missed.slice(0, 3).join('; ')}${left > 3 ? ` и ещё ${left - 3}` : ''}`;
+  return { ...known, verdict: 'unknown', gaps, why: `Опасных мест в коде ${total}, без ответа модели осталось ${left}: ${some}. Об остальном модель сказала: ${a.why}` };
 }

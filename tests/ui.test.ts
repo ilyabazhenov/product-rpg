@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
 import { agentsNote, CLIENTS, configFor, lastText } from '../src/ui/agents.ts';
@@ -20,7 +20,7 @@ import { linesOf, rowsOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
-import { aligned, flawsOf, parts, restOf } from '../src/ui/proofs.ts';
+import { aligned, flawsOf, harmText, parts, restOf } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
 
@@ -36,6 +36,11 @@ it('поиск исключений: с картой места считает �
   expect(huntLines({ ...p, outcome: 'skipped', note: 'Обрыв связи', ...map(2, 2) })).toEqual(['Исключения не искали: Обрыв связи', 'Программа нашла 2 места, где чужие данные могут навредить. Модель не ответила о 2 местах']);
   expect(huntLines({ ...p, outcome: 'skipped', note: 'модель не успела просмотреть всё', ...map(80, 0) })[0]).toBe('Поиск исключений не закончен: модель не успела просмотреть всё');
   expect(huntLines({ ...p, outcome: 'found' })).toEqual([]);
+  // Опасное: что подтвердила отдельная перепроверка, что нет и до чего она не дошла.
+  const at = (harm: boolean, recheck?: boolean) => ({ what: 'Место', harm, file: 'a.ts', line: 1, quote: 'x', ...(recheck === undefined ? {} : { recheck: { harm: recheck, why: 'Есть копия' } }) });
+  expect(huntLines({ ...p, outcome: 'found', flaws: [at(true, true), at(false, false), at(false, false), at(true), at(false)] })).toEqual(['Опасные места: подтвердилось 1, не подтвердилось 2, не перепроверено 1']);
+  expect(huntLines({ ...p, outcome: 'found', flaws: [at(false)] })).toEqual([]);
+  expect([at(true, true), at(false, false), at(true), at(false)].map(harmText)).toEqual(['Опасно: Есть копия', 'Не опасно: Есть копия', 'Опасно, отдельно не перепроверено', null]);
 });
 
 describe('адреса окна', () => {
@@ -60,7 +65,7 @@ describe('доказательства', () => {
     evidence: [{ kind: 'quote', file: 'a.ts', line: 3, quote: 'remove(x)', status: 'verified', note: flaw.what }, said], probe: { outcome: 'found', was: 'yes', places: [], flaws: [flaw] },
   };
   it('исключения отделены от остального', () => {
-    expect(parts(answer)).toEqual({ flaws: [answer.evidence[0]], rest: [said], listed: true });
+    expect(parts(answer)).toEqual({ flaws: [{ ...answer.evidence[0], harm: 'Опасно, отдельно не перепроверено' }], rest: [said], listed: true });
     // Своё объяснение ответа не прячем.
     expect(parts({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);
     // Модель назвала больше, чем подтвердилось: её слова остаются на экране.
@@ -235,6 +240,11 @@ describe('переходы', () => {
   });
 });
 
+it('цвета в стилях — только через переменные', () => {
+  const own = readdirSync('src/ui/styles').filter((f) => f.endsWith('.css')).flatMap((f) => readFileSync(`src/ui/styles/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[\w-]+\s*:[^;}]*/g, '').split('\n').filter((l) => /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`));
+  expect(own).toEqual([]);
+});
+
 describe('рисунки', () => {
   it('у каждого зверя на месте все вещи, трещины и вид без оценки', () => {
     const levels = Object.fromEntries(STATS.map((s) => [s, 8]));
@@ -393,8 +403,8 @@ describe('почему изменился уровень', () => {
     expect(whyLine(change({}))).toBe('Причину тогда не записывали');
   });
   it('перестало подходить и стало подходить', () => {
-    expect(whyTitle(change({ to: null, items: [item('data', 'yes', 'na')] }))).toBe('Было 6, теперь не подходит: появились новые данные');
-    expect(whyTitle(change({ from: null, to: 5, items: [item('code', 'na', 'yes')] }))).toBe('Раньше не подходило, стало 5: изменились файлы');
+    expect(whyTitle(change({ to: null, items: [item('data', 'yes', 'na')] }))).toBe('Было 6, теперь без числа: появились новые данные');
+    expect(whyTitle(change({ from: null, to: 5, items: [item('code', 'na', 'yes')] }))).toBe('Раньше числа не было, стало 5: изменились файлы');
   });
 });
 

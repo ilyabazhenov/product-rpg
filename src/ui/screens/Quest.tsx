@@ -29,7 +29,7 @@ const CLOSE: Record<Stat, string> = {
   ui: '34 108 172 172', sp: '54 212 132 84', sec: '128 130 136 136', arm: '70 118 100 122', rel: '-26 -34 84 140', arc: '74 196 92 62', stk: '56 118 128 56', tst: '18 136 74 76', agt: '182 24 90 72', prt: '34 196 80 72', ai: '-26 92 72 72', use: '196 186 68 108',
 };
 
-function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { level: number; healed: boolean } | null }) {
+function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { level: number | null; healed: boolean } | null }) {
   const look = lookOf(hero);
   const shown = after ? { ...look, mode: 'ok' as const, levels: { ...look.levels, [stat]: after.level }, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;

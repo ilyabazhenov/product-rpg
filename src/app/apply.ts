@@ -35,27 +35,31 @@ export interface ApplyOptions extends TrackOptions {
 }
 
 const KEYS = ['file', 'quote', 'output', 'command', 'note', 'url'] as const;
-const safeEvidence = (e: Evidence): Evidence => ({ ...e, ...Object.fromEntries(KEYS.flatMap((k) => (e[k] ? [[k, hideSecrets(e[k])]] : []))), ...(e.where ? { where: e.where.map(hideSecrets) } : {}) });
-const safeFlaw = (f: Flaw): Flaw => ({ ...f, what: hideSecrets(f.what), file: hideSecrets(f.file), quote: hideSecrets(f.quote) });
-const safeProbe = (p: Probe): Probe => ({
-  ...p, places: p.places.map(hideSecrets), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map(hideSecrets) } } : {}), flaws: p.flaws.map(safeFlaw), ...(p.note ? { note: hideSecrets(p.note) } : {}),
+type Edit = (s: string) => string;
+const inEvidence = (e: Evidence, f: Edit): Evidence => ({ ...e, ...Object.fromEntries(KEYS.flatMap((k) => (e[k] ? [[k, f(e[k])]] : []))), ...(e.where ? { where: e.where.map((x) => f(x)) } : {}) });
+const inFlaw = (x: Flaw, f: Edit): Flaw => ({ ...x, what: f(x.what), file: f(x.file), quote: f(x.quote), ...(x.recheck ? { recheck: { ...x.recheck, why: f(x.recheck.why), ...(x.recheck.file ? { file: f(x.recheck.file) } : {}) } } : {}) });
+const inProbe = (p: Probe, f: Edit): Probe => ({
+  ...p, places: p.places.map((x) => f(x)), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map((x) => f(x)) } } : {}), flaws: p.flaws.map((x) => inFlaw(x, f)), ...(p.note ? { note: f(p.note) } : {}),
 });
+/** Поправить каждый текст ответа: до того, как его обрежут. */
+export const worded = (a: Answer, f: Edit): Answer => ({ ...a, why: f(a.why), evidence: a.evidence.map((e) => inEvidence(e, f)), ...(a.gaps ? { gaps: a.gaps.map((x) => f(x)) } : {}), ...(a.probe ? { probe: inProbe(a.probe, f) } : {}), ...(a.known ? { known: a.known.map((x) => inFlaw(x, f)) } : {}) });
 /** В данные героя, в задание и в ссылку чата секрет не попадает: только его вид. */
-export const safeAnswer = (a: Answer): Answer => ({ ...a, why: hideSecrets(a.why), evidence: a.evidence.map(safeEvidence), ...(a.gaps ? { gaps: a.gaps.map(hideSecrets) } : {}), ...(a.probe ? { probe: safeProbe(a.probe) } : {}), ...(a.known ? { known: a.known.map(safeFlaw) } : {}) });
+export const safeAnswer = (a: Answer): Answer => worded(a, (s) => hideSecrets(s));
 
 
 /** Причина не считается, например из-за испорченного файла героя, — ответы всё равно должны записаться. */
 function why(...a: Parameters<typeof explain>): ReturnType<typeof explain> { try { return explain(...a); } catch { return {}; } }
 
 /** Шаг пути: уровень героя целиком. Начинается там, где человек видел его в прошлый раз. */
-function walk(hero: Hero, before: number | null, to: number | null, items: PathItem[], at: string, o: TrackOptions): void {
-  const step: Step = { at, from: null, to, note: o.note, title: hideSecrets(o.title ?? '').slice(0, 200), ...(o.run ? { run: o.run } : {}), ...(o.stage ? { stage: o.stage } : {}), of: Math.max(1, inCount(kitFor(hero), hero.answers)), items };
+function walk(hero: Hero, before: HeroLevel, { level: to, checked }: HeroLevel, items: PathItem[], at: string, o: TrackOptions): void {
+  const step: Step = { at, from: null, to, note: o.note, title: hideSecrets(o.title ?? '').slice(0, 200), ...(o.run ? { run: o.run } : {}), ...(o.stage ? { stage: o.stage } : {}), scale: 2, checked, of: Math.max(1, inCount(kitFor(hero), hero.answers)), items };
   // Пути ещё нет: новые условия двинули уровень раньше, чем мы начали его записывать.
-  if (hero.path.length === 0 && (before === null || o.said === 'rules')) { if (to !== null) hero.path = [{ ...step, items: [] }]; return; }
-  if (hero.path.length === 0) hero.path = [{ at, from: null, to: before, note: START, title: '', of: step.of, items: [] }];
+  if (hero.path.length === 0 && (before.level === null || o.said === 'rules')) { if (to !== null) hero.path = [{ ...step, items: [] }]; return; }
+  if (hero.path.length === 0) hero.path = [{ at, from: null, to: before.level, note: START, title: '', scale: 2, checked: before.checked, of: step.of, items: [] }];
   const last = hero.path.at(-1)!;
   step.from = last.to;
-  if (step.from === to && items.length === 0) return;
+  // Сменить, для кого продукт, — событие, даже если уровень тот же.
+  if (step.from === to && items.length === 0 && !o.stage) return;
   const same = o.run !== undefined && last.run === o.run;
   const soon = o.rejoin === true && last.note === NOTES.rules && Date.now() - Date.parse(last.at) < SOON;
   if (!same && !soon) { hero.path = keep([...hero.path, step]); return; }
@@ -82,17 +86,36 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
     if (gone.length > 0) reason.items = [...(reason.items ?? []), ...gone];
     // Уровень героя двигает и то, от чего целый уровень характеристики не сдвинулся.
     moved.push(...(reason.items ?? []));
-    if (from === to) continue;
+    // Пересчёт сразу после смены условий: уровень тот же, а ответы уже другие — прежняя запись сказала бы неправду.
+    const soon = o.rejoin === true && prev?.note === NOTES.rules && prev.to === from && Date.now() - Date.parse(prev.at) < SOON;
+    if (from === to && !(soon && reason.items && reason.items.length > 0)) continue;
     // Ответы прежние, а уровень другой: сменился только вес.
     if (o.said === 'rules' && !reason.items) reason.items = [];
-    const row: Change = { at, stat, from, to, note: o.note, ...reason, ...(o.stage ? { stage: o.stage } : {}), ...(o.run ? { run: o.run } : {}) };
-    const joined = o.rejoin && prev?.note === NOTES.rules && prev.to === from && Date.now() - Date.parse(prev.at) < SOON ? join(prev, row) : undefined;
+    const row: Change = { at, stat, from, to, note: o.note, ...reason, ...(o.stage ? { stage: o.stage } : {}), ...(o.run ? { run: o.run } : {}), scale: 2 };
+    const joined = soon ? join(prev!, row) : undefined;
     if (joined !== undefined) hero.changes.splice(i, 1);
     if (joined !== null) hero.changes.push(joined ?? row);
   }
   hero.changes = trim(hero.changes);
-  walk(hero, before.level, after.level, moving(marked(moved, o.mine)), at, o);
+  walk(hero, before, after, moving(marked(moved, o.mine)), at, o);
   return { before, after };
+}
+
+/** Уровень героя записан по старой формуле: ставим точку, с которой он считается по проверенному. Ответы прежние, поэтому прогрессом это не бывает. true — героя изменили. */
+export function rescale(hero: Hero): boolean {
+  const last = hero.path.at(-1);
+  // Пути у самых старых героев ещё не было: им хватит записей в истории.
+  if (last ? last.scale : !hero.changes.some((c) => !c.scale)) return false;
+  const kit = kitFor(hero);
+  const now = heroLevel(kit, hero.answers);
+  const at = new Date().toISOString();
+  if (last) hero.path = keep([...hero.path, { at, from: last.to, to: now.level, note: NOTES.scale, title: '', scale: 2, checked: now.checked, of: Math.max(1, inCount(kit, hero.answers)), items: [] }]);
+  const rows = kit.stats.flatMap((stat): Change[] => {
+    const [prev, to] = [hero.changes.findLast((c) => c.stat === stat), now.stats[stat].level];
+    return prev && !prev.scale && prev.to !== to ? [{ at, stat, from: prev.to, to, note: NOTES.scale, items: [], scale: 2 }] : [];
+  });
+  hero.changes = trim([...hero.changes, ...rows]);
+  return last !== undefined || rows.length > 0;
 }
 
 /** Смысл проверок или их набор сменился. true — в истории новая запись. */

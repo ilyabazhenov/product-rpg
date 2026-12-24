@@ -18,8 +18,8 @@ export const APP = {
 };
 
 type Asked = { ids: string[]; a: Ask }[];
-/** `hunts` — вопросы «попробуй опровергнуть», отдельно от обычных. */
-export interface Fake extends Runner { asks: Asked; hunts: Asked }
+/** `hunts` — вопросы «попробуй опровергнуть», `rechecks` — перепроверка «опасно»: обе отдельно от обычных. */
+export interface Fake extends Runner { asks: Asked; hunts: Asked; rechecks: Ask[] }
 export type Say = (id: string, n: number) => Record<string, unknown>;
 export const none = { file: null, line: null, quote: null, commit: null, command: null, output: null, date: null, url: null, where: null };
 export const yes = (id: string): Record<string, unknown> => ({ id, verdict: 'да', why: `Есть ${id}`, exceptions: [], evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum' }] });
@@ -27,22 +27,32 @@ export const no = (id: string): Record<string, unknown> => ({ id, verdict: 'не
 
 export const clean = (id: string): Record<string, unknown> => ({ id, outcome: 'не нашёл', places: [{ file: 'src/sum.ts', what: 'сложение' }], flaws: [], fixed: [], why: 'Просмотрел' });
 export const flaw = (id: string, harm = 'опасно', quote = 'export const quiet'): Record<string, unknown> => ({ ...clean(id), outcome: 'нашёл', flaws: [{ what: `Не защищено ${id}`, harm, file: 'src/sum.ts', line: 2, quote }] });
+/** Ответ перепроверки на одну находку. Без указаний опасность подтверждается. */
+export const still = (n: number): Record<string, unknown> => ({ n, harm: 'опасно', why: 'Запись пропадёт', file: 'src/sum.ts', line: 2, quote: 'export const quiet' });
+export const calm = (n: number): Record<string, unknown> => ({ ...still(n), harm: 'неопасно', why: 'Есть отмена', line: 1, quote: 'export const sum' });
 /** Подставной исполнитель: отвечает по списку проверок из вопроса. */
-export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void; /** Продолжает разговор, как исполнитель по API: что ответит на замечание к поиску. */ fix?: (note: string, run: string) => unknown } = {}): Fake {
+export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void; /** Перепроверка: одна находка из вопроса и её номер. */ recheck?: (text: string, n: number) => Record<string, unknown> | null; failRecheck?: (n: number) => void; /** Продолжает разговор, как исполнитель по API: что ответит на замечание к поиску. */ fix?: (note: string, run: string) => unknown } = {}): Fake {
   const seen = new Map<string, number>();
   const asks: Asked = [];
   const hunts: Asked = [];
+  const rechecks: Ask[] = [];
   return {
-    id: 'claude', asks, hunts,
+    id: 'claude', asks, hunts, rechecks,
     status: async () => ({ id: 'claude', state: 'ready', version: '1', pays: 'subscription', note: null, until: null, models: [], freeModel: true }),
     async ask(a): Promise<Reply> {
       const run = /Номер оценки: (\w+)/.exec(a.prompt)![1]!;
       const ids = [...a.prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!);
       const hunt = a.prompt.includes('Попробуй опровергнуть');
-      (hunt ? hunts : asks).push({ ids, a });
+      const again = a.kind === 'danger' && a.prompt.includes('Перепроверь каждую находку');
+      if (again) rechecks.push(a); else (hunt ? hunts : asks).push({ ids, a });
       await more.wait?.();
       if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
       const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
+      if (again) {
+        more.failRecheck?.(rechecks.length);
+        const list = a.prompt.split(/^Находка \d+\. /m).slice(1);
+        return reply({ run, findings: list.flatMap((t, i) => (more.recheck ? more.recheck(t, i + 1) ?? [] : still(i + 1))) });
+      }
       if (hunt) {
         more.failHunt?.(hunts.length);
         const first = reply({ run, checks: ids.map((id) => ({ ...clean(id), ...more.hunt?.(id, hunts.length) })) });

@@ -3,6 +3,7 @@ import type { HeroView } from '../../contract/state.ts';
 import { kitFor } from '../../core/checks.ts';
 import { EMPTY_USAGE, USAGE_TEXT, usageErrors, type Usage as Data } from '../../core/usage.ts';
 import { useApp } from '../app.ts';
+import { isFresh } from '../../core/levels.ts';
 import { calendar, isoDay, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
@@ -44,7 +45,7 @@ export function Usage({ hero, open, onOpen }: { hero: HeroView; /** 0 — свё
     box.current?.querySelector<HTMLElement>(open ? 'input' : 'button')?.focus();
     box.current?.scrollIntoView({ block: 'nearest' });
   }, [open]);
-  const fresh = hero.level.stats.use.level === null;
+  const fresh = isFresh(hero.level.stats.use);
   return (
     <section ref={box} className={`pr-known ${open ? '' : 'is-closed'}`} aria-label={U.title}>
       {open ? <Edit hero={hero} onDone={() => onOpen(false)} /> : (

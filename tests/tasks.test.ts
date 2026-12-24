@@ -153,14 +153,15 @@ describe('несколько в работе', () => {
     expect(await e.task(id, a)).toMatchObject({ state: 'sent', reason: expect.stringContaining('Выберите, где сделано это') as string });
   });
   it('прирост у взятого — по нынешним ответам, а не с дня, когда его открыли', async () => {
-    const { e, id } = await one();
+    const { e, id } = await one({ answers: Object.fromEntries(KIT.of('ui').map((c) => [c.id, answer(c.id)])) });
     const a = await e.api.showQuest(id, 'И8');
     await e.api.startQuest(id, a);
     const was = (await e.task(id, a))!.plan.gains[0]!;
-    await e.api.dispute(id, 'И2', 'yes', 'Есть');
+    // Одна проверка из десяти сдвигает уровень меньше чем на единицу.
+    for (const x of ['И2', 'И3']) await e.api.dispute(id, x, 'yes', 'Есть');
     const v = await e.view(id);
     expect(v.tasks[0]!.plan.gains[0]!.from).toBe(v.level.stats.ui.level);
-    expect(v.tasks[0]!.plan.gains[0]!.from).toBeGreaterThan(was.from);
+    expect(v.tasks[0]!.plan.gains[0]!.from).toBeGreaterThan(was.from!);
   });
   it('GitHub при трёх заданиях спрашиваем столько же раз, сколько при одном', async () => {
     const count = async (n: number): Promise<number> => {

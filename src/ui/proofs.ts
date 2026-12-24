@@ -1,13 +1,17 @@
 import { isFlawList } from '../core/refute.ts';
 import type { Answer, Evidence, Flaw } from '../core/types.ts';
+import { T } from './texts.ts';
+
+/** Опасно ли место и почему: слова отдельной перепроверки. Обычная мелочь без неё пометки не получает. */
+export const harmText = (f: Flaw): string | null => (f.recheck ? (f.harm ? T.stat.harm : T.stat.harmless)(f.recheck.why) : f.harm ? T.stat.harmRaw : null);
 
 /** Доказательства ответа: найденные исключения отдельно от того, на чём ответ держался до поиска. */
-export function parts(a: Answer): { flaws: Evidence[]; rest: Evidence[]; /** Объяснение ответа — это перечень исключений, и каждое уже описано у своего места. */ listed: boolean } {
+export function parts(a: Answer): { flaws: (Evidence & { harm: string | null })[]; rest: Evidence[]; /** Объяснение ответа — это перечень исключений, и каждое уже описано у своего места. */ listed: boolean } {
   const found = a.probe?.outcome === 'found' ? a.probe.flaws : [];
-  const isFlaw = (e: Evidence): boolean => found.some((f) => f.what === e.note && f.file === e.file && f.quote === e.quote);
-  const flaws = a.evidence.filter(isFlaw);
+  const flawOf = (e: Evidence): Flaw | undefined => found.find((f) => f.what === e.note && f.file === e.file && f.quote === e.quote);
+  const flaws = a.evidence.flatMap((e) => { const f = flawOf(e); return f ? [{ ...e, harm: harmText(f) }] : []; });
   const listed = flaws.length > 0 && flaws.length === found.length && isFlawList(a.why);
-  return { flaws, rest: a.evidence.filter((e) => !isFlaw(e)), listed };
+  return { flaws, rest: a.evidence.filter((e) => !flawOf(e)), listed };
 }
 
 /** Все исключения ответа, даже те, чьи цитаты не вошли в доказательства. `listed` — объяснение ответа и есть их перечень. */

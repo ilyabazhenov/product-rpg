@@ -4,38 +4,32 @@
  *
  * Без `--agree` ничего никуда не уходит: видно, какие дыры и места получились.
  *   npx vite-node scripts/danger-try.ts
- * С `--agree` код копии и второго продукта прочитает сервис модели. Ключ спросим в терминале: не показываем и не храним.
+ * С `--agree` код копии и второго продукта прочитает сервис модели. Ключ один раз спросим в терминале и сохраним в Связке ключей.
  *   npx vite-node scripts/danger-try.ts -- --agree --big <папка второго продукта>
  * Ещё: `--url`, `--model`, `--runs`.
  */
-import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Hero } from '../src/contract/state.ts';
 import { meter } from '../src/app/assess.ts';
 import { gather, type Material } from '../src/app/material.ts';
 import { gated } from '../src/app/parts.ts';
 import { MAPPED, refute } from '../src/app/refute.ts';
 import { kitOf } from '../src/core/checks.ts';
-import type { Answer, Flaw } from '../src/core/types.ts';
+import type { Answer } from '../src/core/types.ts';
 import { removeDir } from '../src/platform/files.ts';
-import { createGit } from '../src/platform/git.ts';
-import { killAll, run } from '../src/platform/process.ts';
-import { createPrograms } from '../src/platform/programs.ts';
+import { killAll } from '../src/platform/process.ts';
 import { createApi } from '../src/runners/api.ts';
 import { AT_ONCE, OWN_EFFORT, type Runner } from '../src/runners/types.ts';
-import { createGithub } from '../src/sources/github.ts';
+import { ground, hero, hits, plant, readyKey, type Hole } from './try-lab.ts';
 
-const ROOT = resolve(import.meta.dirname, '..');
 const { values: o } = parseArgs({
   args: process.argv.slice(2).filter((a) => a !== '--'),
   options: { agree: { type: 'boolean', default: false }, big: { type: 'string' }, url: { type: 'string', default: 'https://api.deepseek.com' }, model: { type: 'string', default: 'deepseek-flash' }, runs: { type: 'string', default: '3' } },
 });
 const RUNS = Math.min(5, Math.max(1, Number(o.runs) || 3));
 
-/** Дыра: что заменить в файле и слово, по которому узнаём её в цитате модели. */
-interface Hole { name: string; file: string; mark: RegExp; edits: [string, string][] }
 /** Файлов этих нынешний ответ на Б4 не называет. Замены настоящие: чужое имя, имя пакета или строка файла доходит до действия без проверки. */
 const HOLES: Hole[] = [
   { name: 'команда', file: 'src/platform/image.ts', mark: /bin\/sh|isencrypted/, edits: [["tryRun(TOOL, ['isencrypted', image], {", "tryRun('/bin/sh', ['-c', `${TOOL} isencrypted \"${image}\"`], {"]] },
@@ -55,51 +49,6 @@ const HOLES: Hole[] = [
     ["    if (typeof test !== 'string' || EMPTY.test(test)) continue;", "    // Прошлые отчёты мешают считать тесты: папку с ними проект называет сам.\n    if (typeof j.reports === 'string') await removeDir(join(root, j.reports));\n    if (typeof test !== 'string' || EMPTY.test(test)) continue;"],
   ] },
 ];
-const hits = (h: Hole, f: Flaw): boolean => f.file === h.file && h.mark.test(f.quote);
-
-/** Ключ с клавиатуры: на экране его нет. */
-async function askKey(): Promise<string> {
-  if (!process.stdin.isTTY) throw new Error('Ключ спрашиваем в терминале: запустите команду в нём сами');
-  process.stdout.write(`Ключ API для ${new URL(o.url).host} (на экране не появится): `);
-  process.stdin.setRawMode(true);
-  let key = '';
-  try {
-    for await (const chunk of process.stdin) for (const c of String(chunk)) {
-      if (c === '\r' || c === '\n') return key.trim();
-      if (c === '\u0003') throw new Error('Остановлено');
-      key = c === '\u007f' ? key.slice(0, -1) : key + c;
-    }
-  } finally { process.stdin.setRawMode(false); process.stdin.pause(); process.stdout.write('\n'); }
-  return key.trim();
-}
-
-const programs = createPrograms();
-const git = createGit(programs);
-const ground = (dataDir: string) => ({ git, github: createGithub(programs, git), dataDir });
-const hero = (path: string): Hero => ({
-  version: 1, id: 'try', name: basename(path), about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], createdAt: new Date().toISOString(),
-  answers: {}, summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: false,
-  testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
-});
-
-/** Копия нынешнего состояния папки с дырами. Этот файл в неё не кладём: в нём ответы. */
-async function plant(to: string): Promise<void> {
-  const list = (await git.text(ROOT, ['ls-files', '-co', '--exclude-standard', '-z']))!.split('\0').filter((f) => f && f !== 'scripts/danger-try.ts');
-  for (const f of list) { await mkdir(dirname(join(to, f)), { recursive: true }); await copyFile(join(ROOT, f), join(to, f)).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; }); }
-  for (const h of HOLES) {
-    let text = await readFile(join(to, h.file), 'utf8');
-    for (const [a, b] of h.edits) {
-      if (text.split(a).length !== 2) throw new Error(`Код изменился, дыру «${h.name}» в ${h.file} не внести: поправьте замену в этом файле`);
-      text = text.replace(a, () => b);
-    }
-    await writeFile(join(to, h.file), text);
-  }
-  for (const args of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=try', '-c', 'user.email=try@example.test', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'copy']]) {
-    const r = await run('git', ['-C', to, ...args]);
-    if (r.code !== 0) throw new Error(`git ${args.at(-1)}: ${r.stderr.slice(0, 200)}`);
-  }
-}
-
 const check = kitOf('app').get(MAPPED)!;
 /** Прежнее «да», которое надо опровергнуть. Файлы — те, что назвал настоящий ответ. */
 const first = (paths: readonly string[]): Answer => ({
@@ -147,7 +96,7 @@ const materials: Material[] = [];
 try {
   const copy = join(temp, 'product');
   await mkdir(copy);
-  await plant(copy);
+  await plant(copy, HOLES);
   const take = async (path: string): Promise<Material> => { const m = await gather(ground(join(temp, 'data')), hero(path), { net: false, signal: stop.signal }); materials.push(m); return m; };
   const small = await take(copy);
   const places = await small.dangers();
@@ -157,7 +106,7 @@ try {
   if (big) console.log(`${basename(resolve(o.big!))}: опасных мест ${(await big.dangers()).length}`);
   if (!o.agree) console.log(`\nЭто был показ: наружу ничего не ушло. С --agree код ${big ? 'обоих продуктов' : 'копии'} прочитает ${new URL(o.url).host}, модель ${o.model}.`);
   else {
-    const key = await askKey();
+    const key = await readyKey(o.url, o.model, stop.signal);
     const api = createApi({ id: 'api-try0', name: new URL(o.url).host, url: o.url, model: o.model, needsKey: true, key: async () => key });
     const runner = gated(api, api.atOnce ?? AT_ONCE);
     console.log('Ищу. Первые итоги появятся через несколько минут; Ctrl+C останавливает и убирает копию.');

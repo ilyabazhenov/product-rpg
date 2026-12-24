@@ -1,6 +1,7 @@
 import type { Gain, QuestPlan } from '../core/quest.ts';
 import type { Change } from '../core/cause.ts';
 import type { Growth, Step } from '../core/path.ts';
+import type { Grade } from '../core/grade.ts';
 import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
@@ -144,6 +145,8 @@ export interface Hero {
   type: HeroType;
   /** Для кого продукт: по этой ступени берём набор проверок. */
   stage: Stage;
+  /** Владелец видел, что продукт открыт всем, и оставил эту ступень. */
+  keptStage?: Stage;
   beast: Beast;
   hue: Hue;
   sources: Source[];
@@ -179,7 +182,7 @@ export interface Hero {
 }
 
 export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded' | /** Нет места или прав. */ 'disk' | /** Причину не узнали: ответ стоит в примечании. */ 'failed';
-export interface SourceView { id: string; problem: SourceProblem | null; note: string | null; lastCommitAt: string | null; git: boolean; /** GitHub ушёл вперёд папки. */ behind: number }
+export interface SourceView { id: string; problem: SourceProblem | null; note: string | null; lastCommitAt: string | null; git: boolean; /** GitHub ушёл вперёд папки. */ behind: number; /** Репозиторий открыт, и в нём есть выпуск: взять продукт может любой. */ open?: boolean }
 
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
@@ -191,6 +194,8 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   tasks: TaskView[];
   growth: Growth;
   level: HeroLevel;
+  /** Уровень одним словом. null — герой не изучен. */
+  grade: Grade | null;
   /** Каким станет уровень на каждой ступени и что на ней без ответа; у неизученного пусто. */
   ready: Readiness[];
   stale: boolean;

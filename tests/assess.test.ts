@@ -9,7 +9,7 @@ import { recount } from '../src/app/usage.ts';
 import { EMPTY_USAGE, type Usage } from '../src/core/usage.ts';
 import { createApi } from '../src/runners/api.ts';
 import { NO_LOOKS, RunnerError } from '../src/runners/types.ts';
-import { programs, open, BY, APP, none, yes, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
+import { still, programs, open, BY, APP, none, yes, no, clean, flaw, fake, noGithub, engine, draft, until, print, closeAll, type Fake } from './appWorld.ts';
 import { fakeApi, results } from './fakeApi.ts';
 import { commit, put, repo } from './helpers.ts';
 
@@ -477,7 +477,10 @@ describe('оценка', () => {
     const file = join(one.dir, `heroes/${id}.json`);
     const h = JSON.parse(readFileSync(file, 'utf8')) as Hero;
     const old = (k: string, verdict: 'yes' | 'no'): Hero['answers'][string] => ({ id: k, verdict, why: `Прежнее ${k}`, evidence: [], judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: 1 });
-    h.answers = { Б2: old('Б2', 'yes'), Т4: { ...old('Т4', 'yes'), judge: { by: 'user' }, before: old('Т4', 'yes') } };
+    // Остальная безопасность отвечена: иначе у неё нет числа.
+    const rest = kitOf('app').of('sec').filter((c) => c.id !== 'Б2').map((c) => c.id);
+    const said = (k: string): Hero['answers'][string] => ({ ...old(k, 'no'), judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, checkVersion: KIT.get(k)!.version });
+    h.answers = { ...Object.fromEntries(rest.map((k) => [k, said(k)])), Б2: old('Б2', 'yes'), Т4: { ...old('Т4', 'yes'), judge: { by: 'user' }, before: old('Т4', 'yes') } };
     put(one.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
     const start = async (net: boolean, f: Fake): Promise<Engine> => {
       put(one.dir, { 'settings.json': JSON.stringify({ ...JSON.parse(readFileSync(join(one.dir, 'settings.json'), 'utf8')) as object, net, welcomed: true }) });
@@ -497,7 +500,7 @@ describe('оценка', () => {
     const v = await seen(e);
     expect(v.answers['Б2']).toMatchObject({ verdict: 'unknown', gaps: ['requirements.txt: версии не закреплены: flask'], checkVersion: KIT.get('Б2')!.version });
     expect(v.answers['Т4']).toMatchObject({ verdict: 'yes', judge: { by: 'user' }, before: { verdict: 'no', why: expect.stringContaining('requirements.txt') as string } });
-    expect(Object.keys(v.answers).sort()).toEqual(['Б2', 'Т4']);
+    expect(Object.keys(v.answers).sort()).toEqual([...rest, 'Б2', 'Т4'].sort());
     expect(v.changes).toMatchObject([{ stat: 'sec', from: 1, to: 0, note: 'Новые условия', items: [{ check: 'Б2', from: 'yes', to: 'unknown', cause: 'rules' }] }]);
     expect(f.asks).toEqual([]);
     await until(async () => readdirSync(join(one.dir, 'snapshots')).length === 0);
@@ -591,7 +594,7 @@ describe('поиск исключений', () => {
     const d = repo(APP);
     const id = await e.api.addHero(draft(d));
     const one = await run(e, id);
-    expect(f.hunts.map((h) => h.ids)).toEqual([['И2', 'И7', 'И8']]);
+    expect(f.hunts.map((h) => h.ids)).toEqual([['И2', 'И7', 'И8', 'И11', 'И12', 'И13', 'И14']]);
     expect(f.hunts[0]!.a.prompt).toContain('Есть И8');
     expect(one.answers['И8']).toMatchObject({ verdict: 'yes', probe: { outcome: 'clean', was: 'yes', places: ['src/sum.ts: сложение'] } });
     expect(one.answers['И3']!.probe).toBeUndefined();
@@ -727,6 +730,7 @@ describe('поиск исключений', () => {
       const prompt = String(x.body!.messages[1]!.content);
       const [run, ids] = [/Номер оценки: (\w+)/.exec(prompt)![1]!, [...prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!)];
       const sent = (v: object) => ({ calls: [{ name: 'answer', args: { run, ...v } }] });
+      if (prompt.includes('Перепроверь каждую находку')) return sent({ findings: [still(1)] });
       if (!prompt.includes('Попробуй опровергнуть')) return sent({ summary: 'Коротко', unreleased: null, answers: ids.map((id) => (id === 'И8' ? yes(id) : no(id))) });
       const said = String(x.body!.messages.at(-1)!.content);
       if (results(x).length === 0) return { calls: [{ name: 'read_file', args: { path: 'src/sum.ts', why: 'смотрю' } }] };
@@ -737,7 +741,9 @@ describe('поиск исключений', () => {
       const h = await run(e, await e.api.addHero(draft(repo(APP))));
       expect(h.answers['И8']).toMatchObject({ verdict: 'no', probe: { outcome: 'found', was: 'yes' } });
       expect(h.runs.at(-1)!.kinds).toMatchObject({ hunt: { asks: 1, turns: 2 }, fix: { asks: 1, turns: 1 } });
-      expect(s.chats().filter((x) => x.body!.messages.length === 2)).toHaveLength(2);
+      // Вопрос, поиск и перепроверка опасного: три разговора, поиск в своём и исправлен.
+      expect(s.chats().filter((x) => x.body!.messages.length === 2)).toHaveLength(3);
+      expect(h.answers['И8']!.probe!.flaws).toMatchObject([{ harm: true, recheck: { harm: true } }]);
     } finally { await s.close(); }
   });
   it('в задании: исправленный поиск засчитан, сбой и негодный ответ прерывают проверку', async () => { for (const how of ['обрыв', 'не по форме', 'досмотрел'] as const) {

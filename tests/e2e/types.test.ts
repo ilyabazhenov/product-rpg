@@ -67,16 +67,16 @@ describe('другие типы в окне', () => {
     const me = kitFor({ type: 'deck', stage: 'me' });
     const one = await hero(r);
     expect([one.stage, Object.keys(one.answers).sort()]).toEqual(['me', me.checks.map((c) => c.id).sort()]);
-    await r.page.locator('.pr-for').filter({ hasText: 'для себя' }).waitFor();
-    // О других ступенях экран молчит: их выбирают в настройках.
+    await r.page.locator('.pr-plate-level').filter({ hasText: 'для себя' }).waitFor();
+    // О ступени выше сказано одной строкой, остальные выбирают в настройках.
     expect(await r.page.locator('.pr-gate').innerText()).toContain('Полагаться на это пока рано');
-    expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для своих|Для всех|отда(ть|вать)/i);
+    expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для всех|отда(ть|вать)/i);
     await button(r, 'Настроить героя').click();
     await r.page.getByRole('group', { name: 'Для кого' }).getByRole('button', { name: 'Для своих' }).click();
-    await text(r, /Уровень сменится: \d+ → \d+/).waitFor();
+    await text(r, /Уровень (сменится: \d+ → \d+|останется прежним: \d+)\./).waitFor();
     expect((await hero(r)).stage).toBe('me');
     await button(r, 'Сменить').click();
-    await r.page.locator('.pr-for').filter({ hasText: 'для своих' }).waitFor();
+    await r.page.locator('.pr-plate-level').filter({ hasText: 'для своих' }).waitFor();
     await r.page.locator('.pr-back').click();
     await button(r, 'Характеристики').click();
     await button(r, 'Оценить').click();

@@ -68,7 +68,7 @@ function put(list: Flaw[], f: Flaw): void {
 /** Слова, от которых действие безопаснее не становится. */
 const EMPTY_WORDS = /\b(?:await|return|void|try|const|let|var)\b/g;
 /** Исправление обязано показать новое: одна нарушенная строка, пусть и длиннее процитированная, ничего не исправляет. */
-function repairs(fix: string, f: Flaw): boolean {
+export function repairs(fix: string, f: Flaw): boolean {
   const masked = MASK.test(f.quote);
   let rest = rowsOf(fix).join('\n');
   for (const piece of rowsOf(f.quote).flatMap((r) => r.split(MASK)).map((s) => s.trim()).filter(Boolean)) rest = rest.replace(piece, () => ' ');
@@ -77,7 +77,7 @@ function repairs(fix: string, f: Flaw): boolean {
 }
 
 /** Цитата исключения, сверенная с файлом; строка — почему не принята. */
-async function proven(f: { file: string; line?: number; quote: string }, check: Check, reader: EvidenceReader): Promise<Evidence | string> {
+export async function proven(f: { file: string; line?: number; quote: string }, check: Check, reader: EvidenceReader): Promise<Evidence | string> {
   const e = await verifyEvidence({ kind: 'quote', file: f.file, quote: f.quote, ...(f.line ? { line: f.line } : {}), status: 'claimed' }, check, reader, {});
   return e.status === 'verified' ? e : e.note ?? 'цитата не подтвердилась';
 }
@@ -101,6 +101,17 @@ export const combine = (first: RawProbe, next: RawProbe): RawProbe => ({
 
 /** Объяснение составила программа из найденных исключений. Слова модели сюда не относятся: в них может быть сказано больше. */
 export const isFlawList = (why: string): boolean => /^(Нашлось исключение|Нашлись исключения): /.test(why);
+
+/** Ответ по найденным исключениям: `first` — каким он был до поиска, `named` — сколько исключений он назвал сам, `lost` — сколько найденных не сохранили. */
+export function concluded(first: Answer, named: number, found: readonly Flaw[], check: Check, lost = 0): Pick<Answer, 'verdict' | 'why' | 'evidence'> & { flaws: Flaw[] } {
+  const flaws = [...found].sort((a, b) => Number(b.harm) - Number(a.harm));
+  const total = Math.max(flaws.length + lost, first.verdict === 'almost' ? named : 0);
+  const verdict: Verdict = check.strict || flaws.some((f) => f.harm) || total > FEW ? 'no' : 'almost';
+  const list = flaws.slice(0, 5).map((f) => bare(f.what)).join('; ');
+  const why = verdict === first.verdict && flaws.length < named ? first.why : `${flaws.length === 1 ? 'Нашлось исключение' : 'Нашлись исключения'}: ${list}${flaws.length + lost > 5 ? ` и ещё ${flaws.length + lost - 5}` : ''}.`;
+  const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what, ...(f.place ? { place: f.place } : {}) })), ...first.evidence.filter((e) => e.status !== 'failed')];
+  return { verdict, why, evidence: evidence.slice(0, EVIDENCE), flaws: flaws.slice(0, FLAWS) };
+}
 
 /**
  * Решает программа: исключение считается, только если его цитата нашлась в файле.
@@ -139,15 +150,10 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
   const searched = fresh.length > 0 || (raw?.outcome === 'clean' && places.length > 0);
   const rest = { searched, raw: raw && { ...raw, flaws: fresh } };
   if (flaws.length > 0) {
-    flaws.sort((a, b) => Number(b.harm) - Number(a.harm));
-    const total = Math.max(flaws.length, was === 'almost' ? named : 0);
-    const verdict: Verdict = check.strict || flaws.some((f) => f.harm) || total > FEW ? 'no' : 'almost';
-    const list = flaws.slice(0, 5).map((f) => bare(f.what)).join('; ');
-    const why = verdict === was && flaws.length < named ? first.why : `${flaws.length === 1 ? 'Нашлось исключение' : 'Нашлись исключения'}: ${list}${flaws.length > 5 ? ` и ещё ${flaws.length - 5}` : ''}.`;
-    const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what, ...(f.place ? { place: f.place } : {}) })), ...first.evidence.filter((e) => e.status !== 'failed')];
+    const { flaws: kept, ...said } = concluded(first, named, flaws, check);
     return {
       ...rest,
-      answer: { ...first, verdict, why, evidence: evidence.slice(0, EVIDENCE), probe: { outcome: 'found', was, places, flaws: flaws.slice(0, FLAWS), ...(searched ? {} : { note: raw ? 'модель не закончила просмотр' : failure || 'поиск не удался' }) } },
+      answer: { ...first, ...said, probe: { outcome: 'found', was, places, flaws: kept, ...(searched ? {} : { note: raw ? 'модель не закончила просмотр' : failure || 'поиск не удался' }) } },
       ...(raw && silent.length > 0 ? { problem: `Не сказано о прежних исключениях: ${silent.map((n) => `№${n}`).join(', ')}. Каждое назови снова или покажи исправление в fixed` } : {}),
     };
   }

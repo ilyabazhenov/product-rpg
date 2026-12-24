@@ -96,7 +96,7 @@ describe('взять и сдать', () => {
     await sent(u, id);
     await e.idle();
     const said = (await u.tool('get_task', { task: id })).text;
-    expect(said).toMatch(/Пока не засчитано\. Нет И8\. Исправьте и сдайте снова: submit_task\. Агентам осталось попыток: 4\./);
+    expect(said).toMatch(/Пока не засчитано\.\n> Нет И8\nИсправьте и сдайте снова: submit_task\. Агентам осталось попыток: 4\./);
     expect(said).toContain('Задание ProductRPG: one');
     const asked = e.f.asked;
     expect(await refused(u, id)).toContain('С прошлой проверки в коде ничего не изменилось');

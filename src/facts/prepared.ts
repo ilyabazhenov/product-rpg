@@ -277,6 +277,8 @@ async function helperAsked(chat: string, marks: readonly string[]): Promise<bool
 
 const CHAT_DAYS = 90;
 const CHAT_MAX = 70_000;
+/** Время реплики пишет чужая программа, а день становится именем файла: другое начало строки вывело бы запись из папки. */
+const SAID_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 /**
  * Выписки из чатов Claude Code этих папок: только слова пользователя и ответы, без вывода команд и ключей.
@@ -306,7 +308,7 @@ async function chats(dir: string, o: { dirs: string[]; exclude: string; marks?: 
       if (!isObj(v) || !isObj(v.message)) continue;
       const c = v.message.content;
       if (ours(c)) { quest = true; break; }
-      if (v.isMeta === true || v.isSidechain === true || typeof v.timestamp !== 'string') continue;
+      if (v.isMeta === true || v.isSidechain === true || typeof v.timestamp !== 'string' || !SAID_AT.test(v.timestamp)) continue;
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(isObj).filter((b) => b.type === 'text').map((b) => String(b.text)).join('\n') : '';
       if (text.includes(o.exclude)) { quest = true; break; }
       const clean = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();

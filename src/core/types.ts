@@ -59,8 +59,10 @@ export interface Evidence {
   note?: string;
 }
 
+/** Перепроверка «опасно» отдельным запросом: подтвердилось ли и почему. `file` — где это видно. */
+export interface Recheck { harm: boolean; why: string; file?: string }
 /** Место, где условие проверки нарушено. Цитату сверила программа. */
-export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string; place?: string }
+export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string; place?: string; /** Нет — опасность не перепроверяли или не вышло. */ recheck?: Recheck }
 
 /** Поиск исключений после «да» и «почти». */
 export interface Probe {
@@ -82,8 +84,8 @@ export type ApiId = `api-${string}`;
 export type RunnerId = 'claude' | 'codex' | ApiId;
 export const isApi = (id: string): id is ApiId => id.startsWith('api-');
 
-/** Зачем шёл разговор с исполнителем: ответ, повтор недоказанного, поиск исключений, его повтор, исправление в том же разговоре, второе мнение. */
-export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'fix' | 'second';
+/** Зачем шёл разговор с исполнителем: ответ, повтор недоказанного, поиск исключений, его повтор, исправление в том же разговоре, перепроверка «опасно», второе мнение. */
+export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'fix' | 'danger' | 'second';
 
 /** Кто дал ответ. Модель — точное имя из ответа программы, а не слово «Opus». */
 export type Judge =

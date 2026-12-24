@@ -1,17 +1,16 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { HeroView, Scene } from '../../contract/state.ts';
-import { STAGE_NAMES, TYPE_NAMES } from '../../core/names.ts';
+import { TYPE_NAMES } from '../../core/names.ts';
 import { hasTests, kitFor } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, type Place } from '../app.ts';
-import { day } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { rowsOf } from '../lines.ts';
 import { back as before, nameOf, tabOf, TABS, valid } from '../places.ts';
-import { checkedAt, growthText } from '../path.ts';
 import { T } from '../texts.ts';
 import { Callouts } from './Callouts.tsx';
+import { Level } from './common.tsx';
 import { Path } from './Path.tsx';
 import { Figure, hasGear, hueOf, Land, levelsOf, lookOf, woundsOf } from './Figure.tsx';
 
@@ -61,19 +60,17 @@ function Stage({ hero, stat, scenes, healing, hit }: { hero: HeroView; stat: Sta
   const { go } = useApp();
   const wide = useWide();
   const callouts = wide && hasGear(hero.type);
-  const growth = growthText(hero);
   const onStat = (s: Stat): void => go({ at: 'hero', id: hero.id, stat: s });
   const look = lookOf(hero);
   const old = healing ? { ...look, levels: { ...levelsOf(hero), ...Object.fromEntries(scenes.filter((s) => s.from !== null).map((s) => [s.stat, s.from])) }, wounds: [...new Set([...woundsOf(hero), ...scenes.filter((s) => s.healed.length > 0).map((s) => s.stat)])] } : look;
   const parts = [...new Set(scenes.map((s) => `is-fresh-${s.stat}`))].join(' ');
   const { level } = hero.level;
-  const checked = checkedAt(hero);
   return (
     <section className="pr-scene" aria-label={hero.name}>
       <Land beast={hero.beast} />
       <header className="pr-plate">
         <span className="pr-plate-name"><h1 tabIndex={-1} data-title title={hero.name}>{hero.name}</h1><span title={hero.about || undefined}>{hero.about || TYPE_NAMES[hero.type]}</span></span>
-        <span className="pr-plate-level" title={checked ? H.checkedAt(day(checked)) : undefined}><span><strong>{level ?? '?'}</strong> {level === null ? H.fresh : H.level}</span><small className="pr-for">{STAGE_NAMES[hero.stage].toLowerCase()}</small>{growth && <small className={`is-${growth.kind}`}>{growth.text}</small>}</span>
+        <span className="pr-plate-level"><Level hero={hero} dated /></span>
       </header>
       {level !== null && <Path hero={hero} wide={wide} />}
       <div className="pr-scene-room">
@@ -102,7 +99,7 @@ export function HeroFrame({ hero, place, children }: { hero: HeroView; place: Ex
       <Stage hero={hero} stat={place.at === 'hero' ? place.stat : undefined} scenes={scenes} healing={healing} hit={hit} />
       <div className="pr-pane">
         <header className="pr-tabs">
-          {hero.level.level !== null && (
+          {hero.grade !== null && (
             <nav aria-label={H.sections}>{TABS.filter((t) => t !== 'trials' || hasTests(hero.type)).map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} data-count={t === 'quests' && count > 0 ? count : undefined} aria-description={t === 'quests' && count > 0 ? String(count) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
           )}
           <span className="pr-tabs-side"><span ref={setSlot} />

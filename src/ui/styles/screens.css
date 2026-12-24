@@ -12,7 +12,7 @@
 .pr-armory .pr-unread { margin: 16px 24px 0; }
 .pr-stage { flex: none; overflow-x: auto; overflow-y: hidden; background: linear-gradient(var(--bg-3) 0 296px, var(--border) 296px 100%); }
 .pr-stage-row { display: flex; gap: 8px; width: max-content; min-width: 100%; padding: 0 12px 12px; }
-.pr-hero-col { display: flex; flex-direction: column; flex: none; min-width: 172px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; --tall: calc(132px + 112px * var(--grown)); width: var(--tall); }
+.pr-hero-col { display: flex; flex-direction: column; flex: none; min-width: 188px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; --tall: calc(132px + 112px * var(--grown)); width: var(--tall); }
 .pr-hero-pic { display: flex; align-items: flex-end; height: 296px; }
 .pr-hero-col .pr-figure { width: var(--tall); transition: transform var(--dur-base) var(--ease-out); transform-origin: bottom; }
 .pr-hero-col:hover .pr-figure { transform: scale(1.03); }
@@ -22,13 +22,14 @@
 .pr-hero-info > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Зелёный чуть темнее обычного: на полу Оружейной тот не дотягивает до 4,5. */
 .pr-growth.is-up { color: color-mix(in srgb, var(--success) 85%, var(--fg)); font-weight: 500; }
-/* Идёт работа: полоса той же высоты, что строка, — при начале и конце работы карточка не прыгает. */
+/* Идёт работа: строка и полоса той же высоты встают на место двух строк об уровне — карточка не прыгает. */
 .pr-busy { color: color-mix(in srgb, var(--accent) 85%, var(--fg)); font-weight: 500; }
 .pr-busy-bar { position: relative; height: 4px; margin: 6px 0; overflow: hidden; border-radius: var(--radius-full); background: var(--border-strong); }
 .pr-busy-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width var(--dur-base) var(--ease-out); }
 .pr-busy-bar.is-endless i { width: 28%; animation: pr-run-by 1.4s ease-in-out infinite alternate; }
 @keyframes pr-run-by { to { left: 72%; } }
-.pr-hero-level strong { font: 600 20px/28px var(--font-sans); } .pr-hero-level .is-none { color: var(--fg-muted); }
+.pr-level strong { font: 600 20px/28px var(--font-sans); } .pr-level .is-none { color: var(--fg-muted); }
+.pr-level-news { font-variant-numeric: tabular-nums; } .pr-level-news > * { white-space: nowrap; } .pr-level-news em { color: var(--danger); font-style: normal; font-weight: 500; }
 .pr-solo { display: grid; grid-template-columns: 300px minmax(0, 1fr); flex: none; min-height: 356px; border-bottom: 1px solid var(--border); }
 .pr-solo-hero { position: relative; display: flex; flex-direction: column; padding: 0; border: 0; overflow: hidden; background: var(--sky); text-align: left; cursor: pointer; }
 .pr-solo-pic { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-height: 256px; }
@@ -38,11 +39,11 @@
 .pr-solo-info > b { overflow: hidden; font: 600 16px/24px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; } .pr-solo-info small { color: var(--fg); }
 .pr-solo-side { display: flex; flex-direction: column; min-width: 0; padding: 16px 24px; } .pr-solo-side > .pr-proof { margin: auto; }
 .pr-solo-stats { display: grid; flex: 1; grid-auto-flow: column; grid-template: repeat(6, auto) / repeat(2, minmax(0, 1fr)); align-content: space-between; gap: 4px 24px; margin: 0 -12px; }
-.pr-solo-stats button { display: grid; grid-template-columns: 136px 20px minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
+.pr-solo-stats button { display: grid; grid-template-columns: 136px 20px minmax(0, 1fr) 48px 16px; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
 .pr-solo-stats button:hover { background: var(--bg-3); } .pr-solo-stats button:hover .pr-bar i:is(:not([class]), [class='']) { background: var(--border-strong); }
 :is(.pr-stats, .pr-solo-stats) b { display: flex; align-items: center; gap: 6px; } :is(.pr-stats, .pr-solo-stats) button b .hx-icon { flex: none; color: var(--danger); }
 .pr-solo-stats .pr-bar { gap: 2px; } .pr-solo-stats strong { text-align: right; font-variant-numeric: tabular-nums; } .pr-solo-stats button > .hx-icon { color: var(--fg-subtle); }
-@media (max-width: 1100px) { .pr-solo { grid-template-columns: 220px minmax(0, 1fr); } .pr-solo-pic .pr-figure { width: 204px; } .pr-solo-stats { column-gap: 0; } .pr-solo-stats button { grid-template-columns: 132px 16px minmax(0, 1fr) 16px; gap: 8px; } }
+@media (max-width: 1100px) { .pr-solo { grid-template-columns: 220px minmax(0, 1fr); } .pr-solo-pic .pr-figure { width: 204px; } .pr-solo-stats { column-gap: 0; } .pr-solo-stats button { grid-template-columns: 132px 16px minmax(0, 1fr) 48px 16px; gap: 8px; } }
 .pr-work { padding: 24px; } .pr-work-more { margin: 8px 0 0 -10px; }
 /* Нажать можно на всю строку: кнопка растянута на неё. */
 .pr-lines li { position: relative; isolation: isolate; display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
@@ -134,7 +135,7 @@
 .pr-plate h1 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 600 24px/32px var(--font-sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 /* За табличку тянут окно, а над самим текстом нужна подсказка: зона перетаскивания её не показывает. */
 .pr-plate-name > *, .pr-plate-level { -webkit-app-region: no-drag; }
-.pr-plate-level { display: flex; flex-direction: column; flex: none; text-align: right; } .pr-plate-level strong { font: 600 24px/32px var(--font-sans); font-variant-numeric: tabular-nums; } .pr-plate small { color: var(--fg); } .pr-plate small:not(.is-date) { font-weight: 500; }
+.pr-plate-level { display: flex; flex-direction: column; flex: none; text-align: right; } .pr-plate-level strong { font: 600 24px/32px var(--font-sans); font-variant-numeric: tabular-nums; } .pr-plate small { color: var(--fg); font-weight: 500; } .pr-plate .pr-growth { color: inherit; }
 /* Путь лежит в небе между табличкой и героем и места у сцены не забирает. */
 .pr-path-slot { position: relative; z-index: 2; flex: none; height: 0; }
 .pr-path { position: absolute; top: 4px; border-radius: var(--radius-md); } .pr-path:focus-visible { outline-offset: 4px; }
@@ -156,7 +157,7 @@
 @media (max-width: 1099px) {
   .pr-frame { grid-template-columns: 240px minmax(0, 1fr); }
   .pr-plate { flex-direction: column; gap: 0; padding: calc((var(--titlebar-height) - 28px) / 2) 16px 12px; } .pr-plate-name { max-width: 100%; } .pr-plate h1 { font: 600 20px/28px var(--font-sans); }
-  .pr-plate-level { text-align: left; } .pr-plate-level small.is-date { display: none; }
+  .pr-plate-level { text-align: left; }
   .pr-scene-box { --fig: 92%; --fig-x: 4%; }
 }
 /* Подписи к снаряжению. Стоят у краёв сцены. */
@@ -180,13 +181,15 @@
 .pr-gate li > button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } .pr-gate li > button:hover { background: var(--bg-3); }
 .pr-gate li b { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; } .pr-gate li small, .pr-gate li em { flex: none; margin-top: 2px; } .pr-gate li small { color: var(--fg-muted); }
 .pr-stats { margin: 0 -12px; }
-.pr-stats button { transition: background-color var(--dur-instant) var(--ease-out); display: grid; grid-template-columns: 132px 26px minmax(80px, 1fr) 16px; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
+.pr-stats button { transition: background-color var(--dur-instant) var(--ease-out); display: grid; grid-template-columns: 132px 26px minmax(80px, 1fr) 48px 16px; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
 /* Число до 100: колонка на три знака. */
 .pr-whom { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; } .pr-whom small { color: var(--fg-muted); }
 .pr-stats button:hover { background: var(--bg-3); }
 .pr-stats button:hover .pr-bar i:not([class]) , .pr-stats button:hover .pr-bar i[class=''] { background: var(--border-strong); }
 .pr-stats b, .pr-solo-stats b { font-weight: 500; } .pr-stats strong { text-align: right; font-variant-numeric: tabular-nums; } .pr-stats .hx-icon { color: var(--fg-subtle); }
-.pr-stats button > span:last-child { grid-column: 1 / 4; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--fg-muted); }
+:is(.pr-stats, .pr-solo-stats) button > small { color: var(--fg-muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pr-goal { color: var(--fg-muted); }
+.pr-stats button > span:last-child { grid-column: 1 / 5; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--fg-muted); }
 /* «Как менялось»: кружки и линия слева, подсказка встаёт над своей группой и по ширине из неё не выходит. */
 .pr-log { border-top: 1px solid var(--border); padding-top: 8px; } .pr-log > ul { padding-top: 8px; } 
 /* Раскрывающийся блок обрезает всё выше себя: запас под заголовком — место для подсказки первого события. */
@@ -219,7 +222,7 @@ button.pr-log-stat { cursor: pointer; transition: background-color var(--dur-ins
 /* Характеристика */
 .pr-stat { display: flex; flex-direction: column; gap: 16px; } .pr-stat > .pr-bar { margin-top: -8px; }
 .pr-stat-head { display: flex; justify-content: space-between; gap: 8px; } .pr-stat-head > :first-child { margin-left: -8px; }
-.pr-stat-title { display: flex; align-items: baseline; gap: 8px; } .pr-stat-title h2 { font: 600 20px/28px var(--font-sans); letter-spacing: -0.01em; } .pr-stat-title strong { margin-left: auto; font: 600 24px/32px var(--font-sans); }
+.pr-stat-title { display: flex; align-items: baseline; gap: 8px; } .pr-stat-title h2 { font: 600 20px/28px var(--font-sans); letter-spacing: -0.01em; } .pr-stat-known { margin-left: auto; color: var(--fg-muted); font-variant-numeric: tabular-nums; } .pr-stat-title strong {  font: 600 24px/32px var(--font-sans); }
 .pr-summary { color: var(--fg-prose); }
 .pr-why { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); }
 .pr-why summary { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-radius: var(--radius-lg); list-style: none; cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } .pr-why summary:hover { background: var(--bg-3); } .pr-why summary::-webkit-details-marker { display: none; }

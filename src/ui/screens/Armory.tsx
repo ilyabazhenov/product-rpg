@@ -7,7 +7,7 @@ import { about, estimate, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Menu } from '../kit/Menu.tsx';
-import { linesOf, rowsOf } from '../lines.ts';
+import { byLevel, linesOf, rowsOf } from '../lines.ts';
 import { Gain, Head, HeroInfo, Proof, TopBar } from '../parts/common.tsx';
 import { Face, Figure, hueOf, lookOf } from '../parts/Figure.tsx';
 import { T } from '../texts.ts';
@@ -19,9 +19,6 @@ const SOLO_LINES = 3;
 
 /** Рост героя — его уровень из 100, а не сравнение с соседями. Неизученный стоит самым маленьким: первая оценка его только вырастит. */
 const grown = (hero: HeroView): CSSProperties => ({ '--grown': (hero.level.level ?? 0) / 100 } as CSSProperties);
-/** Сильные впереди, неизученные в конце; при равном уровне порядок прежний. */
-const byLevel = (a: HeroView, b: HeroView): number => (b.level.level ?? -1) - (a.level.level ?? -1);
-
 function Column({ hero, last, onOpen }: { hero: HeroView; last: boolean; onOpen: () => void }) {
   return (
     <button type="button" className={`pr-hero-col ${last ? 'is-last' : ''}`} style={{ ...hueOf(hero.hue), ...grown(hero) }} onClick={onOpen}>
@@ -74,7 +71,7 @@ export function Armory({ last }: { last: string | null }) {
   const solo = state.heroes.length === 1 ? state.heroes[0]! : null;
   const all = state.heroes.map((h) => linesOf(h, state.jobs));
   const lines = all.flatMap((x) => x.slice(0, solo ? SOLO_LINES : 1)).sort((a, b) => a.rank - b.rank);
-  const studied = state.heroes.some((h) => h.level.level !== null);
+  const studied = state.heroes.some((h) => h.grade !== null);
   return (
     <>
       <TopBar title={A.title}>

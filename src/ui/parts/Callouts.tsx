@@ -50,7 +50,7 @@ export function Callouts({ hero, levels, wounds, stat, onStat }: { hero: HeroVie
   }, []);
   // Вещи, которой ещё нет на рисунке, линия не показывает.
   const labels = LABELS.filter((l) => kitFor(hero).stats.includes(l.stat));
-  const drawn = labels.filter((l) => hero.level.level !== null && hero.level.stats[l.stat].level !== null).map((l) => ({ ...l, to: at(pointOf(l.stat, levels, wounds.includes(l.stat))) }));
+  const drawn = labels.filter((l) => hero.grade !== null && levels[l.stat] !== null && levels[l.stat] !== undefined).map((l) => ({ ...l, to: at(pointOf(l.stat, levels, wounds.includes(l.stat))) }));
   const lines = m ? drawn.flatMap((l) => { const s = m.starts[l.stat]; return s ? [{ stat: l.stat, d: `M${s.name} ${s.y}H${s.edge}L${l.to[0] * m.size / 100} ${l.to[1] * m.size / 100}` }] : []; }) : [];
   return (
     <div className="pr-callouts" ref={ref}>
@@ -62,7 +62,7 @@ export function Callouts({ hero, levels, wounds, stat, onStat }: { hero: HeroVie
       {labels.map((l) => {
         const v = hero.level.stats[l.stat];
         return (
-          <button key={l.stat} type="button" data-stat={l.stat} className={`pr-gear is-${l.side}`} style={{ top: l.low ? `min(${l.top}%, calc(100% - ${l.low}px))` : `${l.top}%` }} aria-pressed={stat === l.stat} aria-label={T.hero.gear(GEAR_NAMES[l.stat], STAT_NAMES[l.stat], v.na ? T.verdicts.na : v.level === null ? T.verdicts.unknown : `${v.level} из 10`)} onClick={() => onStat(l.stat)}>
+          <button key={l.stat} type="button" data-stat={l.stat} className={`pr-gear is-${l.side}`} style={{ top: l.low ? `min(${l.top}%, calc(100% - ${l.low}px))` : `${l.top}%` }} aria-pressed={stat === l.stat} aria-label={T.hero.gear(GEAR_NAMES[l.stat], STAT_NAMES[l.stat], v.na ? T.verdicts.na : v.thin ? T.level.words.few.toLowerCase() : v.level === null ? T.verdicts.unknown : `${v.level} из 10`)} onClick={() => onStat(l.stat)}>
             <b>{GEAR_NAMES[l.stat]}</b><small>{STAT_NAMES[l.stat]}</small>
           </button>
         );

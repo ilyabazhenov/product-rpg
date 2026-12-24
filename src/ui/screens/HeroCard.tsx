@@ -2,11 +2,11 @@ import { useEffect, useRef } from 'react';
 import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
 import { kitFor, needed, titleOf } from '../../core/checks.ts';
 import { isPaper, STAGE_NAMES } from '../../core/names.ts';
-import { unasked, unassessed } from '../../core/levels.ts';
-import type { QuestPlan } from '../../core/quest.ts';
+import { isFresh, unasked, unassessed } from '../../core/levels.ts';
+import { grows, type QuestPlan } from '../../core/quest.ts';
 import { STAGES, type Stage, type Stat } from '../../core/types.ts';
 import { useApp, useHero, useLook, useShow } from '../app.ts';
-import { about, big, estimate, jobOf, levelText, moment, plural, usual, usualText } from '../format.ts';
+import { about, big, estimate, jobOf, knownText, levelText, moment, plural, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { gains, rowsOf, watchAt, weakFirst, workText } from '../lines.ts';
@@ -16,6 +16,7 @@ import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
 import { History, type LogView } from '../parts/History.tsx';
 import { Ready } from '../parts/Ready.tsx';
 import { firstEffort } from '../parts/RunnerPicker.tsx';
+import { Goal } from '../parts/Whom.tsx';
 import { T } from '../texts.ts';
 import { Lessons } from './Lessons.tsx';
 import { StatPanel } from './StatPanel.tsx';
@@ -64,14 +65,14 @@ function Doubts({ hero }: { hero: HeroView }) {
   const { state, go } = useApp();
   const job = jobOf(state.jobs, hero.id);
   const kit = kitFor(hero);
-  const fresh = unassessed(kit, hero.level, hero.answers);
+  const fresh = unassessed(kit, hero.level);
   // Часть ответов есть: спросим только недостающее.
-  const lacks = hero.level.level === null ? [] : unasked(kit, hero.answers);
-  const part = lacks.some((c) => !fresh?.stats.includes(c.stat));
+  const lacks = hero.grade === null ? [] : unasked(kit, hero.answers);
+  const part = lacks.some((c) => !fresh.includes(c.stat));
   return (
     <>
       {!job && !hero.left && part && <div className="pr-notice"><Icon name="info" /><p><b>{H.lacks(plural(lacks.length, ...H.checkForms))}</b> {H.lacksText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: kit.assessed.filter((x) => lacks.some((c) => c.stat === x)), missing: true })}>{H.assess}</Button></div>}
-      {!job && !hero.left && fresh && !part && <div className="pr-notice"><Icon name="info" /><p><b>{H.notYet(fresh.stats.map((s) => kitFor(hero).names[s]).join(', '))}</b> {H.notYetText(fresh.rest)}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: fresh.stats })}>{H.assess}</Button></div>}
+      {!job && !hero.left && fresh.length > 0 && !part && <div className="pr-notice"><Icon name="info" /><p><b>{H.notYet(fresh.map((s) => kitFor(hero).names[s]).join(', '))}</b> {H.notYetText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: fresh })}>{H.assess}</Button></div>}
       {!job && hero.stale && hero.assessedAt && <div className="pr-notice"><Icon name="clock" /><p><b>{H.staleTitle}.</b> {H.staleText(Math.floor((Date.now() - Date.parse(hero.assessedAt)) / 86_400_000))}</p></div>}
       {hero.sourceViews.some((s) => s.behind > 0) && <div className="pr-notice"><Icon name="info" /><p>{H.behind}</p></div>}
     </>
@@ -87,7 +88,7 @@ export function Next({ hero }: { hero: HeroView }) {
   const [q] = working;
   const plan = q?.plan ?? offers[0]?.plan;
   if (!plan) return null;
-  const gain = plan.gains.find((g) => g.to > g.from);
+  const gain = plan.gains.find(grows);
   const open = (): void => { if (q) go({ at: 'quest', id: hero.id, quest: q.id }); else void show(hero, 'showQuest', plan.key); };
   return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(hero, plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(kitFor(hero).names[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div>;
 }
@@ -100,16 +101,17 @@ function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s:
   const line = (s: Stat): string => {
     const l = hero.level.stats[s];
     if (l.na) return H.notFit(hero.answers[kit.of(s)[0]!.id]?.why ?? '');
-    if (l.level === null) return s === 'tst' ? H.notTried : H.noStat;
+    if (isFresh(l)) return s === 'tst' ? H.notTried : H.noStat;
     return hero.answers[l.wounds[0] ?? '']?.why || hero.summaries[s] || hero.quests.find((q) => q.gains.some((g) => g.stat === s))?.why || (l.unknown > 0 ? T.armory.unchecked(l.unknown, kit.of(s).length) : T.armory.allChecked);
   };
   return (
     <>
       <Ready hero={hero} open={why[0]} onOpen={why[1]} />
+      <Goal hero={hero} />
       <Legend />
       <ul className="pr-stats">
         {weakFirst(hero).map((s) => (
-          <li key={s}><button type="button" onClick={() => onStat(s)}><b>{kitFor(hero).names[s]}{hero.level.stats[s].wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(hero.level.stats[s])}</strong><Bar hero={hero} stat={s} /><Icon name="chevronRight" /><span>{line(s)}</span></button></li>
+          <li key={s}><button type="button" onClick={() => onStat(s)}><b>{kitFor(hero).names[s]}{hero.level.stats[s].wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(hero.level.stats[s])}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(hero.level.stats[s])}</small><Icon name="chevronRight" /><span>{line(s)}</span></button></li>
         ))}
       </ul>
     </>
@@ -201,7 +203,7 @@ export function HeroCard({ id, stat, tab = 'stats', stage: asked, why, log }: { 
         <div key={stat ?? tab} className="pr-enter">
         {!stat && <Notices hero={hero} />}
         {!stat && stats && <Doubts hero={hero} />}
-        {stat ? <StatPanel key={stat} hero={hero} stat={stat} notices={<Notices hero={hero} />} /> : hero.level.level === null ? (
+        {stat ? <StatPanel key={stat} hero={hero} stat={stat} notices={<Notices hero={hero} />} /> : hero.grade === null ? (
           <>{!busy && !hero.left && <Fresh hero={hero} onStudy={again} />}</>
         ) : (
           <>
@@ -214,7 +216,7 @@ export function HeroCard({ id, stat, tab = 'stats', stage: asked, why, log }: { 
         )}
         </div>
       </div>
-      {stats && !stat && hero.level.level !== null && rowsOf(hero).working.length + rowsOf(hero).offers.length > 0 && <div className="pr-stick"><Next hero={hero} /></div>}
+      {stats && !stat && hero.grade !== null && rowsOf(hero).working.length + rowsOf(hero).offers.length > 0 && <div className="pr-stick"><Next hero={hero} /></div>}
     </main>
   );
 }

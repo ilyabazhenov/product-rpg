@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { kitFor } from '../../core/checks.ts';
+import { ENOUGH } from '../../core/grade.ts';
 import { unasked } from '../../core/levels.ts';
 import { STAGE_NAMES } from '../../core/names.ts';
 import { STAGES, type HeroType, type Stage } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import { jobOf, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
+import { Icon } from '../kit/Icon.tsx';
 import { T } from '../texts.ts';
 import { Chips, Head } from './common.tsx';
 
@@ -24,6 +26,21 @@ export function Whom({ type, value, onPick }: { type: HeroType; value: Stage | n
   );
 }
 
+/** Каким был бы уровень ступенью выше. Продукт уже открыт всем, а цель прежняя — спрашиваем, не пора ли её сменить. */
+export function Goal({ hero }: { hero: HeroView }) {
+  const { state, ask, toast } = useApp();
+  const next = STAGES[STAGES.indexOf(hero.stage) + 1];
+  if (!next) return null;
+  const at = (s: Stage): string => { const r = hero.ready.find((x) => x.stage === s); return r && r.level !== null ? R.next(STAGE_NAMES[s], r.checked < ENOUGH ? null : r.level, r.checked) : ''; };
+  const open = hero.keptStage !== hero.stage && hero.sourceViews.some((s) => s.open) && !jobOf(state.jobs, hero.id);
+  if (!open) return at(next) ? <p className="pr-goal">{at(next)}</p> : null;
+  return (
+    <div className="pr-notice"><Icon name="info" /><p><b>{R.open}</b> {R.openText(STAGE_NAMES[hero.stage].toLowerCase())} {at('all')}</p>
+      <Button size="sm" onClick={() => void ask('updateHero', hero.id, { stage: 'all' })}>{R.toAll}</Button>
+      <Button size="sm" variant="ghost" onClick={() => void (async () => { if (await ask('updateHero', hero.id, { keepStage: true })) toast({ text: R.kept, tone: 'info' }); })()}>{R.keep}</Button></div>
+  );
+}
+
 /** Смена ступени у героя. Изученному сперва показываем, каким станет уровень. */
 export function Restage({ hero }: { hero: HeroView }) {
   const { state, ask } = useApp();
@@ -31,14 +48,15 @@ export function Restage({ hero }: { hero: HeroView }) {
   const busy = jobOf(state.jobs, hero.id) !== undefined;
   const next = want !== null && want !== hero.stage ? want : null;
   const set = async (stage: Stage): Promise<void> => { if (await ask('updateHero', hero.id, { stage })) setWant(null); };
-  const pick = (s: Stage): void => { if (busy) return; if (hero.level.level === null && s !== hero.stage) void set(s); else setWant(s); };
+  const pick = (s: Stage): void => { if (busy) return; if (hero.grade === null && s !== hero.stage) void set(s); else setWant(s); };
+  const then = hero.ready.find((r) => r.stage === next);
   const more = next === null ? 0 : unasked(kitFor({ type: hero.type, stage: next }), hero.answers).length;
   return (
     <section>
       <Whom type={hero.type} value={next ?? hero.stage} onPick={pick} />
       {next && !busy && (
         <div className="pr-notice" role="status">
-          <p><b>{R.move(hero.level.level!, hero.ready.find((r) => r.stage === next)?.level ?? 0)}</b> {R.moveText(plural(count(hero.type, next), ...R.checks), count(hero.type, hero.stage))}{more > 0 && ` ${R.moveMore(plural(more, ...R.checks))}`}</p>
+          <p><b>{R.move(hero.level.level, then?.level ?? null)}</b> {R.moveText(plural(count(hero.type, next), ...R.checks), count(hero.type, hero.stage))}{more > 0 && ` ${R.moveMore(plural(more, ...R.checks))}`}{then && then.level !== null && then.checked < ENOUGH && ` ${R.few(then.checked)}`}</p>
           <Button size="sm" variant="primary" onClick={() => void set(next)}>{R.change}</Button><Button size="sm" variant="ghost" onClick={() => setWant(null)}>{T.cancel}</Button>
         </div>
       )}

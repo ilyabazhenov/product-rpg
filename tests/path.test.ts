@@ -33,7 +33,7 @@ describe('путь героя', () => {
     expect([h.changes.length, h.changes.every((c) => c.run === 'r1')]).toEqual([5, true]);
     h.usage = { ...EMPTY_USAGE, own: true } as unknown as Hero['usage'];
     track(h, { note: 'С ваших слов', said: 'form' }, () => { h.answers['И1'] = reply('И1', 'no'); });
-    apply(h, all(KIT.assessed[5]!, 'yes'), { ...O, run: 'r1' });
+    apply(h, all(KIT.assessed[5]!, 'no'), { ...O, run: 'r1' });
     expect(h.path.map((s) => s.note)).toEqual(['Оценка', 'С ваших слов', 'Оценка']);
     h.path.slice(1).forEach((s, i) => expect(s.from).toBe(h.path[i]!.to));
     expect(h.path.at(-1)!.to).toBe(level(h));
@@ -50,7 +50,8 @@ describe('путь героя', () => {
     expect(h.path.at(-1)!.items.every((x) => x.own)).toBe(true);
 
     for (const [from, files, more] of [['unknown', ['src/a.ts'], {}], ['no', [], { judge: { ...BY, model: 'haiku' } }]] as const) {
-      const x = studied(from);
+      const x = studied('no');
+      x.answers['И1'] = reply('И1', from);
       apply(x, [reply('И1', 'yes', more)], { ...O, run: 'r2', seen: seen(['И1'], [...files]) });
       expect([level(x)! > x.path[0]!.to!, sum(x)]).toEqual([true, 0]);
     }
@@ -61,7 +62,8 @@ describe('путь героя', () => {
 
   it('задание засчитано и на незакоммиченном коде, и после новых правил, и из «неизвестно»', () => {
     for (const from of ['no', 'unknown'] as const) {
-      const h = studied(from);
+      const h = studied('no');
+      h.answers['И1'] = reply('И1', from);
       apply(h, [reply('И1', 'yes', { base: null })], { ...O, note: 'Задание', title: 'Починить', quest: true, run: 'q1', seen: seen(['И1'], null), mine: new Set(['И1']) });
       expect(h.path.at(-1)).toMatchObject({ note: 'Задание', title: 'Починить', items: [{ check: 'И1', own: true }] });
       expect(sum(h)).toBe(level(h)! - h.path[0]!.to!);
@@ -95,7 +97,7 @@ describe('путь героя', () => {
   it('у старого героя путь начинается с нынешнего уровня; уровень сменился без нас — отдельный шаг', () => {
     const h = make({ answers: Object.fromEntries(all('ui', 'yes').map((a) => [a.id, a])) });
     expect(trackRules(h, () => undefined)).toBe(true);
-    expect(h.path).toEqual([{ at: expect.any(String) as string, from: null, to: level(h), note: 'Новые условия', title: '', of: expect.any(Number) as number, items: [] }]);
+    expect(h.path).toEqual([{ at: expect.any(String) as string, from: null, to: level(h), note: 'Новые условия', title: '', scale: 2, checked: expect.any(Number) as number, of: expect.any(Number) as number, items: [] }]);
     expect(trackRules(h, () => undefined)).toBe(false);
     h.answers['И1'] = reply('И1', 'no');
     expect(trackRules(h, () => undefined)).toBe(true);
@@ -140,7 +142,8 @@ describe('прогресс за месяц', () => {
     for (const s of rest) apply(h, all(s, 'yes'), { ...O, run: 'r1' });
     expect(h.path).toHaveLength(2);
     expect(level(h)! - start).toBeGreaterThan(50);
-    expect(Math.abs(sum(h) - own)).toBeLessThanOrEqual(1);
+    // Пока проверено мало, одна проверка весит больше: засчитана её доля среди всего, что проверено в этом шаге.
+    expect([sum(h) > 0, sum(h) <= own]).toEqual([true, true]);
   });
   it('заработанное раньше месяца внутри него не снимается и не возвращается', () => {
     const [up, down, back] = [it1('И1', 'no', 'yes', true), it1('И1', 'yes', 'no'), it1('И1', 'no', 'yes')];
@@ -193,7 +196,7 @@ describe('путь из файла', () => {
   });
   it('сменился только вес: одна запись «новые условия», прогресса нет, второй запуск её не повторяет', () => {
     const h = studied('no');
-    apply(h, [reply('К4', 'yes')], { ...O, run: 'r2' });
+    apply(h, [...all('tst', 'no'), reply('К4', 'yes')], { ...O, run: 'r2' });
     const real = heroLevel(KIT, h.answers).stats.tst.level!;
     // Уровень, который показывала прежняя версия с другими весами.
     h.changes.push({ at: new Date(NOW).toISOString(), stat: 'tst', from: 0, to: real - 1, note: 'Оценка' });

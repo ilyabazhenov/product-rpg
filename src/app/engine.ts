@@ -5,6 +5,7 @@ import type { AppState, Candidate, GithubView, Hero, HeroView, RunnerView } from
 import { isStale, OUTDATED } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
+import { gradeOf } from '../core/grade.ts';
 import { heroLevel } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
 import { gainsOf, quests } from '../core/quest.ts';
@@ -21,7 +22,7 @@ import type { Runner } from '../runners/types.ts';
 import { createGithub, type Github } from '../sources/github.ts';
 import { Store } from '../store/store.ts';
 import { createAgents } from './agents.ts';
-import { track, trackRules } from './apply.ts';
+import { rescale, track, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
 import { bound, busy, hero, message, type Ctx } from './context.ts';
 import { downloadTo, loadCopies } from './download.ts';
@@ -115,7 +116,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   apis.load();
 
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
-  const renewed = list.filter((h) => [trackRules(h, () => renew(h)), alignStage(h)].some(Boolean));
+  const renewed = list.filter((h) => [rescale(h), trackRules(h, () => renew(h)), alignStage(h)].some(Boolean));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
   for (const h of list) wake(h, 'приложение закрыли');
   await removeDir(join(o.dataDir, 'snapshots'));
@@ -126,8 +127,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const kit = kitFor(h);
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+    const level = heroLevel(kit, h.answers);
     return {
-      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level: heroLevel(kit, h.answers), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
+      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Прирост считаем заново: другое задание могли уже засчитать.
       tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) }, works: c.works.get(q.id) ?? [] })),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
@@ -244,6 +246,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       // Набор проверок другой: прежний остаток оценки к нему не подходит.
       if (p.type !== undefined && p.type !== h.type) { free(h); retype(h, p.type); forgotten.delete(id); }
       if (p.stage !== undefined && p.stage !== h.stage) { free(h); restage(h, p.stage); forgotten.delete(id); }
+      if (p.keepStage === true) h.keptStage = h.stage;
       if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
       if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
       if (typeof p.mayTeach === 'boolean') h.mayTeach = p.mayTeach;
@@ -304,6 +307,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const h = await store.restoreHero(id);
       if (!h) throw new Error('Вернуть героя не получилось: его файла нет');
       // Пока герой лежал в удалённых, проверки могли смениться.
+      rescale(h);
       trackRules(h, () => renew(h));
       wake(h, 'героя удалили');
       for (const s of h.sources) if (s.kind === 'repo') s.fetchedAt = null;

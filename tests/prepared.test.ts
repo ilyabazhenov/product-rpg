@@ -152,6 +152,21 @@ describe('чаты в фактах', () => {
       expect(out).toEqual(['ok-asana', 'ok-code', 'ok-help', 'ok-list', 'ok-plain']);
     } finally { if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; }
   });
+  it('дата реплики не выводит выписку из папки снимка: такая реплика пропускается, остальные на месте', async () => {
+    const was = process.env.CLAUDE_CONFIG_DIR;
+    const root = tmp();
+    process.env.CLAUDE_CONFIG_DIR = root;
+    try {
+      const x = input({ 'a.ts': '' });
+      const line = (timestamp: string, content: string): string => JSON.stringify({ type: 'user', timestamp, message: { content } });
+      put(root, { [`projects/${x.dir.replace(/[^A-Za-z0-9]/g, '-')}/abcdefgh.jsonl`]: `${[line('../../../a', 'мимо папки'), line('../2026-12', 'рядом'), line('2026-12-01T10:00:00.000Z', 'Проверил вживую')].join('\n')}\n` });
+      const before = list(x.dir);
+      await prepare({ ...x, now: Date.now() }, { folder: null, github: [], chats: { dirs: [x.dir], exclude: 'нет' } });
+      expect(readdirSync(join(x.dir, 'productrpg-facts/chats'))).toEqual(['2026-12-01-abcdefgh.md']);
+      expect(list(x.dir).filter((f) => !before.includes(f) && f.endsWith('abcdefgh.md'))).toEqual(['productrpg-facts/chats/2026-12-01-abcdefgh.md']);
+      expect(existsSync(join(x.dir, '..', 'a-abcdefgh.md'))).toBe(false);
+    } finally { if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; }
+  });
 });
 
 describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {

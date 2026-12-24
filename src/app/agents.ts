@@ -1,9 +1,11 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import type { AgentSeen, AgentsView, CheckPhase, Hero, Quest } from '../contract/state.ts';
+import type { Cause } from '../core/cause.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
+import { gradeOf, type Grade } from '../core/grade.ts';
 import { heroLevel, type HeroLevel } from '../core/levels.ts';
-import { AGENT_MARK, AGENT_RUNS, agentMay, evidenceLine, needs } from '../core/quest.ts';
+import { AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, workSize } from '../core/quest.ts';
 import { isPaper, STAGE_NAMES } from '../core/names.ts';
 import type { Answer, Check, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
@@ -13,6 +15,7 @@ import { realPath } from '../platform/files.ts';
 import { serveLines, type Line } from '../platform/socket.ts';
 import { until } from '../platform/until.ts';
 import { sameIn } from '../sources/repo.ts';
+import { worded } from './apply.ts';
 import { busy, folders, message, type Ctx } from './context.ts';
 import { byNumber, mayWork, submit } from './submit.ts';
 import { openTasks, takeFor, type OpenTask } from './tasks.ts';
@@ -32,6 +35,11 @@ const HELLO = 'notifications/productrpg/hello';
 const DEED_MS = 3_600_000;
 
 const WORDS: Record<Verdict, string> = { yes: 'да', almost: 'почти', no: 'нет', unknown: 'неизвестно', na: 'не подходит' };
+/** Почему сменился ответ. В окне слова другие: там говорим с самим владельцем. */
+const CAUSES: Record<Cause, string> = {
+  said: 'так решил человек', form: 'изменилась форма владельца', proved: 'проверка доказала прежний ответ', rules: 'изменились условия проверки', cut: 'проверку убрали', strict: 'проверка стала строже', search: 'впервые искали исключения', trial: 'показало испытание',
+  code: 'изменился связанный код', split: 'запуски модели разошлись', missed: 'нашлось пропущенное раньше', judge: 'ответила другая модель', again: 'модель ответила иначе, само место не менялось', lost: 'не хватило данных', learned: 'появились данные', data: 'пересчитано по новым данным', unsure: 'точная причина неизвестна',
+};
 const NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'codex-mcp-client': 'Codex', 'claude-ai': 'Claude Desktop' };
 
 export interface Agents {
@@ -66,9 +74,28 @@ function levelOf(h: Hero): HeroLevel {
   return heroLevel(kitFor(h), Object.fromEntries(kitFor(h).checks.flatMap((c) => { const a = open.get(c.id) ?? (c.by === 'owner' || h.answers[c.id] ? hidden(c) : null); return a ? [[c.id, a]] : []; })));
 }
 
+const GRADES: Record<Grade, string> = { top: 'отлично', good: 'хорошо', fair: 'средне', weak: 'слабо', few: 'мало данных,' };
 function levelLine(h: Hero): string {
   const l = levelOf(h);
-  return l.level === null ? 'ещё не изучен' : `уровень ${l.level} из 100 ${STAGE_NAMES[h.stage].toLowerCase()}, проверок без ответа: ${l.unknown}, ранений: ${l.wounds.length}. Проверки, на которые отвечает сам владелец, сюда не входят, поэтому в ProductRPG уровень может быть другим`;
+  const word = gradeOf(l);
+  return word === null ? 'ещё не изучен' : `${GRADES[word]} ${STAGE_NAMES[h.stage].toLowerCase()}, ${l.level === null ? '' : `уровень ${l.level} из 100 по проверенному, `}проверено ${l.checked}%, без ответа: ${l.unknown}, ранений: ${l.wounds.length}. Проверки, на которые отвечает сам владелец, сюда не входят, поэтому в ProductRPG слово и уровень могут быть другими`;
+}
+
+/** Ответы, которые сдвинули уровень с начала последней оценки. Смену «нет» на «неизвестно» путь не хранит, поэтому конец берём из нынешних ответов. Уровней здесь нет, и всё, чего касалась форма владельца, пропускаем: по ним её ответы можно вычислить. */
+function changesText(h: Hero, checks: ReadonlySet<string>): string[] {
+  const last = h.runs.findLast((r) => r.reason === 'assess' && r.stats.length > 0);
+  if (!last) return [];
+  const moved = new Map<string, { from: Verdict; to: Verdict; cause: Cause }>();
+  const own = new Set<string>();
+  for (const x of h.path.filter((s) => s.run === last.id || Date.parse(s.at) >= Date.parse(last.at)).flatMap((s) => s.items)) {
+    if (x.cause === 'form') own.add(x.check);
+    moved.set(x.check, { from: moved.get(x.check)?.from ?? x.from, to: x.to, cause: x.cause });
+  }
+  const lines = [...moved].flatMap(([id, x]) => {
+    const now = h.answers[id]?.verdict;
+    return now && checks.has(id) && !own.has(id) && x.from !== now ? [`- ${id}: ${WORDS[x.from]} → ${WORDS[now]}, ${CAUSES[x.to === now ? x.cause : 'unsure']}`] : [];
+  });
+  return lines.length > 0 ? [`Что сдвинуло уровень, начиная с оценки ${last.at.slice(0, 10)}:\n${lines.join('\n')}`] : [];
 }
 
 function heroText(h: Hero, args: Args): string {
@@ -77,26 +104,35 @@ function heroText(h: Hero, args: Args): string {
   // «Польза» держится на форме владельца. У слайдов и документов формы нет, и скрывать нечего.
   const stats = all.filter((s) => s !== 'use' || isPaper(h.type));
   if (args.stat !== undefined && !stats.some((s) => names[s] === args.stat)) throw new Error(`У «${h.name}» нет характеристики «${args.stat}». Есть: ${stats.map((s) => names[s]).join(', ')}`);
-  const list = shown(h).filter(({ c, a }) => (args.stat === undefined || names[c.stat] === args.stat) && (args.all === true || (a.verdict !== 'yes' && a.verdict !== 'na')));
+  const mine = shown(h).filter(({ c }) => args.stat === undefined || names[c.stat] === args.stat);
+  const list = mine.filter(({ a }) => args.all === true || (a.verdict !== 'yes' && a.verdict !== 'na'));
+  const full = args.stat !== undefined;
   const head = [
     `${AGENT_MARK}. ${h.name}: ${levelLine(h)}.${h.assessedAt ? ` Последняя оценка ${h.assessedAt.slice(0, 10)}.` : ''}`,
-    ...(l.level === null ? [] : [`Характеристики, из 10: ${stats.map((s) => `${names[s]} ${l.stats[s].na ? 'не подходит' : l.stats[s].level ?? 'не оценена'}`).join(', ')}.`]),
-    ...(l.level === null ? [] : [list.length === 0 ? 'Незасчитанных ответов нет.' : args.all === true ? 'Ответы проверок:' : 'Незасчитанные проверки:']),
+    ...(!l.studied ? [] : [`Характеристики, из 10: ${stats.map((s) => `${names[s]} ${l.stats[s].na ? 'не подходит' : l.stats[s].thin ? 'мало ответов' : l.stats[s].level ?? 'не оценена'}`).join(', ')}.`]),
+    ...(!l.studied ? [] : [list.length === 0 ? 'Незасчитанных ответов нет.' : `${args.all === true ? 'Ответы проверок' : 'Незасчитанные проверки'}${full ? '' : ' коротко. Все места в коде и где искали — с аргументом stat'}. ${MATERIAL}`]),
   ].join('\n');
-  return paged(head, list.map(({ c, a }) => [
+  const items = list.map(({ c, a }) => [
     `${c.id}. ${c.title}: ${WORDS[a.verdict]}${a.verdict === 'no' && c.wound ? ', ранение' : ''}${a.uncommitted ? ' (по незакоммиченной работе)' : ''}`,
-    `  ${a.why}`,
-    ...a.evidence.filter((e) => e.status !== 'failed').map(evidenceLine).filter(Boolean).slice(0, 3).map((x) => `  ${x}`),
-  ].join('\n')), Number(args.page ?? 1));
+    // Отдельно «Пользу» не спросить: её уровень скрыт.
+    ...(full || c.stat === 'use' ? details(a) : [brief(a), workSize([a]) ?? '']).filter(Boolean),
+  ].join('\n'));
+  return paged(head, [...changesText(h, new Set(mine.map(({ c }) => c.id))), ...items], Number(args.page ?? 1));
+}
+
+/** Почему задание есть и сколько в нём работы: по строке на проверку. */
+function reasons(h: Hero, { key, checks, why }: OpenTask['plan']): string[] {
+  const open = key.startsWith('К6') ? [] : checks.flatMap((id) => { const a = h.answers[id]; return a && a.judge.by !== 'owner' && (a.verdict === 'no' || a.verdict === 'almost') ? [a] : []; });
+  return open.length === 0 ? cited(why) : [...open.map(brief), workSize(open) ?? ''].filter(Boolean);
 }
 
 /** `may` — агентам разрешено сдавать работу. */
 function tasksText(h: Hero, page: number, may: boolean): string {
   const list = openTasks(h);
-  if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет. ${levelOf(h).level === null ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
-  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Полный текст даёт get_task.`, list.map(({ plan: q, quest }, i) => {
-    const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && g.to > g.from).map((g) => `${kitFor(h).names[g.stat]} с ${g.from} до ${g.to}`);
-    return [`${i + 1}. ${q.title}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${quest ? `. Уже в работе${may ? `, номер ${quest.id}` : ''}` : ''}`, `  ${q.why}`, ...(gains.length ? [`  Вырастет: ${gains.join(', ')}`] : [])].join('\n');
+  if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет. ${!levelOf(h).studied ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
+  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}`, list.map(({ plan: q, quest }, i) => {
+    const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && grows(g)).map((g) => `${kitFor(h).names[g.stat]} с ${g.from} до ${g.to}`);
+    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${quest ? `. Уже в работе${may ? `, номер ${quest.id}` : ''}` : ''}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }
 
@@ -112,7 +148,8 @@ function taskAt(h: Hero, key: string): OpenTask {
   return task;
 }
 
-const dot = (s: string): string => (s === '' || /[.!?…]$/.test(s) ? s : `${s}.`);
+/** В причине бывают слова модели и куски кода: своей строкой, с пометкой. */
+const because = (s: string | undefined): string => (s ? `\n${cited(flat(s)).join('\n')}\n` : ' ');
 /** Что со взятым заданием. Кто сдаёт дальше, решаем в одном месте: совет не должен расходиться с отказом `submit_task`. */
 function stateText(c: Ctx, h: Hero, q: Quest): string {
   const human = 'попросите человека нажать «Проверить работу» в ProductRPG';
@@ -121,8 +158,8 @@ function stateText(c: Ctx, h: Hero, q: Quest): string {
       : !agentMay(q) ? `Агенты уже сдавали это задание ${AGENT_RUNS} раз, больше нельзя: ${human}.` : null;
   switch (q.state) {
     case 'checking': { const at = busy(c, h.id)?.view.check?.at; return `Работу проверяют${at ? `: проверка сейчас ${PHASES[at]}` : ''}. Итог ещё не готов, спросите снова с wait.`; }
-    case 'done': return `Засчитано${q.byUser ? ' человеком' : ''}.${q.reason && !q.byUser ? ` ${dot(q.reason)}` : ''} Сейчас у «${h.name}» ${levelLine(h)}.`;
-    case 'failed': return `Пока не засчитано. ${dot(q.reason ?? '')} ${next ?? `Исправьте и сдайте снова: submit_task. Агентам осталось попыток: ${AGENT_RUNS - (q.agent?.runs ?? 0)}.`}`;
+    case 'done': return `Засчитано${q.byUser ? ' человеком' : ''}.${because(q.byUser ? undefined : q.reason)}Сейчас у «${h.name}» ${levelLine(h)}.`;
+    case 'failed': return `Пока не засчитано.${because(q.reason)}${next ?? `Исправьте и сдайте снова: submit_task. Агентам осталось попыток: ${AGENT_RUNS - (q.agent?.runs ?? 0)}.`}`;
     // Причину сбоя пишет и сам сервис, а в его словах бывает адрес подключения: она остаётся в окне.
     default: return `${q.reason && !q.stopped ? 'Прошлая проверка не дошла до конца, причину видит человек в ProductRPG. ' : ''}${next ?? 'Когда закончите, сдайте работу: submit_task.'}`;
   }
@@ -137,9 +174,10 @@ function taskText(c: Ctx, h: Hero, key: string): string {
   const text = task?.text ?? '';
   if (!may) return `${text}\n\n${quest ? '' : 'Лучше до правок попросите человека начать это задание в ProductRPG: программа запомнит, что где лежало. '}${BY_HAND}`;
   if (!quest) return `${text}\n\nДо первой правки возьмите задание: take_task.`;
-  const state = `${AGENT_MARK}. ${quest.plan.title}. Номер задания: ${quest.id}. ${stateText(c, h, quest)}`;
+  const state = `${AGENT_MARK}. ${flat(quest.plan.title)}. Номер задания: ${quest.id}. ${stateText(c, h, quest)}`;
   // Пока проверяют и когда засчитали, прежний текст только собьёт.
-  return quest.state === 'checking' || quest.state === 'done' || !text ? state : `${state}\n\n${text}`;
+  const all = quest.state === 'checking' || quest.state === 'done' || !text ? state : `${state}\n\n${text}`;
+  return all.includes('\n> ') && !all.includes(MATERIAL) ? `${all}\n\n${MATERIAL}` : all;
 }
 
 /** Кто виден подключению: герои его папки и все доступные. */
@@ -212,28 +250,30 @@ export function createAgents(c: Ctx, version: string): Agents {
     return found[0];
   }
 
-  async function run(tool: string, args: Args, seen: Seen, { who, cwd, signal }: { who: string; cwd: string | null; signal: AbortSignal }): Promise<string> {
+  async function run(tool: string, args: Args, seen: Seen, { who, cwd, signal, clean }: { who: string; cwd: string | null; signal: AbortSignal; clean: (text: string) => string }): Promise<string> {
     if (tool === 'list_heroes') {
       const { mine, list } = seen;
       if (list.length === 0) throw new Error(c.settings.agentsAll ? 'В ProductRPG пока нет героев' : NOBODY);
       return ['Герои ProductRPG:', ...list.map((h) => `- ${h.name}, номер ${h.id}: ${levelLine(h)}${mine.includes(h) ? '. Вы работаете в его папке' : ''}`)].join('\n');
     }
     const h = pick(seen, args.hero as string | undefined);
-    if (tool === 'get_hero') return heroText(h, args);
-    if (tool === 'list_tasks') return tasksText(h, Number(args.page ?? 1), c.settings.agentsSubmit);
+    // Чистим до обрезки: разрезанный ключ или путь потом уже не узнать.
+    const tidy = (): Hero => ({ ...h, answers: Object.fromEntries(Object.entries(h.answers).map(([id, a]) => [id, worded(a, clean)])), trials: h.trials.map((t) => ({ ...t, attacks: t.attacks.map((x) => ({ ...x, title: clean(x.title), file: clean(x.file), before: clean(x.before), after: clean(x.after) })) })) });
+    if (tool === 'get_hero') return heroText(tidy(), args);
+    if (tool === 'list_tasks') return tasksText(tidy(), Number(args.page ?? 1), c.settings.agentsSubmit);
     const task = String(args.task);
     if (tool === 'get_task') {
       const q = args.wait === true && c.settings.agentsSubmit ? byNumber(h, task.trim()) ?? openTasks(h).find((t) => t.plan.key === task.trim())?.quest : null;
       if (q?.state === 'checking') await settled(h, signal);
       // Засчитанного в списке заданий уже нет: о нём говорим по номеру.
-      return taskText(c, h, q?.id ?? task);
+      return taskText(c, tidy(), q?.id ?? task);
     }
     if (tool === 'take_task') {
       mayWork(c);
       const t = taskAt(h, task);
       const q = await takeFor(c, h, t, who, signal);
       if (!t.quest) met(who, { what: 'take', title: q.plan.title, hero: h.name });
-      return taskText(c, h, q.id);
+      return taskText(c, tidy(), q.id);
     }
     if (tool === 'submit_task') {
       const q = await submit(c, h, { id: task.trim(), place: args.place as string | undefined, here: cwd && isAbsolute(cwd) ? await realPath(cwd) : null, who, signal });
@@ -244,9 +284,10 @@ export function createAgents(c: Ctx, version: string): Agents {
   }
 
   /** Секреты и пути скрываем в одном месте: мимо него ни один ответ не проходит. Пути бывают в командах и выводе, которыми доказан ответ. */
-  function clean(text: string, list: readonly Hero[]): string {
+  function cleaner(list: readonly Hero[]): (text: string) => string {
     const dirs = [...c.heroes.values()].flatMap((h) => folders(h).map((f) => ({ path: f.path, name: list.includes(h) ? `<папка «${h.name}»>` : '<папка другого продукта>' }))).sort((a, b) => b.path.length - a.path.length);
-    return hideSecrets([...dirs, { path: homedir(), name: '~' }].reduce((t, d) => (d.path.length > 1 ? t.replace(wholePath(d.path), () => d.name) : t), text));
+    const all = [...dirs, { path: homedir(), name: '~' }].filter((d) => d.path.length > 1).map((d) => ({ path: wholePath(d.path), name: d.name }));
+    return (text) => hideSecrets(all.reduce((t, d) => t.replace(d.path, () => d.name), text));
   }
 
   function open(line: Line): { take(text: string): void; close(): void } | null {
@@ -263,7 +304,8 @@ export function createAgents(c: Ctx, version: string): Agents {
         if (crowded) { setTimeout(() => line.end(), 50); throw new Error(`Слишком много подключений к ProductRPG: не больше ${LINKS}. Закройте лишние чаты и повторите`); }
         met(who);
         const seen = await access(cwd);
-        try { return clean(await run(tool, args, seen, { who, cwd, signal }), seen.list); } catch (e) { throw new Error(clean(message(e), seen.list)); }
+        const clean = cleaner(seen.list);
+        try { return clean(await run(tool, args, seen, { who, cwd, signal, clean })); } catch (e) { throw new Error(clean(message(e))); }
       },
     });
     return {

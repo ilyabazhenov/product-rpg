@@ -32,6 +32,33 @@ async function behind(c: Ctx, repo: string, dir: string, signal?: AbortSignal): 
   } catch { return was?.behind ?? 0; }
 }
 
+const openAsked = new Map<string, { at: number; open: boolean }>();
+/** И после сбоя: подсказка не срочная, а без входа в GitHub запросов всего 60 в час. */
+const OPEN_MS = 60 * 60_000;
+/** Открыт ли репозиторий и есть ли в нём выпуск. Не узнали — молчим: о цели продукта спрашиваем только наверняка. */
+async function isOpen(c: Ctx, repo: string, signal?: AbortSignal): Promise<boolean> {
+  const was = openAsked.get(repo);
+  if (was && Date.now() - was.at < OPEN_MS) return was.open;
+  openAsked.set(repo, { at: Date.now(), open: was?.open ?? false });
+  try {
+    const info = await c.github.repo(repo, signal);
+    const list = info.closed ? [] : await c.github.read(`repos/${info.name}/releases?per_page=10`, false, signal);
+    const open = (Array.isArray(list) ? list : []).filter(isObj).some((r) => r.draft === false);
+    signal?.throwIfAborted();
+    openAsked.set(repo, { at: Date.now(), open });
+    return open;
+  } catch {
+    // Остановили обход — это не ответ: спросим в следующий.
+    if (signal?.aborted) { if (was) openAsked.set(repo, was); else openAsked.delete(repo); }
+    return was?.open ?? false;
+  }
+}
+/** Спрашиваем, только пока ответ что-то меняет: ступень ниже «для всех», и владелец её не подтвердил. */
+const openOf = async (c: Ctx, h: Hero, repo: string | null, web: Web, signal?: AbortSignal): Promise<{ open?: true }> => {
+  if (repo === null || web === 'no' || h.stage === 'all' || h.keptStage === h.stage) return {};
+  return (web === 'later' ? openAsked.get(repo)?.open : await isOpen(c, repo, signal)) ? { open: true } : {};
+};
+
 async function sourceView(c: Ctx, h: Hero, id: string, web: Web, signal?: AbortSignal): Promise<SourceView> {
   const s = h.sources.find((x) => x.id === id)!;
   const base: SourceView = { id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 };
@@ -40,13 +67,13 @@ async function sourceView(c: Ctx, h: Hero, id: string, web: Web, signal?: AbortS
     const repo = await repoOf(c, h.id, s);
     const head = (await exists(repo.dir)) ? await headOf(c.git, repo) : null;
     if (!head) return was?.problem ? was : { ...base, problem: 'notLoaded', note: 'Загрузим перед оценкой' };
-    return { ...base, lastCommitAt: head.at, problem: was?.problem ?? null, note: was?.note ?? null };
+    return { ...base, lastCommitAt: head.at, problem: was?.problem ?? null, note: was?.note ?? null, ...await openOf(c, h, s.repo, web, signal) };
   }
   if (!(await exists(s.path))) return { ...base, problem: 'moved', note: `Была здесь: ${s.path}` };
   if (!(await isGit(c.git, s.path))) return { ...base, git: false };
   const head = await headOf(c.git, { dir: s.path, git: true, ref: 'HEAD' });
   if (!head) return { ...base, problem: 'empty', note: 'В проекте ещё нет коммитов' };
-  return { ...base, lastCommitAt: head.at, behind: !s.remote || web === 'no' ? 0 : web === 'later' ? c.sourceViews.get(id)?.behind ?? 0 : await behind(c, s.remote, s.path, signal) };
+  return { ...base, lastCommitAt: head.at, behind: !s.remote || web === 'no' ? 0 : web === 'later' ? c.sourceViews.get(id)?.behind ?? 0 : await behind(c, s.remote, s.path, signal), ...await openOf(c, h, s.remote, web, signal) };
 }
 
 export interface Place { head: string | null; print: string | null; full?: string | null }

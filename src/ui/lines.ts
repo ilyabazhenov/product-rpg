@@ -1,7 +1,8 @@
 import type { HeroView, Job, TaskView } from '../contract/state.ts';
 import { kitFor, kitOf, needed } from '../core/checks.ts';
-import { inWork, plain, takenBy, type QuestPlan } from '../core/quest.ts';
-import type { Stage, Stat } from '../core/types.ts';
+import { isFresh } from '../core/levels.ts';
+import { grows, inWork, plain, takenBy, type QuestPlan } from '../core/quest.ts';
+import { STAGES, type Stage, type Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
 import { doneOf, jobOf, plural } from './format.ts';
 import { T } from './texts.ts';
@@ -12,7 +13,7 @@ const A = T.armory;
 export interface Line { key: string; hero: HeroView; title: string; why: string; gain: string; wound: boolean; label: string; to: Place; rank: number; show?: string }
 
 /** Весь прирост задания: одна работа часто поднимает несколько характеристик. */
-export const gains = (hero: Pick<HeroView, 'type' | 'stage'>, q: QuestPlan): string => q.gains.filter((g) => g.to > g.from).map((g) => `${kitFor(hero).names[g.stat]} ${g.from} → ${g.to}`).join(', ');
+export const gains = (hero: Pick<HeroView, 'type' | 'stage'>, q: QuestPlan): string => q.gains.filter(grows).map((g) => `${kitFor(hero).names[g.stat]} ${g.from} → ${g.to}`).join(', ');
 
 /** Правили, но в работу ещё не отдали. */
 export const isDraft = (q: TaskView): boolean => q.state === 'open' && q.edited === true;
@@ -68,8 +69,12 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   return out;
 }
 
-/** Сначала раненые, потом слабые. Те, что ещё не оценивали, — в конце, неподходящие — последними. */
+/** Сначала раненые, потом слабые, за ними те, где мало ответов. Те, что ещё не оценивали, — в конце, неподходящие — последними. */
 export const weakFirst = (hero: HeroView): Stat[] => {
-  const of = (s: Stat): number => { const l = hero.level.stats[s]; return l.na ? 101 : l.level === null ? 100 : l.level - (l.wounds.length > 0 ? 50 : 0); };
+  const of = (s: Stat): number => { const l = hero.level.stats[s]; return l.na ? 101 : isFresh(l) ? 100 : (l.level ?? 50) - (l.wounds.length > 0 ? 100 : 0); };
   return [...kitFor(hero).stats].sort((a, b) => of(a) - of(b));
 };
+
+/** Уровень сравним только у продуктов с одной целью: сначала те, что для всех. В группе сильные впереди, а где мало данных — после них. Неизученные последними. */
+const rank = (h: HeroView): number => (h.grade === null ? 100 : (STAGES.length - STAGES.indexOf(h.stage)) * 2 + Number(h.grade === 'few'));
+export const byLevel = (a: HeroView, b: HeroView): number => rank(a) - rank(b) || (b.level.level ?? 0) - (a.level.level ?? 0);

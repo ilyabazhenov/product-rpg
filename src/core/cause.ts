@@ -1,7 +1,7 @@
 import { weightOf, type Kit } from './checks.ts';
 import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
 import { FACTS_DIR } from './evidence.ts';
-import { POINTS, statLevel } from './levels.ts';
+import { isFresh, POINTS, shift, statLevel } from './levels.ts';
 import { STAT_LETTERS } from './names.ts';
 import { sameText } from './refute.ts';
 import { STAGES, STATS, type Answer, type Answers, type Check, type Stage, type Stat, type Verdict } from './types.ts';
@@ -23,7 +23,7 @@ export type CodeState = (typeof CODE)[number];
 export type Said = 'said' | 'form' | 'rules';
 export interface ChangeItem { check: string; from: Verdict; to: Verdict; cause: Cause }
 /** Как изменился уровень. `items` нет — причину не записывали: запись старая или это первая оценка. Пустой список — ответы прежние, сменился вес проверок или, если есть `stage`, их набор: продукт теперь для неё. `run` — номер запуска: его записи на экране одно событие; в старых записях нет. */
-export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage; run?: string }
+export interface Change { at: string; stat: Stat; from: number | null; to: number | null; note: string; code?: CodeState; items?: ChangeItem[]; stage?: Stage; run?: string; /** Уровень посчитан по проверенному. Нет — по старой формуле, где «неизвестно» весило как «нет». */ scale?: 2 }
 
 /** Чем нынешний код отличается от того, по которому дан прежний ответ. */
 export interface Compared { /** null — сравнить нельзя. Файлов, где правка прошла мимо процитированного, здесь нет. */ changed: readonly string[] | null; /** Такие файлы были: код менялся, но в стороне. */ aside?: boolean; /** Найденное сейчас исключение было и в прежнем коде. */ old: boolean; /** Правка задела файлы, по которым считает программа. Нет — неизвестно, по каким. */ near?: boolean }
@@ -71,7 +71,7 @@ const verdictOf = (a: Answer | undefined): Verdict => a?.verdict ?? 'unknown';
 /** Какие ответы характеристики сменились и почему. `said` — причину уже знает сценарий: так решил пользователь или сменились условия. */
 export function explain(kit: Kit, stat: Stat, before: Answers, after: Answers, seen: ReadonlyMap<string, Compared> = new Map(), said?: Said): Pick<Change, 'code' | 'items'> {
   const first = statLevel(kit, stat, before);
-  if (first.level === null && !first.na) return {};
+  if (isFresh(first)) return {};
   const moved = kit.of(stat).filter((c) => verdictOf(before[c.id]) !== verdictOf(after[c.id]));
   if (moved.length === 0) return {};
   const items = moved.map((c): ChangeItem => ({ check: c.id, from: verdictOf(before[c.id]), to: verdictOf(after[c.id]), cause: said ?? causeOf(before[c.id], after[c.id], c, seen.get(c.id)) }));
@@ -92,12 +92,12 @@ export function cut(kit: Kit, stat: Stat, before: Answers): ChangeItem[] {
 export interface Headline { /** Главная причина группы: по ней выбирается фраза. */ causes: Cause[]; /** Ждёт новой оценки. */ wait: boolean; /** Сколько сменившихся ответов относится к этим группам. */ count: number; total: number }
 
 /** Что сильнее всего двигало уровень в сторону изменения. Второе называем, если оно весит не меньше половины первого. */
-export function headline(c: Pick<Change, 'from' | 'to' | 'items'>): Headline {
+export function headline(c: Pick<Change, 'from' | 'to' | 'items' | 'scale'>): Headline {
   const items = c.items ?? [];
   const level = (c.from ?? c.to ?? 0) / 10;
   const way = c.from === null || c.to === null ? 0 : Math.sign(c.to - c.from);
   // Вклад с точностью до общего множителя. «Не подходит» убирает проверку из счёта: сравниваем её с уровнем остальных.
-  const pull = (x: ChangeItem): number => { const d = x.to === 'na' ? level - POINTS[x.from] : x.from === 'na' ? POINTS[x.to] - level : POINTS[x.to] - POINTS[x.from]; return way === 0 ? 1 : d * way * weightOf(x.check); };
+  const pull = (x: ChangeItem): number => { const d = c.scale ? shift(x.from, x.to, level) : x.to === 'na' ? level - POINTS[x.from] : x.from === 'na' ? POINTS[x.to] - level : POINTS[x.to] - POINTS[x.from]; return way === 0 ? 1 : d * way * weightOf(x.check); };
   const sums = new Map<Group, { sum: number; best: ChangeItem; top: number }>();
   for (const x of items) {
     const d = pull(x);
@@ -116,7 +116,7 @@ export function headline(c: Pick<Change, 'from' | 'to' | 'items'>): Headline {
 }
 
 /** Как дела называют свои записи. По названиям лента узнаёт старые записи, поэтому прежние не переименовываем. */
-export const NOTES = { assess: 'Оценка', trial: 'Испытание', recheck: 'Задание', again: 'Пересчёт', /** Ответы формы владельца. */ form: 'С ваших слов', /** Пересчёт сразу после смены условий сливается с ней. */ rules: 'Новые условия' } as const;
+export const NOTES = { assess: 'Оценка', trial: 'Испытание', recheck: 'Задание', again: 'Пересчёт', /** Ответы формы владельца. */ form: 'С ваших слов', /** Уровень стали считать только по проверенному. */ scale: 'Новый подсчёт', /** Пересчёт сразу после смены условий сливается с ней. */ rules: 'Новые условия' } as const;
 /** Пересчёт позже этого — уже отдельная запись: падение успели увидеть. */
 export const SOON = 5 * 60_000;
 
@@ -141,7 +141,7 @@ export const isItem = (x: unknown): x is ChangeItem => isObj(x) && typeof x.chec
 export function savedChanges(v: unknown): Change[] {
   return (Array.isArray(v) ? v : []).flatMap((c: unknown): Change[] => {
     if (!isObj(c) || typeof c.at !== 'string' || typeof c.note !== 'string' || !(STATS as readonly unknown[]).includes(c.stat) || !isLevel(c.from) || !isLevel(c.to)) return [];
-    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note, ...((STAGES as readonly unknown[]).includes(c.stage) ? { stage: c.stage as Stage } : {}), ...(typeof c.run === 'string' && c.run.length <= 60 ? { run: c.run } : {}) };
+    const row: Change = { at: c.at, stat: c.stat as Stat, from: c.from, to: c.to, note: c.note, ...((STAGES as readonly unknown[]).includes(c.stage) ? { stage: c.stage as Stage } : {}), ...(typeof c.run === 'string' && c.run.length <= 60 ? { run: c.run } : {}), ...(c.scale === 2 ? { scale: 2 as const } : {}) };
     const items = Array.isArray(c.items) ? c.items.slice(0, 20) : [];
     if (Array.isArray(c.items) && items.length === 0) return [{ ...row, items: [] }];
     if (items.length === 0 || !items.every(isItem)) return [row];

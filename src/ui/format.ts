@@ -1,25 +1,28 @@
 import type { AppState, Effort, HeroView, Job, RunnerView, StatProgress, UpdateView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
-import { POINTS, type StatLevel } from '../core/levels.ts';
+import { isFresh, POINTS, type StatLevel } from '../core/levels.ts';
+import { STAGE_NAMES } from '../core/names.ts';
 import type { Answer, Judge, Probe, Stat } from '../core/types.ts';
 import { T } from './texts.ts';
 
 const DAY = 86_400_000;
 
-/** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Каждая проверка занимает долю по своему весу. */
+/** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Каждая проверка занимает долю по своему весу. Полоса — обо всех проверках, а число рядом — только об отвеченных, поэтому они могут расходиться. */
 export function barEnds(h: Pick<HeroView, 'type' | 'stage' | 'answers'>, stat: Stat, l: StatLevel): [number, number, number] {
-  if (l.level === null) return [0, 0, l.na ? 0 : 10];
+  if (l.na || isFresh(l)) return [0, 0, l.na ? 0 : 10];
   const votes = kitFor(h).of(stat).map((c) => ({ id: c.id, w: c.weight, v: h.answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
   const weigh = (f: (x: (typeof votes)[number]) => number): number => votes.reduce((a, x) => a + f(x), 0);
   const all = weigh((x) => x.w);
   const end = (n: number): number => Math.round((n * 10) / all);
   const sum = weigh((x) => x.w * POINTS[x.v]);
+  // Есть что-то доказанное — хотя бы одно деление; целиком полоса полна, только когда доказано всё.
+  const on = sum === 0 ? 0 : Math.max(1, Math.floor((sum * 10) / all));
   const hurt = weigh((x) => (l.wounds.includes(x.id) ? x.w : 0));
   const blank = weigh((x) => (x.v === 'unknown' ? x.w : 0));
   // Лёгкая проверка может весить меньше деления: ей оставляем хотя бы одно, и «нет» без ранения тоже.
   const top = votes.some((x) => x.v === 'no' && !l.wounds.includes(x.id)) ? 9 : 10;
-  const wound = hurt ? Math.min(blank ? top - 1 : top, Math.max(l.level + 1, end(sum + hurt))) : l.level;
-  return [l.level, wound, blank ? Math.min(top, Math.max(wound + 1, end(sum + hurt + blank))) : wound];
+  const wound = hurt ? Math.min(blank ? top - 1 : top, Math.max(on + 1, end(sum + hurt))) : on;
+  return [on, wound, blank ? Math.min(top, Math.max(wound + 1, end(sum + hurt + blank))) : wound];
 }
 
 export const big = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
@@ -102,6 +105,8 @@ export const calendar = (date: string): string => new Date(`${date}T12:00`).toLo
 export const isoDay = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Уровень характеристики знаком: «?» — ещё не оценивали, «–» — не подходит. */
+/** «7 из 9»: на сколько проверок характеристики есть ответ. */
+export const knownText = (l: Pick<StatLevel, 'level' | 'na' | 'thin' | 'total' | 'unknown'>): string => (l.na || isFresh(l) ? '' : T.hero.known(l.total - l.unknown, l.total));
 export const levelText = (l: Pick<StatLevel, 'level' | 'na'>): string => (l.na ? '–' : String(l.level ?? '?'));
 
 export const jobOf = (jobs: readonly Job[], id: string): Job | undefined => jobs.find((j) => j.heroId === id);
@@ -171,10 +176,23 @@ export function aboutNote(v: UpdateView | null): PartNote | null {
   }
 }
 
+/** Что сказала перепроверка об опасных местах. null — опасного не находили. */
+function dangerLine(p: Probe): string | null {
+  const D = T.stat.danger;
+  const n = (f: (x: Probe['flaws'][number]) => boolean): number => p.flaws.filter(f).length;
+  const [yes, no, raw] = [n((f) => f.harm && !!f.recheck), n((f) => !f.harm && !!f.recheck), n((f) => f.harm && !f.recheck)];
+  const said = [yes > 0 && D.yes(yes), no > 0 && D.no(no), raw > 0 && D.raw(raw)].filter((x) => x !== false);
+  return said.length > 0 ? D.title(said.join(', ')) : null;
+}
+
 /** Чем кончился поиск исключений. С картой места считает программа, и числом мест, названных моделью, его уже не описать. */
 export function huntLines(p: Probe): string[] {
   const S = T.stat;
   const said = p.outcome === 'found' ? (p.note ? S.huntKept(p.note) : null) : p.outcome === 'skipped' ? (p.map && p.map.left < p.map.total ? S.huntCut : S.huntSkipped)(p.note ?? '') : p.map ? S.huntNone : S.huntClean(plural(p.places.length, 'место', 'места', 'мест'));
   const map = p.map ? S.huntMap(plural(p.map.total, 'место', 'места', 'мест'), p.map.left > 0 ? plural(p.map.left, 'месте', 'местах', 'местах') : null, p.map.total === 1) : null;
-  return [said, map].filter((x) => x !== null);
+  return [said, map, dangerLine(p)].filter((x) => x !== null);
 }
+
+/** «Хорошо для своих: 66 из 100, проверено 63%». null — герой не изучен. */
+export const gradeText = (h: Pick<HeroView, 'grade' | 'level' | 'stage'>): string | null => (h.grade === null ? null
+  : `${T.level.words[h.grade]}${h.grade === 'few' ? ',' : ''} ${STAGE_NAMES[h.stage].toLowerCase()}: ${h.level.level === null ? '' : `${T.level.of(h.level.level)}, `}${T.level.checked(h.level.checked)}`);

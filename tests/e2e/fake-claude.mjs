@@ -22,7 +22,9 @@ const answer = (id) => {
 };
 /** «Попробуй опровергнуть»: по умолчанию исключений нет, `plan.hunt` задаёт другое. */
 const probe = (id) => ({ id, outcome: 'не нашёл', places: [{ file: plan.file, what: 'главное место' }, { file: 'README.md', what: 'описание' }], flaws: [], fixed: [], why: 'Просмотрено', ...plan.hunt?.[id] });
-const out = prompt.includes('Попробуй опровергнуть') ? { run, checks: ids.map(probe) } : ids.length ? { run, summary: plan.summary, unreleased: null, answers: ids.map(answer) } : { run, attacks: plan.attacks };
+/** Перепроверка «опасно»: по умолчанию опасность подтверждается. */
+const doubts = [...prompt.matchAll(/^Находка (\d+)\. /gm)].map((m) => ({ n: Number(m[1]), harm: 'опасно', why: 'Данные пропадут', file: plan.file, line: 1, quote: plan.quote, ...plan.recheck }));
+const out = prompt.includes('Перепроверь каждую находку') ? { run, findings: doubts } : prompt.includes('Попробуй опровергнуть') ? { run, checks: ids.map(probe) } : ids.length ? { run, summary: plan.summary, unreleased: null, answers: ids.map(answer) } : { run, attacks: plan.attacks };
 console.log(JSON.stringify({ type: 'system', subtype: 'init', model: plan.model }));
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: plan.file } }] } }));
 /** Файл `hold` держит всех, а с буквами проверок внутри — только этих. */

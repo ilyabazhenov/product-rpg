@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { HeroView, Job } from '../../contract/state.ts';
 import { useApp } from '../app.ts';
-import { doneOf, jobOf, partOf, plural } from '../format.ts';
+import { doneOf, gradeText, jobOf, partOf, plural } from '../format.ts';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { inOrder } from '../places.ts';
 import { T } from '../texts.ts';
@@ -13,9 +13,8 @@ const R = T.rail;
 
 /** Что с героем: уровень и чем он занят. */
 function status(hero: HeroView, job: Job | undefined): string {
-  const { level } = hero.level;
   const now = job ? (job.kind === 'assess' ? `${T.run.assess}: ${T.run.progress(doneOf(job), job.stats.length)}` : T.run[job.kind]) : hero.left ? T.hero.left(hero.left.why) : null;
-  return [level === null ? R.fresh : R.level(level), now].filter(Boolean).join('. ');
+  return [gradeText(hero) ?? R.fresh, now].filter(Boolean).join('. ');
 }
 
 /** Дуга вокруг портрета: у оценки и загрузки — доля готового, у остального крутится. */
@@ -79,7 +78,7 @@ export function Rail({ onHero }: { onHero: (id: string) => void }) {
       <div className="pr-rail-list" onScroll={onScroll}>
         {heroes.map((h, i) => {
           const job = jobOf(state.jobs, h.id);
-          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc part={partOf(job)} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className="tnum">{h.level.level ?? '?'}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
+          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc part={partOf(job)} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className={`tnum ${h.grade === 'few' ? 'is-few' : ''}`}>{h.level.level ?? '?'}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
         })}
       </div>
       <RailWaits list={waits} open={open} onClose={() => setOpen(false)}>

@@ -1,5 +1,5 @@
 import type { HeroView } from '../contract/state.ts';
-import { headline } from '../core/cause.ts';
+import { headline, NOTES } from '../core/cause.ts';
 import { statNameOf, statOf } from '../core/checks.ts';
 import { DAY, pull, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
 import { STATS } from '../core/types.ts';
@@ -21,11 +21,13 @@ export function dotsOf(path: readonly Step[], now: number): Dot[] {
     if (s.to === null) continue;
     const before = now - Date.parse(s.at) > SHOWN_DAYS * DAY;
     const own = s.items.some((x) => x.own);
+    // Линию сдвинул новый способ подсчёта: сплошной она быть не может, даже если в тот же день была и работа.
+    const scaled = s.note === NOTES.scale;
     const last = out.at(-1);
     // Начальная точка с днём не склеивается: иначе в первый день роста не видно.
-    if (last && last.from !== null && !last.before && !before && between(Date.parse(last.at), Date.parse(s.at)) === 0) { last.at = s.at; last.to = s.to; last.steps.push(s); last.own ||= own; }
-    else if (last?.before && before) out[out.length - 1] = { at: s.at, from: s.from, to: s.to, steps: [s], own, before };
-    else out.push({ at: s.at, from: s.from, to: s.to, steps: [s], own, before });
+    if (last && last.from !== null && !last.before && !before && between(Date.parse(last.at), Date.parse(s.at)) === 0) { last.at = s.at; last.to = s.to; last.steps.push(s); last.own = !last.steps.some((x) => x.note === NOTES.scale) && (last.own || own); }
+    else if (last?.before && before) out[out.length - 1] = { at: s.at, from: s.from, to: s.to, steps: [s], own: own && !scaled, before };
+    else out.push({ at: s.at, from: s.from, to: s.to, steps: [s], own: own && !scaled, before });
   }
   return out;
 }
@@ -105,10 +107,12 @@ const said = (what: string, items: readonly PathItem[]): string => { const s = s
 export function dotText(d: Dot, now: number): { title: string; lines: string[] } {
   const when = big(day(d.at, now));
   if (d.from === null) return { title: P.from(when, d.to), lines: [] };
+  const scale = d.steps.at(-1)!.scale;
   const items = d.steps.flatMap((s) => s.items);
   const own = items.filter((x) => x.own);
   const rest = items.filter((x) => !x.own);
   const lines: string[] = [];
+  if (d.steps.some((s) => s.note === NOTES.scale)) lines.push(`${P.scaled}. ${P.apart}`);
   // Другой набор проверок двигает линию сам по себе: называем его отдельно и первым.
   const staged = d.steps.findLast((s) => s.stage);
   if (staged) lines.push(`${P.staged(staged.note)}. ${P.apart}`);
@@ -117,11 +121,11 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
     lines.push(said(names.join(', '), own));
   }
   if (rest.length > 0) {
-    const way = Math.sign(rest.reduce((a, x) => a + pull(x), 0));
-    const { causes, wait } = headline({ from: d.from / 10, to: d.from / 10 + way, items: rest });
+    const way = Math.sign(rest.reduce((a, x) => a + pull(x, { from: d.from, ...(scale ? { scale } : {}) }), 0));
+    const { causes, wait } = headline({ from: d.from / 10, to: d.from / 10 + way, items: rest, ...(scale ? { scale } : {}) });
     lines.push(`${said(big(wait ? T.why.wait : [...new Set(causes.map((c) => T.why.main[c]))].join(T.why.and)), rest)}. ${P.apart}`);
   }
-  else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every((s) => s.stage !== undefined || whole(s))) lines.push(`${P.first}. ${P.apart}`);
+  else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every((s) => s.stage !== undefined || s.note === NOTES.scale || whole(s))) lines.push(`${P.first}. ${P.apart}`);
   if (lines.length === 0) lines.push([...new Set(d.steps.map((s) => s.note))].join(', '));
   return { title: d.from === d.to ? P.same(when, d.to) : P.move(when, d.from, d.to), lines };
 }

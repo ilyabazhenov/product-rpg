@@ -149,7 +149,7 @@ describe('весь круг', () => {
     const log = r.page.locator('.pr-log');
     await log.locator('summary').click();
     // Список раскрывается плавно: текст появляется не в тот же кадр.
-    await expect.poll(() => log.locator('li').first().innerText()).toContain('Не хватило данных');
+    await expect.poll(() => log.locator('li').first().innerText()).toContain('Проверка стала строже');
     expect(await log.locator('button', { hasText: 'Безопасность' }).first().getAttribute('data-tip')).toContain('Файлы с прошлой проверки не менялись');
     expect(await log.locator('li').count()).toBe(5);
     // Семь прежних, оценка и пересчёт при запуске: уровни в прежних записях выдуманы.
@@ -511,7 +511,7 @@ describe('окно', () => {
     await text(r, 'Демо').click();
     await button(r, /^Польза/).click();
     const level = r.page.locator('.pr-stat-title strong');
-    expect(await level.innerText()).toBe('3');
+    expect(await level.innerText()).toBe('?');
     await button(r, 'Заполнить').focus();
     await keys.press('Enter');
     // Фокус уже в форме: дальше только клавиши.
@@ -527,7 +527,7 @@ describe('окно', () => {
     await keys.press('Enter');
     await button(r, 'Изменить').waitFor();
     expect(await r.page.evaluate(() => document.activeElement?.textContent)).toBe('Изменить');
-    expect(await level.innerText()).toBe('7');
+    expect(await level.innerText()).toBe('10');
     await r.close();
     r = await start(w, { width: 900, height: 600 });
     await text(r, 'Демо').click();
@@ -586,7 +586,9 @@ describe('окно', () => {
     await text(r, 'Демо').click();
     const gate = r.page.locator('.pr-gate');
     expect(await gate.innerText()).toContain('Спокойно пользоваться пока рано');
-    expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для своих|Для всех|отда(ть|вать)/i);
+    expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для всех|отда(ть|вать)/i);
+    // Уровень ступенью выше — одной строкой.
+    expect(await r.page.locator('.pr-goal').innerText()).toMatch(/^Для своих было бы \d+ из 100, проверено \d+%\.$/);
     const why = gate.getByRole('button', { name: 'Что мешает' });
     expect(await why.getAttribute('aria-expanded')).toBe('false');
     await why.focus();
@@ -697,7 +699,7 @@ describe('окно', () => {
     const dir = project(w, 'demo', APP);
     const at = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
     const level = levelOf(sample('c'));
-    const step = (days: number, from: number | null, to: number, own = false) => ({ at: at(days), from, to, note: from === null ? 'Начало' : 'Оценка', title: '', of: 73, items: from === null ? [] : [{ check: 'Р1', from: 'no' as const, to: 'yes' as const, cause: own ? 'code' as const : 'rules' as const, ...(own ? { own: true as const } : {}) }] });
+    const step = (days: number, from: number | null, to: number, own = false) => ({ at: at(days), from, to, note: from === null ? 'Начало' : 'Оценка', title: '', scale: 2 as const, of: 73, items: from === null ? [] : [{ check: 'Р1', from: 'no' as const, to: 'yes' as const, cause: own ? 'code' as const : 'rules' as const, ...(own ? { own: true as const } : {}) }] });
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: at(1), readers: ['claude'], path: [step(40, null, level - 5), step(35, level - 5, level - 2), step(3, level - 2, level)] })]);
     const r = await start(w);
     await text(r, 'Демо').click();
@@ -706,7 +708,7 @@ describe('окно', () => {
     await line.waitFor();
     expect(await dots.count()).toBe(3);
     expect(await line.locator('circle.is-rule').count()).toBe(2);
-    expect(await r.page.locator('.pr-plate-level small:not(.pr-for)').innerText()).toMatch(/^без роста 5 недель$/);
+    expect(await r.page.locator('.pr-plate-level').innerText()).toMatch(/без роста 5 недель$/);
     await button(r, /^Прокачать/).click();
     await button(r, 'Начать в Claude Code').click();
     await text(r, 'Чат открыт').waitFor();
@@ -773,7 +775,7 @@ describe('окно', () => {
     await item.nth(2).click();
     await r.page.locator('h1').filter({ hasText: 'Второй' }).waitFor();
     expect(await item.nth(1).locator('.pr-rail-arc').count()).toBe(1);
-    expect(await item.nth(1).getAttribute('aria-label')).toMatch(/^Первый\. \d+ из 100\. Идёт оценка: 0 из 11 готово$/);
+    expect(await item.nth(1).getAttribute('aria-label')).toMatch(/^Первый\. Средне для всех: \d+ из 100, проверено \d+%\. Идёт оценка: 0 из 11 готово$/);
     await button(r, 'Уроки').click();
     await r.page.keyboard.press('Meta+1');
     await text(r, 'Сейчас посмотрю').waitFor();

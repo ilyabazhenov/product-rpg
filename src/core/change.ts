@@ -16,8 +16,8 @@ export function isStale(assessedAt: string | undefined, lastCommitAt: string | u
   return now - at > STALE_DAYS * DAY && Date.parse(lastCommitAt) > at;
 }
 
-/** Файлы, на которых держится ответ. Текст слайдов достала программа, а меняется исходник: называем оба. */
-export const filesOf = (a: Answer): string[] => [...new Set(a.evidence.flatMap((e) => (e.file ? [e.file, originalOf(e.file)] : [])))];
+/** Файлы, на которых держится ответ, вместе с защитой, снявшей опасность. Текст слайдов достала программа, а меняется исходник: называем оба. */
+export const filesOf = (a: Answer): string[] => [...new Set([...a.evidence.map((e) => e.file), ...(a.probe?.flaws ?? []).map((f) => f.recheck?.file)].flatMap((f) => (f ? [f, originalOf(f)] : [])))];
 
 /**
  * Ответ изменился, а связанные файлы нет: уровень молча не двигаем, нужно второе мнение.

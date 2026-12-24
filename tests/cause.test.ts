@@ -63,13 +63,13 @@ const WAS: Verdict[] = ['yes', 'yes', 'yes', 'yes', 'almost', 'no', 'almost', 'a
 const NOW: Verdict[] = ['yes', 'yes', 'no', 'no', 'almost', 'no', 'unknown', 'no'];
 
 describe('изменение характеристики', () => {
-  it('код не менялся, а уровень упал с 6 до 3: проверка стала строже', () => {
+  it('код не менялся, а уровень упал с 7 до 3: проверка стала строже', () => {
     const [was, now] = [sec(WAS), sec(NOW, { Б3: probe('found', 'yes', ['q']), Б4: probe('found', 'yes', ['w']), Б8: { second: SPLIT } })];
-    expect([statLevel(KIT, 'sec', was).level, statLevel(KIT, 'sec', now).level]).toEqual([6, 3]);
+    expect([statLevel(KIT, 'sec', was).level, statLevel(KIT, 'sec', now).level]).toEqual([7, 3]);
     const x = explain(KIT, 'sec', was, now, seen(same));
     expect(x.code).toBe('same');
     expect(x.items!.map((i) => [i.check, i.cause])).toEqual([['Б3', 'search'], ['Б4', 'search'], ['Б8', 'split'], ['Б9', 'strict']]);
-    expect(headline({ from: 6, to: 3, ...x })).toEqual({ causes: ['search'], wait: false, count: 3, total: 4 });
+    expect(headline({ from: 7, to: 3, ...x })).toEqual({ causes: ['search'], wait: false, count: 3, total: 4 });
   });
 
   it('о коде говорим, только когда сравнили все сменившиеся ответы', () => {

@@ -6,6 +6,7 @@ import { kitFor, kitOf } from '../src/core/checks.ts';
 import { unasked } from '../src/core/levels.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
 import { RunnerError } from '../src/runners/types.ts';
+import { whyLine } from '../src/ui/why.ts';
 import { BY, APP, yes, no, fake, engine, draft, closeAll } from './appWorld.ts';
 import { repo } from './helpers.ts';
 
@@ -158,5 +159,30 @@ describe('для кого продукт', () => {
     const [a, b] = [await two.view(ids[0]!), await two.view(ids[1]!)];
     expect([a.stage, a.level.level, a.path.length]).toEqual(['all', was, 1]);
     expect([b.stage, b.answers['Ц5']!.verdict, b.path.at(-1)!.note]).toEqual(['me', 'yes', 'Теперь для себя']);
+  });
+
+  it('в наборе появились проверки: спрашиваем только о них, а история не винит ни код, ни модель', async () => {
+    const e = await engine(fake(yes));
+    const id = await e.api.addHero(draft(repo(APP)));
+    await e.api.assess(id, ['ui'], BY, true);
+    await e.idle();
+    await e.close();
+    const file = join(e.dir, 'heroes', `${id}.json`);
+    const h = JSON.parse(readFileSync(file, 'utf8')) as Hero;
+    const fresh = ['И11', 'И12', 'И13', 'И14'];
+    // Так выглядит герой, которого оценили прежним набором.
+    for (const x of fresh) delete h.answers[x];
+    h.changes.at(-1)!.to = 9;
+    writeFileSync(file, JSON.stringify(h));
+
+    const f = fake(yes);
+    const two = await engine(f, e.dir);
+    const was = await two.view(id);
+    expect(was.changes.at(-1)).toMatchObject({ stat: 'ui', from: 9, note: 'Новые условия', items: [] });
+    expect(whyLine(was.changes.at(-1)!)).toBe('Сменился список проверок или их вес');
+    await two.api.assess(id, ['ui'], BY, true, true);
+    await two.idle();
+    expect(f.asks.flatMap((x) => x.ids).sort()).toEqual(fresh);
+    expect((await two.view(id)).level.stats.ui.unknown).toBe(was.level.stats.ui.unknown - fresh.length);
   });
 });

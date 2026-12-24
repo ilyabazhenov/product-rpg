@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
 import { STAGE_NAMES } from '../../core/names.ts';
 import type { Stat, Verdict } from '../../core/types.ts';
@@ -9,8 +9,8 @@ import unknown from '../brand/unknown.svg';
 import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
-import { barEnds, commandParts, doneOf, homeless, jobOf, partOf } from '../format.ts';
-import { growthText } from '../path.ts';
+import { barEnds, commandParts, day, doneOf, homeless, jobOf, partOf, plural } from '../format.ts';
+import { checkedAt, growthText } from '../path.ts';
 import { T } from '../texts.ts';
 
 /** Верхняя полоса экранов без героя: за неё же двигают окно. */
@@ -50,44 +50,57 @@ export function Bar({ hero, stat, size }: { hero: HeroView; stat: Stat; size?: '
   );
 }
 
-export const Legend = () => <div className="pr-legend"><span><i className="is-on" />{T.hero.proven}</span><span><i className="is-wound" />{T.hero.wound}</span><span><i className="is-unknown" />{T.hero.unchecked}</span></div>;
+export const Legend = () => <div className="pr-legend"><span><i className="is-on" />{T.hero.proven}</span><span><i className="is-wound" />{T.hero.wound}</span><span><i />{T.hero.unmet}</span><span><i className="is-unknown" />{T.hero.unchecked}</span></div>;
 
-/** Почему уровень неполный: чего ждём от испытания и для чего не нашлось данных. По строке на причину: в колонке героя вместе они не помещаются. */
-function gaps({ unknown, awaitTrial }: HeroView['level']): string[] {
-  const A = T.armory;
-  if (unknown === 0) return [A.allChecked];
-  return [...(awaitTrial > 0 ? [A.waits(awaitTrial)] : []), ...(unknown > awaitTrial ? [A.noData(unknown - awaitTrial)] : [])];
+/** Слово об уровне вместе с целью и на чём оно держится. Мало данных — числа рядом нет: верить ему рано. */
+function Grade({ hero, children }: { hero: HeroView; children?: ReactNode }) {
+  const { level, checked, awaitTrial } = hero.level;
+  if (hero.grade === null) return <><span className="pr-level"><strong className="is-none">?</strong> <small>{T.hero.fresh}</small></span>{children}</>;
+  const few = hero.grade === 'few';
+  const goal = STAGE_NAMES[hero.stage].toLowerCase();
+  return (
+    <>
+      <span className="pr-level" title={[T.level.tip(level, checked), ...(awaitTrial > 0 ? [T.level.waits(awaitTrial)] : [])].join(' ')}><strong className={few ? 'is-none' : ''}>{T.level.words[hero.grade]}</strong>{!few && <> <small>{goal}</small></>}</span>
+      {children ?? <small className="tnum">{[few || level === null ? goal : T.level.of(level), T.level.checked(checked)].join(', ')}</small>}
+    </>
+  );
 }
+
+/** Что с героем: ранения и куда движется уровень. `dated` — и дата проверки, когда новостей нет. */
+function News({ hero, dated }: { hero: HeroView; dated: boolean }) {
+  const growth = growthText(hero);
+  const checked = checkedAt(hero);
+  const { wounds } = hero.level;
+  const list = [
+    wounds.length > 0 && <em key="wounds">{plural(wounds.length, ...T.level.wounds)}</em>,
+    hero.stale && growth?.kind !== 'still' && <span key="stale">{T.armory.stale}</span>,
+    growth && (dated || growth.kind !== 'date') && <span key="growth" className={`pr-growth is-${growth.kind}`} title={dated && checked ? T.hero.checkedAt(day(checked)) : undefined}>{growth.text}</span>,
+  ].filter((x) => !!x);
+  return list.length === 0 ? null : <small className="pr-level-news">{list.map((x, i) => <Fragment key={i}>{i > 0 && ', '}{x}</Fragment>)}</small>;
+}
+
+/** Три строки об уровне: слово, на чём оно держится, что с героем. */
+export const Level = ({ hero, dated = false }: { hero: HeroView; dated?: boolean }) => <><Grade hero={hero} />{hero.grade !== null && <News hero={hero} dated={dated} />}</>;
 
 /** Чем герой занят прямо сейчас. Полоса без доли бежит: сколько осталось, неизвестно. */
 function Busy({ job }: { job: Job }) {
   const part = partOf(job);
   return (
     <>
-      <small className="pr-busy">{T.run[job.kind]}</small>
-      {part !== null && <small>{job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : `${Math.round(part * 100)}%`}</small>}
+      <small className="pr-busy tnum">{T.run[job.kind]}{part !== null && `, ${job.kind === 'assess' ? T.run.part(doneOf(job), job.stats.length) : `${Math.round(part * 100)}%`}`}</small>
       <span className={`pr-busy-bar ${part === null ? 'is-endless' : ''}`} aria-hidden="true"><i style={part === null ? undefined : { width: `${Math.max(4, part * 100)}%` }} /></span>
     </>
   );
 }
 
-/** Имя, уровень и что ещё не проверено. Пока идёт работа, вместо прошлых итогов — её ход. */
+/** Имя и уровень. Пока идёт работа, вместо прошлых итогов — её ход, в те же две строки. */
 export function HeroInfo({ hero }: { hero: HeroView }) {
-  const A = T.armory;
-  const { level } = hero.level;
   const job = jobOf(useApp().state.jobs, hero.id);
-  const growth = growthText(hero);
   return (
     <>
       <b>{hero.name}</b>
-      <span className="pr-hero-level"><strong className={level === null ? 'is-none' : ''}>{level ?? '?'}</strong> <small>{level === null ? A.fresh : hero.stale ? A.stale : A.level}</small></span>
-      {level !== null && <small>{STAGE_NAMES[hero.stage].toLowerCase()}</small>}
-      {job ? <Busy job={job} /> : (
-        <>
-          {growth && <small className={`pr-growth is-${growth.kind}`}>{growth.text}</small>}
-          {(level === null ? [A.study] : gaps(hero.level)).map((x) => <small key={x}>{x}</small>)}
-        </>
-      )}
+      {job ? <Grade hero={hero}><Busy job={job} /></Grade> : <Level hero={hero} />}
+      {!job && hero.grade === null && <small>{T.armory.study}</small>}
     </>
   );
 }

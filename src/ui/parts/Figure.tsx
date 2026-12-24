@@ -17,10 +17,11 @@ interface Look { type: HeroType; beast: Beast; hue: Hue; levels: Levels; wounds:
 export const hueOf = (hue: Hue): CSSProperties => ({ '--hue': `var(--pj-${hue})`, ...Object.fromEntries(['sky', 'glow', 'far', 'mid', 'near'].map((t) => [`--${t}`, `oklch(var(--tone-${t}) ${LAND_HUE[hue]})`])) } as CSSProperties);
 
 export function levelsOf(h: HeroView): Levels {
-  return Object.fromEntries(STATS.map((s) => [s, h.level.stats[s].level]));
+  // Ответов мало, а ранение уже есть: вещь рисуем, иначе трещину было бы не на чем показать.
+  return Object.fromEntries(STATS.map((s) => { const l = h.level.stats[s]; return [s, l.level ?? (l.wounds.length > 0 ? 2 : null)]; }));
 }
 export const woundsOf = (h: HeroView): Stat[] => STATS.filter((s) => h.level.stats[s].wounds.length > 0);
-export const lookOf = (h: HeroView): Look => ({ type: h.type, beast: h.beast, hue: h.hue, levels: levelsOf(h), wounds: woundsOf(h), mode: h.level.level === null ? 'fog' : h.stale ? 'dim' : 'ok' });
+export const lookOf = (h: HeroView): Look => ({ type: h.type, beast: h.beast, hue: h.hue, levels: levelsOf(h), wounds: woundsOf(h), mode: h.grade === null ? 'fog' : h.stale ? 'dim' : 'ok' });
 /** Новичок на экране добавления: снаряжение среднее, уровней ещё нет. */
 export const sample = (type: HeroType, beast: Beast, hue: Hue): Look => ({ type, beast, hue, levels: Object.fromEntries(STATS.map((s) => [s, 6])), wounds: [], mode: 'ok' });
 

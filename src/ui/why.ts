@@ -1,10 +1,10 @@
-import { headline, type Cause, type Change } from '../core/cause.ts';
+import { headline, NOTES, type Cause, type Change } from '../core/cause.ts';
 import { big, day, plural } from './format.ts';
 import { T } from './texts.ts';
 
 const W = T.why;
 /** «проверка стала строже и изменились файлы». */
-const reason = (c: Change): string => { if (c.stage) return W.staged; if (c.items?.length === 0) return W.weight; const h = headline(c); return h.wait ? W.wait : [...new Set(h.causes.map((x) => W.main[x]))].join(W.and); };
+const reason = (c: Change): string => { if (c.note === NOTES.scale) return W.scaled; if (c.stage) return W.staged; if (c.items?.length === 0) return W.weight; const h = headline(c); return h.wait ? W.wait : [...new Set(h.causes.map((x) => W.main[x]))].join(W.and); };
 
 /** «Было 6, стало 3: проверка стала строже». */
 export const whyTitle = (c: Change): string => `${W.move(c.from, c.to)}: ${reason(c)}`;

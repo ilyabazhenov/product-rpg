@@ -56,6 +56,12 @@ export const REFUTE_SCHEMA = refuteSchema({});
 /** То же, когда места дала программа: `seen` — номера просмотренных. */
 export const MAP_SCHEMA = refuteSchema({ seen: { type: 'array', items: { type: 'integer' } } });
 
+/** Перепроверка опасных находок. Цитата обязательна и у подтверждённых: так видно, что место открывали. */
+export const RECHECK_SCHEMA = obj({
+  run: text1,
+  findings: { type: 'array', items: obj({ n: { type: 'integer' }, harm: { type: 'string', enum: HARM }, why: text1, file: text1, line: int, quote: text1 }) },
+});
+
 export const ATTACK_SCHEMA = obj({
   run: { type: 'string' },
   attacks: { type: 'array', items: obj({ title: { type: 'string' }, file: { type: 'string' }, before: { type: 'string' }, after: { type: 'string' }, hidden: { type: 'boolean' } }) },
@@ -118,6 +124,16 @@ export function readProbes(json: unknown, run: string, asked: readonly string[])
       ...(Array.isArray(v.seen) ? { seen: [...new Set(v.seen.filter((n): n is number => Number.isInteger(n)))].slice(0, 400) } : {}),
     }];
   });
+}
+
+export interface RawRecheck { n: number; harm: boolean; why: string; file: string; line?: number; quote: string }
+
+/** Опасность снимает только прямое «неопасно»: всё непонятное оставляет её. */
+export function readRechecks(json: unknown, run: string, count: number): RawRecheck[] {
+  if (!isObj(json) || !Array.isArray(json.findings)) throw new FormError('Ответ не по форме');
+  if (json.run !== run) throw new FormError('В ответе чужой номер оценки');
+  const left = new Set(Array.from({ length: count }, (_, i) => i + 1));
+  return json.findings.filter(isObj).flatMap((f): RawRecheck[] => (typeof f.n === 'number' && left.delete(f.n) ? [{ n: f.n, harm: f.harm !== HARM[1], why: text(f.why, 400), file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) }] : []));
 }
 
 export interface AttackIdea { title: string; file: string; before: string; after: string; hidden: boolean }

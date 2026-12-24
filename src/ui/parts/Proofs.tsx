@@ -11,7 +11,7 @@ import { T } from '../texts.ts';
 const S = T.stat;
 
 /** Доказательства ответа: место, цитата и сам файл по нажатию. */
-export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: Evidence[]; own: boolean; /** Исключения: сперва что не так, потом где. */ flaws?: boolean }) {
+export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: (Evidence & { harm?: string | null })[]; own: boolean; /** Исключения: сперва что не так, потом где. */ flaws?: boolean }) {
   const { ask } = useApp();
   const [file, setFile] = useState<(FilePreview & { at: number }) | null>(null);
   const show = async (e: Evidence, at: number): Promise<void> => {
@@ -25,6 +25,7 @@ export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: Evide
       {list.map((e, i) => (
         <li key={i}>
           {flaws && <p>{e.note}</p>}
+          {e.harm && <p className="pr-muted">{e.harm}</p>}
           {e.file && <p className="pr-proof-at"><code>{placeName({ ...e, file: e.file })}</code>{!e.file.includes('productrpg-facts') && <Button variant="ghost" size="sm" onClick={() => void show(e, i)} aria-expanded={file?.at === i}>{file?.at === i ? S.hide : S.showFile}</Button>}</p>}
           {e.commit && <p><Icon name="branch" size={14} /> <code>{e.commit.slice(0, 10)}</code></p>}
           {e.url && <p className="pr-proof-at"><code>{e.url}</code>{e.url.startsWith('https://') && <Button variant="ghost" size="sm" icon="external" onClick={() => void window.prpg.openWeb(e.url!)}>{S.site}</Button>}</p>}

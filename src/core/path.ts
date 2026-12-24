@@ -1,6 +1,6 @@
 import { CAUSES, isItem, type ChangeItem } from './cause.ts';
 import { weightOf } from './checks.ts';
-import { POINTS } from './levels.ts';
+import { POINTS, shift } from './levels.ts';
 import { STAGES, type Stage } from './types.ts';
 
 /**
@@ -8,8 +8,8 @@ import { STAGES, type Stage } from './types.ts';
  * `w` — вес проверки в тот день, нет — единица: вес потом могут сменить, а сделанное остаётся сделанным.
  */
 export interface PathItem extends ChangeItem { own?: true; w?: number }
-/** Шаг пути героя: уровень из 100 до и после. `of` — сумма весов проверок в счёте, по ней видно долю одной. Готовый прогресс не храним: правило можно поправить и для прошлого. */
-export interface Step { at: string; from: number | null; to: number | null; note: string; title: string; run?: string; /** Продукт теперь для неё: сменился набор проверок, а не ответы. */ stage?: Stage; of: number; items: PathItem[] }
+/** Шаг пути героя: уровень из 100 до и после. `of` — сумма весов проверок в счёте, по ней видно долю одной. `scale` — уровень посчитан по проверенному; у старых шагов его нет, и «неизвестно» в них весит как «нет». Готовый прогресс не храним: правило можно поправить и для прошлого. */
+export interface Step { at: string; from: number | null; to: number | null; note: string; title: string; run?: string; /** Продукт теперь для неё: сменился набор проверок, а не ответы. */ stage?: Stage; scale?: 2; /** Из 100: сколько было проверено. */ checked?: number; of: number; items: PathItem[] }
 
 export const DAY = 86_400_000;
 /** За сколько дней считаем прогресс и сколько дней показывает линия. */
@@ -21,10 +21,13 @@ export const START = 'Начало';
 
 /** На сколько сменился ответ: от −1 до 1. */
 export const diff = (x: ChangeItem): number => (x.from === 'na' || x.to === 'na' ? 0 : POINTS[x.to] - POINTS[x.from]);
-/** То же с весом проверки: столько ответ сдвинул в уровне. */
-export const pull = (x: PathItem): number => diff(x) * (x.w ?? 1);
-/** Ответы вне уровня: смена «нет» на «неизвестно» его не двигает. */
-export const moving = (list: readonly PathItem[]): PathItem[] => list.filter((x) => diff(x) !== 0 || x.from === 'na' || x.to === 'na');
+/** На сколько ответ сдвинул уровень в этом шаге, без веса. */
+const moved = (x: ChangeItem, s: Pick<Step, 'from' | 'scale'>): number => (s.scale ? shift(x.from, x.to, (s.from ?? 0) / 100) : diff(x));
+/** То же с весом проверки. */
+export const pull = (x: PathItem, s: Pick<Step, 'from' | 'scale'>): number => moved(x, s) * (x.w ?? 1);
+const OUT: readonly unknown[] = ['unknown', 'na'];
+/** Ответы, которые уровень двигают: «неизвестно» и «не подходит» одинаково стоят вне счёта. */
+export const moving = (list: readonly PathItem[]): PathItem[] => list.filter((x) => x.from !== x.to && !(OUT.includes(x.from) && OUT.includes(x.to)));
 
 /** Что из сменившегося — работа: сделанное задание и новый бой знает сценарий, остальное видно по причине. */
 export function marked(items: readonly ChangeItem[], mine: ReadonlySet<string> = new Set()): PathItem[] {
@@ -58,7 +61,7 @@ export interface Growth { /** Прогресс за месяц в уровнях
 
 /** Сменившиеся проверки объясняют весь шаг. Нет — в нём есть и первая оценка характеристики: её в списке проверок не бывает. */
 export const whole = (s: Step): boolean => s.from !== null && s.to !== null && s.items.every((x) => x.from !== 'na' && x.to !== 'na')
-  && Math.abs(s.to - s.from - (s.items.reduce((a, x) => a + pull(x), 0) * 100) / s.of) <= 1;
+  && Math.abs(s.to - s.from - (s.items.reduce((a, x) => a + pull(x, s), 0) * 100) / s.of) <= 1;
 
 /**
  * Прогресс: вклад каждой проверки, которую сменила работа за этот месяц. Упала потом по любой причине — вклад снимается, вернулась —
@@ -67,6 +70,8 @@ export const whole = (s: Step): boolean => s.from !== null && s.to !== null && s
 export function growth(path: readonly Step[], now: number): Growth {
   const credit = new Map<string, number>();
   const lost = new Map<string, number>();
+  /** Сколько уровней дала проверка: без ответа снимаем ровно их, хотя сумма весов уже другая. */
+  const gave = new Map<string, number>();
   const start = path[0] ? Date.parse(path[0].at) : now;
   const since = now - MONTH * DAY;
   let sum = 0;
@@ -76,22 +81,32 @@ export function growth(path: readonly Step[], now: number): Growth {
     if (s.items.some((x) => x.own && diff(x) > 0)) grewAt = s.at;
     // Шаг из будущего записали при сбитых часах: в месяц он не входит.
     if (at < since || at > now + DAY) continue;
-    let step = 0;
+    let taken = 0;
     let pure = s.items.length > 0 && whole(s);
     for (const x of s.items) {
-      const d = diff(x);
+      // Первый ответ на проверку прогрессом не бывает со знаком минус: работа ничего не сломала.
+      const raw = moved(x, s);
+      const d = x.own && x.from === 'unknown' ? Math.max(0, raw) : raw;
+      if (d !== raw) pure = false;
       const [has, gone] = [credit.get(x.check) ?? 0, lost.get(x.check) ?? 0];
       let add = 0;
-      if (x.own) { add = d; lost.set(x.check, Math.max(0, gone - Math.max(0, d))); }
+      let back: number | null = null;
+      if (s.scale && OUT.includes(x.to)) {
+        // Ответа больше нет: сделанное не доказано, и «нет», ставшее «неизвестно», его не возвращает.
+        if (has > 0) { add = -has; back = -(gave.get(x.check) ?? 0); lost.set(x.check, gone + has); }
+      } else if (s.scale && !x.own && OUT.includes(x.from) && gone > 0) { add = gone * POINTS[x.to]; lost.set(x.check, gone - add); }
+      else if (x.own) { add = d; lost.set(x.check, Math.max(0, gone - Math.max(0, d))); }
       else if (d < 0 && has > 0) { add = -Math.min(has, -d); lost.set(x.check, gone - add); }
       else if (d > 0 && gone > 0) { add = Math.min(gone, d); lost.set(x.check, gone - add); }
       else if (d > 0 && has < 0) add = Math.min(-has, d);
       if (add !== d) pure = false;
       credit.set(x.check, has + add);
-      step += add * (x.w ?? 1);
+      const level = back ?? (add * (x.w ?? 1) * 100) / s.of;
+      gave.set(x.check, (gave.get(x.check) ?? 0) + level);
+      taken += level;
     }
     // В шаге только работа — берём разницу уровней: иначе число спорило бы с линией из-за округления.
-    sum += pure ? s.to! - s.from! : (step * 100) / s.of;
+    sum += pure ? s.to! - s.from! : taken;
   }
   return { sum: Math.round(sum) || 0, days: Math.min(MONTH, Math.max(1, Math.ceil((now - start) / DAY))), grewAt };
 }
@@ -106,6 +121,6 @@ export function savedPath(v: unknown): Step[] {
     if (!isObj(s) || !isText(s.at, 40) || Number.isNaN(Date.parse(s.at)) || !isLevel(s.from) || !isLevel(s.to) || !isText(s.note, 200) || !isText(s.title, 200)) return [];
     if (typeof s.of !== 'number' || !Number.isInteger(s.of) || s.of < 1 || !Array.isArray(s.items) || s.items.length > 200 || !s.items.every(isItem)) return [];
     const items = s.items.map((x: ChangeItem & { own?: unknown; w?: unknown }): PathItem => ({ check: x.check, from: x.from, to: x.to, cause: CAUSES.includes(x.cause) ? x.cause : 'unsure', ...(x.own === true ? { own: true } : {}), ...(x.w === 2 || x.w === 3 ? { w: x.w } : {}) }));
-    return [{ at: s.at, from: s.from, to: s.to, note: s.note, title: s.title, ...(isText(s.run, 60) ? { run: s.run } : {}), ...((STAGES as readonly unknown[]).includes(s.stage) ? { stage: s.stage as Stage } : {}), of: s.of, items }];
+    return [{ at: s.at, from: s.from, to: s.to, note: s.note, title: s.title, ...(isText(s.run, 60) ? { run: s.run } : {}), ...(s.scale === 2 ? { scale: 2 as const } : {}), ...(typeof s.checked === 'number' && Number.isInteger(s.checked) && s.checked >= 0 && s.checked <= 100 ? { checked: s.checked } : {}), ...((STAGES as readonly unknown[]).includes(s.stage) ? { stage: s.stage as Stage } : {}), of: s.of, items }];
   }));
 }

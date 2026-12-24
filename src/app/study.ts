@@ -7,7 +7,7 @@ import { originalOf } from '../core/files.ts';
 import { same, stillThere, untouched } from '../core/refute.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
-import { LEAK_CHECKS, LIBRARY_CHECKS, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
+import { LEAK_CHECKS, LIBRARY_CHECKS, LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { isLibraryFile } from '../facts/packages.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE } from '../runners/types.ts';
@@ -18,6 +18,7 @@ import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, turn
 import { refreshCopies } from './download.ts';
 import { gather, paperLines, type Material } from './material.ts';
 import { askParts, gated } from './parts.ts';
+import { recheck, reopened } from './recheck.ts';
 import { refute } from './refute.ts';
 import { recount } from './usage.ts';
 
@@ -70,7 +71,8 @@ async function wasThere(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, base: Record
 
 /** Изменившиеся файлы без тех, где правка прошла мимо: всё, что прежний и новый ответ оттуда цитируют, стоит как стояло. Иначе строка в CLAUDE.md объясняла бы любой ответ, который на него ссылается. */
 async function related(before: (file: string) => Promise<readonly string[] | null>, m: Material, changed: readonly string[], was: Answer, now: Answer): Promise<string[]> {
-  const cites = [was, now].flatMap((a) => [...a.evidence, ...(a.probe?.flaws ?? [])]).filter((e) => e.file !== undefined);
+  // У защиты, снявшей опасность, цитату не храним: любая правка её файла — по делу.
+  const cites = [was, now].flatMap((a): { file?: string; line?: number; quote?: string; status?: string }[] => [...a.evidence, ...(a.probe?.flaws ?? []), ...(a.probe?.flaws ?? []).flatMap((f) => (f.recheck?.file ? [{ file: f.recheck.file }] : []))]).filter((e) => e.file !== undefined);
   const keep = await Promise.all(changed.map(async (f) => {
     const own = cites.filter((e) => e.file === f || originalOf(e.file!) === f);
     // Цитата, которой в файле нет, ни о какой правке не говорит.
@@ -125,7 +127,7 @@ async function located(a: Answer | undefined, m: Material): Promise<Flaw[]> {
 
 
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
-const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS];
+const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS, LOOK];
 
 export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared> }
 
@@ -143,9 +145,10 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const stamped = (list: readonly Answer[]): Answer[] => list.map((a) => ({ ...a, base: heads }));
   if (ask.length === 0) return { answers: stamped(own), summary: '', unreleased: null, asked: false, seen };
   if (!x) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
-  const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, await located(ofProgram(h.answers[k.id]), m)] as const)));
+  const prior = new Map(await Promise.all(ask.map(async (k) => [k.id, (await located(ofProgram(h.answers[k.id]), m)).map((f) => reopened(f, seen.get(k.id)?.changed))] as const)));
   const r = await askParts(x, named, ask);
-  const tried = await refute(x, r.answers, { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id) => prior.get(id) ?? [], must: quest, map: () => m.dangers() });
+  const hunt = { checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id: string) => prior.get(id) ?? [], must: quest };
+  const tried = await recheck(x, await refute(x, r.answers, { ...hunt, map: () => m.dangers() }), { ...hunt, first: r.answers });
   // Один файл цитируют много раз, а текст слайдов из истории достаётся долго: читаем его однажды.
   const past = new Map<string, ReturnType<typeof linesBefore>>();
   const before = (base: Record<string, string>) => (file: string): ReturnType<typeof linesBefore> => {

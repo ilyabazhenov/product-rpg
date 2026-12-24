@@ -5,10 +5,11 @@ import { GEAR_NAMES } from '../../core/names.ts';
 import { hasGear } from '../parts/Figure.tsx';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
 import { useApp, useShow } from '../app.ts';
-import { day, huntLines, judgeName, levelText, plural, uncertain } from '../format.ts';
+import { day, huntLines, judgeName, knownText, levelText, plural, uncertain } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { isFresh } from '../../core/levels.ts';
 import { inWork } from '../../core/quest.ts';
 import { WhyChanged } from '../parts/Change.tsx';
 import { Bar, Chips, MARK, Proof, WOUND_MARK } from '../parts/common.tsx';
@@ -104,7 +105,7 @@ export function StatPanel({ hero, stat, notices }: { hero: HeroView; stat: Stat;
   const openData = (open: boolean): void => setData((n) => (open ? n + 1 : 0));
   const kit = kitFor(hero);
   const level = hero.level.stats[stat];
-  const fresh = level.level === null && !level.na;
+  const fresh = isFresh(level);
   const tests = stat === 'tst';
   const moved = hero.changes.findLast((c) => c.stat === stat);
   const busy = state.jobs.some((j) => j.heroId === hero.id);
@@ -122,8 +123,9 @@ export function StatPanel({ hero, stat, notices }: { hero: HeroView; stat: Stat;
         {!busy && !fresh && asks && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.check(kit.names[stat])}</Button>}
       </div>
       {notices}
-      <div className="pr-stat-title"><h2>{kit.names[stat]}</h2>{hasGear(hero.type) && <small>{GEAR_NAMES[stat]}</small>}<strong>{levelText(level)}</strong></div>
+      <div className="pr-stat-title"><h2>{kit.names[stat]}</h2>{hasGear(hero.type) && <small>{GEAR_NAMES[stat]}</small>}<span className="pr-stat-known" title={T.hero.knownTip}>{knownText(level)}</span><strong>{levelText(level)}</strong></div>
       <Bar hero={hero} stat={stat} size="lg" />
+      {level.thin && <p className="pr-muted">{T.hero.thin}</p>}
       {moved?.items && moved.to === level.level && <WhyChanged key={moved.at} change={moved} />}
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
       {checks.some((c) => c.by === 'owner') && <Usage hero={hero} open={data} onOpen={openData} />}
