@@ -42,10 +42,10 @@ function Hunt({ probe }: { probe: Probe }) {
   );
 }
 
-export function Dispute({ hero, check, answer, onDone, hint = S.disputeWhyHint }: { hero: HeroView; check: Check; answer: Answer; onDone: () => void; hint?: string }) {
+export function Dispute({ hero, check, answer, onDone, hint = S.disputeWhyHint, said = '' }: { hero: HeroView; check: Check; answer: Answer; onDone: () => void; hint?: string; /** Готовая причина: её можно поправить. */ said?: string }) {
   const { ask } = useApp();
   const [verdict, setVerdict] = useState<Verdict>(answer.verdict === 'yes' ? 'no' : 'yes');
-  const [why, setWhy] = useState('');
+  const [why, setWhy] = useState(said);
   return (
     <form className="pr-dispute" onSubmit={(e) => { e.preventDefault(); void ask('dispute', hero.id, check.id, verdict, why).then((r) => { if (r) onDone(); }); }}>
       <Chips label={S.disputeAs} value={verdict} onPick={setVerdict} options={GIVEN.filter((v) => v !== 'na' || check.na).map((v) => ({ value: v, label: T.verdicts[v] }))} />

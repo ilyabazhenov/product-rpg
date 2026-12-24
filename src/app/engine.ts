@@ -24,7 +24,7 @@ import { createGithub, type Github } from '../sources/github.ts';
 import { Store } from '../store/store.ts';
 import { createAgents } from './agents.ts';
 import { acceptFlaw, decide, reasonOf, returnFlaw, say } from './accept.ts';
-import { prune, rescale, trackRules } from './apply.ts';
+import { markBlind, prune, rescale, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
 import { bound, busy, hero, message, type Ctx } from './context.ts';
 import { downloadTo, loadCopies } from './download.ts';
@@ -123,7 +123,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   apis.load();
 
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
-  const renewed = list.filter((h) => [rescale(h), trackRules(h, () => renew(h)), alignStage(h)].some(Boolean));
+  const renewed = list.filter((h) => [rescale(h), trackRules(h, () => renew(h)), markBlind(h), alignStage(h)].some(Boolean));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
   for (const h of list) wake(h, 'приложение закрыли');
   await removeDir(join(o.dataDir, 'snapshots'));

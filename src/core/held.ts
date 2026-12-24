@@ -1,6 +1,6 @@
 import { inForce, isPending, type Objection } from './accepted.ts';
 import type { Kit } from './checks.ts';
-import { inFacts, NO_CHATS } from './evidence.ts';
+import { inChats, inFacts, NO_CHATS, UNPROVEN } from './evidence.ts';
 import type { Answer, Answers, Check, Flaw } from './types.ts';
 
 /** Что о герое решает, кому отдать проверку: агенту, владельцу или никому до первого выпуска. */
@@ -16,6 +16,9 @@ export interface HeldFrom {
 
 /** Искали везде, кроме чатов, а их чтение не разрешено: «да» здесь даёт только человек. */
 export const isBlind = (a: Answer | undefined): boolean => a?.verdict === 'unknown' && a.why.endsWith(NO_CHATS);
+
+/** Старый ответ: модель сама сказала «неизвестно» из-за чатов, а программа этого тогда не помечала. */
+export const isBlindOld = (a: Answer | undefined): a is Answer => a?.verdict === 'unknown' && a.judge.by === 'model' && !a.second && !isBlind(a) && !a.evidence.some((e) => inChats(e.file)) && !a.why.startsWith(UNPROVEN) && /(?<!\p{L})чат/iu.test(a.why);
 
 /**
  * Места, которые надо исправить, чтобы закрыть ответ. Чаще всего это находки поиска исключений.

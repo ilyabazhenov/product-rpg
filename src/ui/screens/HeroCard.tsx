@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
-import { isPending, type Objection } from '../../core/accepted.ts';
+import { isPending } from '../../core/accepted.ts';
 import { kitFor, kitOf, needed, titleOf } from '../../core/checks.ts';
 import { isPaper, STAGE_NAMES } from '../../core/names.ts';
 import { isFresh, unasked, unassessed } from '../../core/levels.ts';
@@ -12,7 +12,7 @@ import { useApp, useHero, useLook, useShow } from '../app.ts';
 import { about, big, estimate, jobOf, knownText, levelText, moment, plural, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { gains, queueTags, reasonOf, rowsOf, shelfOf, watchAt, weakFirst, workText } from '../lines.ts';
+import { gains, hasFolder, queueTags, reasonOf, rowsOf, shelfOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
 import type { HeroTab } from '../places.ts';
 import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
@@ -41,9 +41,6 @@ function News({ hero, scenes, onDone }: { hero: HeroView; scenes: Scene[]; onDon
     </div>
   );
 }
-
-/** Агент сказал, что это закроет только человек, и ждёт ответа. */
-const wordOn = (hero: HeroView, check: string): Objection | undefined => hero.objections?.find((o) => o.check === check && o.kind === 'checked' && isPending(o));
 
 /** Что сейчас важнее всего: работа идёт, остановилась, устарело, источник пропал. */
 function Notices({ hero }: { hero: HeroView }) {
@@ -200,7 +197,7 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
       {stage === hero.stage && <Unranked hero={hero} />}
       {advice && <Shipping hero={hero} small={small.length > 0} />}
       {count === 0 && !advice && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none(STAGE_NAMES[stage])}</h3><p>{T.ready.noneText}</p></Proof>}
-      {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={workText(q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
+      {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={workText(hero, q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
       {shelves.map((s) => (
         <section key={s.shelf}>
           <Head title={single ? T.armory.quests : T.armory.shelves[s.shelf]} hint={hint(s.shelf)} />
@@ -213,7 +210,7 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
       {owner.length > 0 && (
         <section>
           <Head title={H.owner} hint={H.ownerHint} />
-          <ul className="pr-quests">{owner.map((x) => <li key={x.id}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: x.stat, check: x.id })}><span className="pr-mark"><Icon name="question" /></span><span className="pr-answer-main"><b>{x.todo}</b><span>{wordOn(hero, x.id) ? `${wordOn(hero, x.id)!.agent}: ${wordOn(hero, x.id)!.why}` : H.needChats}</span></span><Icon name="chevronRight" className="pr-chevron" /></button></li>)}</ul>
+          <ul className="pr-quests">{owner.map((x) => <li key={x.id}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: x.stat, check: x.id })}><span className="pr-mark"><Icon name="question" /></span><span className="pr-answer-main"><b>{x.todo}</b><span>{wordOn(hero, x.id) ? `${wordOn(hero, x.id)!.agent}: ${wordOn(hero, x.id)!.why}` : H.needChats(hasFolder(hero))}</span></span><Icon name="chevronRight" className="pr-chevron" /></button></li>)}</ul>
         </section>
       )}
       <Unknown hero={hero} stage={stage} />

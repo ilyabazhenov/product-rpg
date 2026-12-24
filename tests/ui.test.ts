@@ -17,7 +17,7 @@ import type { PathItem, Step } from '../src/core/path.ts';
 import { graded } from '../src/core/rank.ts';
 import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
 import { gateText } from '../src/ui/gate.ts';
-import { byUrgency, criticalOf, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { byUrgency, criticalOf, askedOf, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
@@ -339,7 +339,7 @@ describe('Оружейная', () => {
     expect([of('me'), of('circle'), of('all')]).toEqual([[['И8', 'Б2'], 0, 1], [['И8', 'Б2'], 0, 1], [['И8', 'Ц1', 'Б2'], 1, 1]]);
   });
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
-    id: 'h', type: 'app', stage: 'all', name: 'Демо', tasks: [], left: null, quests: [], ...more,
+    id: 'h', type: 'app', stage: 'all', name: 'Демо', tasks: [], left: null, quests: [], answers: {}, owner: [], sources: [{ kind: 'folder' }], ...more,
     level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
   const taken = (key: string, more: Partial<TaskView> = {}): TaskView => ({ id: `q-${key}`, plan: task(key), text: '', state: 'sent', openedAt: null, works: [], ...more });
@@ -396,8 +396,22 @@ describe('Оружейная', () => {
     expect(lines.map((l) => [l.title, l.to])).toEqual([['Задание a', { at: 'quest', id: 'h', quest: 'q-a' }]]);
   });
   it('у задания в работе сказано, где видны изменения и почему не засчитано', () => {
-    expect([taken('a'), taken('a', { works: [work('demo')] }), taken('a', { works: [work('demo'), work('fix')] }), taken('a', { state: 'failed', reason: 'Нет вопроса', works: [work('demo')] }), taken('a', { state: 'checking' }), taken('a', { reason: 'Вы остановили проверку' })].map(workText))
+    expect([taken('a'), taken('a', { works: [work('demo')] }), taken('a', { works: [work('demo'), work('fix')] }), taken('a', { state: 'failed', reason: 'Нет вопроса', works: [work('demo')] }), taken('a', { state: 'checking' }), taken('a', { reason: 'Вы остановили проверку' })].map((q) => workText(view({}), q)))
       .toEqual(['Изменений пока не видно', 'Вижу изменения: demo', 'Вижу изменения в 2 местах', 'Пока не засчитано. Нет вопроса', 'Проверяю работу', 'Вы остановили проверку. Изменений пока не видно']);
+  });
+  it('не хватает только слова владельца — так и сказано; осталось место, ждёт возражение или есть другая проверка — «не засчитано»', () => {
+    const said = (verdict: string): object => ({ verdict, why: '' });
+    const at = (more: object, q: Partial<TaskView> = {}): string | undefined => askedOf(view({ owner: ['Н10'], answers: { Н10: said('unknown') }, ...more } as unknown as Partial<HeroView>), taken('Н10', { state: 'failed', ...q }));
+    expect(at({})).toBe('Н10');
+    expect(workText(view({ owner: ['Н10'] }), taken('Н10', { state: 'failed', reason: 'Чатов нет' }))).toMatch(/^Нужен ваш ответ\. .*чаты.*ответьте сами$/);
+    expect(workText(view({ owner: ['Н10'], sources: [] }), taken('Н10', { state: 'failed' }))).toMatch(/вышло\. Ответьте сами$/);
+    expect(at({}, { state: 'sent' })).toBeUndefined();
+    expect(at({ owner: [] })).toBeUndefined();
+    expect(at({}, { places: { Н10: [{ what: 'Пропадает', harm: true, file: 'a.md', quote: 'x' }] } })).toBeUndefined();
+    expect(at({ objections: [{ check: 'Н10', kind: 'checked', flaw: null, why: 'п', agent: 'x', at: '' }] })).toBeUndefined();
+    const pair = { plan: { ...task('Н10'), checks: ['И8', 'Н10'] } };
+    expect(at({ answers: { Н10: said('unknown'), И8: said('no') } }, pair)).toBeUndefined();
+    expect(at({ answers: { Н10: said('unknown'), И8: said('yes') } }, pair)).toBe('Н10');
   });
   it('доля готового есть у оценки и загрузки, у остального её не знаем', () => {
     const stats = ['done', 'done', 'running', 'failed'].map((state) => ({ state })) as unknown as Job['stats'];

@@ -137,15 +137,21 @@ export interface RawAnswer { id: string; verdict: Verdict; why: string; exceptio
 
 export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят; такой ответ переспрашивают. */ problem?: string; /** Почему программа поправила ответ: дописывается к объяснению. */ note?: string }
 
-/** Программа сама заменила ответ: второе мнение тут ничего не решит. */
+/** Место в выписке из чата: значит, чаты читали. */
+export const inChats = (file: string | undefined): boolean => file !== undefined && chatDate(file) !== undefined;
+
+/** Без чатов «да» не бывает, кто бы ни сказал «неизвестно», модель или программа. */
 export const NO_CHATS = 'Чаты о продукте приложение не читало, поэтому «неизвестно».';
+
+/** Ответ был, а доказательство не сошлось: с этих слов начинается причина. */
+export const UNPROVEN = 'Доказательство не подтвердилось';
 
 /** Можно ли принять ответ: «да» без принятого доказательства не считается. */
 export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness, chats = true, /** Потом исключения ищут отдельно. */ hunted = false): Promise<Judged> {
   const evidence = await Promise.all(raw.evidence.slice(0, 8).map((e) => verifyEvidence(e, check, reader, fresh)));
-  if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence } : { verdict: 'unknown', evidence, problem: 'Не сказано, почему неизвестно' };
-  const good = evidence.filter((e) => e.status !== 'failed');
   const blind = check.chats && !chats ? NO_CHATS : null;
+  if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence, ...(blind ? { note: blind } : {}) } : { verdict: 'unknown', evidence, problem: 'Не сказано, почему неизвестно' };
+  const good = evidence.filter((e) => e.status !== 'failed');
   if (raw.verdict === 'na') {
     if (!check.na) return { verdict: 'na', evidence, problem: 'Эта проверка подходит всем' };
     if (!raw.why.trim()) return { verdict: 'na', evidence, problem: 'Не сказано, почему проверка не подходит' };

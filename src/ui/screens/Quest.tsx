@@ -3,6 +3,8 @@ import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
 import { kitFor, kitOf, titleOf } from '../../core/checks.ts';
 import { placeName } from '../../core/files.ts';
+import { NO_CHATS } from '../../core/evidence.ts';
+import { isBlind } from '../../core/held.ts';
 import { levelAfter } from '../../core/levels.ts';
 import { isPaper } from '../../core/names.ts';
 import { agentMay, needs, plain } from '../../core/quest.ts';
@@ -12,7 +14,7 @@ import { back } from '../places.ts';
 import { jobOf, modelName, plural, tilde, time } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { isDraft, rowsOf } from '../lines.ts';
+import { askedOf, hasFolder, isDraft, rowsOf } from '../lines.ts';
 import { CheckCard } from '../parts/CheckCard.tsx';
 import { Check, CopyButton, Head, Proof } from '../parts/common.tsx';
 import { Figure, hasGear, HEAD, lookOf } from '../parts/Figure.tsx';
@@ -102,8 +104,17 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const kit = kitOf(hero.type);
   const mine = kitFor(hero);
   const stat = kit.get(q.plan.checks[0]!)!.stat;
-  const to = q.attackId || !q.plan.checks.some((c) => mine.get(c)) ? null : levelAfter(mine, stat, hero.answers, q.plan.checks);
-  const left = hero.level.stats[stat].wounds.filter((w) => !q.plan.checks.includes(w));
+  const next = q.attackId || !q.plan.checks.some((c) => mine.get(c)) ? null : levelAfter(mine, stat, hero.answers, q.plan.checks);
+  const { level: now, wounds } = hero.level.stats[stat];
+  const left = wounds.filter((w) => !q.plan.checks.includes(w));
+  // «7 → 7» ничего не обещает. Закроется последняя рана — вещь на герое станет целой и при том же уровне.
+  const to = next !== now || (wounds.length > 0 && left.length === 0) ? next : null;
+  /** Исправлять нечего, не хватает ответа владельца. */
+  const asked = askedOf(hero, q);
+  const folder = hasFolder(hero);
+  const blind = q.state === 'failed' ? q.plan.checks.filter((c) => isBlind(hero.answers[c])) : [];
+  /** Ответ ждёт новой проверки: чаты разрешили после прошлой, или прежняя версия не спросила о местах задания. */
+  const again = blind.length === 0 ? null : hero.chats === true ? (folder ? Q.chatsNew : null) : blind.some((c) => q.places?.[c]?.length && !q.left?.[c]) ? Q.placesNew : null;
   // Что дало задание: шаг пути, записанный этой проверкой.
   const step = q.state === 'done' ? hero.path.findLast((s) => (q.run ? s.run === q.run : q.saidAt ? s.at === q.saidAt : s.title === q.plan.title && s.at >= (q.openedAt ?? ''))) : undefined;
   const got = [step && step.from !== null && step.to !== null && step.from !== step.to ? Q.level(step.from, step.to) : '', q.plan.wound && !hero.level.stats[stat].wounds.some((c) => q.plan.checks.includes(c)) ? Q.healed : ''].filter(Boolean).join(' ');
@@ -114,7 +125,6 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const nextTask = hero.tasks.find((t) => t.id !== q.id && t.state !== 'done' && plain(t) && t.plan.checks.some((c) => q.plan.checks.includes(c)));
   const offer = hero.quests.find((p) => p.checks.some((c) => q.plan.checks.includes(c)));
   const reason = q.reason && !q.attackId ? restOf(q.reason, q.plan.checks.flatMap((c) => [hero.answers[c]?.why ?? '', ofProgram(hero.answers[c])?.why ?? ''])) : q.reason;
-  const folder = hero.sources.some((s) => s.kind === 'folder');
   const repo = hero.sources.find((s) => s.kind === 'repo');
   const { works } = q;
   const others = rowsOf(hero).working.filter((x) => x.id !== q.id).length;
@@ -157,7 +167,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
       {(q.state !== 'done' || more.length > 0) && (
         <div><h2 className="pr-title">{q.plan.title}{q.plan.wound && <> <em className="pr-tag is-bad">{T.hero.wound}</em></>}</h2>
           {q.agent && <p className="pr-muted">{(q.agent.sent ? Q.agentSent : Q.agentTook)(q.agent.name)}</p>}
-          {checking && to !== null && <p className="pr-quest-gain">{kit.names[stat]} <b>{hero.level.stats[stat].level ?? '?'} → {to}</b> {Q.gain}</p>}</div>
+          {checking && to !== null && <p className="pr-quest-gain">{kit.names[stat]} <b>{now ?? '?'} → {to}</b> {Q.gain}</p>}</div>
       )}
       {job ? <CheckCard job={job} /> : more.length > 0 ? (
         <div className="pr-notice" role="status"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{Q.accepted(plural(places.length, ...Q.places))}</b> {Q.rest(plural(more.length, ...Q.places), more.length > 1, more.some((f) => f.harm))}</p>
@@ -167,8 +177,10 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
         <Proof mood="proven" quiet={!q.run && !q.byUser && q.reason !== null} action={<Button onClick={() => go({ at: 'hero', id })}>{Q.toHero}</Button>}>
           <h3>{q.plan.title}</h3><p>{q.byUser ? [Q.byYou, got].filter(Boolean).join(' ') : q.reason ?? (q.attackId ? T.hero.defended : got || Q.doneText)}</p>{q.judgeChanged && !q.byUser && <p className="pr-muted">{Q.judge}</p>}{q.agent?.sent && !q.byUser && <p className="pr-muted">{Q.agentSent(q.agent.name)}</p>}
         </Proof>
+      ) : asked ? (
+        <Proof mood="unknown" quiet action={arguing !== asked && !busy && <><Button variant="primary" onClick={() => setArguing(asked)}>{Q.answer}</Button>{folder && <Button tip={Q.chatsTip} onClick={() => void ask('updateHero', id, { chats: true })}>{Q.allowChats}</Button>}</>}><h3>{Q.asked}</h3><p>{T.hero.needChats(folder)}</p>{reason && <p>{reason}</p>}</Proof>
       ) : q.state === 'failed' ? (
-        <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3>{reason && <p>{reason}</p>}{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
+        <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3>{again && <p>{again}</p>}{reason && <p>{reason}</p>}{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
       ) : q.queued ? (
         <div className="pr-notice" role="status"><Icon name="clock" /><p><b>{q.queued === 1 ? Q.nextUp : Q.queued(q.queued)}.</b> {Q.waitingText(time(q.agent?.sentAt ?? ''))}</p><Button size="sm" tip={Q.unqueueTip} tipAlign="end" onClick={() => void ask('unqueueQuest', id, quest)}>{Q.unqueue}</Button></div>
       ) : q.reason ? <div className="pr-notice is-bad"><Icon name="alert" /><p>{q.reason}</p></div> : null}
@@ -180,11 +192,11 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
           const a = hero.answers[c];
           const ok = a?.verdict === 'yes';
           const { flaws, listed } = q.state === 'done' || ok ? { flaws: [], listed: false } : flawsOf(a);
-          /* Закрыто с оговоркой: не проверено — не то же, что опасно. */
-          const open = q.state === 'done' && a?.verdict === 'unknown';
+          /* Не проверено — не то же, что опасно. */
+          const open = a?.verdict === 'unknown';
           // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
           const argue = q.state === 'failed' && !busy && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
-          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? foundText(a!.probe!) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} />}</span>{argue && arguing !== c && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
+          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? foundText(a!.probe!) : isBlind(a) && (asked || again) ? a!.why.replace(NO_CHATS, '').trim() : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} said={c === asked ? T.stat.agreeChecked : ''} />}</span>{argue && arguing !== c && c !== asked && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
         })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}
@@ -201,7 +213,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
             {busy && <p className="pr-muted">{Q.busyLook}</p>}
             {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
             {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner), isPaper(hero.type))}</Check>}
-            <div className="pr-row"><Button variant={works.length ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
+            <div className="pr-row"><Button variant={works.length && !asked ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
           </div>
         </section>
       )}

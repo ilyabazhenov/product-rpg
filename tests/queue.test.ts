@@ -68,6 +68,7 @@ describe('очередь сдач', () => {
   it('вторую приняли и проверили следом, каждую по своему снимку; ждущая видна агенту и человеку', async () => {
     const w = await world();
     const [a, b, c] = await all(w, 3) as [string, string, string];
+    const hero = async () => (await w.e.api.state()).heroes.find((h) => h.tasks.some((q) => q.id === a))!;
     put(w.d, { 'src/a.ts': 'первое\n' });
     expect((await submit(w.u, a)).bad).toBe(false);
     put(w.d, { 'src/a.ts': 'второе\n' });
@@ -76,8 +77,8 @@ describe('очередь сдач', () => {
     expect((await submit(w.u, c)).text).toContain('В очереди она 2-я');
     expect((await submit(w.u, b)).text).toContain('уже проверяют');
     expect(await w.task(b)).toMatchObject({ state: 'checking', queued: 1, agent: { runs: 1 } });
-    expect(workText(await w.task(b))).toMatch(/^Claude Code сдал в \d\d:\d\d\. Проверим после текущей$/);
-    expect(workText(await w.task(a))).toMatch(/^Проверяем работу Claude Code\. Снимок сделан в \d\d:\d\d/);
+    expect(workText(await hero(), await w.task(b))).toMatch(/^Claude Code сдал в \d\d:\d\d\. Проверим после текущей$/);
+    expect(workText(await hero(), await w.task(a))).toMatch(/^Проверяем работу Claude Code\. Снимок сделан в \d\d:\d\d/);
     expect((await w.u.tool('get_task', { task: b })).text).toContain('Работа ждёт проверки, в очереди она 1-я');
     expect((await w.e.api.state()).jobs).toHaveLength(1);
     const wait = w.u.tool('get_task', { task: c, wait: true });

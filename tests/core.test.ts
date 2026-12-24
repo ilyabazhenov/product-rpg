@@ -375,6 +375,10 @@ describe('доказательства', () => {
     expect((await say('yes', true)).verdict).toBe('yes');
     expect(await say('yes', false)).toMatchObject({ verdict: 'unknown', note: expect.stringContaining('Чаты') as string });
     expect((await say('no', false)).verdict).toBe('no');
+    // Модель сама сказала «неизвестно»: причина та же, и пометка нужна та же.
+    expect(await say('unknown', false)).toMatchObject({ verdict: 'unknown', note: expect.stringContaining('Чаты') as string });
+    expect(await say('unknown', true)).not.toHaveProperty('note');
+    expect(await say('unknown', false, KIT.get('Н9')!)).not.toHaveProperty('note');
   });
   it('где хватает одного исключения, «почти» становится «нет»', async () => {
     const ev = [{ kind: 'quote' as const, file: 'src/a.ts', quote: 'const a = 1;', status: 'claimed' as const }];

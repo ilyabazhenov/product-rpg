@@ -1,4 +1,5 @@
 import type { HeroView, Job, TaskView } from '../contract/state.ts';
+import { isPending, type Objection } from '../core/accepted.ts';
 import { kitFor, kitOf, needed } from '../core/checks.ts';
 import { isFresh } from '../core/levels.ts';
 import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
@@ -46,11 +47,25 @@ export const shelfOf = (q: Pick<QuestPlan, 'shelf' | 'wound'>): Shelf => q.shelf
 /** Что показать под названием: сценарий понятнее общей причины. */
 export const reasonOf = (q: Pick<QuestPlan, 'story' | 'why'>): string => q.story ?? q.why;
 
+/** Агент сказал «закроет только человек» и ждёт ответа. */
+export const wordOn = (hero: HeroView, check: string): Objection | undefined => hero.objections?.find((o) => o.check === check && o.kind === 'checked' && isPending(o));
+
+/** Чаты Claude Code есть только у папки: без неё разрешать нечего. */
+export const hasFolder = (hero: HeroView): boolean => hero.sources.some((s) => s.kind === 'folder');
+
+/** Проверка, которой не хватает только слова владельца. Были у задания места в коде — сначала проверяем их, как и у агента (`closedTo`). */
+export function askedOf(hero: HeroView, q: TaskView): string | undefined {
+  if (q.state !== 'failed' || q.attackId) return undefined;
+  const open = q.plan.checks.filter((c) => !['yes', 'na'].includes(hero.answers[c]?.verdict ?? 'unknown'));
+  return open.every((c) => hero.owner.includes(c) && !wordOn(hero, c) && !q.places?.[c]?.length) ? open[0] : undefined;
+}
+
 /** Что с заданием в работе: проверяем, не засчитано, где видны изменения. */
-export function workText(q: TaskView): string {
+export function workText(hero: HeroView, q: TaskView): string {
   const by = q.agent?.sent && q.agent.sentAt ? { name: q.agent.name, at: time(q.agent.sentAt) } : null;
   if (q.state === 'checking' && by) return q.queued ? T.quest.sentAt(by.name, by.at, q.queued === 1) : T.quest.checkingBy(by.name, by.at);
   if (q.state === 'checking') return T.run.recheck;
+  if (askedOf(hero, q)) return `${T.quest.asked}. ${T.hero.needChats(hasFolder(hero))}`;
   if (q.state === 'failed') return [T.quest.failed, q.reason].filter(Boolean).join('. ');
   const seen = q.works.length > 1 ? T.quest.seenMany(q.works.length) : q.works[0] ? T.quest.seenIn(q.works[0].label) : T.quest.noWork;
   return [q.reason, seen].filter(Boolean).join('. ');
@@ -79,7 +94,7 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const [q] = working;
   // Несколько — одной строкой: иначе они вытеснили бы совет, с чего начать.
   if (working.length > 1) add('working', { title: A.working(plural(working.length, ...A.taskForms)), why: working.map((x) => x.plan.title).join('; '), gain: '', wound: working.some((x) => x.plan.wound), label: A.toQuests, to: { at: 'hero', id: hero.id, tab: 'quests' }, rank });
-  else if (q) add('quest', { title: q.plan.title, why: workText(q), gain: gains(hero, q.plan), wound: q.plan.wound, label: q.works.length && q.state !== 'checking' ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
+  else if (q) add('quest', { title: q.plan.title, why: workText(hero, q), gain: gains(hero, q.plan), wound: q.plan.wound, label: q.works.length && q.state !== 'checking' ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
   const line = (plan: QuestPlan): Omit<Line, 'key' | 'hero' | 'to'> => ({ title: plan.title, why: reasonOf(plan), gain: gains(hero, plan), wound: plan.wound, rank: RANK[shelfOf(plan)], label: T.open });
   // Критичный черновик не должен ждать за мелкими предложениями.
   const rest = [

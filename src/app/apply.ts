@@ -3,6 +3,8 @@ import { judged, standing } from '../core/accepted.ts';
 import { cut, explain, join, NOTES, SOON, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept, ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
+import { NO_CHATS } from '../core/evidence.ts';
+import { isBlindOld } from '../core/held.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
 import { glue, keep, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
 import { plain, short } from '../core/quest.ts';
@@ -123,6 +125,19 @@ export function rescale(hero: Hero): boolean {
   });
   hero.changes = trim([...hero.changes, ...rows]);
   return last !== undefined || rows.length > 0;
+}
+
+/** Старым «неизвестно» из-за чатов ставим пометку, по которой их узнаёт программа. Уровень от этого не меняется. true — героя изменили. */
+export function markBlind(hero: Hero): boolean {
+  if (hero.chats === true) return false;
+  const old = kitOf(hero.type).checks.flatMap((c) => { const a = ofProgram(hero.answers[c.id]); return c.chats && isBlindOld(a) ? [a] : []; });
+  for (const a of old) {
+    const why = `${a.why} ${NO_CHATS}`;
+    for (const q of hero.tasks) if (q.state === 'failed' && q.reason && q.plan.checks.includes(a.id)) q.reason = q.reason.split(a.why).join(why);
+    const top = hero.answers[a.id]!;
+    hero.answers[a.id] = top === a ? { ...a, why } : { ...top, before: { ...a, why } };
+  }
+  return old.length > 0;
 }
 
 /** Смысл проверок или их набор сменился. true — в истории новая запись. */

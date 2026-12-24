@@ -2,7 +2,8 @@ import { byRank } from '../core/cause.ts';
 import { randomBytes } from 'node:crypto';
 import type { Effort, KindSpent, RunRecord, StepMode } from '../contract/state.ts';
 import { filesOf, needsSecondOpinion, ofProgram, settle } from '../core/change.ts';
-import { judge, NO_CHATS, withExceptions, type Judged, type RawAnswer } from '../core/evidence.ts';
+import { isBlind } from '../core/held.ts';
+import { judge, UNPROVEN, withExceptions, type Judged, type RawAnswer } from '../core/evidence.ts';
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
 import type { Answer, Answers, AskKind, Check, Flaw, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
@@ -126,7 +127,7 @@ export async function askChecks(c: AskContext, stat: { id: Stat; name: string } 
     const base = { id: check.id, judge: who, at, checkVersion: check.version };
     if (!g) return { ...base, verdict: 'unknown', why: 'Исполнитель не дал ответа по форме', evidence: [] };
     const why = g.raw.verdict === 'almost' && g.raw.exceptions.length ? withExceptions(g.raw.why, g.raw.exceptions) : g.raw.why;
-    if (g.judged.problem) return { ...base, verdict: 'unknown', why: `Доказательство не подтвердилось: ${g.judged.problem.toLowerCase()}. Исполнитель утверждал: ${g.raw.why}`, evidence: g.judged.evidence };
+    if (g.judged.problem) return { ...base, verdict: 'unknown', why: `${UNPROVEN}: ${g.judged.problem.toLowerCase()}. Исполнитель утверждал: ${g.raw.why}`, evidence: g.judged.evidence };
     return { ...base, verdict: g.judged.verdict, why: why + (g.judged.note ? ` ${g.judged.note}` : ''), evidence: g.judged.evidence };
   });
   return { answers, named: new Map([...got].map(([id, g]) => [id, g.raw.exceptions])), summary, unreleased };
@@ -143,7 +144,9 @@ export function factAnswer({ id, version }: Check, f: Fact): Answer {
  * Оспоренный ответ сравниваем не с мнением пользователя, а с прежним ответом программы.
  */
 export async function merge(before: Answers, next: readonly Answer[], changed: (id: string) => readonly string[] | null, second: (ids: string[]) => Promise<Answer[]>): Promise<Answer[]> {
-  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !a.probe?.map?.left && !(a.verdict === 'unknown' && a.why.endsWith(NO_CHATS)) && !byRank(ofProgram(before[a.id]), a) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed(a.id)));
+  // Без чатов второе мнение «да» не вернёт. Но известную ошибку «неизвестно» само не снимает.
+  const open = (id: string): boolean => ['no', 'almost'].includes(ofProgram(before[id])?.verdict ?? 'unknown');
+  const doubt = next.filter((a) => a.judge.by === 'model' && a.probe?.outcome !== 'found' && !a.probe?.map?.left && !(isBlind(a) && !open(a.id)) && !byRank(ofProgram(before[a.id]), a) && needsSecondOpinion(ofProgram(before[a.id]), a.verdict, filesOf(a), changed(a.id)));
   const opinions = new Map<string, Answer>();
   if (doubt.length > 0) for (const a of await second(doubt.map((d) => d.id))) opinions.set(a.id, a);
   return next.map((a) => (doubt.includes(a) ? settle(ofProgram(before[a.id])!, a, opinions.get(a.id)?.verdict ?? null) : a));

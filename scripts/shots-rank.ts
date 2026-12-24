@@ -1,6 +1,7 @@
-/** Снимки важности находок: разделы заданий, мелочи, метки, «можно выпускать». npx vite-node scripts/shots-rank.ts <папка> [light|dark] [ширина] [высота] */
+/** Снимки важности находок: разделы заданий, мелочи, метки, «можно выпускать», «нужен ваш ответ». npx vite-node scripts/shots-rank.ts <папка> [light|dark] [ширина] [высота] */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Quest } from '../src/contract/state.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { graded, isMinor } from '../src/core/rank.ts';
 import type { Answer, Cost, Flaw, Way } from '../src/core/types.ts';
@@ -36,11 +37,11 @@ const rated = (id: string, all: Flaw[]): Answer => {
     probe: { outcome: 'found', was: 'yes', places: ['src/a.ts: шаги'], flaws, ...(minor.length ? { minor } : {}) } };
 };
 const calm = Object.fromEntries(KIT.checks.map((c): [string, Answer] => [c.id, { ...base['Б11']!, id: c.id, checkVersion: c.version, verdict: 'yes', why: 'Выполнено: нашли в коде и в истории.' }]));
-const scene = async (name: string, own: Record<string, Answer>, go: (p: Page) => Promise<void>): Promise<void> => {
+const scene = async (name: string, own: Record<string, Answer>, go: (p: Page) => Promise<void>, tasks: Quest[] = []): Promise<void> => {
   const x = world(`shots-rank-${name}-${scheme}-${width}`);
   plan(x, {});
   const home = project(x, 'recorder', files);
-  seed(x, [hero('recorder', { name: 'Диктофон', about: 'Записывает и расшифровывает голосовые заметки', answers: own, assessedAt: day(0), readers: ['claude'], sources: [{ id: 'src-recorder', kind: 'folder', path: home, remote: null }], runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }], createdAt: day(12) })]);
+  seed(x, [hero('recorder', { name: 'Диктофон', about: 'Записывает и расшифровывает голосовые заметки', answers: own, tasks, assessedAt: day(0), readers: ['claude'], sources: [{ id: 'src-recorder', kind: 'folder', path: home, remote: null }], runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }], createdAt: day(12) })]);
   const run = await launch(x, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
   await run.page.locator('.pr-solo-hero, .pr-tabs').first().waitFor();
   if (await run.page.locator('.pr-solo-hero').count() > 0) await run.page.locator('.pr-solo-hero').click();
@@ -69,3 +70,12 @@ await scene('old', { ...calm, С3: { ...rated('С3', []), verdict: 'no', why: '�
   await p.getByRole('button', { name: 'Узнать важность' }).click(); await p.getByRole('button', { name: 'Узнать важность' }).waitFor({ state: 'detached' }); await shot('20-ranking', p);
   await p.locator('.pr-notice.is-busy').waitFor({ state: 'detached' }); await shot('21-ranked', p);
 });
+// Без чатов модель ответа не дала: исправлять нечего, отвечает владелец.
+const word = 'В документах и коде открытых ошибок, теряющих данные, не нашлось; но записей чатов в снимке нет, поэтому жалобы пользователей проверить нечем.';
+const asked: Quest = { id: 'q-word', plan: { key: 'Н10', checks: ['Н10'], title: KIT.get('Н10')!.todo, why: word, wound: false, gains: [] }, text: 'Задание ProductRPG: Диктофон', state: 'failed', reason: word, openedAt: day(1), base: {}, agent: { name: 'Claude Code', runs: 1 } };
+await scene('word', { ...base, Н10: { ...base['Б11']!, id: 'Н10', checkVersion: KIT.get('Н10')!.version, verdict: 'unknown', why: word, evidence: [] } }, async (p) => {
+  await open(p, 'Задания'); await shot('22-word-list', p);
+  await p.locator('.pr-quests button').filter({ hasText: KIT.get('Н10')!.todo }).click(); await shot('23-word', p);
+  await p.getByRole('button', { name: 'Ответить самому' }).click(); await shot('24-word-form', p);
+  await p.getByRole('button', { name: 'Отменить' }).click(); await p.getByRole('button', { name: 'Разрешить чаты' }).click(); await shot('25-word-chats', p);
+}, [asked]);

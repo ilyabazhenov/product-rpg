@@ -4,14 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { socketPath } from '../src/app/agents.ts';
 import type { Hero } from '../src/contract/state.ts';
 import { kitOf } from '../src/core/checks.ts';
-import { NO_CHATS } from '../src/core/evidence.ts';
+import { NO_CHATS, UNPROVEN } from '../src/core/evidence.ts';
 import { forOwner, forRelease } from '../src/core/held.ts';
 import { ceiling, heroLevel } from '../src/core/levels.ts';
 import { lessons } from '../src/core/mentor.ts';
 import { quests } from '../src/core/quest.ts';
-import type { Answer, Answers, Verdict } from '../src/core/types.ts';
+import type { Answer, Answers, Flaw, Verdict } from '../src/core/types.ts';
+import { askedOf } from '../src/ui/lines.ts';
 import type { Github } from '../src/sources/github.ts';
-import { BY, clean, closeAll, engine, fake, no, noGithub, until, yes, type Say } from './appWorld.ts';
+import { BY, clean, closeAll, engine, fake, no, noGithub, none, until, yes, type Say } from './appWorld.ts';
 import { commit, put, repo, tmp } from './helpers.ts';
 import { dropUsers, socketUser } from './socketUser.ts';
 
@@ -74,6 +75,56 @@ describe('подтверждает владелец', () => {
     expect(v.tasks.find((q) => q.id === id)).toMatchObject({ state: 'done', reason: expect.stringContaining('Места из задания исправлены') as string });
     expect(v.answers['Н10']!.verdict).toBe('unknown');
     expect(v.owner).toEqual(['Н10']);
+  });
+  const plan = { key: 'Н10', checks: ['Н10'], title: 'Исправить', why: '', wound: true, gains: [] };
+  const own = 'Открытых ошибок не нашлось; но записей чатов в снимке нет, жалобы проверить нечем.';
+  const unsure: Say = (id) => ({ id, verdict: 'неизвестно', why: own, exceptions: [], evidence: [] });
+  it('модель сама сказала «неизвестно» из-за чатов: места исправлены — принимаем, мест не было — ждём ответа владельца', async () => {
+    const place = { what: 'Пропадает', harm: true, file: 'TODO.md', line: 2, quote: '- [ ] Запись пропадает при сбое диска' };
+    const fixed: Say = () => ({ outcome: 'не нашёл', fixed: [{ n: 1, file: 'TODO.md', line: 2, quote: '- [x] Запись переживает сбой диска' }] });
+    for (const places of [{ Н10: [place] }, {}] as Record<string, Flaw[]>[]) {
+      const w = await world({ answers: { Н10: answer('Н10', 'no') }, tasks: [{ id: 'q-old', plan, text: 'Текст', state: 'sent', openedAt: AT, base: {}, places }] }, { first: unsure, hunt: fixed });
+      commit(w.d, { 'TODO.md': '# Дела\n- [x] Запись переживает сбой диска\n' });
+      await w.e.api.checkQuest('hero-one', 'q-old', null, BY, true);
+      await w.e.idle();
+      const v = await w.view();
+      expect(v.answers['Н10']).toMatchObject({ verdict: 'unknown', why: `${own} ${NO_CHATS}` });
+      expect(v.owner).toEqual(['Н10']);
+      expect(v.tasks[0]!.state).toBe('Н10' in places ? 'done' : 'failed');
+      if (!('Н10' in places)) {
+        expect(askedOf(v, v.tasks[0]!)).toBe('Н10');
+        await w.e.api.dispute('hero-one', 'Н10', 'yes', 'Проверено мной');
+        expect((await w.view()).tasks[0]).toMatchObject({ state: 'done', byUser: true });
+      }
+      await closeAll(); dropUsers();
+    }
+  });
+  it('оценили заново без чатов, код прежний: «неизвестно» известную ошибку не снимает', async () => {
+    const quote = '- [ ] Запись пропадает при сбое диска';
+    const found: Say = (id) => ({ ...no(id), evidence: [{ ...none, kind: 'quote', file: 'TODO.md', line: 2, quote }] });
+    // Второе мнение — отдельный вопрос только о Н10: первый был обо всей характеристике.
+    let asked = 0;
+    const w = await world({ answers: {} }, { first: (id, n) => (id !== 'Н10' ? yes(id) : (asked += 1) === 2 ? unsure(id, n) : found(id, n)) });
+    const assess = async () => { await w.e.api.assess('hero-one', ['arm'], BY, false); await w.e.idle(); return w.view(); };
+    expect((await assess()).answers['Н10']!.verdict).toBe('no');
+    const v = await assess();
+    expect(asked).toBe(3);
+    expect(v.answers['Н10']!.verdict).toBe('no');
+    expect(v.owner).toEqual([]);
+    expect(v.quests.map((q) => q.key)).toContain('Н10');
+  });
+  it('старый ответ без пометки узнаём при запуске; чаты разрешены или причина другая — не трогаем', async () => {
+    const start = async (why: string, chats: boolean | null = null, more: Partial<Answer> = {}) => (await world({ chats, answers: { Н10: answer('Н10', 'unknown', { why, ...more }) }, tasks: [{ id: 'q-old', plan, text: 'Текст', state: 'failed', reason: why, openedAt: AT, base: {} }] })).view();
+    const v = await start(own);
+    expect(v.owner).toEqual(['Н10']);
+    expect([v.answers['Н10']!.why, v.tasks[0]!.reason]).toEqual([`${own} ${NO_CHATS}`, `${own} ${NO_CHATS}`]);
+    expect(askedOf(v, v.tasks[0]!)).toBe('Н10');
+    for (const x of [await start(own, true), await start('Не успел начать: отвечать нечего.'), await start(`${UNPROVEN}: нет строки. Исполнитель утверждал: в чатах есть жалоба`), await start(own, null, { judge: { by: 'user' } }), await start(own, null, { evidence: [{ kind: 'record', file: 'productrpg-facts/chats/2026-12-01-a.md', line: 1, quote: 'жалоба', status: 'verified' }] })]) {
+      expect(x.owner).toEqual([]);
+      expect(x.answers['Н10']!.why).not.toContain(NO_CHATS);
+    }
+    const mine = await start('Проверено мной', null, { verdict: 'yes', judge: { by: 'user' }, before: answer('Н10', 'unknown', { why: own }) });
+    expect(mine.answers['Н10']).toMatchObject({ verdict: 'yes', why: 'Проверено мной', before: { why: `${own} ${NO_CHATS}` } });
   });
   it('место осталось — не засчитано', async () => {
     const quote = '- [ ] Запись пропадает при сбое диска';
