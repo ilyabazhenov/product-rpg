@@ -3,7 +3,7 @@ import type { Kit } from './checks.ts';
 import { inFacts } from './evidence.ts';
 import { isFresh, levelAfter, lostBy, statLevel } from './levels.ts';
 import { isPaper } from './names.ts';
-import { isFlawList } from './refute.ts';
+import { isFlawList, listed } from './refute.ts';
 import type { Answer, Answers, Evidence, Flaw, Stat } from './types.ts';
 
 /** Проверки, которые чинятся одной работой: обновление платформы закрывает и уязвимость, и поддержку. */
@@ -15,10 +15,12 @@ const BUNDLES: { ids: string[]; title: string }[] = [
 export const EVIL = 'Вредоносный пакет';
 const isEvil = (answers: Answers): boolean => answers['Б2']?.verdict === 'no' && answers['Б2'].why.includes(EVIL);
 
-/** Сколько раз агенты могут сдать одно задание. Каждая проверка тратит подписку человека. */
+/** Сколько проверок одного задания, дошедших до конца, агенты могут получить. Каждая тратит подписку человека. */
 export const AGENT_RUNS = 5;
+/** После стольких сбоев исполнителя подряд сдаёт только человек: сама проверка, похоже, не работает. */
+export const AGENT_FAULTS = 2;
 /** Сдаст ли агент работу сам. Человек остановил проверку или сдач больше нет — дальше только человек. */
-export const agentMay = (q: { stopped?: boolean; agent?: { runs: number } }): boolean => !q.stopped && (q.agent?.runs ?? 0) < AGENT_RUNS;
+export const agentMay = (q: { stopped?: boolean; agent?: { runs: number; faults?: number } }): boolean => !q.stopped && (q.agent?.runs ?? 0) < AGENT_RUNS && (q.agent?.faults ?? 0) < AGENT_FAULTS;
 
 /** Что понадобится проверке: запуск тестов в копии и модель, которая прочитает код. Отбитую атаку и расчёт проверяет программа. */
 export function needs(kit: Kit, q: { plan: { checks: readonly string[] }; attackId?: string }): { tests: boolean; judge: boolean } {
@@ -92,10 +94,10 @@ export function questFor(kit: Kit, ids: readonly string[], answers: Answers, tit
 
 /**
  * Все задания героя: сначала ранения, потом обязательные проверки, доказанные не до конца: они держат «пока рано». Дальше то, из-за чего уровень теряет больше всего: вес × недоказанное.
- * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить.
+ * «Неизвестно» заданием не становится: там сначала нужна проверка, а не правка. Форма владельца — тоже: кодом её не исправить. `held` — что сейчас исправить нельзя (`heldBack`).
  */
-export function quests(kit: Kit, answers: Answers): QuestPlan[] {
-  const open = kit.checks.filter((c) => c.by !== 'owner' && isOpen(answers[c.id])).map((c) => c.id);
+export function quests(kit: Kit, answers: Answers, held: ReadonlySet<string> = new Set()): QuestPlan[] {
+  const open = kit.checks.filter((c) => c.by !== 'owner' && !held.has(c.id) && isOpen(answers[c.id])).map((c) => c.id);
   const left = new Set(open);
   const out: QuestPlan[] = [];
   for (const b of BUNDLES) {
@@ -146,6 +148,11 @@ export const AGENT_MARK = 'Ответ ProductRPG';
 const TEXT_LIMIT = 4600;
 
 export interface LessonSource { teacher: string; why: string; evidence: Evidence[]; excerpt: string; root: string }
+/** Что осталось сделать по заданию: места, названные при взятии, или те, что нашла последняя проверка. */
+export type Goals = Readonly<Record<string, readonly Flaw[]>>;
+/** Ответы, в которых остались только места задания: о чужих агенту знать незачем, их дадут отдельно. */
+export const onlyGoals = (answers: Answers, goals: Goals | undefined): Answers => (goals ? { ...answers, ...Object.fromEntries(Object.entries(goals).flatMap(([id, flaws]) => { const a = answers[id]; return a && flaws.length > 0 && a.verdict !== 'yes' && a.verdict !== 'na' ? [[id, { ...a, why: isFlawList(a.why) ? listed(flaws) : a.why, probe: { outcome: 'found' as const, was: a.verdict, places: [], ...a.probe, flaws: [...flaws] } }]] : []; })) } : answers);
+
 export interface AttackSource { title: string; file: string; before: string; after: string }
 
 /** Пометка чужого текста. Каждая его строка начинается с неё, поэтому выдать себя за указание он не может. */
@@ -214,21 +221,22 @@ function findings(list: readonly Answer[], room: number): string[] {
   return lost === 0 ? some : [...some, `${MARK}Не поместилось строк: ${lost}. Полный список — в ProductRPG, у самой проверки.`];
 }
 
-export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answers, extra: { lesson?: LessonSource; attack?: AttackSource } = {}): string {
+/** `limit` — предел длины: по умолчанию такой, чтобы текст прошёл в ссылку. */
+export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answers, extra: { lesson?: LessonSource; attack?: AttackSource } = {}, limit = TEXT_LIMIT): string {
   const checks = plan.checks.map((id) => kit.get(id)!);
   const now = checks.flatMap((c) => { const a = answers[c.id]; return a && a.verdict !== 'yes' ? [a] : []; });
   const top = [`${QUEST_MARK}: ${short(flat(hero), 100)}`, `Цель. ${short(flat(plan.title), 300)}.`];
   if (now.length > 0 || extra.attack || extra.lesson) top.push(MATERIAL);
   const end = [
     `Готово, когда:\n${checks.map((c) => `- ${c.title}. Доказательство: ${c.proof}.`).join('\n')}`,
-    ...(now.some((a) => flawsOf(a).length > 0) ? ['Исправьте все найденные места и поищите похожие: проверка прочитает проект заново, и список мог быть неполным.'] : []),
+    ...(now.some((a) => flawsOf(a).length > 0) ? ['Засчитаем, когда исправлены все эти места и правка не сломала ничего рядом. Другие нарушения, если найдутся, станут отдельным заданием.'] : []),
     isPaper(kit.type)
       ? 'Не трогать: незакоммиченные изменения, которые не относятся к заданию. Числа, источники и цитаты не придумывать: чего не нашли, о том спросить. Правьте исходный файл слайдов или документа, а не его текст.'
       : 'Не трогать: данные и настройки пользователя, незакоммиченные изменения, которые не относятся к заданию. Тесты не ослаблять и не отключать.',
     'Проверьте результат сами, потом скажите, что изменилось и чем это подтверждается.',
   ];
   // Материал ужимаем под остаток: условие готовности и запреты не обрезаем. 60 — заголовки и пустые строки между частями.
-  let room = TEXT_LIMIT - [...top, ...end].join('\n\n').length - 60;
+  let room = limit - [...top, ...end].join('\n\n').length - 60;
   const take = (lines: string[]): string => { room -= sizeOf(lines); return lines.join('\n'); };
   const middle: string[] = [];
   if (extra.attack) {
@@ -257,5 +265,5 @@ export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answ
   }
   if (lesson) middle.push(lesson);
   const text = [...top, ...middle, ...end].join('\n\n');
-  return text.length <= TEXT_LIMIT ? text : `${text.slice(0, TEXT_LIMIT - 1)}…`;
+  return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
 }

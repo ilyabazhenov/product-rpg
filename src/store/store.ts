@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
+import { ACCEPTED, KINDS, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
 import { savedChanges } from '../core/cause.ts';
 import { savedPath } from '../core/path.ts';
 import { about } from '../core/quest.ts';
-import { BEASTS, HERO_TYPES, HUES, STAGES, type HeroType, type Stage } from '../core/types.ts';
+import { BEASTS, HERO_TYPES, HUES, STAGES, type Flaw, type HeroType, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 
 /** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
@@ -33,14 +34,19 @@ function isTask(v: unknown): v is Quest {
   if (!isObj(v) || !isWord(v.id) || typeof v.text !== 'string' || !isObj(v.base) || !STATES.includes(v.state as QuestState) || !isObj(v.plan)) return false;
   const { plan: p, lesson: l } = v;
   return isWord(p.key) && isWord(p.title) && maybe(p.why, 'string') && Array.isArray(p.checks) && p.checks.length > 0 && p.checks.every(isWord) && Array.isArray(p.gains) && p.gains.every(isObj)
-    && (v.openedAt === null || maybe(v.openedAt, 'string')) && maybe(v.reason, 'string') && maybe(v.attackId, 'string') && (l === undefined || (isObj(l) && isWord(l.teacher) && isWord(l.check))) && (v.gaps === undefined || isObj(v.gaps));
+    && (v.openedAt === null || maybe(v.openedAt, 'string')) && maybe(v.begunAt, 'string') && maybe(v.reason, 'string') && maybe(v.fault, 'string') && maybe(v.attackId, 'string') && (l === undefined || (isObj(l) && isWord(l.teacher) && isWord(l.check))) && (v.gaps === undefined || isObj(v.gaps));
 }
 /** Отметка агента держит пределы запусков. Испорченную не выбрасываем вместе с заданием, а считаем проверку остановленной: дальше сдаёт человек. */
 function savedAgent(v: unknown): Pick<Quest, 'agent' | 'stopped'> {
   if (v === undefined) return {};
-  if (isObj(v) && isWord(v.name) && Number.isInteger(v.runs) && (v.runs as number) >= 0) return { agent: { name: v.name, runs: v.runs as number, ...(v.sent === true ? { sent: true } : {}) } };
+  if (isObj(v) && isWord(v.name) && Number.isInteger(v.runs) && (v.runs as number) >= 0) return { agent: { name: v.name, runs: v.runs as number, ...(v.sent === true ? { sent: true } : {}), ...(Number.isInteger(v.faults) && (v.faults as number) > 0 ? { faults: v.faults as number } : {}) } };
   return { agent: { name: isObj(v) && isWord(v.name) ? v.name : '?', runs: 1 }, stopped: true };
 }
+
+/** Места задания: по ним судят работу. Испорченный список не берём, и задание судим по самой проверке, как раньше. */
+const isPlaces = (v: unknown): boolean => isObj(v) && Object.values(v).every((l) => Array.isArray(l) && l.every((f) => isObj(f) && ['what', 'file', 'quote'].every((k) => typeof f[k] === 'string') && typeof f.harm === 'boolean' && maybeNumber(f.line)));
+const maybeNumber = (v: unknown): boolean => v === undefined || typeof v === 'number';
+const savedPlaces = (q: Quest): Quest => { const { places, left, others, was, ...rest } = q; return { ...rest, ...(isObj(was) && (was.state === 'sent' || was.state === 'failed') && maybe(was.reason, 'string') && maybe(was.print, 'string') ? { was } : {}), ...(isPlaces(places) ? { places: places! } : {}), ...(isPlaces(left) ? { left: left! } : {}), ...(Number.isInteger(others) && others! > 0 ? { others: others! } : {}) }; };
 
 /** Задания из файла. Негодная запись выпадает одна. Прежняя версия хранила одно задание в `quest`; открытое без правок взятым не было. */
 function savedTasks(tasks: unknown, quest: unknown): Quest[] {
@@ -49,10 +55,18 @@ function savedTasks(tasks: unknown, quest: unknown): Quest[] {
     if (!isTask(q) || (q.state === 'open' && q.edited !== true)) continue;
     // Засчитанное уступает такому же, взятому заново в прежней версии.
     if (q.state !== 'done') out = out.filter((x) => x.state !== 'done' || about(x) !== about(q));
-    if (!out.some((x) => x.id === q.id || about(x) === about(q))) out.push({ ...q, openedAt: q.openedAt ?? null, ...savedAgent(q.agent) });
+    if (!out.some((x) => x.id === q.id || about(x) === about(q))) out.push({ ...savedPlaces(q), openedAt: q.openedAt ?? null, ...savedAgent(q.agent) });
   }
   return out;
 }
+
+/** Место из файла героя: по нему сверяем код, и с ним же оно уходит в вопрос судье. */
+const isFlaw = (f: unknown): f is Flaw => isObj(f) && ['what', 'file', 'quote'].every((k) => typeof f[k] === 'string') && typeof f.harm === 'boolean' && maybeNumber(f.line)
+  && (f.near === undefined || (isObj(f.near) && Array.isArray(f.near.rows) && f.near.rows.every((r) => typeof r === 'string') && [f.near.up, f.near.down].every((x) => x === null || typeof x === 'string')));
+const isWordOf = (v: unknown): v is Accepted => isObj(v) && isWord(v.check) && Number.isInteger(v.version) && KINDS.includes(v.kind as Kind) && typeof v.why === 'string' && isWord(v.at) && maybe(v.agent, 'string');
+/** Принятое и возражения. Негодная запись выпадает одна: герой от неё не пропадает. */
+const savedAccepted = (v: unknown): Accepted[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Accepted => isWordOf(x) && isFlaw(x.flaw)).slice(-ACCEPTED);
+const savedObjections = (v: unknown): Objection[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Objection => { if (!isWordOf(x) || !isWord(x.agent)) return false; const o: { flaw: unknown; decided?: unknown } = x; return (o.flaw === null || isFlaw(o.flaw)) && (o.decided === undefined || o.decided === 'yes' || o.decided === 'no'); });
 
 /** Файл из будущей версии не читаем и не перезаписываем. */
 export class NewerFormat extends Error {}
@@ -64,6 +78,12 @@ function readHero(v: unknown, id: string): Hero | null {
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
   const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const [accepted, objections] = [savedAccepted(v.accepted), savedObjections(v.objections)];
+  if (accepted.length > 0) h.accepted = accepted; else delete h.accepted;
+  if (objections.length > 0) h.objections = objections; else delete h.objections;
+  // Имена репозиториев уходят в запросы.
+  const r = v.release;
+  if (isObj(r) && typeof r.seen === 'boolean' && Array.isArray(r.repos) && r.repos.every((x) => typeof x === 'string' && /^[\w.-]+\/[\w.-]+$/.test(x))) h.release = { seen: r.seen, repos: r.repos as string[] }; else delete h.release;
   // Облик, которого мы не знаем, уронил бы рисунок.
   return { ...h, beast: BEASTS.includes(h.beast) ? h.beast : BEASTS[0], hue: HUES.includes(h.hue) ? h.hue : HUES[0] };
 }

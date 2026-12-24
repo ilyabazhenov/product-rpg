@@ -31,6 +31,12 @@ describe('история по событиям', () => {
     expect(list({ changes, path }).map((e) => [e.when, e.own])).toEqual([['Сегодня, 19:33', true], ['Сегодня, 19:17', false]]);
   });
 
+  it('работу приняли, а ответ прежний — событие есть; со сдвигом оно одно', () => {
+    const runs = [{ ...run('a', at(9), 5, 'recheck'), accepted: 'Защитить удаление', agent: 'Codex' }, { ...run('b', at(10), 5, 'recheck'), accepted: 'Другое' }, run('c', at(11), 5, 'recheck')];
+    const all = list({ runs, changes: [row(at(10, 4), 'arm', 4, 5, { run: 'b', note: 'Перепроверка' })], path: [step(at(10, 4), 40, 41, { run: 'b' })] });
+    expect(all.map((e) => [e.name, e.level, e.own, e.small, e.agent])).toEqual([['Задание «Другое»', '40 → 41', true, false, undefined], ['Задание «Защитить удаление»', 'работа принята, уровень прежний', true, false, 'Codex']]);
+  });
+
   it('о файлах — только рядом с мнением модели: группа из-за них не дробится', () => {
     const rules = { run: 'a', items: [item('rules', 'Б3', 'no', 'yes')] };
     expect(brief({ changes: [row(at(9), 'sp', 4, 6, { ...rules, code: 'same' }), row(at(9, 1), 'sec', 3, 5, rules), row(at(9, 2), 'ui', 3, 4, { run: 'a', code: 'apart' })] })).toEqual([['Оценка', '', 'Условия проверки изменились: sp 4→6, sec 3→5', `${AGAIN}, файлы менялись в других местах: ui 3→4`]]);
@@ -124,5 +130,15 @@ describe('история по событиям', () => {
     const odd = list({ changes: [row('x', 'ui', 3, 6), row(at(9), 'ui', 6, 5), row('x', 'sp', 1, 2, { note: 'Пересчёт' })] });
     expect(odd.map((e) => [e.name, e.when])).toEqual([['Пересчёт', ''], ['Оценка', 'Сегодня, 09:00'], ['Оценка', '']]);
     expect(new Set(odd.map((e) => e.key)).size).toBe(3);
+  });
+
+  it('что сдвинуло уровень: части видны, когда их несколько; одну причину называет сама характеристика', () => {
+    const model: PathItem = { ...item('again', 'А1', 'yes', 'no'), w: 3 };
+    const path = (to: number, ...items: PathItem[]): Step[] => [step(at(19, 17), 47, to, { run: 'a', of: 50, scale: 2, items })];
+    const changes = [row(at(19, 17), 'arc', 7, 5, { run: 'a', code: 'same' })];
+    expect(list({ changes, path: path(43, own, model) })[0]!.parts).toBe('Правка кода +2, другой ответ модели на тот же код −6');
+    expect(list({ changes, path: path(41, model) })[0]!.parts).toBe('');
+    // Ни одна характеристика не сдвинулась: причину больше негде увидеть.
+    expect(list({ path: path(49, own) })[0]).toMatchObject({ small: true, parts: 'Правка кода +2' });
   });
 });

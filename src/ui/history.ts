@@ -1,7 +1,7 @@
 import type { HeroView, RunRecord } from '../contract/state.ts';
 import { join, NOTES, SOON, type Change } from '../core/cause.ts';
-import { START, type Step } from '../core/path.ts';
-import { big, day, plural, time } from './format.ts';
+import { SOURCES, split, START, type Step } from '../core/path.ts';
+import { big, day, plural, signed, time } from './format.ts';
 import { T } from './texts.ts';
 import { whyHead } from './why.ts';
 
@@ -10,10 +10,10 @@ const L = T.log;
 /** Характеристики, которые сдвинула одна причина. */
 export interface Group { title: string; rows: Change[] }
 /** Одно дело: оценка, задание, испытание, ответ пользователя, новые условия. */
-export interface Happening { key: string; /** Когда началось. Пусто — дата в файле испорчена. */ when: string; name: string; /** Уровень героя словами. Пусто — его не записывали или он старше того, что отдают окну. */ level: string; /** В нём была работа. */ own: boolean; groups: Group[]; /** Сдвинулся только уровень героя. */ small: boolean; /** Работу сдал агент: как он себя назвал. */ agent?: string }
+export interface Happening { key: string; /** Когда началось. Пусто — дата в файле испорчена. */ when: string; name: string; /** Уровень героя словами. Пусто — его не записывали или он старше того, что отдают окну. */ level: string; /** В нём была работа. */ own: boolean; /** «Правка кода +2, другой ответ модели на тот же код −6». Пусто — причина одна, её называют группы. */ parts: string; groups: Group[]; /** Сдвинулся только уровень героя. */ small: boolean; /** Работу сдал агент: как он себя назвал. */ agent?: string }
 
 type Book = Pick<HeroView, 'changes' | 'path' | 'runs'>;
-interface Draft { run: string | undefined; note: string; at: number; last: number; /** Дата прочиталась. */ dated: boolean; rows: Change[]; steps: Step[] }
+interface Draft { run: string | undefined; note: string; at: number; last: number; /** Дата прочиталась. */ dated: boolean; rows: Change[]; steps: Step[]; /** Приняли работу по заданию, а ответ проверки остался прежним. */ accepted?: string }
 
 /** Чем заканчивается смена условий: человек видел одно изменение. */
 const AFTER_RULES: readonly string[] = [NOTES.rules, NOTES.again, NOTES.form];
@@ -62,6 +62,13 @@ function collect({ changes, path, runs }: Book): Draft[] {
     }
     d.steps.push(s);
   }
+  for (const r of runs) {
+    if (!r.accepted) continue;
+    const d = byRun.get(r.id);
+    const at = Date.parse(r.at);
+    if (d) d.accepted = r.accepted;
+    else list.push({ run: r.id, note: NOTES.recheck, at, last: at, dated: !Number.isNaN(at), rows: [], steps: [], accepted: r.accepted });
+  }
   return list.sort((a, b) => a.at - b.at || 0);
 }
 
@@ -95,6 +102,15 @@ function levelOf(steps: readonly Step[], first: boolean): string {
   return from === null ? (first ? L.begun(to) : L.level(to)) : from === to ? L.same(to) : T.hero.changed(String(from), String(to));
 }
 
+/** Из чего сложился сдвиг. Одну причину и так видно, если есть хоть одна характеристика. */
+function partsOf(steps: readonly Step[], small: boolean): string {
+  const [from, to] = [steps[0]?.from, steps.at(-1)?.to];
+  if (from === undefined || from === null || to === undefined || to === null) return '';
+  const parts = split(steps, to - from);
+  const list = SOURCES.filter((k) => parts[k]);
+  return list.length > 1 || (small && list.some((k) => k !== 'rest')) ? big(list.map((k) => `${L.parts[k]} ${signed(parts[k]!)}`).join(', ')) : '';
+}
+
 /** История героя по событиям, новые сверху. */
 export function happenings(book: Book, now = Date.now()): Happening[] {
   const list = collect(book);
@@ -103,12 +119,13 @@ export function happenings(book: Book, now = Date.now()): Happening[] {
     const rows = settle(d.rows);
     const step = d.steps.at(-1);
     // Всё вернулось к началу дела: рассказывать не о чем.
-    if (rows.length === 0 && !d.steps.some(alone)) return [];
+    const quiet = rows.length === 0 && !d.steps.some(alone);
+    if (quiet && !d.accepted) return [];
     const begins = i === 0 && rows.length > 0 && rows.every(isFirst);
-    const name = begins ? L.first(plural(rows.length, ...L.stats)) : step?.note === NOTES.recheck && step.title ? T.path.task(step.title) : step?.note ?? d.note;
+    const name = begins ? L.first(plural(rows.length, ...L.stats)) : d.accepted ? T.path.task(d.accepted) : step?.note === NOTES.recheck && step.title ? T.path.task(step.title) : step?.note ?? d.note;
     return [{
-      key: d.run ?? `${d.rows[0]?.at ?? step?.at}-${d.note}`, name, own: d.steps.some((s) => s.items.some((x) => x.own)), level: levelOf(d.steps, i === 0),
-      when: d.dated ? `${big(day(new Date(d.at).toISOString(), now))}, ${time(new Date(d.at).toISOString())}` : '', groups: begins ? [] : groupsOf(rows), small: rows.length === 0, ...(d.run && agents.has(d.run) ? { agent: agents.get(d.run)! } : {}),
+      key: d.run ?? `${d.rows[0]?.at ?? step?.at}-${d.note}`, name, own: d.accepted !== undefined || d.steps.some((s) => s.items.some((x) => x.own)), level: quiet ? L.accepted : levelOf(d.steps, i === 0), parts: quiet ? '' : partsOf(d.steps, rows.length === 0),
+      when: d.dated ? `${big(day(new Date(d.at).toISOString(), now))}, ${time(new Date(d.at).toISOString())}` : '', groups: begins ? [] : groupsOf(rows), small: rows.length === 0 && !quiet, ...(d.run && agents.has(d.run) ? { agent: agents.get(d.run)! } : {}),
     }];
   }).reverse();
 }

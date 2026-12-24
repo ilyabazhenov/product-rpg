@@ -34,6 +34,7 @@ function Moved({ hero, change: c }: { hero: HeroView; change: Change }) {
 const Row = ({ hero, event: e }: { hero: HeroView; event: Happening }) => (
   <li tabIndex={-1}>
     <div className="pr-log-head">{e.own ? <i className="is-own" role="img" aria-label={T.path.work} /> : <i />}{e.when && <b>{e.when}</b>}<small>{e.name}{e.agent && `. ${L.agent(e.agent)}`}</small>{e.level && <span>{e.level}</span>}</div>
+    {e.parts && <small>{e.parts}</small>}
     {e.groups.map((g) => <div key={g.title} className="pr-log-group"><small>{g.title}</small><p>{g.rows.map((c) => <Moved key={c.stat} hero={hero} change={c} />)}</p></div>)}
     {e.small && <small>{L.small}</small>}
   </li>

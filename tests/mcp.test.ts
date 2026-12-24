@@ -91,9 +91,9 @@ describe('MCP: разбор', () => {
 });
 
 describe('MCP: инструменты', () => {
-  it('имена постоянные, лишних полей не принимают; берут и сдают работу только двое, и это видно клиенту', () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(['list_heroes', 'get_hero', 'list_tasks', 'get_task', 'take_task', 'submit_task']);
-    expect(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => [t.name, t.annotations.destructiveHint])).toEqual([['take_task', false], ['submit_task', false]]);
+  it('имена постоянные, лишних полей не принимают; меняют что-то только трое, и это видно клиенту', () => {
+    expect(TOOLS.map((t) => t.name)).toEqual(['list_heroes', 'get_hero', 'list_tasks', 'get_task', 'take_task', 'submit_task', 'dispute_finding']);
+    expect(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => [t.name, t.annotations.destructiveHint])).toEqual([['take_task', false], ['submit_task', false], ['dispute_finding', false]]);
     for (const t of TOOLS) { expect(t.inputSchema.additionalProperties).toBe(false); expect(t.description.length).toBeGreaterThan(40); }
   });
   it('без приложения списки те же, а вызов объясняет, что сделать', () => {
@@ -102,7 +102,7 @@ describe('MCP: инструменты', () => {
     expect(o.closed.legacy).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('открыть ProductRPG') as string }] });
     expect(o.closed.modern).toMatchObject({ isError: true, resultType: 'complete' });
     // Связь оборвалась посреди сдачи: «закрыта, повторите» было бы неправдой.
-    expect(o).toMatchObject({ acts: ['take_task', 'submit_task'], cut: { legacy: { isError: true, content: [{ text: expect.stringContaining('get_task') as string }] }, modern: { resultType: 'complete' } } });
+    expect(o).toMatchObject({ acts: ['take_task', 'submit_task', 'dispute_finding'], cut: { legacy: { isError: true, content: [{ text: expect.stringContaining('get_task') as string }] }, modern: { resultType: 'complete' } } });
   });
   it('имя агента очищено', () => {
     expect(clientName({ name: ' a\u001b[31m\nb\u202E ', title: '' })).toBe('a [31m b');

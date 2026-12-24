@@ -2,6 +2,8 @@ export const STATS = ['ui', 'sp', 'sec', 'arm', 'rel', 'arc', 'stk', 'tst', 'agt
 export type Stat = (typeof STATS)[number];
 
 export type Verdict = 'yes' | 'almost' | 'no' | 'unknown' | 'na';
+/** Почему исполнитель не ответил. setup — сервис не принял выбранное: модель, усилие. Повторять то же самое незачем. */
+export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format' | 'stopped' | 'timeout' | 'failed';
 export type EvidenceKind = 'quote' | 'commit' | 'measure' | 'record' | 'url' | 'searched';
 
 /** Для кого продукт: пользуюсь сам, знаю каждого, возьмёт любой. Каждая ступень включает предыдущую. */
@@ -34,6 +36,8 @@ export interface Check {
   strict?: boolean;
   /** Без чатов «да» и «не подходит» не принимаются: искали не везде. */
   chats?: boolean;
+  /** Выполнить можно только после первого выпуска: до него «нет» остаётся, но заданием не становится. */
+  release?: boolean;
   wound?: boolean;
   transferable?: boolean;
   /** Что просмотреть и что считать исключением: «да» и «почти» здесь пробует опровергнуть отдельный запуск. */
@@ -61,8 +65,10 @@ export interface Evidence {
 
 /** Перепроверка «опасно» отдельным запросом: подтвердилось ли и почему. `file` — где это видно. */
 export interface Recheck { harm: boolean; why: string; file?: string }
+/** Что стоит вокруг места: по этому узнаём его после правок. Строки целиком и ближайшие с буквами сверху и снизу; null — там край файла. */
+export interface Near { rows: string[]; up: string | null; down: string | null; /** Такая цитата в файле не одна. */ twin?: true }
 /** Место, где условие проверки нарушено. Цитату сверила программа. */
-export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string; place?: string; /** Нет — опасность не перепроверяли или не вышло. */ recheck?: Recheck }
+export interface Flaw { what: string; /** Пропадают данные, секреты или деньги. */ harm: boolean; file: string; line?: number; quote: string; place?: string; /** Нет — опасность не перепроверяли или не вышло. */ recheck?: Recheck; /** В старых ответах нет. */ near?: Near; /** Назвали на прежнем коде, а отдельная перепроверка не подтвердила: почему и в каком файле это видно. */ doubt?: { why: string; file?: string } }
 
 /** Поиск исключений после «да» и «почти». */
 export interface Probe {
@@ -72,7 +78,18 @@ export interface Probe {
   was: Verdict;
   /** Что просмотрено, со слов модели; файлы из этого списка в снимке есть. */
   places: string[];
+  /** Находки в силе: они и решают. */
   flaws: Flaw[];
+  /** Находки на прежнем коде, которые не подтвердились: ответ не понижают, но следующий поиск о них спросит. */
+  doubted?: Flaw[];
+  /** Находки, которые человек принял: ответ не понижают. `at` — место в общем списке. */
+  taken?: { at: number; flaw: Flaw }[];
+  /** Каким ответ был бы без принятого: вернут находку — он снова такой, слово в слово. */
+  full?: { verdict: Verdict; why: string; evidence: Evidence[] };
+  /** Объяснение и доказательства до поиска и сколько исключений первый ответ назвал сам. В старых ответах нет. */
+  first?: { why: string; evidence: Evidence[]; named: number };
+  /** Сколько находок не сохранили. */
+  cut?: number;
   /** Опасные места, которые нашла программа: сколько всего, о скольких модель не ответила и какие это (не больше тридцати). */
   map?: { total: number; left: number; missed: string[] };
   /** Почему поискать не вышло. */
@@ -85,7 +102,7 @@ export type RunnerId = 'claude' | 'codex' | ApiId;
 export const isApi = (id: string): id is ApiId => id.startsWith('api-');
 
 /** Зачем шёл разговор с исполнителем: ответ, повтор недоказанного, поиск исключений, его повтор, исправление в том же разговоре, перепроверка «опасно», второе мнение. */
-export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'fix' | 'danger' | 'second';
+export type AskKind = 'answer' | 'retry' | 'hunt' | 'hunt-retry' | 'fix' | 'danger' | 'confirm' | 'second';
 
 /** Кто дал ответ. Модель — точное имя из ответа программы, а не слово «Opus». */
 export type Judge =

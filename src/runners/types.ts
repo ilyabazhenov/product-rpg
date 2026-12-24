@@ -1,4 +1,4 @@
-import type { AskKind, RunnerId } from '../core/types.ts';
+import type { AskKind, FailKind, RunnerId } from '../core/types.ts';
 
 export type RunnerState = 'ready' | 'missing' | 'login' | 'old' | 'limit' | 'offline';
 
@@ -84,8 +84,6 @@ export const NO_LOOKS: Readonly<Looks> = { searches: 0, around: 0, named: 0, rea
 export const addLooks = (a: Partial<Looks>, b: Partial<Looks>): Looks => Object.fromEntries(Object.keys(NO_LOOKS).map((k) => [k, (a[k as keyof Looks] ?? 0) + (b[k as keyof Looks] ?? 0)])) as unknown as Looks;
 export interface Reply { json: unknown; model: string; usage: Usage; ms: number; opening?: Opening; looks?: Looks; fix?: Fix }
 
-/** setup — сервис не принял выбранное: модель, усилие. Повторять то же самое незачем. */
-export type FailKind = 'missing' | 'login' | 'limit' | 'old' | 'setup' | 'format' | 'stopped' | 'timeout' | 'failed';
 
 export class RunnerError extends Error {
   /** Что потрачено до сбоя или остановки. Исполнитель не сказал — null. */

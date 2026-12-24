@@ -30,11 +30,11 @@ export interface Compared { /** null — сравнить нельзя. Файл
 const NOTHING: Compared = { changed: null, old: true };
 
 /** Место ответа для сравнения «стало ниже»; «не подходит» ни с чем не сравниваем. */
-const lower = (a: Verdict, b: Verdict): boolean => a !== 'na' && b !== 'na' && POINTS[a] < POINTS[b];
+export const lower = (a: Verdict, b: Verdict): boolean => a !== 'na' && b !== 'na' && POINTS[a] < POINTS[b];
 const isCode = (f: string | undefined): boolean => f !== undefined && !f.includes(FACTS_DIR);
 /** Файлы ответа. Расчёт называет их и в тексте замера: «4000 src/big.ts». */
 const placesOf = (a: Answer): string[] => [...filesOf(a), ...(a.judge.by === 'program' ? a.evidence.flatMap((e) => e.output?.split(/\s+/) ?? []) : [])];
-const touches = (list: readonly (Answer | undefined)[], c: Compared): boolean => c.changed !== null && c.changed.length > 0 && (c.near === true || list.some((a) => a !== undefined && placesOf(a).some((f) => c.changed!.includes(f))));
+export const touches = (list: readonly (Answer | undefined)[], c: Compared): boolean => c.changed !== null && c.changed.length > 0 && (c.near === true || list.some((a) => a !== undefined && placesOf(a).some((f) => c.changed!.includes(f))));
 /** Известно, на каких файлах держится ответ: только тогда о правке можно сказать, что она в стороне. */
 const placed = (list: readonly (Answer | undefined)[], c: Compared): boolean => c.changed !== null && (c.changed.length === 0 || c.near !== undefined || list.some((a) => a?.evidence.some((e) => isCode(e.file))));
 

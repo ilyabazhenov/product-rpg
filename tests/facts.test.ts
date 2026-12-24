@@ -323,6 +323,19 @@ describe('правила агента', () => {
     expect(f?.verdict).toBe('almost');
     expect(f?.why).toContain('src/old.ts');
   });
+  it('команды в правилах: папка, другой проект, ключи make', async () => {
+    const files = {
+      'package.json': '{"scripts":{"check":"tsc"}}', 'web/package.json': '{"scripts":{"dev":"vite"}}', 'web/src/a.ts': '', 'Makefile': 'include common.mk\nbuild test: src\n\ttsc\nX := 1\n', 'common.mk': 'lint:\n\ttsc\n',
+      'api/Makefile': '-include .env\nserve::\n\tgo run .\n', 'gen/Makefile': 'include $(ROOT)/rules.mk\n', 'ops/deploy.mk': 'ship:\n\tssh\n',
+    };
+    const say = async (text: string): Promise<string | undefined> => (await one({ ...files, 'CLAUDE.md': `Запусти \`${text}\`, потом \`web/src/a.ts\`\n` }, 'Г1'))?.verdict;
+    for (const t of [
+      'make build', 'make lint', 'make -C api serve', 'make --directory=api serve', 'make -j4 build', 'make -j 4 build test', 'make -f ops/deploy.mk ship', 'make V=1 build', 'cd api && make serve', 'cd web && npm run dev', 'cd web/src && npm run dev', '(cd api && make serve) && make build',
+      // Не в этом проекте или собирается на ходу: не проверяем и не ругаем.
+      'cd ../other && make nothing', 'cd ../other && npm run nothing', 'make -C ../other nothing', 'make -C ~/other nothing', 'make -C $DIR nothing', 'cd api && cd ../.. && make nothing', 'make <цель>', 'make -C gen nothing', 'make -f ../a.mk nothing',
+    ]) expect([t, await say(t)]).toEqual([t, 'yes']);
+    for (const t of ['make nothing', 'make -C api build', 'make -j4 nothing', 'make build nothing', 'cd api && make nothing', 'cd web && npm run check', 'npm run check && npm run nothing', 'make -f ops/deploy.mk build', 'cd web && make build', '(cd api && make serve) && make nothing']) expect([t, await say(t)]).toEqual([t, 'almost']);
+  });
   it('звёздочка в пути: есть подходящий файл — путь верный', async () => {
     const files = { 'src/main/updater.ts': '', 'src/main/updates.ts': '', 'src/ui/a.ts': '' };
     const rule = async (p: string): Promise<string | undefined> => (await one({ ...files, 'CLAUDE.md': `Правишь \`${p}\` — проверь\n` }, 'Г1'))?.verdict;

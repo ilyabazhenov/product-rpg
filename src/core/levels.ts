@@ -100,6 +100,13 @@ export function heroLevel(kit: Kit, answers: Answers): HeroLevel {
   };
 }
 
+/** Выше этого уровень сейчас не поднимется: всё остальное доказано, а `waiting` ждут первого выпуска. null — ждать нечего. */
+export function ceiling(kit: Kit, answers: Answers, waiting: readonly string[]): number | null {
+  if (waiting.length === 0) return null;
+  const votes = votesOf(kit, kit.stats, answers);
+  return part(weigh(votes.filter((x) => !waiting.includes(x.c.id))), weigh(votes));
+}
+
 /** Уровень, если выбрать эту ступень. «Не подходит» не считается. */
 export interface Readiness {
   stage: Stage;

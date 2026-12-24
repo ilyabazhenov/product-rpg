@@ -14,7 +14,7 @@ import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 import { getJson, linkState, urlAnswers } from '../platform/net.ts';
 import type { Github } from '../sources/github.ts';
-import { headOf, isGit, lineTime, officeFiles, snapshotCommit, snapshotFolder, workPrint, type Repo, type Snapshot } from '../sources/repo.ts';
+import { dirtyFiles, headOf, isGit, lineTime, officeFiles, snapshotCommit, snapshotFolder, type Repo, type Snapshot } from '../sources/repo.ts';
 import type { PromptInput } from './prompts.ts';
 
 export interface Ground { git: Git; github: Github; dataDir: string }
@@ -32,6 +32,8 @@ export interface Part {
   snapFrom: string;
   /** Есть незакоммиченное, и оно попало в снимок. */
   dirty: boolean;
+  /** Какие это файлы. Список снят вместе с кодом: в папке тем временем работают дальше. */
+  edits: string[];
 }
 
 export interface Material {
@@ -41,6 +43,8 @@ export interface Material {
   fresh: Freshness;
   /** Чаты о продукте прочитаны и лежат в снимке. */
   chats: boolean;
+  /** Видит ли программа выпуск. Не смотрели или прочитать не вышло — нет. */
+  release?: { seen: boolean; repos: string[] } | null;
   /** Где программа точно нашла обращение к модели: «модели нет» от исполнителя тогда не принимаем. */
   models: string[];
   /** Места всех источников, где чужое значение может стать командой, запросом, разметкой или путём. */
@@ -156,34 +160,64 @@ export async function paperLines(g: Ground, repo: Repo, file: string): Promise<s
   } catch { return null; } finally { await removeDir(temp); }
 }
 
-/** Снимок всех источников героя с подготовленными фактами. Проект только читается. */
-export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise<Material> {
+/** Код, каким он был в одну минуту: копия файлов и коммит, от которого дальше читаем историю. Проект после этого можно менять. */
+export interface Frozen {
+  dir: string;
+  parts: Part[];
+  /** Что прочитать не вышло, по источникам. */
+  unread: Map<string, string[]>;
+  dispose(): Promise<void>;
+}
+
+export interface FreezeOptions { work?: WorkPlace; /** Только папки: копию репозитория обновим, когда дойдёт до проверки. */ folders?: boolean; signal?: AbortSignal }
+
+/** Снять код источников. Проект только читается. `was` — дополнить уже снятое. */
+export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Frozen): Promise<Frozen> {
   const base = join(g.dataDir, 'snapshots');
   await mkdir(base, { recursive: true });
-  const dir = await mkdtemp(join(base, 's-'));
-  const now = o.now ?? Date.now();
-  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal), link: (u) => linkState(u, o.signal) } : null;
+  const dir = was?.dir ?? await mkdtemp(join(base, 's-'));
   const dispose = (): Promise<void> => removeDir(dir);
   try {
     const subs = subdirs(hero.sources);
     const parts: Part[] = [];
-    const unread: string[] = [];
+    const unread = new Map(was?.unread);
     for (const source of hero.sources) {
       if (o.signal?.aborted) throw new Error('Остановлено');
+      const ready = was?.parts.find((p) => p.source.id === source.id);
+      if (ready) { parts.push(ready); continue; }
       const work = o.work?.sourceId === source.id ? o.work : undefined;
-      const repo = await repoOf(g, hero.id, source, work ? { path: work.path, ...(work.ref ? { ref: work.ref } : {}) } : undefined);
+      if (o.folders && source.kind !== 'folder' && !work) continue;
+      const live = await repoOf(g, hero.id, source, work ? { path: work.path, ...(work.ref ? { ref: work.ref } : {}) } : undefined);
       if (source.kind === 'folder' && !work && !(await exists(source.path))) throw new Error(`Папки ${source.path} больше нет. Укажите новую на карточке героя`);
       const sub = subs.get(source.id)!;
       const to = join(dir, sub);
-      const fromDisk = !repo.git || (work !== undefined && !work.ref);
+      const fromDisk = !live.git || (work !== undefined && !work.ref);
+      // Историю читаем от этого коммита: сделанные позже к снимку не относятся.
+      const head = live.git ? (await headOf(g.git, live))?.hash ?? null : null;
+      const repo: Repo = head ? { ...live, ref: head } : live;
+      const loose = async (): Promise<string[]> => (fromDisk && head ? dirtyFiles(g.git, repo.dir, head) : []);
+      const early = await loose();
       const snap = fromDisk ? await snapshotFolder(g.git, repo.dir, repo.git, to) : await snapshotCommit(g.git, repo, to);
       // Только у них: договоры из папки приложения никуда не уходят.
-      if (isPaper(hero.type)) unread.push(...(await addTexts(g, repo, snap, base, o.signal)).map((f) => under(sub, f)));
+      if (isPaper(hero.type)) unread.set(source.id, (await addTexts(g, repo, snap, base, o.signal)).map((f) => under(sub, f)));
+      // Пока копировали, файл могли и поправить, и закоммитить: сомнительный считаем изменённым.
+      const edits = [...new Set([...early, ...await loose()])];
       parts.push({
-        source, sub, fromDisk, snapFrom: repo.dir, repo: repo.git ? repo : null, snap, head: repo.git ? (await headOf(g.git, repo))?.hash ?? null : null,
-        dirty: fromDisk && repo.git && ((await workPrint(g.git, repo.dir)) ?? '') !== '',
+        source, sub, fromDisk, snapFrom: repo.dir, repo: repo.git ? repo : null, snap, head,
+        dirty: edits.length > 0, edits,
       });
     }
+    return { dir, parts, unread, dispose };
+  } catch (e) { await dispose(); throw e; }
+}
+
+/** Снимок всех источников героя с подготовленными фактами. Проект только читается. `frozen` — код, снятый заранее: снимок переходит сюда. */
+export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?: Frozen): Promise<Material> {
+  const { dir, parts, unread: missed, dispose } = await freeze(g, hero, { ...(o.work ? { work: o.work } : {}), ...(o.signal ? { signal: o.signal } : {}) }, frozen);
+  const now = o.now ?? Date.now();
+  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal), link: (u) => linkState(u, o.signal) } : null;
+  try {
+    const unread = parts.flatMap((p) => missed.get(p.source.id) ?? []);
     if (parts.every((p) => p.snap.files.length === 0)) throw new Error(unread.length > 0 ? `Прочитать нечего. ${unread.slice(0, 3).join('; ')}` : 'В проекте нет файлов, которые можно изучить');
     const folders = hero.sources.flatMap((s) => (s.kind === 'folder' ? [s.path] : []));
     const github = [...new Set(hero.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : [])))];
@@ -238,15 +272,19 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions): Promise
       },
       async writtenAt(file, line, count) {
         const p = parts.find((x) => x.repo && x.snap.files.some((f) => under(x.sub, f) === file));
-        return p ? lineTime(g.git, p.repo!, p.fromDisk ? null : p.head, p.sub ? file.slice(p.sub.length + 1) : file, line, count) : null;
+        return p ? lineTime(g.git, p.repo!, p.fromDisk ? null : p.head, p.sub ? file.slice(p.sub.length + 1) : file, line, count, p.fromDisk ? join(dir, file) : undefined) : null;
       },
       // Адрес, которого в материале не было, не открываем: в него можно вписать чужое и так вынести наружу.
       urlAnswers: async (u) => o.net && await known(u) && await urlAnswers(u, o.signal),
     };
 
+    const looked = ready.flatMap((r) => r.release ?? []);
+    const seen = looked.some((r) => r.seen);
+    const out = ready.length > 0 && (seen || looked.length === ready.length) ? { seen, repos: [...new Set(looked.flatMap((r) => r.repos))] } : null;
     let map: Promise<Danger[]> | null = null;
     return {
       dangers: () => (map ??= Promise.all(parts.map(async (p) => (await dangers(input(p))).map((d) => ({ ...d, file: under(p.sub, d.file) })))).then((l) => inOrder(l.flat()))),
+      ...(ready.length > 0 ? { release: out } : {}),
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({

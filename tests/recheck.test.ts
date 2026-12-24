@@ -155,3 +155,63 @@ describe('перепроверка «опасно»', () => {
     expect(text).not.toMatch(/^###/m);
   });
 });
+
+const clear = (n: number): Record<string, unknown> => ({ ...calm(n), verdict: 'не нарушение', why: 'Вопрос задаёт общий обработчик' });
+describe('новая находка на прежнем коде', () => {
+  /** Первая оценка исключений не нашла, вторая нашла: код тот же, если его не тронет `edit`. */
+  const twice = async (more: Parameters<typeof fake>[1], edit: (d: string) => void = (d) => commit(d, { 'README.md': 'x' })) => {
+    let late = false;
+    const f = fake(yes, { hunt: (id) => (late ? { ...found(id), ...(id === 'И8' ? { flaws: (flaw(id).flaws as object[]).map((x) => ({ ...x, harm: 'неопасно' })) } : {}) } : {}), ...more });
+    const w = await start(f);
+    const was = await study(w.e, w.id);
+    expect(was.answers['И8']!.verdict).toBe('yes');
+    late = true;
+    edit(w.d);
+    return { ...w, f, was, now: await study(w.e, w.id), quiet: () => { late = false; } };
+  };
+  it('не подтвердилась — ответ и уровень прежние, место помним и через две оценки, само оно ответ не понижает', async () => {
+    const w = await twice({ confirm: (_t, n) => clear(n) });
+    const same = (h: HeroView): void => {
+      expect([h.answers['И8']!.verdict, h.level.level]).toEqual(['yes', w.was.level.level]);
+      expect(h.answers['И8']!.probe).toMatchObject({ outcome: 'clean', flaws: [], doubted: [{ what: 'Не защищено И8', file: 'src/sum.ts', line: 2, doubt: { why: 'Вопрос задаёт общий обработчик', file: 'src/sum.ts' } }] });
+    };
+    same(w.now);
+    expect(w.f.confirms).toHaveLength(1);
+    expect(w.f.confirms[0]!.prompt).toContain('\n> Не защищено И8\n> src/sum.ts:2\n> export const quiet');
+    expect(w.f.confirms[0]!.prompt).not.toMatch(/Есть И8|Просмотрел/);
+    // Поиск о ней промолчал: помним. Назвал снова — спрашиваем снова.
+    w.quiet();
+    commit(w.d, { 'README.md': 'y' });
+    same(await study(w.e, w.id));
+    expect(w.f.hunts.at(-1)!.a.prompt).toContain('прошлая перепроверка не подтвердила');
+    commit(w.d, { 'README.md': 'z' });
+    same(await study(w.e, w.id));
+    expect(w.f.confirms).toHaveLength(1);
+  });
+  it('назвали снова и на этот раз подтвердили — ответ ниже', async () => {
+    let says = clear;
+    const w = await twice({ confirm: (_t, n) => says(n) });
+    expect(w.now.answers['И8']!.verdict).toBe('yes');
+    says = (n) => ({ ...still(n), verdict: 'нарушение' });
+    commit(w.d, { 'README.md': 'y' });
+    const a = (await study(w.e, w.id)).answers['И8']!;
+    expect([a.verdict, a.probe!.flaws.length, a.probe!.doubted, w.f.confirms.length]).toEqual(['almost', 1, undefined, 2]);
+  });
+  it('подтвердилась, сорвалась или снята без доказательства — ответ ниже', async () => {
+    const broken = () => { throw new RunnerError('failed', 'Обрыв связи'); };
+    for (const more of [{}, { failConfirm: broken }, { confirm: () => null }, { confirm: (_t: string, n: number) => ({ ...clear(n), quote: 'такой строки нет' }) }, { confirm: (_t: string, n: number) => ({ ...clear(n), line: 2, quote: 'export const quiet' }) }, { confirm: (_t: string, n: number) => ({ ...clear(n), why: '' }) }]) {
+      const { now, f } = await twice(more);
+      expect([now.left, now.answers['И8']!.verdict, now.answers['И8']!.probe!.flaws.length, f.confirms.length]).toEqual([null, 'almost', 1, 1]);
+    }
+  });
+  it('код менялся — лишнего разговора нет', async () => {
+    const { now, f } = await twice({ confirm: (_t, n) => clear(n) }, (d) => commit(d, { 'src/sum.ts': APP['src/sum.ts']!.replace('export const quiet', 'export const loud = 1;\nexport const quiet') }));
+    expect([now.answers['И8']!.verdict, f.confirms.length]).toEqual(['almost', 0]);
+  });
+  it('первая оценка: сравнивать не с чем, разговора нет', async () => {
+    const f = fake(yes, { hunt: found });
+    const { e, id } = await start(f);
+    await study(e, id);
+    expect(f.confirms).toHaveLength(0);
+  });
+});

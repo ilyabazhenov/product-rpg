@@ -1,4 +1,4 @@
-import { CAUSES, isItem, type ChangeItem } from './cause.ts';
+import { CAUSES, isItem, type Cause, type ChangeItem } from './cause.ts';
 import { weightOf } from './checks.ts';
 import { POINTS, shift } from './levels.ts';
 import { STAGES, type Stage } from './types.ts';
@@ -62,6 +62,36 @@ export interface Growth { /** Прогресс за месяц в уровнях
 /** Сменившиеся проверки объясняют весь шаг. Нет — в нём есть и первая оценка характеристики: её в списке проверок не бывает. */
 export const whole = (s: Step): boolean => s.from !== null && s.to !== null && s.items.every((x) => x.from !== 'na' && x.to !== 'na')
   && Math.abs(s.to - s.from - (s.items.reduce((a, x) => a + pull(x, s), 0) * 100) / s.of) <= 1;
+
+/** Откуда взялся сдвиг: правка кода, другой ответ модели на тот же код, новые условия, слово владельца, остальное. */
+export const SOURCES = ['code', 'model', 'rules', 'you', 'rest'] as const;
+export type Source = (typeof SOURCES)[number];
+const SOURCE: Record<Cause, Source> = {
+  code: 'code', trial: 'code', split: 'model', missed: 'model', judge: 'model', again: 'model', rules: 'rules', strict: 'rules', search: 'rules', cut: 'rules',
+  said: 'you', form: 'you', proved: 'rest', lost: 'rest', learned: 'rest', data: 'rest', unsure: 'rest',
+};
+
+/**
+ * Сдвиг уровня за одно дело по частям; в сумме они всегда дают `total`. Вклад проверок считается приближённо, а уровни целые,
+ * поэтому единицу округления получает часть, которой она ближе. Чего проверки не объясняют — первая оценка характеристики, чужой шаг между своими, — уходит в «остальное».
+ */
+export function split(steps: readonly Step[], total: number): Partial<Record<Source, number>> {
+  const raw = new Map<Source, number>();
+  for (const s of steps) for (const x of s.items) { const k = x.own ? 'code' : SOURCE[x.cause]; raw.set(k, (raw.get(k) ?? 0) + (pull(x, s) * 100) / s.of); }
+  const out = new Map([...raw].map(([k, v]) => [k, Math.round(v) || 0]));
+  let left = total - [...out.values()].reduce((a, n) => a + n, 0);
+  // Единицу берёт или отдаёт только часть, которая уже движется в ту же сторону: знак у неё не меняется.
+  const fair = (k: Source, way: number): boolean => { const next = out.get(k)! + way; return Math.abs(next - raw.get(k)!) < 1 && next * raw.get(k)! >= 0; };
+  while (left !== 0) {
+    const way = Math.sign(left);
+    const best = [...out.keys()].filter((k) => fair(k, way)).sort((a, b) => (raw.get(b)! - out.get(b)! - raw.get(a)! + out.get(a)!) * way)[0];
+    if (!best) break;
+    out.set(best, out.get(best)! + way);
+    left -= way;
+  }
+  if (left !== 0) out.set('rest', (out.get('rest') ?? 0) + left);
+  return Object.fromEntries(SOURCES.flatMap((k) => (out.get(k) ? [[k, out.get(k)!]] : [])));
+}
 
 /**
  * Прогресс: вклад каждой проверки, которую сменила работа за этот месяц. Упала потом по любой причине — вклад снимается, вернулась —

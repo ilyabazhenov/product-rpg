@@ -1,3 +1,4 @@
+import type { Accepted, Objection } from '../core/accepted.ts';
 import type { Gain, QuestPlan } from '../core/quest.ts';
 import type { Change } from '../core/cause.ts';
 import type { Growth, Step } from '../core/path.ts';
@@ -5,7 +6,7 @@ import type { Grade } from '../core/grade.ts';
 import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
-import type { Answers, ApiId, AskKind, Beast, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
+import type { Answers, ApiId, AskKind, Beast, FailKind, Flaw, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
 
 export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
 export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null }
@@ -56,6 +57,8 @@ export interface RunRecord {
   kinds?: Partial<Record<AskKind, KindSpent>>;
   /** Проверку запустил агент: как он себя назвал. Нет — человек. */
   agent?: string;
+  /** Работу по этому заданию приняли, хотя проверка ещё не «да»: другого следа в истории могло не остаться. */
+  accepted?: string;
 }
 
 export type { Change };
@@ -63,6 +66,8 @@ export type { Change };
 /** Что произошло с вещью героя: показываем один раз. */
 export interface Scene { stat: Stat; from: number | null; to: number | null; healed: string[]; title: string }
 
+/** `other` — сбой не у исполнителя: диск, загрузка, сама программа. `closed` — программу закрыли. */
+export type Fault = FailKind | 'other' | 'closed' | /** Сдачу сняли из очереди. */ 'unqueued';
 export type QuestState = 'open' | 'sent' | 'checking' | 'failed' | 'done';
 export interface Quest {
   id: string;
@@ -72,14 +77,24 @@ export interface Quest {
   edited?: boolean;
   state: QuestState;
   openedAt: string | null;
+  /** Когда начали впервые: работу ищем с этого времени, сколько бы раз задание ни открывали. */
+  begunAt?: string;
   /** Последний коммит и отпечаток рабочей папки на момент открытия. */
-  base: Record<string, { head: string | null; print: string | null; /** Отпечаток содержимого: замечает и правку внутри нового файла. В старых записях нет. */ full?: string | null }>;
+  base: Record<string, { head: string | null; print: string | null; /** Незакоммиченные файлы и их содержимое: по ним видно, что принесла правка. null — их слишком много. */ files?: Record<string, string | null> | null; /** Отпечаток содержимого: замечает и правку внутри нового файла. В старых записях нет. */ full?: string | null }>;
   attackId?: string;
   lesson?: { teacher: string; check: string };
   /** Чего не смогли проверить, когда задание взяли: проверка → файлы и причины. */
   gaps?: Record<string, string[]>;
+  /** Места, названные в задании, когда его взяли: проверка → находки. По ним и судим, сколько бы новых ни нашлось. */
+  places?: Record<string, Flaw[]>;
+  /** Что из них осталось после последней проверки, вместе с тем, что принесла правка. */
+  left?: Record<string, Flaw[]>;
+  /** Работа принята, а проверка ещё не «да»: сколько нашлось других мест. */
+  others?: number;
   /** Что не так после перепроверки. */
   reason?: string;
+  /** Почему сорвалась проверка, которую запустил агент. Слова сервиса лежат в `reason`, агенту их не отдаём. */
+  fault?: Fault;
   /** Чем перепроверяли, если судья сменился. */
   judgeChanged?: boolean;
   /** Засчитано с ваших слов: вы не согласились с проверкой. Причина отказа остаётся в reason. */
@@ -89,6 +104,8 @@ export interface Quest {
   saidAt?: string;
   /** Что лежало в коде, когда проверка дошла до конца: с тем же агент её второй раз не запустит. */
   print?: string;
+  /** Каким было задание до того, как его закрыло слово человека: вернёт слово — вернём и это. */
+  was?: { state: 'sent' | 'failed'; reason?: string; print?: string };
   /** Человек остановил проверку: агент её снова не запустит. */
   stopped?: true;
   /** Задание брал или сдавал агент. */
@@ -97,10 +114,14 @@ export interface Quest {
 export interface QuestAgent {
   /** Как он себя назвал. */
   name: string;
-  /** Сколько раз агенты сдавали это задание, вместе с сорвавшимися проверками. */
+  /** Сколько раз агенты сдавали это задание. Сорвалась проверка — попытка возвращается. */
   runs: number;
+  /** Сколько проверок подряд сорвал исполнитель. Дошедшая до конца и запущенная человеком начинают счёт заново. */
+  faults?: number;
   /** Последнюю проверку запустил агент, а не человек. */
   sent?: true;
+  /** Когда сдали то, что сейчас проверяют или ждёт проверки: код берём таким, каким он был тогда. */
+  sentAt?: string;
 }
 
 export interface Work { label: string; path: string; sourceId: string; kind: 'folder' | 'worktree' | 'branch'; committed: boolean }
@@ -152,8 +173,14 @@ export interface Hero {
   sources: Source[];
   createdAt: string;
   answers: Answers;
+  /** Находки, которые принял человек. */
+  accepted?: Accepted[];
+  /** Возражения агентов: ждут ответа человека или уже решены. */
+  objections?: Objection[];
   summaries: Partial<Record<Stat, string>>;
   unreleased: boolean;
+  /** Есть ли выпуск на GitHub, по словам программы, и где она смотрела. Посмотреть не вышло — нет. */
+  release?: { seen: boolean; repos: string[] };
   assessedAt: string | null;
   /** Коммит каждого источника на последней оценке характеристики. */
   assessedHeads: Partial<Record<Stat, Record<string, string>>>;
@@ -187,7 +214,7 @@ export interface SourceView { id: string; problem: SourceProblem | null; note: s
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
 /** Задание для окна: со своими найденными изменениями, без точки отсчёта. */
-export interface TaskView extends Omit<Quest, 'base'> { works: Work[] }
+export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number }
 
 export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   /** Вместе с просто открытыми: у них `open` и нет `edited`. */
@@ -201,6 +228,11 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   stale: boolean;
   sourceViews: SourceView[];
   quests: QuestPlan[];
+  /** Что закроет только владелец: по коду этого не видно. */
+  owner: string[];
+  /** Что ждёт первого выпуска, и выше какого уровня до него не подняться. */
+  waiting: string[];
+  ceiling: number | null;
   lessons: LessonView[];
   /** Почему нет уроков. */
   noLessons: string | null;
@@ -318,8 +350,8 @@ export interface Wait { kind: WaitKind; startedAt: string }
 
 /** Доступ для агентов. `last` помним, пока приложение открыто: агент называет себя сам, это подсказка, а не журнал. */
 export interface AgentsView { /** Сокет открыт. */ on: boolean; /** Почему не открылся. */ problem: string | null; last: AgentSeen | null }
-/** Кто и когда обращался; `did` — если взял или сдал задание. */
-export interface AgentSeen { who: string; at: string; did?: { what: 'take' | 'submit'; title: string; hero: string } }
+/** Кто и когда обращался; `did` — если взял или сдал задание либо возразил. */
+export interface AgentSeen { who: string; at: string; did?: { what: 'take' | 'submit' | 'object'; title: string; hero: string } }
 
 export interface AppState {
   ready: boolean;

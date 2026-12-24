@@ -77,7 +77,9 @@ describe('где лежат выпуски', () => {
       const asked: string[] = [];
       const net: Net = { json: async () => null, github: async (p) => { asked.push(p); if (p.endsWith('/app-releases') && about instanceof Error) throw about; return p.endsWith('/app-releases') ? about : [{ tag_name: 'v9', assets: [], body: 'тайна' }]; } };
       const x = input({ 'package.json': PUBLISH }, net);
-      await prepare(x, { folder: null, github: [], chats: null });
+      const ready = await prepare(x, { folder: null, github: [], chats: null });
+      // Заглянуть не дали — «выпусков нет» отсюда не следует.
+      expect(ready.release).toBeUndefined();
       expect(asked.filter((p) => p.includes('/releases'))).toEqual([]);
       const t = readFileSync(join(x.dir, 'productrpg-facts/releases.md'), 'utf8');
       // Сбой связи — не «репозитория нет».

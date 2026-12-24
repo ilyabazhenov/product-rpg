@@ -121,7 +121,8 @@ function Root() {
   const tab = place.at === 'hero' ? place.tab : undefined;
   const quest = place.at === 'quest' ? place.quest : undefined;
   const part = place.at === 'settings' ? place.part : undefined;
-  useEffect(() => { for (const e of document.querySelectorAll('main, .pr-card-side')) e.scrollTo(0, 0); }, [place]);
+  // К проверке из уведомления прокручивает сама её строка.
+  useEffect(() => { if (place.at === 'hero' && place.check) return; for (const e of document.querySelectorAll('main, .pr-card-side')) e.scrollTo(0, 0); }, [place]);
   // Новый экран начинается с заголовка: иначе фокус теряется вместе с нажатой кнопкой.
   useEffect(() => { if (document.activeElement === document.body || !document.activeElement) document.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true }); }, [place.at, id, stat, tab, quest, part]);
 

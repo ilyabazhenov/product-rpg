@@ -35,6 +35,8 @@ export interface Prepared {
   lastAi?: string | null;
   /** Точные места обращения к модели: файл и строка. */
   models: string[];
+  /** Видит ли программа выпуск на GitHub и где смотрела. Прочитать не вышло — нет. */
+  release?: { seen: boolean; repos: string[] };
 }
 
 export interface PrepareOptions {
@@ -124,21 +126,26 @@ async function versionStart(x: FactInput, lastCode: string | undefined): Promise
   return month ? { at: month, tagged: false } : undefined;
 }
 
+/** Что увидели, пока читали выпуски. `blind` — хоть один репозиторий прочитать не вышло. */
+interface Sight { seen: boolean; blind: boolean; repos: string[] }
+
 /** Выпуски: что скачивают пользователи и какие исправления до них не дошли. */
-async function releases(x: FactInput, github: string[], known: string[]): Promise<string> {
+async function releases(x: FactInput, github: string[], known: string[], sight: Sight): Promise<string> {
   const parts = ['# Выпуски', '', 'Версии в коде:', ...(await versions(x))];
   // Выпуски часто лежат отдельно от кода: пользователь скачивает оттуда.
   const apart = await releaseSources(x, known);
   for (const { repo, feeds } of [...apart, ...github.map((g) => ({ repo: g, feeds: null }))]) {
-    if (!x.net) { parts.push('', `GitHub ${repo}: проверка по сети выключена`); continue; }
+    if (!x.net) { sight.blind = true; parts.push('', `GitHub ${repo}: проверка по сети выключена`); continue; }
     // Имя пришло из файлов проекта, а вход в GitHub — пользователя: чужое закрытое так прочитать нельзя.
     if (feeds !== null) {
       const about = await x.net.github(`repos/${repo}`).catch((e: unknown) => (isObj(e) && e.kind === 'gone' ? {} : null));
-      if (about === null) { parts.push('', `GitHub ${repo}: похоже, выпуски здесь, но проверить не удалось: GitHub не ответил или вход не выполнен. Есть ли выпуски, неизвестно`); continue; }
-      if (!isObj(about) || about.private !== false) { parts.push('', `GitHub ${repo}: похоже, выпуски здесь, но репозиторий закрыт или не найден. Его читаем, только если он добавлен источником продукта`); continue; }
+      if (about === null) { sight.blind = true; parts.push('', `GitHub ${repo}: похоже, выпуски здесь, но проверить не удалось: GitHub не ответил или вход не выполнен. Есть ли выпуски, неизвестно`); continue; }
+      if (!isObj(about) || about.private !== false) { sight.blind = true; parts.push('', `GitHub ${repo}: похоже, выпуски здесь, но репозиторий закрыт или не найден. Его читаем, только если он добавлен источником продукта`); continue; }
     }
     const v = await x.net.github(`repos/${repo}/releases?per_page=10`).catch(() => null);
-    if (!Array.isArray(v)) { parts.push('', `GitHub ${repo}: не удалось прочитать выпуски`); continue; }
+    if (!Array.isArray(v)) { sight.blind = true; parts.push('', `GitHub ${repo}: не удалось прочитать выпуски`); continue; }
+    sight.repos.push(repo);
+    if (v.filter(isObj).some((r) => !r.draft)) sight.seen = true;
     const seen = v.filter(isObj).filter((r) => feeds === null || !r.draft);
     parts.push('', `GitHub ${repo}: выпусков ${v.length === 10 ? 'не меньше ' : ''}${seen.length}${feeds === null ? '' : feeds ? '. Сюда публикует сборщик или отсюда берутся обновления' : '. На эти выпуски ссылается описание продукта'}`);
     const latest = seen.find((r) => !r.draft && !r.prerelease);
@@ -236,7 +243,7 @@ async function site(x: FactInput, github: string[]): Promise<string | null> {
 }
 
 /** Наши инструменты, которые отдают оценку и задания: чат, где их звали, сам себя не подтверждает. */
-const OURS = /^mcp__(.+)__(?:get_hero|list_tasks|get_task|take_task|submit_task)$/;
+const OURS = /^mcp__(.+)__(?:get_hero|list_tasks|get_task|take_task|submit_task|dispute_finding)$/;
 /**
  * Звали ли в этих строках чата ProductRPG. Сервер могли подключить под другим именем, а похожие инструменты есть и у чужих:
  * тогда решает метка в самом ответе. Только в ответе на такой вызов: в исходниках ProductRPG метка встречается сама по себе.
@@ -358,6 +365,7 @@ export async function prepare(x: FactInput, o: PrepareOptions): Promise<Prepared
     return `# Части программы (строк кода)\n\n${[...size].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([p, n]) => `- ${p}: ${n}`).join('\n')}\n\n${g.known > 0 ? `# Части, которые используют друг друга\n\n${loop.join('\n') || 'таких пар нет'}\n${g.known < 0.9 ? '\nЧасть кода на языках, связи которых не считались.\n' : ''}` : 'Круги между частями для этого языка не считались.\n'}`;
   };
   let heard = false;
+  const sight: Sight = { seen: false, blind: false, repos: [] };
   const use = await modelUse(x).catch((): ModelUse => ({ places: [], blind: [], read: 0 }));
   const [changes, ai, talk] = await Promise.all([
     lastChanges(x),
@@ -366,7 +374,7 @@ export async function prepare(x: FactInput, o: PrepareOptions): Promise<Prepared
     ...Object.entries(o.notes ?? {}).map(([name, text]) => put(name, Promise.resolve(text))),
     put('git.md', history(x)),
     put('released.diff', released(x)),
-    put('releases.md', releases(x, o.github, o.repos ?? o.github)),
+    put('releases.md', releases(x, o.github, o.repos ?? o.github, sight)),
     put('github.md', automation(x, o.github)),
     put('site.md', site(x, o.repos ?? o.github)),
     put('parts.md', graph()),
@@ -377,5 +385,5 @@ export async function prepare(x: FactInput, o: PrepareOptions): Promise<Prepared
   ]);
   const version = await versionStart(x, changes.code);
   if (talk.length) files.push(`${FACTS_DIR}/chats/ — ${talk.length} выписок из чатов`);
-  return { files, chats: heard, models: use.places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`), ...(ai === undefined ? {} : { lastAi: ai }), ...(changes.ui ? { lastUi: changes.ui } : {}), ...(changes.code ? { lastCode: changes.code } : {}), ...(version ? { version } : {}) };
+  return { files, chats: heard, ...(sight.seen || !sight.blind ? { release: { seen: sight.seen, repos: sight.repos } } : {}), models: use.places.filter((p) => p.sure).map((p) => `${p.file}${p.line ? `:${p.line}` : ''}`), ...(ai === undefined ? {} : { lastAi: ai }), ...(changes.ui ? { lastUi: changes.ui } : {}), ...(changes.code ? { lastCode: changes.code } : {}), ...(version ? { version } : {}) };
 }

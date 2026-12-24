@@ -20,7 +20,7 @@ import { linesOf, rowsOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
-import { aligned, flawsOf, harmText, parts, restOf } from '../src/ui/proofs.ts';
+import { aligned, flawsOf, harmText, proofOf, restOf, restOfProofs } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { contrast, hex, oklch } from './color.ts';
 
@@ -65,15 +65,16 @@ describe('доказательства', () => {
     evidence: [{ kind: 'quote', file: 'a.ts', line: 3, quote: 'remove(x)', status: 'verified', note: flaw.what }, said], probe: { outcome: 'found', was: 'yes', places: [], flaws: [flaw] },
   };
   it('исключения отделены от остального', () => {
-    expect(parts(answer)).toEqual({ flaws: [{ ...answer.evidence[0], harm: 'Опасно, отдельно не перепроверено' }], rest: [said], listed: true });
+    expect(restOfProofs(answer)).toEqual([said]);
+    expect(proofOf(flaw)).toEqual({ ...answer.evidence[0], harm: 'Опасно, отдельно не перепроверено' });
+    expect(flawsOf(answer)).toEqual({ flaws: [flaw], listed: true });
     // Своё объяснение ответа не прячем.
-    expect(parts({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);
+    expect(flawsOf({ ...answer, why: 'Почти везде есть отмена' }).listed).toBe(false);
     // Модель назвала больше, чем подтвердилось: её слова остаются на экране.
-    for (const f of [parts, flawsOf]) expect(f({ ...answer, why: 'Отмена есть почти везде. Кроме: Запись удаляется без вопроса; Папка не возвращается.' }).listed).toBe(false);
-    // Не у каждого исключения есть место на экране: перечень остаётся.
-    expect(parts({ ...answer, probe: { ...answer.probe!, flaws: [flaw, { ...flaw, file: 'c.ts' }] } }).listed).toBe(false);
+    expect(flawsOf({ ...answer, why: 'Отмена есть почти везде. Кроме: Запись удаляется без вопроса; Папка не возвращается.' }).listed).toBe(false);
     const { probe: _, ...plain } = answer;
-    expect(parts(plain)).toEqual({ flaws: [], rest: answer.evidence, listed: false });
+    expect(restOfProofs(plain)).toEqual(answer.evidence);
+    expect(flawsOf(plain)).toEqual({ flaws: [], listed: false });
   });
   it('список исключений полный, даже если в доказательства вошли не все', () => {
     const more = { ...flaw, what: 'Папка удаляется без вопроса.', file: 'c.ts' };

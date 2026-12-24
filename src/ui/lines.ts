@@ -4,7 +4,7 @@ import { isFresh } from '../core/levels.ts';
 import { grows, inWork, plain, takenBy, type QuestPlan } from '../core/quest.ts';
 import { STAGES, type Stage, type Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
-import { doneOf, jobOf, plural } from './format.ts';
+import { doneOf, jobOf, plural, time } from './format.ts';
 import { T } from './texts.ts';
 
 const A = T.armory;
@@ -39,11 +39,16 @@ export function rowsOf(hero: HeroView, stage: Stage = 'all'): Rows {
 
 /** Что с заданием в работе: проверяем, не засчитано, где видны изменения. */
 export function workText(q: TaskView): string {
+  const by = q.agent?.sent && q.agent.sentAt ? { name: q.agent.name, at: time(q.agent.sentAt) } : null;
+  if (q.state === 'checking' && by) return q.queued ? T.quest.sentAt(by.name, by.at, q.queued === 1) : T.quest.checkingBy(by.name, by.at);
   if (q.state === 'checking') return T.run.recheck;
   if (q.state === 'failed') return [T.quest.failed, q.reason].filter(Boolean).join('. ');
   const seen = q.works.length > 1 ? T.quest.seenMany(q.works.length) : q.works[0] ? T.quest.seenIn(q.works[0].label) : T.quest.noWork;
   return [q.reason, seen].filter(Boolean).join('. ');
 }
+
+/** Место в очереди на проверку. */
+export const queueTags = (q: TaskView): string[] => (q.queued ? [q.queued === 1 ? T.quest.nextUp : T.quest.queued(q.queued)] : []);
 
 /** Экран, где видно идущую работу. */
 export const watchAt = (job: Job): Place =>

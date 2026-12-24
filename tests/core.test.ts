@@ -10,7 +10,7 @@ import { EVIL, evidenceLine, QUEST_MARK, quests, questText } from '../src/core/q
 import { STAGE_NAMES, STAT_LETTERS } from '../src/core/names.ts';
 import { checksDoc, DOC_TYPES } from '../scripts/checks-text.ts';
 import { EMPTY_USAGE, OWNER_CHECKS, ownerOnly, readUsage, savedUsage, usageAnswers, usageErrors, type Usage } from '../src/core/usage.ts';
-import { combine, huntable, untouched, weigh, type RawProbe } from '../src/core/refute.ts';
+import { combine, concluded, huntable, untouched, weigh, type RawProbe } from '../src/core/refute.ts';
 import { HERO_TYPES, STAGES, STATS, type Answer, type Answers, type Flaw, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
 
 const KIT = kitOf('app');
@@ -205,7 +205,25 @@ describe('задания', () => {
     for (let i = 1; i <= 12; i += 1) expect(t).toContain(`> ${i}. Дыра ${i} ${'о'.repeat(20)} — src/f${i}.ts:${i} — «bad${i}(`);
     expect(t).not.toContain('Нашлись исключения');
     expect(t).not.toContain('Ещё найдено');
-    expect(t).toContain('поищите похожие');
+    expect(t).toContain('станут отдельным заданием');
+  });
+  it('сорок мест помним и в ответе агенту называем все; ссылке хватает прежнего предела', async () => {
+    const list = flaws(45, 120);
+    const kept = concluded(answer('И3', 'yes'), 0, list, KIT.get('И3')!);
+    expect(kept.flaws).toHaveLength(40);
+    const a = holes(kept.flaws, kept.why);
+    const plan = quests(KIT, a)[0]!;
+    const full = questText(KIT, 'Демо', plan, a, {}, 24_000);
+    for (let i = 1; i <= 40; i += 1) expect(full).toContain(`src/f${i}.ts:${i} `);
+    expect(full).not.toContain('Не поместилось');
+    expect(textOf(a).length).toBeLessThanOrEqual(4600);
+    const probe = { id: 'И3', outcome: 'нашёл', places: [], flaws: list.map((f) => ({ ...f, harm: 'неопасно' })), fixed: list.map((f, i) => ({ n: i + 1, file: f.file, line: f.line, quote: f.quote })), why: '' };
+    const [raw] = readProbes({ run: 'r', checks: [probe] }, 'r', ['И3']);
+    expect([raw!.flaws.length, raw!.fixed.length]).toEqual([40, 40]);
+  });
+  it('«нет» до поиска от найденных мест лучше не становится', () => {
+    expect(concluded(answer('И3', 'no', { why: 'Общего обработчика нет' }), 0, flaws(1), KIT.get('И3')!)).toMatchObject({ verdict: 'no', why: 'Общего обработчика нет' });
+    expect(concluded(answer('И3', 'yes'), 0, flaws(1), KIT.get('И3')!).verdict).toBe('almost');
   });
   it('длинные находки ужимаются, но место есть у каждой, а конец задания цел', () => {
     const t = textOf(holes(flaws(12, 280), 'Нашлись исключения: Дыра 1 и ещё 10.'));
@@ -246,7 +264,7 @@ describe('задания', () => {
     const a = holes([{ what: evil, harm: false, file: `a${evil}.ts`, line: 1, quote: evil }], evil);
     expect(own(textOf(a))).toEqual(clean);
     const quote = { И3: answer('И3', 'no', { why: evil, evidence: [{ kind: 'quote', file: `a${evil}.ts`, quote: evil, status: 'verified' }, { kind: 'measure', command: evil, output: evil, status: 'verified' }, { kind: 'searched', where: [evil], status: 'claimed' }] }) };
-    expect(own(textOf(quote))).toEqual(clean.filter((l, i) => !l.includes('поищите похожие') && !(l === '' && clean[i + 1]?.includes('поищите похожие'))));
+    expect(own(textOf(quote))).toEqual(clean.filter((l, i) => !l.includes('станут отдельным заданием') && !(l === '' && clean[i + 1]?.includes('станут отдельным заданием'))));
     const plan = quests(KIT, a)[0]!;
     for (const extra of [{ attack: { title: evil, file: evil, before: evil, after: evil } }, { lesson: { teacher: evil, why: evil, evidence: [], excerpt: evil, root: '/r' } }]) {
       const lines = own(questText(KIT, evil, { ...plan, title: `Цель${evil}` }, {}, extra));

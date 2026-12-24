@@ -32,6 +32,9 @@ function stringAt(s: string, from: number, level: Level, names: ReadonlySet<stri
   let quotes = 0;
   let escaped = 0;
   let early = false;
+  let raw = false;
+  /** Где в тексте стоят `\/`: в JSON это просто косая черта, а в регулярке, записанной как есть, — две буквы. */
+  const slashes: number[] = [];
   for (let i = from; i < s.length; i += 1) {
     const x = s[i]!;
     if (x === '"') {
@@ -39,11 +42,15 @@ function stringAt(s: string, from: number, level: Level, names: ReadonlySet<stri
       doubt.fixed += quotes;
       // Кавычки в тексте ходят парами: без пары строка закрылась посреди него. В списке от этого зависит число ответов.
       // Черта перед настоящей закрывающей кавычкой затянула бы в строку соседние поля.
+      if (raw) for (const n of slashes.reverse()) text = `${text.slice(0, n)}\\${text.slice(n)}`;
+      else doubt.escapes += slashes.length;
       return quotes % 2 || (level.list && (quotes + escaped) % 2) || (quotes && early) ? null : { text, end: i };
     }
     if (x === '\\') {
       const e = at(ESCAPE, s, i)?.[0];
-      if (!e) doubt.fixed += 1;
+      // Рядом с неверной чертой строка записана как есть, и `\/` в ней — тоже текст.
+      if (!e) { doubt.fixed += 1; raw = true; }
+      else if (e === '\\/') slashes.push(text.length);
       else if (e === '\\"') { escaped += 1; early ||= closes(s, i + 2, level, names); }
       else doubt.escapes += 1;
       text += e ?? '\\\\';
@@ -112,6 +119,15 @@ export function objectIn(text: string, names: ReadonlySet<string>): Obj | undefi
   const fixed = repaired(typeof v === 'string' ? v : text, names);
   const got = fixed === null ? undefined : parse(fixed);
   return isObj(got) ? got : undefined;
+}
+
+/** Чем именно испорчен ответ — для журнала: сам ответ туда нельзя, в нём куски чужого кода. */
+export function brokenKind(text: string): string {
+  try { JSON.parse(text); return 'не объект'; } catch (e) {
+    const said = e instanceof Error ? e.message : '';
+    return /escape/i.test(said) ? 'обратная черта в строке' : /control char/i.test(said) ? 'перенос в строке' : /unterminated|end of JSON/i.test(said) ? 'оборван'
+      : /after (property value|array element)/i.test(said) ? 'кавычка в строке' : 'другое';
+  }
 }
 
 /** Половина знака из двух частей: срез мог пройти посреди эмодзи, а такой запрос сервис не примет. */

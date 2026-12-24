@@ -1,4 +1,5 @@
 import type { Hero } from '../contract/state.ts';
+import { judged, standing } from '../core/accepted.ts';
 import { cut, explain, join, NOTES, SOON, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
@@ -37,9 +38,11 @@ export interface ApplyOptions extends TrackOptions {
 const KEYS = ['file', 'quote', 'output', 'command', 'note', 'url'] as const;
 type Edit = (s: string) => string;
 const inEvidence = (e: Evidence, f: Edit): Evidence => ({ ...e, ...Object.fromEntries(KEYS.flatMap((k) => (e[k] ? [[k, f(e[k])]] : []))), ...(e.where ? { where: e.where.map((x) => f(x)) } : {}) });
-const inFlaw = (x: Flaw, f: Edit): Flaw => ({ ...x, what: f(x.what), file: f(x.file), quote: f(x.quote), ...(x.recheck ? { recheck: { ...x.recheck, why: f(x.recheck.why), ...(x.recheck.file ? { file: f(x.recheck.file) } : {}) } } : {}) });
+export const inFlaw = (x: Flaw, f: Edit): Flaw => ({ ...x, what: f(x.what), file: f(x.file), quote: f(x.quote), ...(x.recheck ? { recheck: { ...x.recheck, why: f(x.recheck.why), ...(x.recheck.file ? { file: f(x.recheck.file) } : {}) } } : {}), ...(x.near ? { near: { ...x.near, rows: x.near.rows.map((r) => f(r)), up: x.near.up && f(x.near.up), down: x.near.down && f(x.near.down) } } : {}), ...(x.doubt ? { doubt: { why: f(x.doubt.why), ...(x.doubt.file ? { file: f(x.doubt.file) } : {}) } } : {}) });
+const inWords = <T extends { why: string; evidence: Evidence[] }>(x: T, f: Edit): T => ({ ...x, why: f(x.why), evidence: x.evidence.map((e) => inEvidence(e, f)) });
 const inProbe = (p: Probe, f: Edit): Probe => ({
-  ...p, places: p.places.map((x) => f(x)), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map((x) => f(x)) } } : {}), flaws: p.flaws.map((x) => inFlaw(x, f)), ...(p.note ? { note: f(p.note) } : {}),
+  ...p, places: p.places.map((x) => f(x)), ...(p.map ? { map: { ...p.map, missed: p.map.missed.map((x) => f(x)) } } : {}), flaws: p.flaws.map((x) => inFlaw(x, f)), ...(p.doubted ? { doubted: p.doubted.map((x) => inFlaw(x, f)) } : {}), ...(p.taken ? { taken: p.taken.map((x) => ({ ...x, flaw: inFlaw(x.flaw, f) })) } : {}),
+  ...(p.full ? { full: inWords(p.full, f) } : {}), ...(p.first ? { first: inWords(p.first, f) } : {}), ...(p.note ? { note: f(p.note) } : {}),
 });
 /** Поправить каждый текст ответа: до того, как его обрежут. */
 export const worded = (a: Answer, f: Edit): Answer => ({ ...a, why: f(a.why), evidence: a.evidence.map((e) => inEvidence(e, f)), ...(a.gaps ? { gaps: a.gaps.map((x) => f(x)) } : {}), ...(a.probe ? { probe: inProbe(a.probe, f) } : {}), ...(a.known ? { known: a.known.map((x) => inFlaw(x, f)) } : {}) });
@@ -125,10 +128,17 @@ export function trackRules(hero: Hero, change: () => void): boolean {
   return hero.changes.at(-1) !== last || hero.path.at(-1) !== step;
 }
 
-/** Положить ответы на место прежних. `gone` — ответы формы, которых больше нет: под ними мог лежать другой. */
+/** Положить ответы на место прежних. Что человек принял, пока шла оценка, учитываем здесь же. `gone` — ответы формы, которых больше нет: под ними мог лежать другой. */
 export function put(hero: Hero, answers: readonly Answer[], gone: readonly string[] = [], quest?: boolean): void {
   for (const id of gone) { const was = hero.answers[id]?.before; if (was) hero.answers[id] = was; else delete hero.answers[id]; }
-  for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], safeAnswer(a), quest);
+  for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], judged(safeAnswer(a), hero.accepted, kitOf(hero.type).get(a.id)), quest);
+  prune(hero);
+}
+/** Возражения, о которых больше нечего спрашивать: уведомление не должно вести в никуда. */
+export function prune(hero: Hero): void {
+  if (!hero.objections) return;
+  hero.objections = standing(hero.objections, hero.answers);
+  if (hero.objections.length === 0) delete hero.objections;
 }
 
 /** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */

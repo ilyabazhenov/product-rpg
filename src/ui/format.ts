@@ -196,3 +196,6 @@ export function huntLines(p: Probe): string[] {
 /** «Хорошо для своих: 66 из 100, проверено 63%». null — герой не изучен. */
 export const gradeText = (h: Pick<HeroView, 'grade' | 'level' | 'stage'>): string | null => (h.grade === null ? null
   : `${T.level.words[h.grade]}${h.grade === 'few' ? ',' : ''} ${STAGE_NAMES[h.stage].toLowerCase()}: ${h.level.level === null ? '' : `${T.level.of(h.level.level)}, `}${T.level.checked(h.level.checked)}`);
+
+/** «+2», «−6». */
+export const signed = (n: number): string => `${n > 0 ? '+' : '−'}${Math.abs(n)}`;

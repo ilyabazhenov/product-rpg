@@ -6,6 +6,7 @@ import { createEngine, type Engine } from '../src/app/engine.ts';
 import type { Attack, Effort, Hero, HeroView, Quest, RunRecord, TaskView, Trial } from '../src/contract/state.ts';
 import { kitOf } from '../src/core/checks.ts';
 import type { Answer, Verdict } from '../src/core/types.ts';
+import { RunnerError } from '../src/runners/types.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import { GithubError, type Github } from '../src/sources/github.ts';
 import { fake, type Fake } from './fakeRunner.ts';
@@ -226,7 +227,7 @@ describe('пределы', () => {
     commit(a, { 'src/c.ts': '1' });
     expect(await refused(u, id)).toContain('За сутки агенты запустили уже 20 проверок');
   });
-  it('вторая проверка сразу — отказ и у другого героя; герой занят человеком — тоже', async () => {
+  it('вторая сдача ждёт и у другого героя; героя оценивает человек — отказ', async () => {
     const [a, b] = [code(), code()];
     const e = await engine([hero('one', a), hero('two', b)]);
     const [u, v] = [await e.agent(a), await e.agent(b)];
@@ -235,9 +236,11 @@ describe('пределы', () => {
     commit(b, { 'src/b.ts': '1' });
     const go = hold(e.f);
     await sent(u, x);
-    expect(await refused(v, y)).toContain('Они идут по одной');
+    await sent(v, y);
+    expect((await e.api.state()).jobs).toHaveLength(1);
     go();
     await e.idle();
+    commit(b, { 'src/b.ts': '2' });
     const free = hold(e.f);
     await e.api.assess('hero-two', ['ui'], BY, false);
     expect(await refused(v, y)).toContain('сейчас занят');
@@ -265,7 +268,8 @@ describe('пределы', () => {
     await sent(u, id);
     await e.close();
     const next = await engine([], fake(), {}, e.dir);
-    expect(next.saved().tasks[0]!.agent).toMatchObject({ runs: 2 });
+    expect(next.saved().tasks[0]!.agent).toMatchObject({ runs: 1 });
+    expect((await (await next.agent(d)).tool('get_task', { task: id })).text).toContain('ProductRPG закрыли посреди проверки. Попытка не потрачена');
     expect(next.saved().tasks[0]!.stopped).toBeUndefined();
     await sent(await next.agent(d), id);
     await next.idle();
@@ -295,14 +299,59 @@ describe('пределы', () => {
     await sent(u, id);
     await e.idle();
     const said = (await u.tool('get_task', { task: id })).text;
-    expect(said).toMatch(/не дошла до конца.*Когда закончите, сдайте работу/);
+    expect(said).toMatch(/сорвалась не из-за вашей работы: сбой в самой ProductRPG.*Попытка не потрачена.*Когда закончите, сдайте работу/);
     // Адрес подключения остаётся в окне.
     expect(said).not.toContain('secret.example');
     expect((await e.task(id))!.reason).toContain('secret.example');
     f.ask = ask;
     await sent(u, id);
     await e.idle();
-    expect(await e.task(id)).toMatchObject({ state: 'done', agent: { runs: 2 } });
+    expect(await e.task(id)).toMatchObject({ state: 'done', agent: { runs: 1 } });
+    // Сорвавшийся запуск тоже стоил денег: в суточном пределе он есть.
+    expect(e.saved().runs.filter((r) => r.agent)).toHaveLength(2);
+    expect((await e.task(id))!.agent!.faults).toBeUndefined();
+  });
+  it('модель дважды подряд ответила не по форме — попытки целы, причина названа, дальше решает человек, и перезапуск этого не отменяет', async () => {
+    const f = fake();
+    f.ask = async () => { throw new RunnerError('format', 'https://secret.example: в ответе испорчен JSON'); };
+    const { e, d, u } = await one({}, f);
+    const id = await take(u);
+    commit(d, { 'src/b.ts': '1' });
+    for (const n of [1, 2]) {
+      await sent(u, id);
+      await e.idle();
+      expect(await e.task(id)).toMatchObject({ state: 'sent', fault: 'format', agent: { runs: 0, faults: n } });
+      expect(e.saved().runs.filter((r) => r.agent)).toHaveLength(n);
+    }
+    const said = (await u.tool('get_task', { task: id })).text;
+    expect(said).toContain('проверяющая модель дважды ответила не по форме. Попытка не потрачена');
+    expect(said).toContain('выбрать другую модель');
+    expect(said).not.toContain('secret.example');
+    await e.close();
+    const next = await engine([], fake(), {}, e.dir);
+    const v = await next.agent(d);
+    expect(await refused(v, id)).toContain('сорвалась 2 раза подряд');
+    await next.api.checkQuest('hero-one', id, null, BY, false);
+    await next.idle();
+    expect(await next.task(id)).toMatchObject({ state: 'done', agent: { runs: 0 } });
+    expect((await next.task(id))!.agent!.faults).toBeUndefined();
+  });
+  it('программу закрыли аварийно посреди проверки — запуск в сутках остался, попытка вернулась', async () => {
+    const { e, d, u } = await one();
+    const id = await take(u);
+    commit(d, { 'src/b.ts': '1' });
+    const go = hold(e.f);
+    await sent(u, id);
+    await expect.poll(() => e.f.asked).toBeGreaterThan(0);
+    // Файл таким, каким его застал бы внезапный конец программы.
+    const left = e.saved();
+    expect(left.tasks[0]).toMatchObject({ state: 'checking', agent: { runs: 1 } });
+    expect(left.runs.filter((r) => r.agent)).toHaveLength(1);
+    const next = await engine([left]);
+    expect((await next.view()).tasks[0]).toMatchObject({ state: 'sent', fault: 'closed', agent: { runs: 0 } });
+    go();
+    await e.idle();
+    expect(e.saved().runs.filter((r) => r.agent)).toHaveLength(1);
   });
   it('человек проверил сам и не засчитал — с тем же кодом агент проверку не запустит', async () => {
     const { e, d, u } = await one({ tasks: [quest('И8', 'sent')] });

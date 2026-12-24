@@ -1,23 +1,27 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
-import type { AgentSeen, AgentsView, CheckPhase, Hero, Quest } from '../contract/state.ts';
+import type { AgentSeen, AgentsView, CheckPhase, Fault, Hero, Quest } from '../contract/state.ts';
 import type { Cause } from '../core/cause.ts';
+import { acceptedFor, isArguable, isPending, objectionTo } from '../core/accepted.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { gradeOf, type Grade } from '../core/grade.ts';
-import { heroLevel, type HeroLevel } from '../core/levels.ts';
-import { AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, workSize } from '../core/quest.ts';
+import { forOwner, forRelease, forWord, heldBack } from '../core/held.ts';
+import { ceiling, heroLevel, type HeroLevel } from '../core/levels.ts';
+import { AGENT_FAULTS, AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, quests, workSize } from '../core/quest.ts';
 import { isPaper, STAGE_NAMES } from '../core/names.ts';
-import type { Answer, Check, Verdict } from '../core/types.ts';
+import type { Answer, Answers, Check, Verdict } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { clientName, session } from '../mcp/protocol.ts';
-import type { Args } from '../mcp/tools.ts';
+import { DISPUTES, type Args } from '../mcp/tools.ts';
 import { realPath } from '../platform/files.ts';
 import { serveLines, type Line } from '../platform/socket.ts';
 import { until } from '../platform/until.ts';
 import { sameIn } from '../sources/repo.ts';
-import { worded } from './apply.ts';
+import { keyOf, objectTo } from './accept.ts';
+import { inFlaw, worded } from './apply.ts';
 import { busy, folders, message, type Ctx } from './context.ts';
-import { byNumber, mayWork, submit } from './submit.ts';
+import { placeOf } from './queue.ts';
+import { BY_BUILD, byNumber, closedTo, mayWork, submit } from './submit.ts';
 import { openTasks, takeFor, type OpenTask } from './tasks.ts';
 
 /** Подключений разом: каждый чат держит своё. Следующему честно отвечаем, что мест нет, а совсем лишних не слушаем. */
@@ -68,10 +72,23 @@ function paged(head: string, items: readonly string[], page: number): string {
 /** Ответы из формы владельца агенту не отдаём совсем: даже «нет» выдаёт, сколько у продукта пользователей. */
 const shown = (h: Hero): { c: Check; a: Answer }[] => kitFor(h).checks.flatMap((c) => { const a = h.answers[c.id]; return a && c.by !== 'owner' && a.judge.by !== 'owner' ? [{ c, a }] : []; });
 /** Уровень тоже считаем без них, будто эти проверки продукту не подходят: по точному числу и остальным ответам их можно вычислить. */
-function levelOf(h: Hero): HeroLevel {
+const levelOf = (h: Hero): HeroLevel => heroLevel(kitFor(h), openTo(h));
+function openTo(h: Hero): Answers {
   const open = new Map(shown(h).map(({ a }) => [a.id, a]));
   const hidden = (c: Check): Answer => ({ id: c.id, verdict: 'na', why: '', evidence: [], judge: { by: 'owner' }, at: '', checkVersion: c.version });
-  return heroLevel(kitFor(h), Object.fromEntries(kitFor(h).checks.flatMap((c) => { const a = open.get(c.id) ?? (c.by === 'owner' || h.answers[c.id] ? hidden(c) : null); return a ? [[c.id, a]] : []; })));
+  return Object.fromEntries(kitFor(h).checks.flatMap((c) => { const a = open.get(c.id) ?? (c.by === 'owner' || h.answers[c.id] ? hidden(c) : null); return a ? [[c.id, a]] : []; }));
+}
+/** Почему уровень не поднимется до ста: потолок считаем по тем же ответам, что и уровень для агента. */
+function waitText(h: Hero): string[] {
+  const waiting = forRelease(kitFor(h), h);
+  const top = ceiling(kitFor(h), openTo(h), waiting);
+  return top === null ? [] : [`Продукт ещё не выпущен: ${waiting.join(', ')} ждут первого выпуска. В уровне они считаются невыполненными, и выше ${top} он сейчас не поднимется. Заданий по ним нет.`];
+}
+/** Что закроет только человек. */
+function ownerText(h: Hero): string[] {
+  const named = (ids: readonly string[]): string => ids.map((id) => `${id} «${kitFor(h).get(id)!.title}»`).join(', ');
+  const [chats, word] = [forOwner(kitFor(h), h), forWord(kitFor(h), h)];
+  return [...(chats.length > 0 ? [`Подтверждает человек, вам их делать не нужно: ${named(chats)}. По коду ответа не видно, нужны чаты, а их чтение не разрешено.`] : []), ...(word.length > 0 ? [`Ждут ответа человека на возражение: ${named(word)}.`] : [])];
 }
 
 const GRADES: Record<Grade, string> = { top: 'отлично', good: 'хорошо', fair: 'средне', weak: 'слабо', few: 'мало данных,' };
@@ -107,13 +124,15 @@ function heroText(h: Hero, args: Args): string {
   const mine = shown(h).filter(({ c }) => args.stat === undefined || names[c.stat] === args.stat);
   const list = mine.filter(({ a }) => args.all === true || (a.verdict !== 'yes' && a.verdict !== 'na'));
   const full = args.stat !== undefined;
+  const waiting = new Set(forRelease(kitFor(h), h));
   const head = [
     `${AGENT_MARK}. ${h.name}: ${levelLine(h)}.${h.assessedAt ? ` Последняя оценка ${h.assessedAt.slice(0, 10)}.` : ''}`,
     ...(!l.studied ? [] : [`Характеристики, из 10: ${stats.map((s) => `${names[s]} ${l.stats[s].na ? 'не подходит' : l.stats[s].thin ? 'мало ответов' : l.stats[s].level ?? 'не оценена'}`).join(', ')}.`]),
+    ...(!l.studied ? [] : waitText(h)),
     ...(!l.studied ? [] : [list.length === 0 ? 'Незасчитанных ответов нет.' : `${args.all === true ? 'Ответы проверок' : 'Незасчитанные проверки'}${full ? '' : ' коротко. Все места в коде и где искали — с аргументом stat'}. ${MATERIAL}`]),
   ].join('\n');
   const items = list.map(({ c, a }) => [
-    `${c.id}. ${c.title}: ${WORDS[a.verdict]}${a.verdict === 'no' && c.wound ? ', ранение' : ''}${a.uncommitted ? ' (по незакоммиченной работе)' : ''}`,
+    `${c.id}. ${c.title}: ${waiting.has(c.id) ? 'пока неприменимо, ждёт первого выпуска' : WORDS[a.verdict]}${a.verdict === 'no' && c.wound ? ', ранение' : ''}${a.uncommitted ? ' (по незакоммиченной работе)' : ''}`,
     // Отдельно «Пользу» не спросить: её уровень скрыт.
     ...(full || c.stat === 'use' ? details(a) : [brief(a), workSize([a]) ?? '']).filter(Boolean),
   ].join('\n'));
@@ -127,12 +146,15 @@ function reasons(h: Hero, { key, checks, why }: OpenTask['plan']): string[] {
 }
 
 /** `may` — агентам разрешено сдавать работу. */
-function tasksText(h: Hero, page: number, may: boolean): string {
+function tasksText(h: Hero, page: number, may: boolean, full = false): string {
   const list = openTasks(h);
-  if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет. ${!levelOf(h).studied ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
-  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}`, list.map(({ plan: q, quest }, i) => {
+  const apart = [...ownerText(h), ...waitText(h)].map((t) => ` ${t}`).join('');
+  if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет.${apart} ${!levelOf(h).studied ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
+  const work = (q: Quest | null): string => (q ? `. Уже в работе${may ? `, номер ${q.id}` : ''}` : '');
+  if (full) return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. ${may ? 'До первой правки возьмите задание: take_task с его ключом.' : BY_HAND} ${MATERIAL}${apart}`, list.map(({ plan: q, quest, text }, i) => `${i + 1}. Ключ: ${q.key}${work(quest)}\n${text}`), page);
+  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}${apart}`, list.map(({ plan: q, quest }, i) => {
     const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && grows(g)).map((g) => `${kitFor(h).names[g.stat]} с ${g.from} до ${g.to}`);
-    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${quest ? `. Уже в работе${may ? `, номер ${quest.id}` : ''}` : ''}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
+    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${q.wound ? '. Ранение' : ''}${work(quest)}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }
 
@@ -144,28 +166,60 @@ const BY_HAND = 'Засчитывает работу ProductRPG: когда за
 function taskAt(h: Hero, key: string): OpenTask {
   const list = openTasks(h);
   const task = list.find((t) => t.plan.key === key.trim());
+  const no = task ? null : closedTo(h, { plan: { checks: [key.trim()] } });
+  if (no) throw new Error(no);
   if (!task) throw new Error(`Задания с таким ключом у «${h.name}» нет. ${list.length ? `Ключи: ${list.map((t) => t.plan.key).join(', ')}` : 'Список пуст'}`);
   return task;
 }
 
 /** В причине бывают слова модели и куски кода: своей строкой, с пометкой. */
 const because = (s: string | undefined): string => (s ? `\n${cited(flat(s)).join('\n')}\n` : ' ');
+/** Почему сорвалась проверка, нашими словами: в словах сервиса бывает адрес подключения. */
+const FAULTS: Record<Fault, string> = {
+  format: 'проверяющая модель дважды ответила не по форме', timeout: 'проверяющая модель не успела ответить', failed: 'проверяющая модель не довела ответ до конца', limit: 'у проверяющей модели кончился лимит, повторите позже',
+  login: 'исполнителю нужен вход, его выполняет человек в ProductRPG', missing: 'исполнителя на этом Mac больше нет, другого выберет человек в ProductRPG', old: 'исполнителя нужно обновить, это сделает человек', setup: 'сервис не принял выбранную модель, другую выберет человек в ProductRPG',
+  unqueued: 'сдачу сняли из очереди, до проверки не дошло',
+  stopped: 'проверку прервали', closed: 'ProductRPG закрыли посреди проверки', other: 'сбой в самой ProductRPG, подробности видит человек',
+};
+const faultText = (f: string | undefined): string => (f === undefined ? '' : `Прошлая проверка сорвалась не из-за вашей работы: ${FAULTS[f as Fault] ?? FAULTS.other}. Попытка не потрачена. `);
+/** Задание по местам, которых в прежнем не было. Ключ связки мог смениться: часть её проверок уже закрыта. */
+const nextOf = (h: Hero, q: Quest): string => { const key = quests(kitFor(h), h.answers, heldBack(kitFor(h), h)).find((p) => p.checks.some((x) => q.plan.checks.includes(x)))?.key; return key ? `Это отдельное задание: take_task с task = ${key}. ` : ''; };
 /** Что со взятым заданием. Кто сдаёт дальше, решаем в одном месте: совет не должен расходиться с отказом `submit_task`. */
 function stateText(c: Ctx, h: Hero, q: Quest): string {
   const human = 'попросите человека нажать «Проверить работу» в ProductRPG';
-  const next = needs(kitOf(h.type), q).tests ? `Для проверки надо запускать тесты, поэтому, когда закончите, ${human}.`
+  const next = closedTo(h, q) !== null ? `${closedTo(h, q)}.` : needs(kitOf(h.type), q).tests ? `Для проверки надо запускать тесты, поэтому, когда закончите, ${human}.`
     : q.stopped ? `Человек остановил проверку, и снова запустить её может только он: ${human}.`
+      : (q.agent?.faults ?? 0) >= AGENT_FAULTS ? `Проверка сорвалась уже ${AGENT_FAULTS} раза подряд: ${human}, там можно выбрать другую модель.`
       : !agentMay(q) ? `Агенты уже сдавали это задание ${AGENT_RUNS} раз, больше нельзя: ${human}.` : null;
   switch (q.state) {
-    case 'checking': { const at = busy(c, h.id)?.view.check?.at; return `Работу проверяют${at ? `: проверка сейчас ${PHASES[at]}` : ''}. Итог ещё не готов, спросите снова с wait.`; }
-    case 'done': return `Засчитано${q.byUser ? ' человеком' : ''}.${because(q.byUser ? undefined : q.reason)}Сейчас у «${h.name}» ${levelLine(h)}.`;
+    case 'checking': { const n = placeOf(c, q); if (n > 0) return `Работа ждёт проверки, в очереди она ${n}-я. Проверим код, каким он был при сдаче. Итог ещё не готов, спросите снова с wait.`;
+      const at = busy(c, h.id)?.view.check?.at; return `Работу проверяют${at ? `: проверка сейчас ${PHASES[at]}` : ''}. Итог ещё не готов, спросите снова с wait.`; }
+    case 'done': if (q.others) return `Работа принята: все места из задания исправлены. Проверка пока не «да»: нашлись другие нарушения, они были и до правки, мест: ${q.others}. ${nextOf(h, q)}Сейчас у «${h.name}» ${levelLine(h)}.`;
+      return `Засчитано${q.byUser ? ' человеком' : ''}.${because(q.byUser ? undefined : q.reason)}Сейчас у «${h.name}» ${levelLine(h)}.`;
     case 'failed': return `Пока не засчитано.${because(q.reason)}${next ?? `Исправьте и сдайте снова: submit_task. Агентам осталось попыток: ${AGENT_RUNS - (q.agent?.runs ?? 0)}.`}`;
-    // Причину сбоя пишет и сам сервис, а в его словах бывает адрес подключения: она остаётся в окне.
-    default: return `${q.reason && !q.stopped ? 'Прошлая проверка не дошла до конца, причину видит человек в ProductRPG. ' : ''}${next ?? 'Когда закончите, сдайте работу: submit_task.'}`;
+    default: return `${q.fault ? faultText(q.fault) : q.reason && !q.stopped ? 'Прошлая проверка не дошла до конца, причину видит человек в ProductRPG. ' : ''}${next ?? 'Когда закончите, сдайте работу: submit_task.'}`;
   }
 }
 
-function taskText(c: Ctx, h: Hero, key: string): string {
+/** Столько знаков из находки хватает, чтобы узнать её: полностью она в тексте задания. */
+const HINT = 160;
+/** Находки с ключами для `dispute_finding` и решения человека. Причин возражений здесь нет: их видит только он. Ключ считаем по сохранённой цитате, а показываем вычищенное. */
+function findingsText(h: Hero, checks: readonly string[], clean: (s: string) => string): string {
+  const lines = checks.flatMap((id) => {
+    const a = h.answers[id];
+    if (!isArguable(a) || kitFor(h).get(id)?.by === 'owner') return [];
+    const flaws = a.probe?.flaws ?? [];
+    const line = (key: string, about: string, o = objectionTo(h, a, null)): string => `- ${key}: ${about}${!o ? '' : isPending(o) ? '. Вы возразили, человек ещё не ответил' : '. Человек решил: исправить'}`;
+    const taken = acceptedFor(a, h.accepted).length;
+    return [
+      ...(flaws.length === 0 ? [line(id, 'весь ответ')] : flaws.map((f) => line(keyOf(id, f, flaws), `${flat(clean(f.what)).slice(0, HINT)} — ${clean(f.file)}${f.line ? `:${f.line}` : ''}`, objectionTo(h, a, f)))),
+      ...(taken > 0 ? [`- ${id}: ${taken} из прежних находок человек принял, их исправлять не нужно`] : []),
+    ];
+  });
+  return lines.length === 0 ? '' : `\n\nКлючи находок. Так задумано, находка неверна или закрыть её может только человек — dispute_finding с ключом:\n${lines.join('\n')}`;
+}
+
+function taskText(c: Ctx, h: Hero, key: string, findings: (checks: readonly string[]) => string): string {
   const may = c.settings.agentsSubmit;
   const known = may ? byNumber(h, key.trim()) : undefined;
   const task = known ? openTasks(h).find((t) => t.quest === known) : taskAt(h, key);
@@ -173,10 +227,10 @@ function taskText(c: Ctx, h: Hero, key: string): string {
   // Правленый человеком текст агенту не показываем: только то, что задание уже делают.
   const text = task?.text ?? '';
   if (!may) return `${text}\n\n${quest ? '' : 'Лучше до правок попросите человека начать это задание в ProductRPG: программа запомнит, что где лежало. '}${BY_HAND}`;
-  if (!quest) return `${text}\n\nДо первой правки возьмите задание: take_task.`;
+  if (!quest) return `${text}${findings(task!.plan.checks)}\n\nДо первой правки возьмите задание: take_task.`;
   const state = `${AGENT_MARK}. ${flat(quest.plan.title)}. Номер задания: ${quest.id}. ${stateText(c, h, quest)}`;
   // Пока проверяют и когда засчитали, прежний текст только собьёт.
-  const all = quest.state === 'checking' || quest.state === 'done' || !text ? state : `${state}\n\n${text}`;
+  const all = quest.state === 'checking' || quest.state === 'done' || !text ? state : `${state}\n\n${text}${quest.attackId ? '' : findings(quest.plan.checks)}`;
   return all.includes('\n> ') && !all.includes(MATERIAL) ? `${all}\n\n${MATERIAL}` : all;
 }
 
@@ -221,11 +275,14 @@ export function createAgents(c: Ctx, version: string): Agents {
     c.changed();
   }
   /** Дождаться конца проверки, но не дольше срока и не дольше самого подключения. */
-  async function settled(h: Hero, signal: AbortSignal): Promise<void> {
-    const job = busy(c, h.id);
-    if (!job) return;
+  async function settled(h: Hero, q: Quest, signal: AbortSignal): Promise<void> {
     const late = AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]);
-    await until(job.over, late).catch(() => undefined);
+    while (q.state === 'checking' && !late.aborted) {
+      // Наша ещё ждёт — сначала закончится чужая.
+      const job = [...c.jobs.values()].find((j) => j.view.quest === q.id) ?? [...c.jobs.values()].find((j) => j.view.agent !== undefined) ?? busy(c, h.id);
+      if (!job) return;
+      await until(job.over, late).catch(() => undefined);
+    }
   }
 
   /** Что видно этому подключению и какой герой имеется в виду. */
@@ -258,27 +315,36 @@ export function createAgents(c: Ctx, version: string): Agents {
     }
     const h = pick(seen, args.hero as string | undefined);
     // Чистим до обрезки: разрезанный ключ или путь потом уже не узнать.
-    const tidy = (): Hero => ({ ...h, answers: Object.fromEntries(Object.entries(h.answers).map(([id, a]) => [id, worded(a, clean)])), trials: h.trials.map((t) => ({ ...t, attacks: t.attacks.map((x) => ({ ...x, title: clean(x.title), file: clean(x.file), before: clean(x.before), after: clean(x.after) })) })) });
+    const places = (list: Quest['places']): Quest['places'] => list && Object.fromEntries(Object.entries(list).map(([id, l]) => [id, l.map((f) => inFlaw(f, clean))]));
+    const tidy = (): Hero => ({ ...h, ...(h.accepted ? { accepted: h.accepted.map((x) => ({ ...x, flaw: inFlaw(x.flaw, clean) })) } : {}), ...(h.objections ? { objections: h.objections.map((x) => ({ ...x, flaw: x.flaw && inFlaw(x.flaw, clean) })) } : {}), tasks: h.tasks.map((q) => ({ ...q, ...(q.places ? { places: places(q.places)! } : {}), ...(q.left ? { left: places(q.left)! } : {}) })), answers: Object.fromEntries(Object.entries(h.answers).map(([id, a]) => [id, worded(a, clean)])), trials: h.trials.map((t) => ({ ...t, attacks: t.attacks.map((x) => ({ ...x, title: clean(x.title), file: clean(x.file), before: clean(x.before), after: clean(x.after) })) })) });
+    const findings = (checks: readonly string[]): string => findingsText(h, checks, clean);
     if (tool === 'get_hero') return heroText(tidy(), args);
-    if (tool === 'list_tasks') return tasksText(tidy(), Number(args.page ?? 1), c.settings.agentsSubmit);
+    if (tool === 'list_tasks') return tasksText(tidy(), Number(args.page ?? 1), c.settings.agentsSubmit, args.full === true);
     const task = String(args.task);
     if (tool === 'get_task') {
       const q = args.wait === true && c.settings.agentsSubmit ? byNumber(h, task.trim()) ?? openTasks(h).find((t) => t.plan.key === task.trim())?.quest : null;
-      if (q?.state === 'checking') await settled(h, signal);
+      if (q?.state === 'checking') await settled(h, q, signal);
       // Засчитанного в списке заданий уже нет: о нём говорим по номеру.
-      return taskText(c, tidy(), q?.id ?? task);
+      return taskText(c, tidy(), q?.id ?? task, findings);
     }
     if (tool === 'take_task') {
       mayWork(c);
       const t = taskAt(h, task);
       const q = await takeFor(c, h, t, who, signal);
       if (!t.quest) met(who, { what: 'take', title: q.plan.title, hero: h.name });
-      return taskText(c, tidy(), q.id);
+      return taskText(c, tidy(), q.id, findings);
+    }
+    if (tool === 'dispute_finding') {
+      mayWork(c);
+      const o = objectTo(h, { key: String(args.finding), kind: DISPUTES[String(args.kind)]!, why: String(args.why), who });
+      await c.save(h);
+      met(who, { what: 'object', title: kitFor(h).get(o.check)!.title, hero: h.name });
+      return `${AGENT_MARK}. Возражение записано, его увидит человек в ProductRPG. До ответа находка в силе, и задание с проверкой ${o.check} сдать нельзя. Решение покажет get_task.`;
     }
     if (tool === 'submit_task') {
       const q = await submit(c, h, { id: task.trim(), place: args.place as string | undefined, here: cwd && isAbsolute(cwd) ? await realPath(cwd) : null, who, signal });
       met(who, { what: 'submit', title: q.plan.title, hero: h.name });
-      return `${AGENT_MARK}. Работа принята на проверку. Итог через несколько минут: get_task с task = ${q.id} и wait = true. Пока идёт проверка, код не меняйте.`;
+      return `${AGENT_MARK}. Работа принята на проверку. Итог через несколько минут: get_task с task = ${q.id} и wait = true. ${placeOf(c, q) > 0 ? `В очереди она ${placeOf(c, q)}-я. ` : ''}${q.plan.checks.some((x) => BY_BUILD.includes(x)) ? 'Эта проверка смотрит и готовую сборку: до итога её не меняйте.' : 'Код уже снят: можно работать дальше и сдавать следующее.'}`;
     }
     throw new Error('Такого инструмента нет');
   }

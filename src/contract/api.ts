@@ -1,4 +1,5 @@
-import type { ApiId, HeroType, Stage, Stat, Verdict } from '../core/types.ts';
+import type { Kind } from '../core/accepted.ts';
+import type { ApiId, Flaw, HeroType, Stage, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
 import type { AppState, Candidate, Draft, Effort, FilePreview, Settings, Source, UpdateView, WaitKind } from './state.ts';
 
@@ -56,6 +57,12 @@ export interface Api {
 
   dispute(id: string, check: string, verdict: Verdict, why: string): void;
   undispute(id: string, check: string): void;
+  /** Принять находку: пока место узнаётся, ответ она не понижает. */
+  acceptFlaw(id: string, check: string, flaw: Flaw, kind: Kind, why: string): void;
+  /** Ответить на возражение агента: согласиться значит принять находку. */
+  decideObjection(id: string, check: string, at: string, agree: boolean): void;
+  /** Вернуть принятую находку. `at` — когда её приняли. */
+  returnFlaw(id: string, check: string, at: string): void;
   /** Что известно о пользователях; пустая форма убирает прежнюю. */
   saveUsage(id: string, usage: Usage): void;
   preview(id: string, file: string, line: number): FilePreview;
@@ -73,6 +80,8 @@ export interface Api {
   copyQuest(id: string, quest: string): string;
   /** Убрать задание из работы или черновик. */
   dropQuest(id: string, quest: string): void;
+  /** Снять из очереди сданное агентом: дальше проверяет только человек. */
+  unqueueQuest(id: string, quest: string): void;
   /** Вернуть убранное, пока приложение открыто. */
   bringBackQuest(id: string, quest: string): void;
   checkQuest(id: string, quest: string, workPath: string | null, by: Effort | null, allowReader: boolean): void;
@@ -92,8 +101,8 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
-  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'saveUsage',
-  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
+  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'unqueueQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
 ];
 
 /** Код программы. Сюда же пишут о сбоях. */

@@ -3,7 +3,7 @@ import type { Effort, KindSpent, RunRecord, StepMode } from '../contract/state.t
 import { filesOf, needsSecondOpinion, ofProgram, settle } from '../core/change.ts';
 import { judge, NO_CHATS, withExceptions, type Judged, type RawAnswer } from '../core/evidence.ts';
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
-import type { Answer, Answers, AskKind, Check, Judge, Stat } from '../core/types.ts';
+import type { Answer, Answers, AskKind, Check, Flaw, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
 import { addLooks, addUsage, NO_USAGE, RunnerError, type Ask, type Looks, type Opening, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
@@ -66,6 +66,8 @@ export interface AskContext {
   onStep?: Ask['onStep'];
   /** Начался другой проход. Обращением к проекту не считается. */
   onMode?: (mode: StepMode) => void;
+  /** Места, которые принял человек и которые ещё на месте: по ним не судим. */
+  agreed?: (check: string) => readonly Flaw[];
 }
 
 export interface StatResult { answers: Answer[]; /** Исключения, названные в принятых ответах. */ named: Map<string, string[]>; summary: string; unreleased: boolean | null }
@@ -85,7 +87,7 @@ export async function askChecks(c: AskContext, stat: { id: Stat; name: string } 
   let problems = new Map<string, string>();
   for (let attempt = 0; attempt < 2 && left.length > 0; attempt += 1) {
     const run = runId();
-    const first = assessPrompt(material.prompt(run), stat, left);
+    const first = assessPrompt(material.prompt(run), stat, left, c.agreed);
     const prompt = attempt === 0 ? first : retryPrompt(first, left.map((x) => ({ id: x.id, problem: problems.get(x.id) ?? 'Ответа не было' })));
     let reply;
     try {

@@ -540,6 +540,7 @@
   {
    "id": "Р2",
    "stat": "rel", "from": "circle",
+   "release": true,
    "weight": 2,
    "version": 1,
    "title": "В выпущенной версии есть все важные исправления",
@@ -556,6 +557,7 @@
   {
    "id": "Р4",
    "stat": "rel", "from": "circle",
+   "release": true,
    "weight": 3,
    "version": 2,
    "title": "Установка с нуля проверена на чистой системе и ничего не требует ставить отдельно",
@@ -570,6 +572,7 @@
   {
    "id": "Р5",
    "stat": "rel", "from": "circle",
+   "release": true,
    "weight": 3,
    "version": 2,
    "title": "Обновление с предыдущей версии проверено",
@@ -602,6 +605,7 @@
   {
    "id": "Р7",
    "stat": "rel", "from": "circle",
+   "release": true,
    "weight": 2,
    "version": 2,
    "title": "С плохого выпуска можно вернуться, не потеряв данные",

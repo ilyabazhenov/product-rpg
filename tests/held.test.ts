@@ -1,0 +1,170 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { socketPath } from '../src/app/agents.ts';
+import type { Hero } from '../src/contract/state.ts';
+import { kitOf } from '../src/core/checks.ts';
+import { NO_CHATS } from '../src/core/evidence.ts';
+import { forOwner, forRelease } from '../src/core/held.ts';
+import { ceiling, heroLevel } from '../src/core/levels.ts';
+import { lessons } from '../src/core/mentor.ts';
+import { quests } from '../src/core/quest.ts';
+import type { Answer, Answers, Verdict } from '../src/core/types.ts';
+import type { Github } from '../src/sources/github.ts';
+import { BY, clean, closeAll, engine, fake, no, noGithub, yes, type Say } from './appWorld.ts';
+import { commit, put, repo, tmp } from './helpers.ts';
+import { dropUsers, socketUser } from './socketUser.ts';
+
+const KIT = kitOf('app');
+const AT = '2026-12-20T10:00:00.000Z';
+const WAIT = ['Р2', 'Р4', 'Р5', 'Р7'];
+afterEach(async () => { dropUsers(); await closeAll(); });
+
+const answer = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id, verdict, why: `Причина ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(id)!.version, ...more });
+const answers = (o: Record<string, Verdict>, rest?: Verdict): Answers => Object.fromEntries([...(rest ? KIT.checks.map((c) => [c.id, answer(c.id, rest)]) : []), ...Object.entries(o).map(([id, v]) => [id, answer(id, v)])]);
+const hero = (d: string, more: Partial<Hero>): Partial<Hero> => ({
+  version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], unreleased: false,
+  runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['arm'], input: 0, output: 0, usd: null }], ...more,
+});
+async function world(more: Partial<Hero>, say: { first?: Say; hunt?: Say; github?: Github; net?: boolean } = {}) {
+  const [dir, d] = [tmp(), repo({ 'src/sum.ts': 'export const sum = 1;\n', 'TODO.md': '# Дела\n- [ ] Запись пропадает при сбое диска\n' })];
+  put(dir, { 'settings.json': JSON.stringify({ version: 1, welcomed: true, net: false, agents: true, agentsSubmit: true }), 'heroes/hero-one.json': JSON.stringify(hero(d, more)) });
+  const f = fake(say.first ?? yes, { hunt: say.hunt ?? clean });
+  const e = await engine(f, dir, say.github);
+  if (say.net) await e.api.saveSettings({ net: true });
+  return { d, dir, f, e, u: await socketUser(socketPath(dir), d), view: async () => (await e.api.state()).heroes[0]! };
+}
+
+describe('подтверждает владелец', () => {
+  const blind = answer('Н10', 'unknown', { why: `Открытых ошибок не нашлось. ${NO_CHATS}` });
+  it('чаты читать не разрешили, мест в коде нет: в заданиях проверки нет, агенту не выдаём и модель не зовём', async () => {
+    for (const a of [blind, answer('Н10', 'no', { evidence: [{ kind: 'searched', where: ['src'], status: 'claimed' }] })]) {
+      const w = await world({ answers: { Н10: a, И8: answer('И8', 'no') } });
+      expect(await w.view()).toMatchObject({ owner: ['Н10'], quests: [{ key: 'И8' }] });
+      const list = await w.u.tool('list_tasks');
+      expect(list.text).toContain('Подтверждает человек, вам их делать не нужно: Н10');
+      expect(list.text).not.toContain('Ключ: Н10');
+      expect(await w.u.tool('take_task', { task: 'Н10' })).toMatchObject({ bad: true, text: expect.stringContaining('Это подтверждает человек') as string });
+      expect(w.f.asks).toHaveLength(0);
+      await closeAll(); dropUsers();
+    }
+  });
+  it('взятое раньше и без мест — сдачу не тратим', async () => {
+    const plan = { key: 'Н10', checks: ['Н10'], title: 'Исправить', why: '', wound: true, gains: [] };
+    const w = await world({ answers: { Н10: blind }, tasks: [{ id: 'q-old', plan, text: 'Текст', state: 'failed', openedAt: AT, base: {}, agent: { name: 'x', runs: 2 } }] });
+    commit(w.d, { 'src/b.ts': '1\n' });
+    expect(await w.u.tool('submit_task', { task: 'q-old' })).toMatchObject({ bad: true, text: expect.stringContaining('сдавать работу не нужно') as string });
+    expect((await w.u.tool('get_task', { task: 'q-old' })).text).not.toContain('сдайте');
+    expect((await w.view()).tasks[0]!.agent!.runs).toBe(2);
+    expect(w.f.asks).toHaveLength(0);
+  });
+  it('место в коде названо: выдали, исправили, приняли — а ответ «да» не стал, и дальше решает владелец', async () => {
+    const quote = '- [ ] Запись пропадает при сбое диска';
+    const w = await world({ answers: { Н10: answer('Н10', 'no', { evidence: [{ kind: 'quote', file: 'TODO.md', line: 2, quote, status: 'verified' }] }) } }, {
+      hunt: () => ({ outcome: 'не нашёл', fixed: [{ n: 1, file: 'TODO.md', line: 2, quote: '- [x] Запись переживает сбой диска' }] }),
+    });
+    expect(await w.view()).toMatchObject({ owner: [], quests: [{ key: 'Н10' }] });
+    const r = await w.u.tool('take_task', { task: 'Н10' });
+    expect(r.text).toContain('Запись пропадает при сбое диска');
+    const id = /Номер задания: (q-[\w-]+)/.exec(r.text)![1]!;
+    commit(w.d, { 'TODO.md': '# Дела\n- [x] Запись переживает сбой диска\n' });
+    expect((await w.u.tool('submit_task', { task: id })).bad).toBe(false);
+    await w.e.idle();
+    const v = await w.view();
+    expect(v.tasks.find((q) => q.id === id)).toMatchObject({ state: 'done', reason: expect.stringContaining('Места из задания исправлены') as string });
+    expect(v.answers['Н10']!.verdict).toBe('unknown');
+    expect(v.owner).toEqual(['Н10']);
+  });
+  it('место осталось — не засчитано', async () => {
+    const quote = '- [ ] Запись пропадает при сбое диска';
+    const w = await world({ answers: { Н10: answer('Н10', 'no', { evidence: [{ kind: 'quote', file: 'TODO.md', line: 2, quote, status: 'verified' }] }) } }, {
+      hunt: () => ({ outcome: 'нашёл', flaws: [{ what: 'Запись пропадает', harm: 'неопасно', file: 'TODO.md', line: 2, quote }] }),
+    });
+    const id = /Номер задания: (q-[\w-]+)/.exec((await w.u.tool('take_task', { task: 'Н10' })).text)![1]!;
+    commit(w.d, { 'src/b.ts': '1\n' });
+    await w.u.tool('submit_task', { task: id });
+    await w.e.idle();
+    const v = await w.view();
+    expect(v.tasks.find((q) => q.id === id)!.state).toBe('failed');
+    expect(v.answers['Н10']!.verdict).toBe('no');
+  });
+  it('чаты разрешены, ответил сам человек или нет ответа — владельцу ничего не отдаём', () => {
+    expect(forOwner(KIT, { answers: { Н10: blind }, chats: true, unreleased: false })).toEqual([]);
+    expect(forOwner(KIT, { answers: { Н10: { ...blind, verdict: 'yes', judge: { by: 'user' } } }, chats: null, unreleased: false })).toEqual([]);
+    expect(forOwner(KIT, { answers: {}, chats: null, unreleased: false })).toEqual([]);
+  });
+});
+
+describe('ждёт первого выпуска', () => {
+  const list = answers({ ...Object.fromEntries(WAIT.map((id) => [id, 'no' as const])), Р8: 'no', П1: 'no' }, 'yes');
+  const from = (more: object = {}) => ({ answers: list, chats: null, unreleased: true, release: { seen: false }, ...more });
+  it('заданий и уроков нет, уровень прежний, потолок верен', () => {
+    expect(forRelease(KIT, from())).toEqual(WAIT);
+    expect(quests(KIT, list, new Set(WAIT)).map((q) => q.key).sort()).toEqual(['П1', 'Р8']);
+    const [all, wait] = [KIT.checks.reduce((n, c) => n + c.weight, 0), WAIT.reduce((n, id) => n + KIT.get(id)!.weight, 0)];
+    const top = ceiling(KIT, list, WAIT)!;
+    expect(top).toBe(Math.round(((all - wait) * 100) / all));
+    // «Не выполнено» в уровне остаётся: ниже потолка ровно на то, что ещё можно исправить.
+    expect(heroLevel(KIT, list).level).toBeLessThan(top);
+    expect(heroLevel(KIT, { ...list, ...answers({ Р8: 'yes', П1: 'yes' }) }).level).toBe(top);
+    expect(ceiling(KIT, list, [])).toBeNull();
+    const teacher = { id: 'b', type: 'app' as const, mayTeach: true, answers: { Р5: answer('Р5', 'yes', { evidence: [{ kind: 'record', file: 'a.md', line: 1, quote: 'x', status: 'verified' }] }) } };
+    const pupil = { id: 'a', type: 'app' as const, stage: 'all' as const, answers: list };
+    expect(lessons(pupil, [teacher])).toHaveLength(1);
+    expect(lessons(pupil, [teacher], new Set(WAIT))).toEqual([]);
+  });
+  it('сомнение — обычное «нет»: выпуск есть, посмотреть не вышло, версия выходила, ответил человек', () => {
+    expect(forRelease(KIT, from({ release: { seen: true } }))).toEqual([]);
+    expect(forRelease(KIT, { answers: list, chats: null, unreleased: true })).toEqual([]);
+    expect(forRelease(KIT, from({ unreleased: false }))).toEqual([]);
+    expect(forRelease(KIT, from({ answers: { Р2: answer('Р2', 'no', { judge: { by: 'user' } }), Р4: answer('Р4', 'unknown') } }))).toEqual([]);
+  });
+  it('оценили невыпущенное — видно и человеку, и агенту; вышел выпуск — задания вернулись без новой оценки', async () => {
+    let out: unknown[] = [];
+    const github: Github = { ...noGithub, status: async () => ({ state: 'ready', login: 'me' }), repo: async (n: string) => ({ name: n, closed: true }) as never, read: async (p: string) => (p.includes('/releases') ? out : []) };
+    const w = await world({ answers: {}, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/held-${Date.now()}` }] }, { first: no, github, net: true });
+    await w.e.api.assess('hero-one', ['rel'], BY, false);
+    await w.e.idle();
+    const v = await w.view();
+    expect(v.unreleased).toBe(true);
+    expect(v.waiting).toEqual(WAIT);
+    expect(v.quests.flatMap((q) => q.checks).filter((id) => WAIT.includes(id))).toEqual([]);
+    expect(v.ceiling).toBeGreaterThan(0);
+    const file = JSON.parse(readFileSync(join(w.dir, 'heroes/hero-one.json'), 'utf8')) as Hero;
+    expect(file.release).toMatchObject({ seen: false });
+    expect(file.answers['Р2']!.verdict).toBe('no');
+    out = [{ draft: false, tag_name: 'v1' }];
+    await w.e.api.refreshHeroes();
+    const now = await w.view();
+    expect(now.waiting).toEqual([]);
+    expect(now.quests.map((q) => q.key)).toEqual(expect.arrayContaining(WAIT));
+    expect(now.level.level).toBe(v.level.level);
+    expect(w.f.asks.length).toBeGreaterThan(0);
+  });
+  it('заглянуть в выпуски больше не выходит — прежнему «выпусков нет» не верим', async () => {
+    let shut = false;
+    const github: Github = { ...noGithub, status: async () => ({ state: 'ready', login: 'me' }), read: async () => { if (shut) throw new Error('закрыто'); return []; } };
+    const w = await world({ answers: {}, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/shut-${Date.now()}` }] }, { first: no, github, net: true });
+    await w.e.api.assess('hero-one', ['rel'], BY, false);
+    await w.e.idle();
+    expect((await w.view()).waiting).toEqual(WAIT);
+    shut = true;
+    await w.e.api.assess('hero-one', ['arc'], BY, false);
+    await w.e.idle();
+    expect((await w.view()).waiting).toEqual([]);
+  });
+  it('агенту — свой потолок: от ответов владельца он не меняется', async () => {
+    const own = KIT.checks.filter((c) => c.by === 'owner').map((c) => c.id);
+    const texts: string[] = [];
+    for (const v of ['yes', 'no', 'na'] as const) {
+      const w = await world({ unreleased: true, release: { seen: false, repos: [] }, answers: { ...list, ...Object.fromEntries(own.map((id) => [id, answer(id, v, { judge: { by: 'owner' } })])) } });
+      const text = (await w.u.tool('get_hero')).text;
+      expect(text).toMatch(/Продукт ещё не выпущен: Р2, Р4, Р5, Р7 ждут первого выпуска.*выше \d+ он/);
+      expect(text).toContain('пока неприменимо, ждёт первого выпуска');
+      texts.push(/выше \d+/.exec(text)![0]);
+      expect(await w.u.tool('take_task', { task: 'Р4' })).toMatchObject({ bad: true, text: expect.stringContaining('ждёт первого выпуска') as string });
+      await closeAll(); dropUsers();
+    }
+    expect(new Set(texts).size).toBe(1);
+  });
+});

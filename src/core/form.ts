@@ -1,5 +1,5 @@
 import type { RawAnswer } from './evidence.ts';
-import type { RawProbe } from './refute.ts';
+import { FLAWS, type RawProbe } from './refute.ts';
 import type { Check, Evidence, EvidenceKind, Verdict } from './types.ts';
 
 const VERDICTS: Record<string, Verdict> = { да: 'yes', почти: 'almost', нет: 'no', неизвестно: 'unknown', 'не подходит': 'na' };
@@ -62,6 +62,13 @@ export const RECHECK_SCHEMA = obj({
   findings: { type: 'array', items: obj({ n: { type: 'integer' }, harm: { type: 'string', enum: HARM }, why: text1, file: text1, line: int, quote: text1 }) },
 });
 
+const BROKEN = ['нарушение', 'не нарушение'];
+/** Форма подтверждения: нарушено ли условие в этом месте вообще. */
+export const CONFIRM_SCHEMA = obj({
+  run: text1,
+  findings: { type: 'array', items: obj({ n: int, verdict: { type: 'string', enum: BROKEN }, why: text1, file: text1, line: int, quote: text1 }) },
+});
+
 export const ATTACK_SCHEMA = obj({
   run: { type: 'string' },
   attacks: { type: 'array', items: obj({ title: { type: 'string' }, file: { type: 'string' }, before: { type: 'string' }, after: { type: 'string' }, hidden: { type: 'boolean' } }) },
@@ -119,8 +126,9 @@ export function readProbes(json: unknown, run: string, asked: readonly string[])
     return [{
       id: v.id, outcome, why: text(v.why),
       places: list(v.places, 40).map((p) => ({ file: path(p.file), what: text(p.what, 160) })).filter((p) => p.file),
-      flaws: list(v.flaws, 12).map((f) => ({ what: text(f.what, 300), harm: f.harm !== HARM[1], file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) })).filter((f) => f.what),
-      fixed: list(v.fixed, 12).flatMap((f) => (typeof f.n === 'number' ? [{ n: f.n, file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) }] : [])),
+      flaws: list(v.flaws, FLAWS).map((f) => ({ what: text(f.what, 300), harm: f.harm !== HARM[1], file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) })).filter((f) => f.what),
+      fixed: list(v.fixed, FLAWS).flatMap((f) => (typeof f.n === 'number' ? [{ n: f.n, file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) }] : [])),
+      ...(Array.isArray(v.flaws) && v.flaws.length > FLAWS ? { cut: v.flaws.length - FLAWS } : {}),
       ...(Array.isArray(v.seen) ? { seen: [...new Set(v.seen.filter((n): n is number => Number.isInteger(n)))].slice(0, 400) } : {}),
     }];
   });
@@ -128,13 +136,19 @@ export function readProbes(json: unknown, run: string, asked: readonly string[])
 
 export interface RawRecheck { n: number; harm: boolean; why: string; file: string; line?: number; quote: string }
 
-/** Опасность снимает только прямое «неопасно»: всё непонятное оставляет её. */
-export function readRechecks(json: unknown, run: string, count: number): RawRecheck[] {
+type RawPlace = Omit<RawRecheck, 'harm'>;
+function readPlaces(json: unknown, run: string, count: number): { f: Record<string, unknown>; at: RawPlace }[] {
   if (!isObj(json) || !Array.isArray(json.findings)) throw new FormError('Ответ не по форме');
   if (json.run !== run) throw new FormError('В ответе чужой номер оценки');
   const left = new Set(Array.from({ length: count }, (_, i) => i + 1));
-  return json.findings.filter(isObj).flatMap((f): RawRecheck[] => (typeof f.n === 'number' && left.delete(f.n) ? [{ n: f.n, harm: f.harm !== HARM[1], why: text(f.why, 400), file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) }] : []));
+  return json.findings.filter(isObj).flatMap((f) => (typeof f.n === 'number' && left.delete(f.n) ? [{ f, at: { n: f.n, why: text(f.why, 400), file: path(f.file), quote: text(f.quote, 2000), ...row(f.line) } }] : []));
 }
+/** Опасность снимает только прямое «неопасно»: всё непонятное оставляет её. */
+export const readRechecks = (json: unknown, run: string, count: number): RawRecheck[] => readPlaces(json, run, count).map(({ f, at }) => ({ ...at, harm: f.harm !== HARM[1] }));
+
+export interface RawConfirm extends RawPlace { broken: boolean }
+/** Находку снимает только прямое «не нарушение». */
+export const readConfirms = (json: unknown, run: string, count: number): RawConfirm[] => readPlaces(json, run, count).map(({ f, at }) => ({ ...at, broken: f.verdict !== BROKEN[1] }));
 
 export interface AttackIdea { title: string; file: string; before: string; after: string; hidden: boolean }
 

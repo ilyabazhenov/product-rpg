@@ -238,7 +238,8 @@ button.pr-log-stat { cursor: pointer; transition: background-color var(--dur-ins
 .pr-facts { display: flex; flex-direction: column; gap: 4px; } .pr-facts small { display: block; } .pr-facts p { color: var(--fg-muted); text-wrap: pretty; } .pr-facts b { color: var(--fg); font-weight: 500; } .pr-answer-more > .pr-row > .hx-btn--ghost:first-child { margin-left: -11px; }
 .pr-hunt { margin-block: -4px; } .pr-hunt > .pr-proofs, .pr-hunt > ul { margin-top: 8px; } .pr-hunt > ul:not(.pr-proofs) { padding-left: 17px; } .pr-hunt > ul:not(.pr-proofs) li { padding: 2px 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 .pr-proofs { display: flex; flex-direction: column; gap: 8px; } .pr-proofs li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-2); } .pr-proofs p { overflow-wrap: anywhere; }
-.pr-proof-at { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pr-proof-at { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .pr-proof-at > span { display: flex; flex: none; }
+.pr-proofs li > .pr-dispute, .pr-proofs li > .pr-said { margin-top: 4px; } .pr-said > span { display: flex; gap: 4px; } .pr-said.is-long > p { flex-basis: 100%; }
 .pr-code { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; } .pr-code pre { width: 100%; max-height: 320px; overflow: auto; white-space: pre; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-1); }
 .pr-code pre span { display: block; width: max-content; min-width: 100%; padding-right: 12px; } .pr-code i { display: inline-block; width: 44px; padding-right: 12px; color: var(--fg-subtle); font-style: normal; text-align: right; user-select: none; } .pr-code .is-hit { background: var(--cite-bg); }
 .pr-answer-main > .pr-dispute { margin-top: 8px; } .pr-fixes > li > .hx-btn { flex: none; }

@@ -1,7 +1,7 @@
 import type { Hero, Quest, SourceView, Work } from '../contract/state.ts';
 import { inWork } from '../core/quest.ts';
 import { exists, realPath } from '../platform/files.ts';
-import { contains, contentPrint, hasCommit, headOf, isGit, landed, sameIn, workPrint, worktrees, type Repo } from '../sources/repo.ts';
+import { contains, contentPrint, dirtyHashes, hasCommit, headOf, isGit, landed, sameIn, type Repo, workPrint, worktrees } from '../sources/repo.ts';
 import { bound, folders, message, type Ctx } from './context.ts';
 import { problemOf } from './download.ts';
 import { repoOf } from './material.ts';
@@ -59,6 +59,24 @@ const openOf = async (c: Ctx, h: Hero, repo: string | null, web: Web, signal?: A
   return (web === 'later' ? openAsked.get(repo)?.open : await isOpen(c, repo, signal)) ? { open: true } : {};
 };
 
+const outAsked = new Map<string, number>();
+/** До первого выпуска смотрим, не вышел ли он: тогда ждавшие его проверки снова становятся заданиями, и новая оценка для этого не нужна. */
+async function sawRelease(c: Ctx, h: Hero, signal: AbortSignal): Promise<boolean> {
+  if (!h.unreleased || h.release?.seen !== false) return false;
+  const own = h.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : []));
+  for (const repo of new Set([...own, ...h.release.repos])) {
+    if (Date.now() - (outAsked.get(repo) ?? 0) < OPEN_MS) continue;
+    outAsked.set(repo, Date.now());
+    const list = await c.github.read(`repos/${repo}/releases?per_page=10`, false, signal).catch(() => null);
+    if (signal.aborted) { outAsked.delete(repo); return false; }
+    if (!(Array.isArray(list) ? list : []).filter(isObj).some((r) => r.draft === false)) continue;
+    outAsked.delete(repo);
+    if (h.release?.seen === false) h.release = { ...h.release, seen: true };
+    return true;
+  }
+  return false;
+}
+
 async function sourceView(c: Ctx, h: Hero, id: string, web: Web, signal?: AbortSignal): Promise<SourceView> {
   const s = h.sources.find((x) => x.id === id)!;
   const base: SourceView = { id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 };
@@ -76,7 +94,7 @@ async function sourceView(c: Ctx, h: Hero, id: string, web: Web, signal?: AbortS
   return { ...base, lastCommitAt: head.at, behind: !s.remote || web === 'no' ? 0 : web === 'later' ? c.sourceViews.get(id)?.behind ?? 0 : await behind(c, s.remote, s.path, signal), ...await openOf(c, h, s.remote, web, signal) };
 }
 
-export interface Place { head: string | null; print: string | null; full?: string | null }
+export type Place = Quest['base'][string];
 /** Что лежит там, где сделана работа. Сравнить не с чем — null. */
 export const printOf = async (c: Ctx, w: Work | null): Promise<string | null> => (!w || w.kind === 'branch' ? null : contentPrint(c.git, w.path));
 const place = async (c: Ctx, dir: string): Promise<Place> => ({ head: (await headOf(c.git, { dir, git: true, ref: 'HEAD' }))?.hash ?? null, print: await workPrint(c.git, dir) });
@@ -86,7 +104,7 @@ export async function remember(c: Ctx, h: Hero): Promise<Record<string, Place>> 
   const out: Record<string, Place> = {};
   for (const s of folders(h)) {
     if (!(await exists(s.path))) continue;
-    const all = async (dir: string): Promise<Place> => ({ ...(await place(c, dir)), full: await contentPrint(c.git, dir) });
+    const all = async (dir: string): Promise<Place> => ({ ...(await place(c, dir)), full: await contentPrint(c.git, dir), files: await dirtyHashes(c.git, dir) });
     out[s.path] = await all(s.path);
     for (const w of await worktrees(c.git, s.path)) if (!out[w.path] && await exists(w.path)) out[w.path] = await all(w.path);
   }
@@ -110,7 +128,7 @@ export async function changed(c: Ctx, q: Quest, w: Work): Promise<boolean | null
   if (Object.values(q.base).some((b) => b.full === now)) return false;
   // Новую копию заводят и от чужого коммита. Незакоммиченного нет, а коммит старше задания — в ней ещё не работали. Время коммита — в целых секундах.
   const [here, head] = await Promise.all([place(c, w.path), headOf(c.git, { dir: w.path, git: true, ref: 'HEAD' })]);
-  const fresh = here.print === '' && (Object.values(q.base).some((b) => b.head === here.head) || (head !== null && q.openedAt !== null && Date.parse(head.at) < Math.floor(Date.parse(q.openedAt) / 1000) * 1000));
+  const fresh = here.print === '' && (Object.values(q.base).some((b) => b.head === here.head) || (head !== null && q.openedAt !== null && Date.parse(head.at) < Math.floor(Date.parse(q.begunAt ?? q.openedAt) / 1000) * 1000));
   return !fresh;
 }
 
@@ -129,12 +147,12 @@ export async function placesOf(c: Ctx, h: Hero): Promise<Work[]> {
 }
 
 /** Задание, изменения которого ищем: каким оно было, когда обход начался. */
-interface Hunted { id: string; openedAt: string; base: Quest['base']; works: Work[] }
+interface Hunted { id: string; openedAt: string; since: string; base: Quest['base']; works: Work[] }
 
 /** Копии проекта и ветки, где после начала каждого задания что-то изменилось. Обходим их один раз на героя, сколько бы заданий ни было. */
 async function findWorks(c: Ctx, h: Hero, web: Web): Promise<Hunted[]> {
   // При проверке смотрим ещё раз: с тех пор как экран открыли, работу могли дополнить.
-  const all = h.tasks.flatMap((q): Hunted[] => (q.openedAt && inWork(q) ? [{ id: q.id, openedAt: q.openedAt, base: q.base, works: [] }] : []));
+  const all = h.tasks.flatMap((q): Hunted[] => (q.openedAt && inWork(q) ? [{ id: q.id, openedAt: q.openedAt, since: q.begunAt ?? q.openedAt, base: q.base, works: [] }] : []));
   if (all.length === 0) return [];
   for (const s of folders(h)) {
     if (!(await exists(s.path))) continue;
@@ -147,7 +165,7 @@ async function findWorks(c: Ctx, h: Hero, web: Web): Promise<Hunted[]> {
       const work: Work = { label: w.path === s.path ? name(s.path) : `копия ${w.branch ?? name(w.path)}`, path: w.path, sourceId: s.id, kind: w.path === s.path ? 'folder' : 'worktree', committed: (now.print ?? '') === '' };
       for (const t of all) {
         const was = t.base[w.path];
-        if (was ? now.head !== was.head || now.print !== was.print : (at !== undefined && Date.parse(at) > Date.parse(t.openedAt)) || (now.print ?? '') !== '') t.works.push({ ...work });
+        if (was ? now.head !== was.head || now.print !== was.print : (at !== undefined && Date.parse(at) > Date.parse(t.since)) || (now.print ?? '') !== '') t.works.push({ ...work });
       }
     }
   }
@@ -160,7 +178,7 @@ async function findWorks(c: Ctx, h: Hero, web: Web): Promise<Hunted[]> {
     for (const p of (Array.isArray(list) ? list : []).filter(isObj)) {
       const ref = isObj(p.head) && isObj(p.head.repo) && p.head.repo.full_name === repo ? String(p.head.ref) : null;
       if (!ref) continue;
-      for (const t of all) if (Date.parse(String(p.updated_at)) > Date.parse(t.openedAt)) t.works.push({ label: `запрос №${String(p.number)} на GitHub: ${ref}`, path: `${repo}#${ref}`, sourceId: s.id, kind: 'branch', committed: true });
+      for (const t of all) if (Date.parse(String(p.updated_at)) > Date.parse(t.since)) t.works.push({ label: `запрос №${String(p.number)} на GitHub: ${ref}`, path: `${repo}#${ref}`, sourceId: s.id, kind: 'branch', committed: true });
     }
   }
   return all;
@@ -203,6 +221,7 @@ export async function look(c: Ctx, h: Hero, signal: AbortSignal, web: Web = c.se
     const works = found.find((t) => t.id === q.id && t.openedAt === q.openedAt)?.works;
     if (works) c.works.set(q.id, works); else c.works.delete(q.id);
   }
-  if (await settleWork(c, h).catch(() => false)) await c.save(h);
+  const out = web === 'yes' && await sawRelease(c, h, signal).catch(() => false);
+  if (await settleWork(c, h).catch(() => false) || out) await c.save(h);
 }
 

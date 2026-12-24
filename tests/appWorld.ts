@@ -19,7 +19,7 @@ export const APP = {
 
 type Asked = { ids: string[]; a: Ask }[];
 /** `hunts` — вопросы «попробуй опровергнуть», `rechecks` — перепроверка «опасно»: обе отдельно от обычных. */
-export interface Fake extends Runner { asks: Asked; hunts: Asked; rechecks: Ask[] }
+export interface Fake extends Runner { asks: Asked; hunts: Asked; rechecks: Ask[]; /** «Нарушение ли это» о новой находке на прежнем коде. */ confirms: Ask[] }
 export type Say = (id: string, n: number) => Record<string, unknown>;
 export const none = { file: null, line: null, quote: null, commit: null, command: null, output: null, date: null, url: null, where: null };
 export const yes = (id: string): Record<string, unknown> => ({ id, verdict: 'да', why: `Есть ${id}`, exceptions: [], evidence: [{ ...none, kind: 'quote', file: 'src/sum.ts', line: 1, quote: 'export const sum' }] });
@@ -31,20 +31,22 @@ export const flaw = (id: string, harm = 'опасно', quote = 'export const qu
 export const still = (n: number): Record<string, unknown> => ({ n, harm: 'опасно', why: 'Запись пропадёт', file: 'src/sum.ts', line: 2, quote: 'export const quiet' });
 export const calm = (n: number): Record<string, unknown> => ({ ...still(n), harm: 'неопасно', why: 'Есть отмена', line: 1, quote: 'export const sum' });
 /** Подставной исполнитель: отвечает по списку проверок из вопроса. */
-export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void; /** Перепроверка: одна находка из вопроса и её номер. */ recheck?: (text: string, n: number) => Record<string, unknown> | null; failRecheck?: (n: number) => void; /** Продолжает разговор, как исполнитель по API: что ответит на замечание к поиску. */ fix?: (note: string, run: string) => unknown } = {}): Fake {
+export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void; wait?: () => Promise<void>; attacks?: () => unknown[]; model?: string; hunt?: Say; failHunt?: (n: number) => void; /** Перепроверка: одна находка из вопроса и её номер. */ recheck?: (text: string, n: number) => Record<string, unknown> | null; failRecheck?: (n: number) => void; /** Без указаний находка подтверждается. */ confirm?: (text: string, n: number) => Record<string, unknown> | null; failConfirm?: (n: number) => void; /** Продолжает разговор, как исполнитель по API: что ответит на замечание к поиску. */ fix?: (note: string, run: string) => unknown } = {}): Fake {
   const seen = new Map<string, number>();
   const asks: Asked = [];
   const hunts: Asked = [];
   const rechecks: Ask[] = [];
+  const confirms: Ask[] = [];
   return {
-    id: 'claude', asks, hunts, rechecks,
+    id: 'claude', asks, hunts, rechecks, confirms,
     status: async () => ({ id: 'claude', state: 'ready', version: '1', pays: 'subscription', note: null, until: null, models: [], freeModel: true }),
     async ask(a): Promise<Reply> {
       const run = /Номер оценки: (\w+)/.exec(a.prompt)![1]!;
       const ids = [...a.prompt.matchAll(/^### (\S+)\. /gm)].map((m) => m[1]!);
       const hunt = a.prompt.includes('Попробуй опровергнуть');
       const again = a.kind === 'danger' && a.prompt.includes('Перепроверь каждую находку');
-      if (again) rechecks.push(a); else (hunt ? hunts : asks).push({ ids, a });
+      const sure = a.kind === 'confirm' && a.prompt.includes('Нарушение ли это?');
+      if (sure) confirms.push(a); else if (again) rechecks.push(a); else (hunt ? hunts : asks).push({ ids, a });
       await more.wait?.();
       if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
       const reply = (json: unknown): Reply => ({ json, model: more.model ?? 'claude-opus-5-5', ms: 5, usage: { input: 10, output: 5, usd: 0.01, turns: 2, cached: 4 } });
@@ -52,6 +54,10 @@ export function fake(say: Say, more: { fail?: (ids: string[], n: number) => void
         more.failRecheck?.(rechecks.length);
         const list = a.prompt.split(/^Находка \d+\. /m).slice(1);
         return reply({ run, findings: list.flatMap((t, i) => (more.recheck ? more.recheck(t, i + 1) ?? [] : still(i + 1))) });
+      }
+      if (sure) {
+        more.failConfirm?.(confirms.length);
+        return reply({ run, findings: a.prompt.split(/^Находка \d+\. /m).slice(1).flatMap((t, i) => (more.confirm ? more.confirm(t, i + 1) ?? [] : { ...still(i + 1), verdict: 'нарушение' })) });
       }
       if (hunt) {
         more.failHunt?.(hunts.length);

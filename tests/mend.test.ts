@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { jsonIn } from '../src/runners/apiTools.ts';
 import { ANSWER_SCHEMA } from '../src/core/form.ts';
-import { namesIn, objectIn as read, whereBroken } from '../src/runners/mend.ts';
+import { brokenKind, namesIn, objectIn as read, whereBroken } from '../src/runners/mend.ts';
 import { createApi } from '../src/runners/api.ts';
 import { fakeApi, results, type Say } from './fakeApi.ts';
 import { tmp } from './helpers.ts';
@@ -20,6 +20,14 @@ describe('испорченный JSON от модели', () => {
       expect(said(code), code).toBe(code);
     }
   });
+  it('регулярка с косой чертой, записанная как есть: `\\/` рядом с неверной чертой — тоже текст', () => {
+    for (const code of ['/^\\/\\d/', 'https?:\\/\\/[\\w.-]+', '\\d+\\/', '\\.get\\("\\/api"\\)']) expect(said(code), code).toBe(code);
+    // Черта в одной строке ничего не говорит о другой.
+    expect(objectIn('{"why":"/\\d+/","quote":"a\\/b"}')).toBeUndefined();
+  });
+  it('вид поломки называет без куска ответа', () => {
+    expect([quote('/\\d/'), quote('a "b" c'), quote('a\nb'), '{"a":"обор', '1', '{"a":[1}'].map(brokenKind)).toEqual(['обратная черта в строке', 'кавычка в строке', 'перенос в строке', 'оборван', 'не объект', 'кавычка в строке']);
+  });
   it('верные экранирования рядом с ошибкой не удваивает', () => {
     expect(said('a \\"b\\" и "c"')).toBe('a "b" и "c"');
   });
@@ -29,7 +37,7 @@ describe('испорченный JSON от модели', () => {
   });
   it('о смысле не догадывается', () => {
     for (const s of ['', 'нет', '[]', '1', '{"a":"обор', '{"a":["x"', '{"a":"x"} {"a":"y"}', '{"a":[1}', '{"a":"x" "b":1}']) expect(objectIn(s), s).toBeUndefined();
-    for (const code of ['a "b', '"x": "1", "file": "b"', '/\\bfoo\\d+\\b/', '/^\\/\\d/', 'C:\\', 's.split("\\n")', 'new RegExp("\\bfoo\\b")', 'log("x\\n");', '`// a\\n${b["c"]}`']) expect(objectIn(quote(code)), code).toBeUndefined();
+    for (const code of ['a "b', '"x": "1", "file": "b"', '/\\bfoo\\d+\\b/', '/^\\/"api"/', 'C:\\', 's.split("\\n")', 'new RegExp("\\bfoo\\b")', 'log("x\\n");', '`// a\\n${b["c"]}`']) expect(objectIn(quote(code)), code).toBeUndefined();
     // Сомнение в одной строке — сомнение во всём ответе: иначе опасное исключение потерялось бы молча.
     expect(objectIn('{"why":"/\\d+/","quote":"/\\bfoo\\b/"}')).toBeUndefined();
     expect(objectIn('{"exceptions":["{\\"id\\": \\"Р50\\", \\"stat\\": \\"rel", "from\\": 1"],"why":"a "b" c"}')).toBeUndefined();

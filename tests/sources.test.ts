@@ -58,7 +58,7 @@ describe('снимок', () => {
     const s = await snapshotCommit(git, r, join(tmp(), 's'));
     expect(readFileSync(join(s.dir, 'a.ts'), 'utf8')).toBe('x\n');
     expect(await workPrint(git, d)).not.toBe('');
-    await dirtyFiles(git, d);
+    await dirtyFiles(git, d, 'HEAD');
     await copyProject(git, r, join(tmp(), 'c'));
     await showFile(git, r, 'package.json');
     await compute(COMPUTED, { git, repo: { dir: d, ref: 'HEAD' }, dir: s.dir, files: s.files, left: [], net: null, now: Date.now() });

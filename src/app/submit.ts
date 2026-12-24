@@ -1,24 +1,27 @@
 import { sep } from 'node:path';
 import type { Hero, Quest, Work } from '../contract/state.ts';
-import { kitOf } from '../core/checks.ts';
-import { AGENT_RUNS, needs } from '../core/quest.ts';
-import { isApi } from '../core/types.ts';
+import { isPending } from '../core/accepted.ts';
+import { kitFor, kitOf } from '../core/checks.ts';
+import { forOwner, forRelease } from '../core/held.ts';
+import { AGENT_FAULTS, AGENT_RUNS, needs } from '../core/quest.ts';
 import { realPath } from '../platform/files.ts';
 import { isGit } from '../sources/repo.ts';
-import { allow, busy, type Ctx } from './context.ts';
-import { lastJudge, launch } from './tasks.ts';
+import { busy, type Ctx } from './context.ts';
+import { enqueue, HUMAN, inLine, judge, QUEUE } from './queue.ts';
+import { shoot } from './shot.ts';
 import { changed, placesOf, printOf } from './watch.ts';
 
-/** Проверка тратит подписку человека, а сдаёт агент. Пределы считают запуски, а не итоги. */
+/** Проверка тратит подписку человека, а сдаёт агент. Суточный предел считает запуски, а не итоги: сорвавшийся тоже стоил денег. Предел задания (`AGENT_RUNS`) — только проверки, дошедшие до конца: наш сбой попытки не стоит. */
 const PER_DAY = 20;
 const DAY_MS = 86_400_000;
 /** Ответ зависит не только от кода: от GitHub и сайта продукта, от готовой сборки, которую git не видит. Он меняется и тогда, когда код прежний. */
 const BEYOND: readonly string[] = ['Ц7', 'Р2', 'Р5', 'Р8', 'Р20', 'Н10', 'П1', 'Б1', 'Б7', 'Р6'];
 
-const HUMAN = 'Попросите человека нажать «Проверить работу» в ProductRPG';
+/** Готовая сборка лежит вне git и в снимок не входит. */
+export const BY_BUILD: readonly string[] = ['Б1', 'П1', 'Р6', 'Р8', 'Т6'];
 
-/** Сколько проверок агенты запустили за последние сутки, у всех героев. */
-const today = (c: Ctx, now: number): number => [...c.heroes.values()].flatMap((h) => h.runs).filter((r) => r.agent !== undefined && now - Date.parse(r.at) < DAY_MS).length;
+/** Сколько проверок агенты запустили за последние сутки, у всех героев. Ждущие — тоже будущие запуски. */
+const today = (c: Ctx, now: number): number => [...c.heroes.values()].flatMap((h) => h.runs).filter((r) => r.agent !== undefined && now - Date.parse(r.at) < DAY_MS).length + c.queue.length;
 
 export function mayWork(c: Ctx): void {
   if (!c.settings.agentsSubmit) throw new Error('Человек не разрешил агентам брать и сдавать задания. Исправлять код можно и так, а взять и сдать работу человек может сам, на экране задания. Разрешение — в ProductRPG: «Настройки → Агенты → Сдавать работу на проверку»');
@@ -29,6 +32,17 @@ export function byNumber(h: Hero, id: string): Quest | undefined {
   return h.tasks.find((q) => q.id === id && !q.lesson && q.state !== 'open');
 }
 
+/** Почему этого задания агенту не закрыть, что бы он ни исправил. null — закрыть можно. */
+export function closedTo(h: Hero, q: { plan: { checks: readonly string[] }; places?: Quest['places'] }): string | null {
+  const kit = kitFor(h);
+  if (h.objections?.some((o) => isPending(o) && q.plan.checks.includes(o.check))) return 'Сначала человек ответит на возражение: до этого находка в силе. Сдавать пока не нужно, решение покажет get_task';
+  const [owner, release] = [forOwner(kit, h), forRelease(kit, h)];
+  // Места названы, когда задание брали: их исправление мы проверим и без чатов.
+  if (q.plan.checks.some((id) => owner.includes(id) && !(q.places?.[id]?.length))) return 'Это подтверждает человек: по коду ответа не видно, нужны чаты, а их чтение не разрешено. Исправлять здесь нечего, сдавать работу не нужно';
+  if (q.plan.checks.some((id) => release.includes(id))) return 'Это задание ждёт первого выпуска продукта: пока нечего скачать, обновить или откатить. Сдавать работу не нужно';
+  return null;
+}
+
 /** Всё, что можно сказать сразу, без похода на диск. Бросает словами для агента. */
 function ready(c: Ctx, h: Hero, id: string): Quest {
   mayWork(c);
@@ -36,25 +50,18 @@ function ready(c: Ctx, h: Hero, id: string): Quest {
   if (!q) throw new Error(`Взятого задания с таким номером у «${h.name}» нет. Номер даёт take_task`);
   if (q.state === 'done') throw new Error('Это задание уже засчитано');
   if (q.state === 'checking') throw new Error('Эту работу уже проверяют. Итог даст get_task с wait');
+  const no = closedTo(h, q);
+  if (no) throw new Error(no);
   if (needs(kitOf(h.type), q).tests) throw new Error(`Для этой проверки надо запускать тесты, а запуск тестов подтверждает человек в окне. ${HUMAN}`);
   if (q.stopped) throw new Error(`Человек остановил проверку этого задания, и снова запустить её может только он. ${HUMAN}`);
   if ((q.agent?.runs ?? 0) >= AGENT_RUNS) throw new Error(`Это задание агенты сдавали уже ${AGENT_RUNS} раз, больше нельзя. ${HUMAN}`);
+  if ((q.agent?.faults ?? 0) >= AGENT_FAULTS) throw new Error(`Проверка этого задания сорвалась ${AGENT_FAULTS} раза подряд, и дело не в вашей работе. ${HUMAN}: там можно выбрать другую модель`);
   if (today(c, Date.now()) >= PER_DAY) throw new Error(`За сутки агенты запустили уже ${PER_DAY} проверок, больше нельзя. ${HUMAN} или сдайте завтра`);
-  if ([...c.jobs.values()].some((j) => j.view.agent !== undefined)) throw new Error('Проверка работы, которую сдал агент, уже идёт. Они идут по одной: повторите, когда она закончится');
-  if (busy(c, h.id)) throw new Error(`«${h.name}» сейчас занят другой работой в ProductRPG. Повторите позже`);
+  if (inLine(c) >= QUEUE) throw new Error(`Проверки ждёт уже ${QUEUE} работ, больше не принимаем. Повторите, когда закончится хотя бы одна: get_task с wait`);
+  // Оценка или испытание человека важнее: их ответы новее нашего снимка.
+  const job = busy(c, h.id);
+  if (job && job.view.kind !== 'recheck') throw new Error(`«${h.name}» сейчас занят другой работой в ProductRPG. Повторите позже`);
   return q;
-}
-
-/** Исполнителя агент не выбирает: судит прежний. Согласие на чтение кода даёт только человек. */
-function judge(c: Ctx, h: Hero): NonNullable<ReturnType<typeof lastJudge>> {
-  const by = lastJudge(h) ?? c.settings.last;
-  if (!by) throw new Error(`Человек ещё не выбрал, кто проверяет «${h.name}». ${HUMAN}: там он выберет исполнителя`);
-  // Подключение без своего названия зовут по адресу сервиса, а адрес агенту не отдаём.
-  const name = isApi(by.runner) ? 'по API' : c.runnerViews.find((r) => r.id === by.runner)?.name ?? by.runner;
-  if (!h.readers.includes(by.runner)) throw new Error(`Человек ещё не разрешил исполнителю ${name} читать «${h.name}». ${HUMAN}: там он даст согласие`);
-  // Почему не готов, пишет сам сервис, а в его словах бывает адрес подключения: подробности остаются в окне.
-  try { allow(c, h, by, false); } catch { throw new Error(`Исполнитель ${name} сейчас не готов. ${HUMAN}: там видно почему`); }
-  return by;
 }
 
 const names = (list: readonly Work[]): string => list.map((w) => `«${w.label}»`).join(', ');
@@ -82,19 +89,32 @@ async function placeFor(c: Ctx, h: Hero, q: Quest, asked: string | undefined, he
   return near;
 }
 
-/** Сдать работу. Отвечает сразу после запуска, отказ — словами, что делать дальше. */
+/** Откуда у героя код. Размер и время загрузки меняет и сама проверка. */
+const whereFrom = (h: Hero): string => JSON.stringify(h.sources.map((s) => [s.id, s.kind, ...(s.kind === 'folder' ? [s.path] : [s.repo, s.branch])]));
+
+/** Сдать работу. Код снимаем сразу, проверяем по очереди. Отвечает, не дожидаясь итога, отказ — словами, что делать дальше. */
 export async function submit(c: Ctx, h: Hero, o: { id: string; place: string | undefined; here: string | null; who: string; signal: AbortSignal }): Promise<Quest> {
   const q = ready(c, h, o.id);
   if (needs(kitOf(h.type), q).judge) judge(c, h);
+  const from = whereFrom(h);
   const work = await placeFor(c, h, q, o.place, o.here);
   // Без git сравнить не с чем: там держит число запусков.
   if (await isGit(c.git, work.path) && !q.plan.checks.some((id) => BEYOND.includes(id))) {
-    if (await changed(c, q, work) === false) throw new Error(`В «${work.label}» с начала задания ничего не изменилось. Сделали в другом месте — назовите его в place`);
+    // Человек принял находку уже после того, как задание взяли: с тем же кодом ответ может стать другим.
+    const ruled = !q.print && (h.accepted ?? []).some((x) => q.plan.checks.includes(x.check) && Date.parse(x.at) >= Date.parse(q.begunAt ?? q.openedAt ?? ''));
+    if (!ruled && await changed(c, q, work) === false) throw new Error(`В «${work.label}» с начала задания ничего не изменилось. Сделали в другом месте — назовите его в place`);
     if (q.print && q.print === await printOf(c, work)) throw new Error('С прошлой проверки в коде ничего не изменилось, и ответ будет тот же. Прочитайте в get_task, что осталось, и исправьте');
   }
   // Пока смотрели на диск, задание могли убрать или проверить, а доступ — выключить.
   o.signal.throwIfAborted();
-  if (ready(c, h, o.id) !== q) throw new Error('Задание изменилось, повторите');
-  launch(c, h, q, work, true, needs(kitOf(h.type), q).judge ? judge(c, h) : lastJudge(h) ?? c.settings.last, o.who);
+  if (ready(c, h, o.id) !== q || whereFrom(h) !== from) throw new Error('Задание изменилось, повторите');
+  const shot = await shoot(c, h, q, work, o.signal, true);
+  try {
+    // Снимок большого проекта — это секунды: за них могло измениться то же самое.
+    o.signal.throwIfAborted();
+    if (ready(c, h, o.id) !== q || whereFrom(h) !== from) throw new Error('Задание изменилось, повторите');
+    if (needs(kitOf(h.type), q).judge) judge(c, h);
+  } catch (e) { await shot.frozen.dispose(); throw e; }
+  await enqueue(c, { h, q, who: o.who, shot });
   return q;
 }

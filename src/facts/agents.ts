@@ -1,5 +1,6 @@
 import { join, normalize } from 'node:path';
 import { readText } from '../platform/files.ts';
+import { commandsOf } from './commands.ts';
 import { NOT_PATH, PATH, projectPaths } from './docs.ts';
 import { secretIn } from './secrets.ts';
 import { found, looked, measured, plural, type Fact, type FactInput } from './types.ts';
@@ -58,13 +59,7 @@ function short(x: FactInput, list: readonly Rule[]): Fact | null {
 async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact | null> {
   if (list.length === 0) return needRules(x, list);
   const paths = projectPaths(x);
-  const scripts = new Set<string>();
-  for (const f of x.files.filter((p) => /(^|\/)package\.json$/.test(p))) {
-    try { const j = JSON.parse((await readText(join(x.dir, f))) ?? '{}') as { scripts?: Record<string, string> }; Object.keys(j.scripts ?? {}).forEach((s) => scripts.add(s)); } catch { /* не разобрался */ }
-  }
-  const targets = new Set<string>();
-  for (const f of x.files.filter((p) => /(^|\/)Makefile$/.test(p))) for (const m of ((await readText(join(x.dir, f))) ?? '').matchAll(/^([\w-]+):/gm)) targets.add(m[1]!);
-
+  const commands = await commandsOf(x);
   const bad: { file: string; line: number; text: string; what: string }[] = [];
   let checked = 0;
   for (const r of list) {
@@ -73,9 +68,9 @@ async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact | nu
       if (/^\s*```/.test(l)) { fence = !fence; continue; }
       const pieces = fence ? [l.trim()] : [...l.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
       for (const p of pieces) {
-        const cmd = /(?:^|&&\s*|;\s*)(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/.exec(p);
-        const make = /^make\s+([\w-]+)/.exec(p);
-        if (cmd && !/^(install|i|ci|add|remove|exec|dlx|init|publish|link|run|test|start|outdated|audit|view|pack|version|create|prefix|root|x|-.*)$/.test(cmd[1]!)) { checked += 1; if (!scripts.has(cmd[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (cmd && /^(test|start)$/.test(cmd[1]!)) { checked += 1; if (!scripts.has(cmd[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (make) { checked += 1; if (!targets.has(make[1]!)) bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (PATH.test(p) && !NOT_PATH.test(p)) {
+        const said = await commands(r.file, p);
+        if (said === 'skip') continue;
+        if (said) { checked += 1; if (said === 'bad') bad.push({ file: r.file, line: i + 1, text: l, what: p }); } else if (PATH.test(p) && !NOT_PATH.test(p)) {
           if (!paths.about(r.file, p)) continue;
           checked += 1;
           if (!paths.ok(r.file, p)) bad.push({ file: r.file, line: i + 1, text: l, what: p });

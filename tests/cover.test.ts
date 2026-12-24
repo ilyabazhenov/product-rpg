@@ -49,7 +49,7 @@ function mapper(say: (t: Talk) => Reply, more: { base?: Fake; mends?: boolean; a
 const HOLE = 'await rm(input);';
 /** Продукт, где программа находит `count` мест: по одному удалению в файле. */
 const places = (count: number): Record<string, string> => ({ ...APP, ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`src/p${String(i + 1).padStart(3, '0')}.ts`, `${HOLE}\n`])) });
-const hole = (file: string, harm = 'опасно'): Record<string, unknown> => ({ outcome: 'нашёл', flaws: [{ what: 'Удаляет чужой путь', harm, file, line: 1, quote: HOLE }] });
+const hole = (file: string, harm = 'опасно', quote = HOLE): Record<string, unknown> => ({ outcome: 'нашёл', flaws: [{ what: 'Удаляет чужой путь', harm, file, line: 1, quote }] });
 async function study(runner: Runner, files: Record<string, string>): Promise<HeroView> {
   const e = await engine(runner);
   const id = await e.api.addHero(draft(repo(files)));
@@ -131,7 +131,7 @@ describe('учёт просмотренных мест', () => {
   it('при проверке задания подтверждённая дыра решает, даже если другая порция не закончила; без дыры проверка прервана', async () => {
     for (const bad of [true, false]) {
       let quest = false;
-      const m = mapper((t) => (!quest ? hole('src/p001.ts') : t.asked.includes(PORTION + 1) || t.asked.length === 0 ? { outcome: 'не успел', seen: [] } : bad ? hole('src/p002.ts') : {}));
+      const m = mapper((t) => (!quest ? hole('src/p001.ts') : t.asked.includes(PORTION + 1) || t.asked.length === 0 ? { outcome: 'не успел', seen: [] } : bad ? hole('src/p001.ts', 'опасно', 'await rm(own)') : { fixed: [{ n: 1, file: 'src/p001.ts', line: 1, quote: 'await rm(own)' }] }));
       const e = await engine(m.runner);
       const d = repo(places(PORTION + 1));
       const id = await e.api.addHero(draft(d));
@@ -178,7 +178,7 @@ describe('учёт просмотренных мест', () => {
   });
   it('задание: дыра закрыта, но место пропущено — не засчитано, и видно, что осталось; сбой порции прерывает проверку', async () => {
     let round = 0;
-    const m = mapper((t) => (round === 0 ? hole('src/p001.ts') : round === 1 ? new RunnerError('failed', 'Обрыв связи') : { seen: t.asked.filter((n) => n !== 1) }));
+    const m = mapper((t) => (round === 0 ? hole('src/p001.ts') : round === 1 ? new RunnerError('failed', 'Обрыв связи') : { seen: t.asked.filter((n) => n !== 1), fixed: [{ n: 1, file: 'src/p001.ts', line: 1, quote: 'export const safe = 1;' }] }));
     const e = await engine(m.runner);
     const d = repo(places(3));
     const id = await e.api.addHero(draft(d));

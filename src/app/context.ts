@@ -1,4 +1,4 @@
-import type { Effort, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, StepMode, TrialProgress, Work } from '../contract/state.ts';
+import type { Effort, Fault, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, StepMode, TrialProgress, Work } from '../contract/state.ts';
 import { isPaper } from '../core/names.ts';
 import type { RunnerId, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
@@ -9,9 +9,10 @@ import { stoppable as stoppableGithub } from '../sources/github.ts';
 import { stoppable as stoppableGit } from '../platform/git.ts';
 import type { Store } from '../store/store.ts';
 import type { Ground } from './material.ts';
+import type { Waiting } from './queue.ts';
 import type { Waits } from './waits.ts';
 
-export interface Running { view: Job; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
+export interface Running { view: Job; /** Почему сорвалась проверка задания и на ком. */ failed?: { fault: Fault; by: Effort | null }; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
 
 /** Общее для всех сценариев: данные героев, идущие работы и как сказать окну об изменении. */
 export interface Ctx extends Ground {
@@ -23,6 +24,10 @@ export interface Ctx extends Ground {
   runnerViews: RunnerView[];
   jobs: Map<string, Running>;
   waits: Waits;
+  /** Сданное агентами, до которого ещё не дошли. */
+  queue: Waiting[];
+  /** Какая-то работа закончилась: можно начинать следующую. */
+  freed(r: Running): void;
   sourceViews: Map<string, SourceView>;
   /** Номер задания → где видны изменения. */
   works: Map<string, Work[]>;
@@ -59,7 +64,7 @@ export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | nul
   };
   c.jobs.set(r.view.id, r);
   c.changed();
-  r.over = job(r).catch((e: unknown) => { console.error(e); }).finally(() => { c.jobs.delete(r.view.id); c.changed(); });
+  r.over = job(r).catch((e: unknown) => { console.error(e); }).finally(() => { c.jobs.delete(r.view.id); c.freed(r); c.changed(); });
   return r;
 }
 

@@ -62,7 +62,7 @@ Passing tests don’t prove that they would notice a bug. So the app puts twelve
 
 Out of 74 answers the app picks the task to start with: first whatever could hurt your users. The task opens in Claude Code, or you copy its text into another agent. The fixing happens there, and a fresh run checks the result.
 
-An agent can also ask by itself. Turn on access in Settings → Агенты (Agents) and copy the ready MCP config for Claude Code, Codex, VS Code or any other agent. It sees the hero of the folder it works in and gets the tasks. A separate switch shows agents all your heroes. Another one lets them submit work: the agent takes a task, fixes the code and asks ProductRPG to check it. The same model judges as before, each check spends your subscription, and there are at most 20 a day. Checks that run tests stay with you. Everything is off until you turn it on.
+An agent can also ask by itself. Turn on access in Settings → Агенты (Agents) and copy the ready MCP config for Claude Code, Codex, VS Code or any other agent. It sees the hero of the folder it works in and gets the tasks. A separate switch shows agents all your heroes. Another one lets them submit work: the agent takes a task, fixes the code and asks ProductRPG to check it. The code is captured at that moment, so the agent can go on to the next task while the check runs. If the agent thinks a finding is wrong or intended, it can object, and you decide. The same model judges as before, each check spends your subscription, and there are at most 20 a day. Checks that run tests or need a live look stay with you. Everything is off until you turn it on.
 
 <p align="center">
   <picture>

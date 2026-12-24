@@ -177,6 +177,30 @@ describe('productrpg-mcp и приложение', () => {
     await page.getByText('Как подключить').waitFor({ state: 'detached' });
     await expect.poll(() => existsSync(join(w.data, 'agents/mcp.sock'))).toBe(false);
   });
+  it('возражение: агент не согласен с находкой, человек принимает её в окне, задание закрыто', async () => {
+    const w = world('agents-object');
+    const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\nexport const two = 2;\n' });
+    const flaw = { what: 'Удаление идёт без вопроса', harm: true, file: 'src/sum.ts', line: 1, quote: 'export const sum = 1;' };
+    const base = sample('c');
+    const answers = { ...base, И8: { ...base['И8']!, verdict: 'no' as const, why: 'Нашлось исключение: Удаление идёт без вопроса.', evidence: [{ kind: 'quote' as const, file: flaw.file, line: 1, quote: flaw.quote, status: 'verified' as const, note: flaw.what }],
+      probe: { outcome: 'found' as const, was: 'yes' as const, places: ['src/sum.ts: удаление'], flaws: [flaw], first: { why: 'Удаление спрашивает.', evidence: [{ kind: 'quote' as const, file: flaw.file, line: 2, quote: 'export const two = 2;', status: 'verified' as const }], named: 0 } } } };
+    seed(w, [hero('first', { name: 'Диктофон', assessedAt: '2026-12-20T10:00:00.000Z', answers, readers: ['claude'], sources: [{ id: 's', kind: 'folder', path: dir, remote: null }] })], { welcomed: true, net: false, agents: true, agentsSubmit: true, last: { runner: 'claude', model: 'opus', effort: 'medium' } });
+    const { page } = await go(w);
+    const at = (await page.evaluate(() => window.prpg.agent()))!;
+    const a = run(at.command, at.args, dir);
+    await a.ask('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'claude-code', version: '1' } });
+    await expect.poll(async () => (await a.tool('list_heroes')).bad, { timeout: 20_000 }).toBe(false);
+    const finding = /dispute_finding с ключом:\n- (\S+): /.exec((await a.tool('take_task', { task: 'И8' })).text)![1]!;
+    const said = await a.tool('dispute_finding', { finding, kind: 'так задумано', why: 'Корзина хранит удалённое 30 дней' });
+    expect(said.bad, said.text).toBe(false);
+
+    await page.locator('.pr-rail-item').nth(1).click();
+    await page.locator('.pr-notice').filter({ hasText: 'Агент не согласен' }).getByRole('button', { name: 'Посмотреть' }).click();
+    await page.getByText('Корзина хранит удалённое 30 дней').waitFor();
+    await page.getByRole('button', { name: 'Согласен', exact: true }).click();
+    await page.getByText('Вы приняли: 1').waitFor();
+    await expect.poll(async () => (await a.tool('list_tasks')).text, { timeout: 20_000 }).not.toContain('Ключ: И8');
+  });
   it('весь круг: человек разрешил, агент взял, исправил и сдал, окно показывает ход и кто сдал', async () => {
     const w = world('agents-work');
     const dir = project(w, 'demo', { 'src/sum.ts': 'export const sum = 1;\n', 'README.md': '# Demo\n' });

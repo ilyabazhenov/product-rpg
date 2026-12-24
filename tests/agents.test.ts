@@ -239,6 +239,26 @@ describe('что получает агент', () => {
     expect(readFileSync(file, 'utf8')).toBe(was);
     expect(asked).toBe(0);
   });
+  it('тексты всех заданий одним вызовом: те же, что по одному, и страницами', async () => {
+    const d = repo();
+    const ids = kitOf('app').checks.filter((c) => c.by === 'model').slice(0, 14).map((c) => c.id);
+    const flaws = Array.from({ length: 40 }, (_, i): Flaw => ({ what: `Место ${i} ${'о'.repeat(60)}`, harm: false, file: `src/f${i}.ts`, line: i + 1, quote: `код ${i}` }));
+    const e = await start([make('Раз', d, { answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: 'Нашлись исключения: Место 0.', probe: { outcome: 'found', was: 'yes', places: [], flaws } }))) as Hero['answers'] })]);
+    const u = await user(e.sock, d);
+    const first = (await u.tool('list_tasks', { full: true })).text;
+    const pages = Number(/Страница 1 из (\d+)/.exec(first)![1]);
+    expect(pages).toBeGreaterThan(1);
+    const all = [first, ...await Promise.all(Array.from({ length: pages - 1 }, async (_, i) => (await u.tool('list_tasks', { full: true, page: i + 2 })).text))];
+    for (const t of all) expect(t.length).toBeLessThan(30_000);
+    const keys = [...(await u.tool('list_tasks')).text.matchAll(/Ключ: (\S+?)(?:\.|\n)/g)].map((m) => m[1]!);
+    expect(keys.length).toBeGreaterThan(5);
+    for (const key of keys) {
+      const one = (await u.tool('get_task', { task: key })).text;
+      const text = one.slice(0, one.lastIndexOf('подтверждается.') + 'подтверждается.'.length);
+      expect(text).toContain('src/f39.ts:40');
+      expect(all.filter((t) => t.includes(`Ключ: ${key}\n${text}`)), key).toHaveLength(1);
+    }
+  });
   it('пробитая атака: в задании она сама; все закрыты — задания нет', async () => {
     const d = repo();
     const attack: Attack = { id: 'a1', title: 'Скидка считается дважды', file: 'src/a.ts', before: 'x * 1', after: 'x * 2', outcome: 'missed', by: null };

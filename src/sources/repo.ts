@@ -30,11 +30,11 @@ export async function headOf(git: Git, r: Repo): Promise<{ hash: string; at: str
 export const isGit = async (git: Git, dir: string): Promise<boolean> => (await git.text(dir, ['rev-parse', '--git-dir'])) !== null;
 export const topLevel = async (git: Git, dir: string): Promise<string | null> => (await git.text(dir, ['rev-parse', '--show-toplevel']))?.trim() || null;
 
-/** Когда строки файла попали в историю: самая поздняя из них. `commit` null — файл на диске, незакоммиченное считается нынешним. */
-export async function lineTime(git: Git, r: Repo, commit: string | null, file: string, line: number, count: number): Promise<string | null> {
+/** Когда строки файла попали в историю: самая поздняя из них. `commit` null — файл на диске, незакоммиченное считается нынешним; `copy` — его содержимое в снимке: сам файл могли уже изменить. */
+export async function lineTime(git: Git, r: Repo, commit: string | null, file: string, line: number, count: number, copy?: string): Promise<string | null> {
   // Пути коммита идут от корня репозитория, а источник может быть папкой внутри него.
   const dir = commit ? (await topLevel(git, r.dir)) ?? r.dir : r.dir;
-  const t = await git.text(dir, ['blame', '--no-textconv', '--no-ignore-revs-file', '--line-porcelain', '-L', `${line},+${Math.max(1, count)}`, ...(commit ? [commit] : []), '--', file]);
+  const t = await git.text(dir, ['blame', '--no-textconv', '--no-ignore-revs-file', '--line-porcelain', '-L', `${line},+${Math.max(1, count)}`, ...(commit ? [commit] : copy ? ['--contents', copy] : []), '--', file]);
   const times = [...(t ?? '').matchAll(/^committer-time (\d+)$/gm)].map((m) => Number(m[1]));
   const last = new Date(Math.max(...times) * 1000);
   return Number.isNaN(last.getTime()) ? null : last.toISOString();
@@ -228,10 +228,10 @@ export async function changedFiles(git: Git, r: Repo, from: string, to: string):
   return t === null ? null : t.split('\0').filter(Boolean);
 }
 
-const dirtyLists = (git: Git, dir: string): Promise<string | null>[] => [git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', 'HEAD']), git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard'])];
-/** Незакоммиченные файлы: изменённые и новые. */
-export async function dirtyFiles(git: Git, dir: string): Promise<string[]> {
-  const [a, b] = await Promise.all(dirtyLists(git, dir));
+const dirtyLists = (git: Git, dir: string, from = 'HEAD'): Promise<string | null>[] => [git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', from]), git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard'])];
+/** Чем папка отличается от коммита: изменённые и новые файлы. */
+export async function dirtyFiles(git: Git, dir: string, from: string): Promise<string[]> {
+  const [a, b] = await Promise.all(dirtyLists(git, dir, from));
   return [...new Set(`${a ?? ''}\0${b ?? ''}`.split('\0').filter(Boolean))];
 }
 
@@ -247,6 +247,13 @@ export async function workFiles(git: Git, main: Repo, dir: string): Promise<Work
   const names = [...new Set([...split(await git.text(dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', base])), ...split(await git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard']))])];
   if (names.length > WORK_MAX) return { base, files: {} };
   return { base, files: (await hashesOf(git, dir, names)) ?? {} };
+}
+/** Незакоммиченные файлы папки и их содержимое, пути — от неё самой. null — git не ответил или их слишком много. */
+export async function dirtyHashes(git: Git, dir: string): Promise<Record<string, string | null> | null> {
+  const lists = await Promise.all([git.text(dir, ['diff', '--name-only', '--relative', '--no-renames', '--no-ext-diff', '-z', 'HEAD']), git.text(dir, ['ls-files', '-z', '-o', '--exclude-standard'])]);
+  if (lists.includes(null)) return null;
+  const names = [...new Set(lists.join('\0').split('\0').filter((f) => f && !f.endsWith('/')))];
+  return names.length > WORK_MAX || names.some((f) => f.includes('\n')) ? null : hashesOf(git, dir, names, HASH_MAX);
 }
 /** Содержимое каждого файла; null вместо хеша — файла нет или это не файл. Длиннее `big` не читаем: хватит размера и времени. */
 async function hashesOf(git: Git, dir: string, names: readonly string[], big = Infinity): Promise<Record<string, string | null> | null> {

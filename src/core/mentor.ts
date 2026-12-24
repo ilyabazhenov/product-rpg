@@ -1,3 +1,4 @@
+import { isAgreed } from './accepted.ts';
 import { kitFor, kitOf, weightOf } from './checks.ts';
 import { levelAfter, statLevel } from './levels.ts';
 import type { Answers, HeroType, Stage } from './types.ts';
@@ -6,16 +7,16 @@ export interface Pupil { id: string; type: HeroType; stage: Stage; answers: Answ
 export interface Teacher { id: string; type: HeroType; answers: Answers; mayTeach: boolean }
 export interface Lesson { key: string; check: string; pupil: string; teacher: string; wound: boolean; gain: number }
 
-/** Доказательство учителя сверено программой или получено расчётом и запуском. Слова пользователя — не доказательство. */
+/** Доказательство учителя сверено программой или получено расчётом и запуском. Слова пользователя — не доказательство, и «да» после принятой им находки — тоже. */
 const proven = (a: Answers[string] | undefined): boolean =>
-  a?.verdict === 'yes' && a.judge.by !== 'user' && (a.judge.by === 'program' || a.judge.by === 'trial' || a.evidence.some((e) => e.status === 'verified'));
+  a?.verdict === 'yes' && a.judge.by !== 'user' && !isAgreed(a) && (a.judge.by === 'program' || a.judge.by === 'trial' || a.evidence.some((e) => e.status === 'verified'));
 
 /** Уроки ученика: сначала закрывающие ранение, потом более важные. Один урок на умение. */
-export function lessons(pupil: Pupil, others: readonly Teacher[]): Lesson[] {
+export function lessons(pupil: Pupil, others: readonly Teacher[], held: ReadonlySet<string> = new Set()): Lesson[] {
   const out: Lesson[] = [];
   const kit = kitFor(pupil);
   for (const c of kit.checks) {
-    if (!c.transferable || pupil.answers[c.id]?.verdict !== 'no') continue;
+    if (!c.transferable || held.has(c.id) || pupil.answers[c.id]?.verdict !== 'no') continue;
     const teacher = others.find((t) => t.id !== pupil.id && t.mayTeach && kitOf(t.type).get(c.id) !== undefined && proven(t.answers[c.id]));
     if (!teacher) continue;
     const from = statLevel(kit, c.stat, pupil.answers);

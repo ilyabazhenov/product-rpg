@@ -4,7 +4,7 @@ import { apply, track, trackRules } from '../src/app/apply.ts';
 import { recount } from '../src/app/usage.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { heroLevel } from '../src/core/levels.ts';
-import { DAY, glue, growth, marked, recent, savedPath, type PathItem, type Step } from '../src/core/path.ts';
+import { DAY, glue, growth, marked, recent, savedPath, split, type PathItem, type Step } from '../src/core/path.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
 import { savedChanges, type Compared } from '../src/core/cause.ts';
 import type { Answer, Verdict } from '../src/core/types.ts';
@@ -209,5 +209,32 @@ describe('путь из файла', () => {
     expect(savedChanges(h.changes).at(-1)!.items).toEqual([]);
     trackRules(h, () => undefined);
     expect([h.changes.length, h.path.length]).toEqual([rows + 1, steps + 1]);
+  });
+
+  it('сдвиг по частям: сумма всегда равна ему, знаки у частей не выдуманы', () => {
+    const at = new Date(NOW).toISOString();
+    const it2 = (check: string, from: Verdict, to: Verdict, cause: PathItem['cause'], more: Partial<PathItem> = {}): PathItem => ({ check, from, to, cause, ...more });
+    const s = (from: number, to: number, items: PathItem[], of = 50): Step => ({ at, from, to, note: 'Оценка', title: '', scale: 2, of, items });
+    expect(split([s(47, 43, [it2('И1', 'no', 'yes', 'code', { own: true }), it2('А1', 'yes', 'no', 'again', { w: 3 })])], -4)).toEqual({ code: 2, model: -6 });
+    // Задание сделали, а причину программа назвала иначе: это всё равно правка кода.
+    expect(split([s(10, 12, [it2('И1', 'no', 'yes', 'unsure', { own: true })])], 2)).toEqual({ code: 2 });
+    expect(split([s(40, 38, [it2('Б1', 'yes', 'almost', 'rules'), it2('Б2', 'yes', 'almost', 'said')])], -2)).toEqual({ rules: -1, you: -1 });
+    // Впервые оценили характеристику: в списке проверок её нет.
+    expect(split([s(40, 50, [it2('И1', 'no', 'yes', 'code')])], 10)).toEqual({ code: 2, rest: 8 });
+    expect(split([s(40, 40, [])], 0)).toEqual({});
+    for (let i = 0; i < 400; i += 1) {
+      const list = Array.from({ length: 1 + (i % 7) }, (_, k) => it2(`И${k}`, (['yes', 'almost', 'no', 'unknown', 'na'] as const)[(i * 7 + k * 3) % 5]!, (['no', 'yes', 'almost', 'na', 'unknown'] as const)[(i + k * 2) % 5]!, (['code', 'again', 'rules', 'form', 'data'] as const)[(i * 3 + k) % 5]!, { w: 1 + (k % 3) }));
+      const total = (i % 21) - 10;
+      expect(Object.values(split([s(50, 50 + total, list, 30 + i)], total)).reduce((a, n) => a + n, 0)).toBe(total);
+    }
+  });
+  it('настоящая оценка: части сходятся с уровнем, который показали', () => {
+    const h = studied('almost');
+    apply(h, [reply('И1', 'yes'), reply('И2', 'no', { judge: { ...BY, model: 'haiku' } })], { ...O, run: 'r2', seen: new Map([...seen(['И1'], ['src/a.ts']), ...seen(['И2'], [])]) });
+    const s = h.path.at(-1)!;
+    const parts = split([s], s.to! - s.from!);
+    expect(parts.code).toBeGreaterThan(0);
+    expect(parts.model).toBeLessThan(0);
+    expect(parts.code! + parts.model! + (parts.rest ?? 0)).toBe(s.to! - s.from!);
   });
 });

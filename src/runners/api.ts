@@ -4,7 +4,7 @@ import { until } from '../platform/until.ts';
 import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS, weightOf, type Lines } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
 import { LATE, UNFIT } from './failure.ts';
-import { namesIn, objectIn, whereBroken } from './mend.ts';
+import { brokenKind, namesIn, objectIn, whereBroken } from './mend.ts';
 import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type Fix, type ModelOption, type Opening, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
 
 export interface ApiOptions {
@@ -204,6 +204,7 @@ export function createApi(o: ApiOptions): Runner {
               const cut = t.finish === 'length';
               const got = args ? accept(args) : { bad: cut ? 'ответ оборвался на середине, пиши короче' : whereBroken(c.args) };
               if ('json' in got) { final ??= got; return 'Принято'; }
+              if (!args) console.error('Ответ модели — не JSON:', cut ? 'оборван пределом длины' : brokenKind(c.args));
               return `Ответ не принят. Исправь и сдай снова целиком: ${slip(got.bad, args || cut ? got.bad : 'в ответе испорчен JSON')}`;
             }
             if (closing > 0) return CLOSE;

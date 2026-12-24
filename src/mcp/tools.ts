@@ -1,3 +1,4 @@
+import type { Kind } from '../core/accepted.ts';
 import { PAPER_NAMES, STAT_NAMES } from '../core/names.ts';
 
 /** Аргумент инструмента. Других видов у нас нет, поэтому и сверка своя, без библиотеки. */
@@ -25,6 +26,9 @@ const tool = (name: string, title: string, description: string, properties: Reco
   name, title, description, inputSchema: { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false }, annotations,
 });
 
+/** Почему находку не нужно исправлять: слова агента и вид, под которым её запомним. */
+export const DISPUTES: Readonly<Record<string, Kind>> = { 'так задумано': 'meant', 'находка неверна': 'wrong', 'закроет только человек': 'checked' };
+
 /** Имена окажутся в чужих настройках и правилах: менять их нельзя. По ним же узнаём чат, который не может быть доказательством (`src/facts/prepared.ts`). */
 export const TOOLS: readonly Tool[] = [
   tool('list_heroes', 'Герои', 'Продукты, которые оценивает ProductRPG: уровень словом и из 100 по проверенному, какая доля проверена, сколько проверок без ответа и сколько ранений. Отмечен тот, в чьей папке вы работаете.'),
@@ -32,7 +36,9 @@ export const TOOLS: readonly Tool[] = [
     hero: HERO, stat: { type: 'string', enum: STATS, description: 'Только эта характеристика, зато подробно: все места в коде и где искали. Какие есть у героя, видно в его ответе' },
     all: { type: 'boolean', description: 'Вместе с засчитанными и неподходящими' }, page: PAGE,
   }),
-  tool('list_tasks', 'Задания', `Что исправить в продукте, по порядку: первым то, что важнее, коротко и с числом найденных мест. У каждого задания ключ для get_task. ${DATA}`, { hero: HERO, page: PAGE }),
+  tool('list_tasks', 'Задания', `Что исправить в продукте, по порядку: первым то, что важнее, коротко и с числом найденных мест. У каждого задания ключ для get_task. С full — сразу полные тексты всех. ${DATA}`, {
+    hero: HERO, full: { type: 'boolean', description: 'Полный текст каждого задания, как в get_task. Нужен, когда берётесь за многое сразу: ответ бывает на несколько страниц' }, page: PAGE,
+  }),
   tool('get_task', 'Задание', `Полный текст задания: что нашли, где это в коде и когда задание готово. У взятого — ещё и чем закончилась проверка. ${DATA}`, {
     hero: HERO, task: { type: 'string', maxLength: 100, description: 'Ключ задания из list_tasks или номер взятого' }, wait: { type: 'boolean', description: 'Если работу сейчас проверяют, подождать итог до 45 секунд' },
   }, ['task']),
@@ -41,9 +47,14 @@ export const TOOLS: readonly Tool[] = [
     hero: HERO, task: { type: 'string', maxLength: 100, description: 'Номер задания из take_task' },
     place: { type: 'string', maxLength: 200, description: 'Где сделана работа, если не в той папке, откуда запущен чат: название места из ответа submit_task' },
   }, ['task'], SUBMIT),
+  tool('dispute_finding', 'Возразить на находку', 'Возразить, если находка неверна, так задумано или закрыть её может только человек. Ничего не меняет: решает человек в ProductRPG, а до его ответа находка в силе и задание не сдать. Отказ человека окончательный. Решение видно в get_task. Возражайте, только когда исправлять и правда не нужно.', {
+    hero: HERO, finding: { type: 'string', maxLength: 100, description: 'Ключ находки из get_task или take_task. Находок у проверки нет — её номер, например И8: возражение на весь ответ' },
+    kind: { type: 'string', enum: Object.keys(DISPUTES), description: '«закроет только человек» — код исправлен, а подтвердить может только он: живая проверка, доступ, договор' },
+    why: { type: 'string', maxLength: 400, description: 'Почему: коротко и для человека, который не помнит этот код' },
+  }, ['finding', 'kind', 'why'], TAKE),
 ];
 
-export const INSTRUCTIONS = 'ProductRPG честно оценивает продукты этого Mac и говорит, что исправить первым. Начните с list_tasks, текст задания даёт get_task. Уровень считает сама программа, поменять ответы отсюда нельзя. Если человек разрешил агентам сдавать работу: до правок take_task, после — submit_task, итог даёт get_task с wait. Не разрешил или нужен запуск тестов — работу сдаёт человек кнопкой «Проверить работу» в ProductRPG.';
+export const INSTRUCTIONS = 'ProductRPG честно оценивает продукты этого Mac и говорит, что исправить первым. Начните с list_tasks, текст задания даёт get_task. Уровень считает сама программа, поменять ответы отсюда нельзя. Если человек разрешил агентам сдавать работу: до правок take_task, после — submit_task, итог даёт get_task с wait. Не согласны с находкой — dispute_finding, решает человек. Не разрешил или нужен запуск тестов — работу сдаёт человек кнопкой «Проверить работу» в ProductRPG.';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const KIND = { string: 'строка', integer: 'целое число', boolean: 'true или false' };

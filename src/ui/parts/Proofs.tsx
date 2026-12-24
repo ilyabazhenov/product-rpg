@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { FilePreview, HeroView } from '../../contract/state.ts';
 import { placeName } from '../../core/files.ts';
 import type { Evidence } from '../../core/types.ts';
@@ -11,7 +11,7 @@ import { T } from '../texts.ts';
 const S = T.stat;
 
 /** Доказательства ответа: место, цитата и сам файл по нажатию. */
-export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: (Evidence & { harm?: string | null })[]; own: boolean; /** Исключения: сперва что не так, потом где. */ flaws?: boolean }) {
+export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: (Evidence & { harm?: string | null; /** Кнопка рядом с местом и то, что решили о нём. */ act?: ReactNode; foot?: ReactNode })[]; own: boolean; /** Исключения: сперва что не так, потом где. */ flaws?: boolean }) {
   const { ask } = useApp();
   const [file, setFile] = useState<(FilePreview & { at: number }) | null>(null);
   const show = async (e: Evidence, at: number): Promise<void> => {
@@ -26,7 +26,7 @@ export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: (Evid
         <li key={i}>
           {flaws && <p>{e.note}</p>}
           {e.harm && <p className="pr-muted">{e.harm}</p>}
-          {e.file && <p className="pr-proof-at"><code>{placeName({ ...e, file: e.file })}</code>{!e.file.includes('productrpg-facts') && <Button variant="ghost" size="sm" onClick={() => void show(e, i)} aria-expanded={file?.at === i}>{file?.at === i ? S.hide : S.showFile}</Button>}</p>}
+          {e.file && <p className="pr-proof-at"><code>{placeName({ ...e, file: e.file })}</code><span>{!e.file.includes('productrpg-facts') && <Button variant="ghost" size="sm" onClick={() => void show(e, i)} aria-expanded={file?.at === i}>{file?.at === i ? S.hide : S.showFile}</Button>}{e.act}</span></p>}
           {e.commit && <p><Icon name="branch" size={14} /> <code>{e.commit.slice(0, 10)}</code></p>}
           {e.url && <p className="pr-proof-at"><code>{e.url}</code>{e.url.startsWith('https://') && <Button variant="ghost" size="sm" icon="external" onClick={() => void window.prpg.openWeb(e.url!)}>{S.site}</Button>}</p>}
           {e.quote && file?.at !== i && <pre>{aligned(e.quote)}</pre>}
@@ -40,6 +40,7 @@ export function Proofs({ hero, list, own, flaws }: { hero: HeroView; list: (Evid
             </div>
           )}
           {!flaws && (e.status !== 'verified' || e.date || e.note) && <small>{[e.date, e.status === 'claimed' ? (own ? T.judge.owner : S.claimed) : e.status === 'failed' ? S.failedEvidence : null, e.note].filter(Boolean).join(', ')}</small>}
+          {e.foot}
         </li>
       ))}
     </ul>
