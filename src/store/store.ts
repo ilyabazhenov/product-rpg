@@ -10,6 +10,7 @@ import { about } from '../core/quest.ts';
 import { savedRank } from '../core/rank.ts';
 import { BEASTS, HERO_TYPES, HUES, STAGES, type Answer, type Flaw, type HeroType, type Probe, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
+import { savedRuns } from './runs.ts';
 
 /** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
 export const FORMAT = 2;
@@ -96,7 +97,7 @@ function readHero(v: unknown, id: string): Hero | null {
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
-  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), answers: Object.fromEntries(Object.entries(v.answers).map(([id, a]) => [id, isObj(a) ? savedAnswer(a as unknown as Answer) : a as Answer])), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), answers: Object.fromEntries(Object.entries(v.answers).map(([id, a]) => [id, isObj(a) ? savedAnswer(a as unknown as Answer) : a as Answer])), runs: savedRuns(v.runs), changes: savedChanges(v.changes), path: savedPath(v.path) };
   const [accepted, objections] = [savedAccepted(v.accepted), savedObjections(v.objections)];
   if (accepted.length > 0) h.accepted = accepted; else delete h.accepted;
   // Прежняя версия принятые места в памяти ответа не помечала.

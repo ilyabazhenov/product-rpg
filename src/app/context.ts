@@ -85,9 +85,9 @@ export function progress(c: Ctx, r: Running, stat: Stat, patch: Partial<StatProg
 const STEP_MAX = 300;
 const WHY_MAX = 120;
 /** Слова модели, прочитавшей чужой код: невидимые знаки убираем, похожее на ключи прячем и только потом режем: разорванный ключ не узнать. */
-const cleanWhy = (why: string | undefined): string | null => hideSecrets((why ?? '').slice(0, 2_000).replace(/\p{Cf}/gu, '').replace(/[\p{C}\s]+/gu, ' ')).trim().slice(0, WHY_MAX) || null;
+export const safeText = (text: string | undefined, max: number): string => hideSecrets((text ?? '').slice(0, 2_000).replace(/\p{Cf}/gu, '').replace(/[\p{C}\s]+/gu, ' ')).trim().slice(0, max);
 /** Что смотрит исполнитель и зачем. */
-export const doing = (what: string, why?: string): Pick<StatProgress, 'step' | 'why'> => ({ step: what.slice(0, STEP_MAX), why: cleanWhy(why) });
+export const doing = (what: string, why?: string): Pick<StatProgress, 'step' | 'why'> => ({ step: what.slice(0, STEP_MAX), why: safeText(why, WHY_MAX) || null });
 /** Начался другой проход: прежний шаг к нему не относится. */
 export const turned = (mode: StepMode): Pick<StatProgress, 'step' | 'why' | 'mode'> => ({ step: null, why: null, mode });
 /** Исполнитель обратился к проекту: что смотрит и который это раз. */

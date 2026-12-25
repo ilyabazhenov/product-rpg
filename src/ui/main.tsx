@@ -13,7 +13,7 @@ import { UpdateAlone, UpdateRow, useUpdate } from './parts/Update.tsx';
 import { AddHero } from './screens/AddHero.tsx';
 import { Armory, type Unfolded } from './screens/Armory.tsx';
 import { Assess, Run } from './screens/Assess.tsx';
-import type { LogView } from './parts/History.tsx';
+import { LOG, type LogView } from './parts/History.tsx';
 import { HeroCard } from './screens/HeroCard.tsx';
 import { QuestScreen } from './screens/Quest.tsx';
 import { SettingsScreen } from './screens/Settings.tsx';
@@ -50,7 +50,7 @@ function Screen({ place, unfolded }: { place: Place; unfolded: Unfolded }) {
 function HeroRoom({ place }: { place: Extract<Place, { id: string }> }) {
   const hero = useHero(place.id)!;
   const why = useState(false);
-  const log = useState<LogView>('shut');
+  const log = useState<LogView>(LOG);
   return (
     <HeroFrame hero={hero} place={place}>
       {place.at === 'hero' ? <HeroCard {...place} why={why} log={log} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen key={place.quest} {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}

@@ -56,7 +56,7 @@ describe('цель задания не сдвигается', () => {
     const q = await t.go();
     expect(q).toMatchObject({ state: 'done', others: 1 });
     expect(await t.hero()).toMatchObject({ verdict: 'almost', probe: { flaws: [{ file: 'src/old.ts' }] } });
-    expect((await t.e.api.state()).heroes[0]!.runs.at(-1)).toMatchObject({ reason: 'recheck', accepted: q.plan.title });
+    expect((await t.e.api.state()).heroes[0]!.runs.at(-1)).toMatchObject({ reason: 'recheck', quest: { id: q.id, title: q.plan.title }, end: { how: 'accepted' } });
     const next = await t.e.api.showQuest(t.id, ID);
     expect(next).not.toBe(t.q);
     const text = (await t.e.api.state()).heroes[0]!.tasks.find((x) => x.id === next)!.text;

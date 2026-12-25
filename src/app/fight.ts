@@ -19,6 +19,7 @@ import { allow, keepChoice, message, runnerOf, startJob, trialProgress, type Ctx
 import { refreshCopies } from './download.ts';
 import { gather, repoOf, workPlace, type Material } from './material.ts';
 import { ATTACK_SYSTEM, attackPrompt } from './prompts.ts';
+import { begin, cutOf, finish } from './runs.ts';
 import { answer, trialNotes, type Studied } from './study.ts';
 
 export const FIGHT = 12;
@@ -227,6 +228,7 @@ function fresh(h: Hero, heads: Record<string, string> | null): Set<string> {
 
 async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string | null, by: Effort, r: Running): Promise<void> {
   const started = Date.now();
+  const log = begin(h, r, 'trial');
   const trial: Trial = { id: r.view.id, at: new Date(started).toISOString(), bet, command, attacks: [], tests: 0, flaky: [], broken: [], ms: 0, oneRunMs: 0, by, spares: [] };
   h.testCommand = command; h.testConsent = command; h.testInstall = libs;
   c.settings.last = by;
@@ -300,7 +302,6 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
   } finally {
     aside.abort();
     await reading;
-    await Promise.all([m?.dispose(), f?.dispose()]);
     if (!r.stop.signal.aborted) {
       trial.ms = Date.now() - started;
       // Итог боя попадает в уровень, только если бой был.
@@ -310,7 +311,9 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     }
     // Остановленный бой уровня не даёт, но за атаки уже заплачено.
     const judged: Stat[] = r.stop.signal.aborted || answers.length === 0 ? [] : ['tst'];
-    if (judged.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'trial', at: trial.at, ms: Date.now() - started, by, stats: judged, ...spent.total() });
+    const { blocked, missed } = counted(trial.attacks);
+    finish(h, log, cutOf(r) ?? (trial.refused ? { how: 'failed', why: trial.refused } : { how: 'done' }), { stats: judged, ...(blocked + missed > 0 ? { score: { hit: blocked, of: blocked + missed } } : {}), ...spent.total() });
+    await Promise.all([m?.dispose(), f?.dispose()]);
     await c.save(h);
   }
 }

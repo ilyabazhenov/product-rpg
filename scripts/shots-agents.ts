@@ -58,7 +58,7 @@ const row = (id: string) => page.locator('.pr-answers > li').filter({ hasText: K
 const enter = page.locator('.pr-solo-hero');
 await page.locator('.pr-solo-hero, .pr-tabs').first().waitFor(); if (await enter.count() > 0) await enter.click();
 await shot('01-notice');
-await page.locator('.pr-log summary').click(); await page.waitForTimeout(300); await page.locator('.pr-log').evaluate((e) => e.scrollIntoView()); await shot('01a-history'); await page.locator('.pr-log summary').click();
+await tab('История'); await shot('01a-history'); await tab('Характеристики');
 await page.locator('.pr-notice').filter({ hasText: 'Агент не согласен' }).getByRole('button').click(); await shot('02-objected');
 await row('Б11').getByRole('button', { name: 'Так задумано' }).click(); await shot('03-form');
 await row('Б11').locator('.pr-dispute').getByRole('textbox').fill('Папка общая по замыслу'); await row('Б11').getByRole('button', { name: 'Отменить' }).click();

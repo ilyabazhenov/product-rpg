@@ -13,6 +13,7 @@ import { about, big, estimate, jobOf, knownText, levelText, moment, plural, usua
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { gains, hasFolder, queueTags, reasonOf, rowsOf, shelfOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
+import { liveOf } from '../history.ts';
 import type { HeroTab } from '../places.ts';
 import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
@@ -43,7 +44,7 @@ function News({ hero, scenes, onDone }: { hero: HeroView; scenes: Scene[]; onDon
 }
 
 /** Что сейчас важнее всего: работа идёт, остановилась, устарело, источник пропал. */
-function Notices({ hero }: { hero: HeroView }) {
+function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: идущую проверку она показывает сама. */ feed?: boolean }) {
   const { state, go, ask, toast } = useApp();
   const job = jobOf(state.jobs, hero.id);
   const forget = async (): Promise<void> => {
@@ -54,7 +55,7 @@ function Notices({ hero }: { hero: HeroView }) {
   const bad = hero.sourceViews.filter((s) => s.problem && !(job?.kind === 'download' && s.problem === 'notLoaded'));
   return (
     <>
-      {job && <JobNote job={job} onWatch={() => go(watchAt(job))} />}
+      {job && !(feed && liveOf(job, hero)) && <JobNote job={job} onWatch={() => go(watchAt(job))} />}
       {bad.map((s) => <div key={s.id} className="pr-notice is-bad"><Icon name="alert" /><p>{problemText(s)}{hero.assessedAt ? `. ${T.sourceStays}` : ''}</p>{!job && hero.sources.some((x) => x.id === s.id && x.kind === 'repo') && <Button size="sm" icon="refresh" onClick={() => void ask('reload', hero.id)}>{H.load}</Button>}<Button size="sm" variant="ghost" onClick={() => go({ at: 'tune', id: hero.id })}>{H.tune}</Button></div>)}
       {objected && <div className="pr-notice"><Icon name="info" /><p><b>{H.objected(plural(waiting.filter((o) => o.flaw).length, ...H.flawForms), plural(waiting.filter((o) => !o.flaw).length, ...H.answerForms))}</b> {H.objectedText(waiting.length === 1)}</p><Button size="sm" onClick={() => go({ at: 'hero', id: hero.id, stat: kitOf(hero.type).get(objected.check)!.stat, check: objected.check })}>{H.look}</Button></div>}
       {!job && hero.left && (
@@ -249,9 +250,9 @@ export function HeroCard({ id, stat, check, tab = 'stats', stage: asked, why, lo
         {scenes.length > 0 && <News hero={hero} scenes={scenes} onDone={done} />}
         {/* Ключ: другая вкладка проявляется заново, а новости над ней стоят на месте. */}
         <div key={stat ?? tab} className="pr-enter">
-        {!stat && <Notices hero={hero} />}
+        {!stat && <Notices hero={hero} feed={tab === 'history'} />}
         {!stat && stats && <Doubts hero={hero} />}
-        {stat ? <StatPanel key={`${stat}:${check ?? ''}`} hero={hero} stat={stat} check={check} notices={<Notices hero={hero} />} /> : hero.grade === null ? (
+        {stat ? <StatPanel key={`${stat}:${check ?? ''}`} hero={hero} stat={stat} check={check} notices={<Notices hero={hero} />} /> : tab === 'history' ? <History hero={hero} view={log[0]} onView={log[1]} /> : hero.grade === null ? (
           <>{!busy && !hero.left && <Fresh hero={hero} onStudy={again} />}</>
         ) : (
           <>
@@ -259,7 +260,6 @@ export function HeroCard({ id, stat, check, tab = 'stats', stage: asked, why, lo
             {tab === 'quests' && <Quests hero={hero} stage={stage} />}
             {tab === 'lessons' && <Lessons hero={hero} />}
             {tab === 'trials' && <Trials hero={hero} />}
-            {stats && <History hero={hero} view={log[0]} onView={log[1]} />}
           </>
         )}
         </div>

@@ -87,7 +87,7 @@ function RunBar({ job, time }: { job: Job; time: string | null }) {
       <div className={`pr-run-bar ${begun || job.stopping ? '' : 'is-prep'}`} role="progressbar" aria-label={T.run[job.kind]} aria-valuemin={0} aria-valuemax={job.stats.length} aria-valuenow={done} aria-valuetext={T.run.progress(done, job.stats.length)}>
         {parts.map((s, i) => <i key={i} className={`is-${s}`} />)}
       </div>
-      <p><span role="status">{!begun ? !job.stopping && <Note job={job} /> : reading > 0 && T.run.reading(reading)}</span><span>{time}</span></p>
+      <p><span role="status">{!begun ? !job.stopping && <Note job={job} /> : reading > 0 && T.run.reading(reading, job.by === null)}</span><span>{time}</span></p>
     </div>
   );
 }

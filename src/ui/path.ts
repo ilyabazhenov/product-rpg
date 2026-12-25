@@ -135,8 +135,8 @@ const LONG = 14 * DAY;
 const WEEK = 7 * DAY;
 /** Самый короткий месяц: «за 29 дней» точнее, но читается как другая мера. */
 const NEARLY = 28;
-/** Последняя проверка любого рода: оценка, задание или испытание. */
-export const checkedAt = (h: Pick<HeroView, 'assessedAt' | 'runs' | 'trials'>): string | null => (h.assessedAt === null ? null : [h.assessedAt, ...h.runs.map((r) => r.at), ...h.trials.map((t) => t.at)].reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)));
+/** Последняя проверка любого рода: оценка, задание или испытание. Сорванная не в счёт. */
+export const checkedAt = (h: Pick<HeroView, 'assessedAt' | 'runs' | 'trials'>): string | null => (h.assessedAt === null ? null : [h.assessedAt, ...h.runs.filter((r) => r.stats.length > 0).map((r) => r.at), ...h.trials.map((t) => t.at)].reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)));
 /** Строка под уровнем: прогресс, а если его нет — почему. */
 export function growthText(h: Pick<HeroView, 'growth' | 'path' | 'assessedAt' | 'runs' | 'trials'>, now = Date.now()): { text: string; kind: 'up' | 'down' | 'still' | 'date' } | null {
   const seen = checkedAt(h);

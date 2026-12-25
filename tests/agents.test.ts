@@ -319,6 +319,17 @@ describe('что получает агент', () => {
     expect(text).not.toMatch(/Ц4\.|Ц7\.|Ц9\.|за 30 дней|Оплат за|Польза|счётчик|слова из чата|Мой черновик|Образец из/);
     expect(text).toContain('Уже в работе');
   });
+  it('истории запусков нет ни в одном ответе: ни причин, ни названий, ни имён других агентов', async () => {
+    const d = repo();
+    const run = (id: string, more: Partial<RunRecord>): RunRecord => ({ id, reason: 'recheck', at: AT, ms: 1, by: null, stats: ['sec'], input: 0, output: 0, usd: null, ...more });
+    const runs = [run('r1', { agent: 'Чужой агент', quest: { id: 'q-gone', title: 'Название чужой работы' }, end: { how: 'refused', why: 'Причина отказа' } }), run('r2', { reason: 'assess', end: { how: 'failed', why: 'Причина сбоя' } })];
+    const e = await start([make('Раз', d, { runs, answers: { ...ans('И1', 'no'), ...ans('Б2', 'no') } })]);
+    const u = await user(e.sock, d);
+    const all: string[] = [];
+    for (const [t, args] of [['list_heroes', {}], ['get_hero', {}], ['get_hero', { all: true }], ['list_tasks', {}], ['get_task', { task: 'И1' }], ['get_task', { task: 'q-gone' }]] as const) all.push((await u.tool(t, args)).text);
+    expect(all.join('\n')).not.toMatch(/Чужой агент|Название чужой|Причина отказа|Причина сбоя/);
+    expect(all[1]).toContain('Раз');
+  });
   it('по уровню ответы владельца не вычислить; папок в командах и выводе нет', async () => {
     const d = repo();
     const run = (id: string): Record<string, Answer> => ans(id, 'no', { why: `Упало в ${d}/src`, evidence: [{ kind: 'command', command: `cd ${d} && npm test`, output: `${homedir()}/.npm/log`, status: 'verified' }] as never });

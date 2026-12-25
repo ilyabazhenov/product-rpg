@@ -70,7 +70,7 @@ describe('взять и сдать', () => {
     await e.idle();
     const h = e.saved();
     expect(h.tasks[0]).toMatchObject({ state: 'done', agent: { name: 'Claude Code', runs: 1, sent: true } });
-    expect(h.runs.at(-1)).toMatchObject({ reason: 'recheck', agent: 'Claude Code', by: BY });
+    expect(h.runs.at(-1)).toMatchObject({ reason: 'recheck', agent: 'Claude Code', by: BY, quest: { id }, end: { how: 'accepted' } });
     expect(h.answers['И8']!.verdict).toBe('yes');
     expect(await refused(u, id)).toContain('уже засчитано');
     expect((await e.api.state()).agents.last).toMatchObject({ did: { what: 'submit', hero: 'one' } });
@@ -407,9 +407,12 @@ describe('пределы', () => {
     // Файл таким, каким его застал бы внезапный конец программы.
     const left = e.saved();
     expect(left.tasks[0]).toMatchObject({ state: 'checking', agent: { runs: 1 } });
-    expect(left.runs.filter((r) => r.agent)).toHaveLength(1);
+    expect(left.runs.filter((r) => r.agent)).toMatchObject([{ agent: 'Claude Code', quest: { id }, end: { how: 'stopped' } }]);
+    // В окне эту проверку показывает идущая работа, а не запись о ней.
+    expect((await e.view()).runs.some((r) => r.agent)).toBe(false);
     const next = await engine([left]);
     expect((await next.view()).tasks[0]).toMatchObject({ state: 'sent', fault: 'closed', agent: { runs: 0 } });
+    expect((await next.view()).runs.at(-1)).toMatchObject({ agent: 'Claude Code', end: { how: 'stopped', why: expect.stringContaining('прервалась') as string } });
     go();
     await e.idle();
     expect(e.saved().runs.filter((r) => r.agent)).toHaveLength(1);

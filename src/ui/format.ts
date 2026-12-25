@@ -61,6 +61,13 @@ export const about = (ms: number): string => { const m = Math.max(1, Math.round(
 
 export function size(kb: number): string { return kb < 1024 ? `${Math.max(1, kb)} КБ` : kb < 1024 * 1024 ? `${Math.round(kb / 1024)} МБ` : `${(kb / 1024 / 1024).toFixed(1).replace('.', ',')} ГБ`; }
 
+/** «1,3 млн токенов», «820 тыс.», «940 токенов». */
+export function tokensText(n: number, unit = true): string {
+  const [m, k] = [n / 1_000_000, Math.round(n / 1000)];
+  if (k >= 1000) return `${(m < 10 ? m.toFixed(1).replace(/\.0$/, '') : String(Math.round(m))).replace('.', ',')} млн${unit ? ' токенов' : ''}`;
+  return n >= 1000 ? `${k} тыс.${unit ? ' токенов' : ''}` : unit ? plural(n, 'токен', 'токена', 'токенов') : String(n);
+}
+
 /** Домашняя папка — «~»: в пути важен конец, а не имя пользователя. */
 export const tilde = (path: string): string => path.replace(/^\/Users\/[^/\s]+(?=\/|$)/, '~');
 /** То же для путей внутри текста. */
@@ -129,7 +136,7 @@ export function estimate(hero: HeroView, stats: number, part = 1): number {
 }
 
 /** Записи до появления `asked` полны, если в них девять характеристик: столько их тогда оценивал исполнитель. */
-const OLD_FULL = 9;
+export const OLD_FULL = 9;
 
 export interface Usual { from: number; to: number; runs: number }
 /** Сколько минут шли такие же оценки у всех героев: тот же исполнитель, модель, усилие и число характеристик. Брошенные и со сбоем не в счёт. */

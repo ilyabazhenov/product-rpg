@@ -28,7 +28,7 @@ export function recount(h: Hero, now = Date.now(), rejoin = true, run?: string):
 }
 
 /** Изучали или испытывали — тип уже не сменить: ответы и история сняты не тем набором. */
-export const canRetype = (h: Hero): boolean => h.assessedAt === null && h.left === null && h.runs.length === 0 && h.tasks.length === 0 && Object.values(h.answers).every((a) => a.judge.by === 'owner');
+export const canRetype = (h: Hero): boolean => h.assessedAt === null && h.left === null && h.runs.every((r) => r.stats.length === 0 && r.input + r.output === 0) && h.tasks.length === 0 && Object.values(h.answers).every((a) => a.judge.by === 'owner');
 
 /** Сменить тип. Форма владельца остаётся, а ответы по ней считаем для нового набора. */
 export function retype(h: Hero, type: HeroType): void {

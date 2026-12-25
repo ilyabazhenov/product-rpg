@@ -93,14 +93,16 @@ export function HeroFrame({ hero, place, children }: { hero: HeroView; place: Ex
   const tab = tabOf(place);
   const { count } = rowsOf(hero);
   const root = place.at === 'hero' && !place.stat;
+  // Первая же проверка сорвалась: уровня ещё нет, а в истории она есть.
+  const tabs = hero.grade === null ? (hero.runs.length > 0 ? (['stats', 'history'] as const) : []) : TABS.filter((t) => t !== 'trials' || hasTests(hero.type));
   const frame = useMemo<Frame>(() => ({ slot, scenes, done, setHit }), [slot, scenes]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pr-frame" style={hueOf(hero.hue)}>
       <Stage hero={hero} stat={place.at === 'hero' ? place.stat : undefined} scenes={scenes} healing={healing} hit={hit} />
       <div className="pr-pane">
         <header className="pr-tabs">
-          {hero.grade !== null && (
-            <nav aria-label={H.sections}>{TABS.filter((t) => t !== 'trials' || hasTests(hero.type)).map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} data-count={t === 'quests' && count > 0 ? count : undefined} aria-description={t === 'quests' && count > 0 ? String(count) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
+          {tabs.length > 0 && (
+            <nav aria-label={H.sections}>{tabs.map((t) => <button key={t} type="button" aria-current={t === tab ? (root ? 'page' : true) : undefined} data-count={t === 'quests' && count > 0 ? count : undefined} aria-description={t === 'quests' && count > 0 ? String(count) : undefined} onClick={() => go({ at: 'hero', id: hero.id, tab: t })}>{H[t]}</button>)}</nav>
           )}
           <span className="pr-tabs-side"><span ref={setSlot} />
             <Button variant="ghost" size="sm" icon="sliders" label={H.tune} tipAlign="end" aria-current={place.at === 'tune' ? 'page' : undefined} onClick={() => { if (place.at !== 'tune') go({ at: 'tune', id: hero.id }); }} /></span>

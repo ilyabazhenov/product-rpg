@@ -66,6 +66,27 @@ describe('повторная оценка', () => {
   });
 });
 
+describe('форма оценки', () => {
+  it.each([[1200, 640], [1435, 840], [900, 600]])('в окне %i × %i панель с кнопкой не закрывает согласие', async (width, height) => {
+    const w = world(`foot-${width}-${height}`);
+    plan(w, {});
+    const by = { runner: 'claude' as const, model: 'opus', effort: 'medium' };
+    const at = new Date().toISOString();
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: at, runs: [{ id: 'r1', reason: 'assess', at, ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }] })]);
+    const r = await start(w, { width, height });
+    await text(r, 'Демо').click();
+    await button(r, /^Проверить заново|^Изучить/).click();
+    await text(r, 'Что прочитать').waitFor();
+    const consent = r.page.locator('.pr-form .pr-check').filter({ hasText: 'Anthropic' });
+    await consent.waitFor();
+    // Прокрутили до конца: всё, что есть в форме, стоит над панелью.
+    const gap = await r.page.locator('.pr-assess').evaluate((m) => { m.scrollTop = m.scrollHeight; const last = [...m.querySelectorAll('.pr-form > *, .pr-aside > *')].map((e) => e.getBoundingClientRect()).filter((b) => b.left < m.querySelector('.pr-foot')!.getBoundingClientRect().right); return m.querySelector('.pr-foot')!.getBoundingClientRect().top - Math.max(...last.map((b) => b.bottom)); });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    await consent.locator('input').check();
+    expect(await button(r, 'Начать оценку').isEnabled()).toBe(true);
+  });
+});
+
 describe('весь круг', () => {
   it('первый запуск → герой → оценка → задание → новый уровень', async () => {
     const w = world('circle');
@@ -163,7 +184,7 @@ describe('весь круг', () => {
     const heads = { 'src-why': g(dir, 'rev-parse', 'HEAD') };
     const at = new Date(Date.now() - 86_400_000).toISOString();
     const answers = Object.fromEntries(KIT.of('sec').map((c) => [c.id, { id: c.id, verdict: 'yes' as const, why: 'Найдено в коде', evidence: [{ kind: 'quote' as const, file: 'src/sum.ts', line: 1, quote: 'export const sum', status: 'verified' as const }], judge: { by: 'model' as const, runner: 'claude' as const, model: 'claude-opus-5-5', effort: 'medium' }, at, checkVersion: c.version, base: heads }]));
-    const older = Array.from({ length: 7 }, (_, i) => ({ at: new Date(Date.now() - (9 - i) * 86_400_000).toISOString(), stat: 'ui' as const, from: i, to: i + 1, note: 'Оценка' }));
+    const older = Array.from({ length: 24 }, (_, i) => ({ at: new Date(Date.now() - (26 - i) * 86_400_000).toISOString(), stat: 'ui' as const, from: i % 9, to: (i % 9) + 1, note: 'Оценка' }));
     seed(w, [hero('why', { name: 'Причина', answers, assessedAt: at, assessedHeads: { sec: heads }, readers: ['claude'], sources: folder('why', dir), changes: older }), hero('other', { name: 'Второй' })]);
     plan(w, { answers: { '*': { verdict: 'да', why: 'Найдено в коде' } }, hunt: { Б3: { outcome: 'нашёл', flaws: [{ what: 'Ключ лежит открыто', harm: 'опасно', file: 'src/sum.ts', line: 2, quote: 'export const quiet' }] } } });
     const r = await start(w);
@@ -186,23 +207,58 @@ describe('весь круг', () => {
     await r.page.keyboard.press('Enter');
     await line.waitFor();
     await r.page.keyboard.press('Escape');
+    // История — своя вкладка: сама оценка и пересчёт при запуске вверху, прежние записи ниже.
+    await button(r, 'История').click();
     const log = r.page.locator('.pr-log');
-    await log.locator('summary').click();
-    // Список раскрывается плавно: текст появляется не в тот же кадр.
-    await expect.poll(() => log.locator('li').first().innerText()).toContain('Проверка стала строже');
-    expect(await log.locator('button', { hasText: 'Безопасность' }).first().getAttribute('data-tip')).toContain('Файлы с прошлой проверки не менялись');
-    expect(await log.locator('li').count()).toBe(5);
-    // Семь прежних, оценка и пересчёт при запуске: уровни в прежних записях выдуманы.
+    const rows = log.locator('.pr-log-day li');
+    expect(await rows.count()).toBe(20);
+    expect(await rows.first().innerText()).toMatch(/Оценка: безопасность[\s\S]*1 характеристика[\s\S]*Вы, /);
+    await rows.first().locator('button').focus();
+    await r.page.keyboard.press('Enter');
+    await rows.first().getByText('Проверка стала строже').waitFor();
+    await rows.first().getByText('Отвечала модель').waitFor();
+    expect(await rows.first().locator('.pr-log-more button', { hasText: 'Безопасность' }).getAttribute('data-tip')).toContain('Файлы с прошлой проверки не менялись');
     await button(r, 'Показать раньше').focus();
     await r.page.keyboard.press('Enter');
-    await expect.poll(() => log.locator('li').count()).toBe(9);
-    expect(await log.locator('li').nth(5).evaluate((e) => e === document.activeElement)).toBe(true);
-    // Из события — в характеристику и обратно: список остаётся раскрытым.
-    await log.locator('button', { hasText: 'Безопасность' }).first().click();
+    await expect.poll(() => rows.count()).toBe(26);
+    expect(await rows.nth(20).evaluate((e) => e === document.activeElement)).toBe(true);
+    // Из события — в характеристику и обратно в ленту: раскрытое и «раньше» на месте.
+    await rows.first().locator('.pr-log-more button', { hasText: 'Безопасность' }).click();
     await why.waitFor();
     await r.page.keyboard.press('Escape');
-    expect(await log.evaluate((e) => (e as HTMLDetailsElement).open)).toBe(true);
-    expect(await log.locator('li').count()).toBe(9);
+    expect(await rows.count()).toBe(26);
+    expect(await rows.first().locator('.pr-log-more').count()).toBe(1);
+    await log.locator('.pr-chip', { hasText: 'Испытания' }).click();
+    await text(r, 'Испытаний ещё не было.').waitFor();
+    expect(await rows.count()).toBe(0);
+    await log.locator('.pr-chip', { hasText: 'Оценки' }).click();
+    expect(await rows.count()).toBe(20);
+  });
+
+  it('первая проверка сорвалась: история видна и у героя без уровня; идущая проверка — верхней строкой', async () => {
+    const w = world('log-first');
+    const dir = project(w, 'demo', APP);
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), readers: ['claude'], runs: [{ id: 'r1', reason: 'assess', at, ms: 9_000, by: { runner: 'claude', model: 'opus', effort: 'medium' }, stats: [], asked: 11, input: 0, output: 0, usd: null, level: { from: null, to: null }, end: { how: 'failed', why: 'Кончился лимит Claude Code' } }] })]);
+    plan(w, { answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
+    writeFileSync(join(w.bin, 'hold'), '');
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    await button(r, 'История').click();
+    await text(r, 'Кончился лимит Claude Code').waitFor();
+    expect(await r.page.locator('.pr-tabs nav button').allInnerTexts()).toEqual(['Характеристики', 'История']);
+    const id = (await state(r)).heroes[0]!.id;
+    await r.page.evaluate((x) => window.prpg.call('assess', x, ['ui'], { runner: 'claude', model: 'opus', effort: 'medium' }, true), id);
+    const first = r.page.locator('.pr-log-day li').first();
+    await expect.poll(() => first.innerText()).toMatch(/Оценка: интерфейс[\s\S]*Вы, сейчас[\s\S]*Идёт, /);
+    // Плашки о той же проверке над лентой нет.
+    expect(await r.page.locator('.pr-notice.is-busy').count()).toBe(0);
+    await first.locator('button').click();
+    await button(r, 'Остановить').click();
+    await expect.poll(async () => (await state(r)).jobs.length, { timeout: 20_000 }).toBe(0);
+    await button(r, 'История').click();
+    await expect.poll(() => first.innerText()).toContain('Вы остановили проверку');
+    expect(await first.innerText()).toContain('Остановлено');
   });
 
   it('испытание: ставка, бой, пробитая атака становится заданием', async () => {

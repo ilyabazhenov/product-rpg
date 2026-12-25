@@ -14,7 +14,7 @@ import { refreshCopies } from './download.ts';
 import { gather, type Material } from './material.ts';
 import { gated } from './parts.ts';
 import { askRanks, inPortions, PORTION, settleRanks, type Suspect } from './recheck.ts';
-import { recentRuns } from './study.ts';
+import { begin, cutOf, finish } from './runs.ts';
 import { lastJudge } from './tasks.ts';
 
 /** Чем кончился прошлый раз. Живёт в памяти: после перезапуска о том же можно спросить снова. */
@@ -94,7 +94,7 @@ function write(h: Hero, checks: ReadonlyMap<string, Check>, known: ReadonlyMap<s
 }
 
 async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Running['view']['by']>, r: Running): Promise<void> {
-  const started = Date.now();
+  const log = begin(h, r, 'rank');
   const spent = meter();
   const known = new Map<string, Flaw>();
   const gone = new Set<string>();
@@ -102,7 +102,7 @@ async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Ru
   let m: Material | null = null;
   try {
     r.view.note = 'Готовлю снимок проекта';
-    c.changed();
+    await c.save(h);
     await refreshCopies(c, h, r);
     // Расчёт и сеть не нужны: спрашиваем только о местах.
     m = await gather(c, h, { net: false, bare: true, signal: r.stop.signal });
@@ -132,12 +132,11 @@ async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Ru
   } catch (e) {
     note = message(e);
   } finally {
-    await m?.dispose();
     // Остановили или сорвалось — узнанное остаётся.
     write(h, new Map(list.map((x) => [x.check.id, x.check])), known, r.view.id);
     c.ranks.set(h.id, { gone, note: r.stop.signal.aborted ? null : note });
-    if (spent.any()) h.runs.push({ id: r.view.id, reason: 'rank', at: new Date(started).toISOString(), ms: Date.now() - started, by, stats: [], ...spent.total(), ...spent.kinds() });
-    h.runs = recentRuns(h.runs);
+    finish(h, log, cutOf(r) ?? { how: note !== null && known.size === 0 ? 'failed' : 'done', ...(note === null ? {} : { why: note }) }, { ...spent.total(), ...spent.kinds() });
+    await m?.dispose();
     await c.save(h);
   }
 }

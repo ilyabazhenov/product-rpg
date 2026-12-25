@@ -105,7 +105,8 @@
 
 /* Оценка и её ход */
 /* «Что проверяем»: справа, а в узком месте — под формой, перед кнопкой. Решает ширина содержимого, а не окна. */
-.pr-assess { display: grid; grid-template: minmax(0, auto) 1fr auto / minmax(0, 1fr) 212px; overflow-y: auto; }
+/* Форма не сжимается: сжатая уходила бы под панель с кнопкой, и согласие было бы не отметить. */
+.pr-assess { display: grid; grid-template: max-content 1fr auto / minmax(0, 1fr) 212px; overflow-y: auto; }
 .pr-assess .pr-form { overflow: visible; }
 .pr-aside { display: flex; flex-direction: column; gap: 4px; grid-area: 1 / 2 / 4 / 3; padding: 24px 16px 16px; border-left: 1px solid var(--border); }
 .pr-aside .pr-head { flex-wrap: wrap; gap: 0 12px; } .pr-aside .pr-head :is(h2, h3) { white-space: nowrap; }
@@ -199,19 +200,20 @@
 :is(.pr-stats, .pr-solo-stats) button > small { color: var(--fg-muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pr-goal { color: var(--fg-muted); }
 .pr-stats button > span:last-child { grid-column: 1 / 5; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--fg-muted); }
-/* «Как менялось»: кружки и линия слева, подсказка встаёт над своей группой и по ширине из неё не выходит. */
-.pr-log { border-top: 1px solid var(--border); padding-top: 8px; } .pr-log > ul { padding-top: 8px; } 
-/* Раскрывающийся блок обрезает всё выше себя: запас под заголовком — место для подсказки первого события. */
-.pr-log::details-content { margin-top: -32px; padding-top: 32px; } .pr-log > summary { position: relative; z-index: 1; }
-.pr-log li { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 0 0 16px 24px; } .pr-log li:focus { outline: none; }
-.pr-log li:not(:last-child)::before { content: ''; position: absolute; top: 14px; bottom: -4px; left: 4.75px; width: 1.5px; background: var(--border-strong); }
-.pr-log-head { display: flex; align-items: baseline; gap: 8px; } .pr-log-head b { flex: none; font-weight: 500; } .pr-log-head small { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pr-log-head span { flex: none; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
-.pr-log-head i { position: absolute; top: 4.5px; left: 0; width: 11px; height: 11px; border: 2px solid var(--fg-muted); border-radius: var(--radius-full); } .pr-log-head i.is-own { border-color: var(--fg); background: var(--fg); }
+/* История проверок: строки по дням, раскрытая лежит на своей подложке. */
+.pr-log { display: flex; flex-direction: column; align-items: stretch; gap: 16px; } .pr-log > .hx-btn { align-self: flex-start; margin-left: -8px; }
+.pr-log-day > h3 { margin-bottom: 8px; color: var(--fg-muted); font: 500 12px/16px var(--font-sans); }
+.pr-log-day li:focus { outline: none; } .pr-log-day .pr-quests li > div { align-items: flex-start; } .pr-log-day .pr-answer-main small { margin-top: 2px; }
+.pr-log-who { color: var(--accent); white-space: nowrap; } .pr-log-who svg { display: inline-block; margin-right: 2px; vertical-align: -2px; }
+.pr-log-result { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--fg-muted); font: 500 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-log-result.is-ok, .pr-log-result.is-up svg { color: var(--success); } .pr-log-result.is-bad, .pr-log-result.is-down svg { color: var(--danger); } .pr-log-result:is(.is-up, .is-down) { color: var(--fg); } .pr-log-result.is-live { color: var(--accent); }
+.pr-log-day li:not(.is-shut) .pr-answer-main > span:not([class]) { display: block; } .pr-log-day .is-open > :is(button, button:hover) { border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--bg-2); }
+.pr-log-day .pr-quests li > .pr-log-more { flex-direction: column; width: calc(100% + 24px); margin: 0 -12px 8px; padding: 0 12px 12px 36px; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--bg-2); }
 .pr-log-group { position: relative; } .pr-log-group p { display: flex; flex-wrap: wrap; margin-left: -6px; column-gap: 4px; }
 .pr-log-stat { position: static; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg); font: 400 14px/20px var(--font-sans); white-space: nowrap; } .pr-log-stat em { color: var(--fg-muted); font-style: normal; font-variant-numeric: tabular-nums; }
 button.pr-log-stat { cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } button.pr-log-stat:hover { background: var(--bg-3); }
 .pr-log-stat[data-tip]::after { width: max-content; max-width: 100%; box-sizing: border-box; white-space: normal; text-align: left; }
-.pr-log-stat .is-up { color: var(--success); } .pr-log-stat .is-down { color: var(--danger); } .pr-log > .hx-btn { margin-left: 14px; }
+.pr-log-stat .is-up { color: var(--success); } .pr-log-stat .is-down { color: var(--danger); }
 .pr-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
 .pr-stick { flex: none; padding: 12px 24px 16px; border-top: 1px solid var(--border); }
 .pr-next > span { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; } .pr-next b { font: 600 16px/24px var(--font-sans); }

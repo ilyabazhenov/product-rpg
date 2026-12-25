@@ -83,9 +83,9 @@ const tab = (name: string): Promise<void> => page.locator('.pr-tabs nav button')
 await shot('01-armory');
 await page.locator('.pr-rail-item').nth(3).hover(); await page.waitForTimeout(500); await shot('01a-rail-tip'); await page.mouse.move(600, 5);
 await open('Диктофон'); await shot('02-hero');
-const log = page.locator('.pr-log');
-await log.locator('summary').click(); await page.waitForTimeout(300); await log.evaluate((e) => e.scrollIntoView()); await log.locator('button.pr-log-stat').first().hover(); await page.waitForTimeout(600); await shot('02a-history');
-await log.getByRole('button', { name: 'Показать раньше' }).click(); await page.mouse.move(600, 5); await log.locator('li').last().scrollIntoViewIfNeeded(); await shot('02a-history-all'); await log.locator('summary').click();
+await tab('История'); await shot('02a-history');
+await page.locator('.pr-log-day li > button').first().click(); await page.locator('button.pr-log-stat').first().hover(); await page.waitForTimeout(600); await shot('02a-history-open');
+await page.mouse.move(600, 5); await page.locator('.pr-log-day li').last().scrollIntoViewIfNeeded(); await shot('02a-history-end'); await tab('Характеристики');
 await gear('Архитектура'); await page.locator('.pr-why summary').click(); await shot('02b-why-all'); await back();
 await gear('Безопасность'); await shot('03-stat');
 await page.locator('.pr-why summary').click(); await shot('03a-why'); await page.locator('.pr-why summary').click();
@@ -117,10 +117,10 @@ const holes = ['Загрузку обновления нельзя отмени�
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), holes.map((_, i) => `export const x${i} = 1;`).join('\n'));
 const found = { file: 'src/new.ts', line: 1, quote: 'export const x0', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } };
 plan(w, { ...found, hunt: Object.fromEntries(KIT.assessed.flatMap((s) => KIT.of(s)).map((c) => [c.id, { outcome: 'нашёл', flaws: holes.map((what, i) => ({ what, harm: 'не опасно', file: 'src/new.ts', line: i + 1, quote: `export const x${i} = 1;` })) }])) });
-await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Нашлись исключения: 6').waitFor({ timeout: 60_000 }); await shot('10h-quest-flaws');
+await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText(/^(Нашлось |Нашлись исключения: 6)/).first().waitFor({ timeout: 60_000 }); await shot('10h-quest-flaws');
 await page.getByRole('button', { name: /^Показать все исключения/ }).click(); await page.locator('.pr-flaw').first().click(); await shot('10i-quest-flaw-open'); await page.locator('.pr-flaw').first().click();
 writeFileSync(join(w.bin, 'hold'), ''); await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.locator('.pr-steps .is-running').filter({ hasText: 'Код' }).waitFor({ timeout: 30_000 }); await page.waitForTimeout(600); await shot('10j-quest-checking');
-rmSync(join(w.bin, 'hold')); await page.getByText('Нашлись исключения: 6').waitFor({ timeout: 60_000 });
+rmSync(join(w.bin, 'hold')); await page.getByText(/^(Нашлось |Нашлись исключения: 6)/).first().waitFor({ timeout: 60_000 });
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), 'export const x = 2;\n');
 plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('10e-quest-done'); plan(w, {});
@@ -171,7 +171,7 @@ await page.getByRole('switch', { name: 'Видеть всех героев' }).c
   await agent.tool('get_task', { task: taken, wait: true }); await task(); await page.getByText('Пока не засчитано').first().waitFor(); await shot('16p-agent-failed');
   plan(w, {}); writeFileSync(join(planner, 'src', 'new.ts'), 'export const x = 2;\n');
   await agent.tool('submit_task', { task: taken }); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('16q-agent-done');
-  await page.getByRole('button', { name: 'К герою' }).click(); await page.locator('.pr-log summary').click(); await page.waitForTimeout(300); await page.locator('.pr-log').evaluate((e) => e.scrollIntoView()); await shot('16r-agent-history');
+  await page.getByRole('button', { name: 'К герою' }).click(); await tab('История'); await shot('16r-agent-history');
   agent.child.kill(); await settings();
 }
 await page.getByRole('switch', { name: 'Доступ для агентов' }).click(); await page.getByText('Как подключить').waitFor({ state: 'detached' });
@@ -186,6 +186,9 @@ const hold = join(w.bin, 'hold');
 /** Довести оценку до вида, который нужен для снимка: кто держится, кто падает, сколько будто бы прошло. */
 const run = async (n: string, held: string, broken: string, ready: number, later: number): Promise<void> => {
   writeFileSync(hold, held); plan(w, { broken });
+  // После первой оценки форма предлагает только изменения, а снимку нужен весь продукт.
+  const whole = page.getByText('Весь продукт', { exact: true });
+  if (await whole.count() > 0) await whole.first().click();
   await page.getByRole('button', { name: 'Начать оценку' }).click();
   if (!broken) await page.locator('.pr-run-bar.is-prep').waitFor({ timeout: 5_000 }).then(() => page.screenshot({ path: join(dir, '19a-run-prep.png') }), () => console.log('подготовка прошла раньше снимка'));
   await page.waitForFunction((x) => document.querySelectorAll('.pr-run-bar .is-done').length === x, ready, { timeout: 60_000 });

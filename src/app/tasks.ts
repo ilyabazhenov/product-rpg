@@ -21,7 +21,8 @@ import { gather, repoDir, workPlace, type Material } from './material.ts';
 import { gated } from './parts.ts';
 import { near } from './reread.ts';
 import { AT_ONCE, RunnerError } from '../runners/types.ts';
-import { answer, lookedOut, recentRuns, trialNotes, type Goal } from './study.ts';
+import { begin, cutOf, finish } from './runs.ts';
+import { answer, lookedOut, trialNotes, type Goal } from './study.ts';
 import { recount } from './usage.ts';
 import { shoot, type Shot } from './shot.ts';
 import { look, remember } from './watch.ts';
@@ -392,7 +393,6 @@ function reach(c: Ctx, r: Running, h: Hero, q: Quest, at: CheckPhase): void {
 
 /** `picked` — работу выбрали из найденных, а не взяли папку героя. */
 async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: boolean, by: Effort | null, stats: readonly Stat[], r: Running, taken?: Shot): Promise<void> {
-  const started = Date.now();
   const kit = kitOf(h.type);
   let m: Material | null = null;
   let shot: Shot | null = taken ?? null;
@@ -403,9 +403,10 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
   let judged: Stat[] = [];
   /** Что лежало в коде: правки, сделанные посреди проверки, уже новые. */
   let print: string | null = null;
-  const at = new Date(started).toISOString();
-  // Запуск агента записываем до начала: программу могут закрыть, а в суточном пределе он уже есть.
-  if (q.agent?.sent) h.runs.push({ id: r.view.id, reason: 'recheck', at, ms: 0, by, stats: [], input: 0, output: 0, usd: null, agent: q.agent.name });
+  // Агента и задание называем сами: в самой работе они появятся, только когда она уже началась.
+  const log = begin(h, r, 'recheck', { by, quest: { id: q.id, title: q.plan.title }, ...(q.agent?.sent ? { agent: q.agent.name } : {}) });
+  /** Проверка не состоялась: о сделанной работе это ничего не говорит. */
+  let broke: string | null = null;
   try {
     r.view.check = { plan: planOf(kit, q, r.view.by !== null), at: 'look' };
     r.view.note = 'Смотрю, что изменилось';
@@ -434,7 +435,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
         attack.defended = true;
         q.state = 'done';
         h.scenes.push({ stat: 'tst', from: null, to: null, healed: [], title: attack.title });
-      } else { q.state = 'failed'; q.reason = v.outcome === 'missed' ? 'Тесты снова не заметили эту ошибку' : v.by ?? 'Проверить не удалось'; }
+      } else { q.state = 'failed'; q.reason = v.outcome === 'missed' ? 'Тесты снова не заметили эту ошибку' : v.by ?? 'Проверить не удалось'; if (v.outcome !== 'missed') broke = q.reason; }
       return;
     }
     shot ??= await shoot(c, h, q, work, r.stop.signal);
@@ -505,15 +506,16 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (r.view.stopping) q.stopped = true;
     else {
       r.failed = { fault: r.stop.signal.aborted ? 'closed' : e instanceof RunnerError ? e.kind : 'other', by };
+      const tries = q.agent?.runs;
       faulted(q, r.failed.fault);
+      broke = [q.reason, ...(q.agent && q.agent.runs !== tries ? ['Попытку агенту вернули'] : [])].join('. ');
     }
   } finally {
-    await (m ?? shot?.frozen)?.dispose();
-    // Запуски агентов помним все: по ним считаем предел за сутки.
-    h.runs = h.runs.filter((x) => x.id !== r.view.id);
-    if (judged.length > 0 || spent.any() || r.view.agent) h.runs.push({ id: r.view.id, reason: 'recheck', at, ms: Date.now() - started, by, stats: judged, ...spent.total(), ...spent.kinds(), ...(r.view.agent ? { agent: r.view.agent } : {}), ...(q.others && judged.length > 0 ? { accepted: q.plan.title } : {}) });
-    h.runs = recentRuns(h.runs);
     if (old && q.state === 'failed') q.reason = `${q.reason ?? ''} ${old}`.trim();
+    const why = q.reason === undefined ? {} : { why: q.reason };
+    // Ответ уже записан — остановка опоздала: итог настоящий.
+    finish(h, log, (judged.length > 0 ? null : cutOf(r)) ?? (broke !== null ? { how: 'failed', why: broke } : { how: q.state === 'done' ? 'accepted' : 'refused', ...why }), { stats: judged, ...spent.total(), ...spent.kinds() });
+    await (m ?? shot?.frozen)?.dispose();
     await c.save(h);
   }
 }

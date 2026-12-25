@@ -1,4 +1,4 @@
-import type { Effort, Hero, Only, Quest, RunRecord, Trial } from '../contract/state.ts';
+import type { Effort, Hero, Only, Quest, RunEnd, RunRecord, Trial } from '../contract/state.ts';
 import { placeNow } from '../core/accepted.ts';
 import { kitFor, kitOf, withModel } from '../core/checks.ts';
 import { unasked } from '../core/levels.ts';
@@ -24,13 +24,8 @@ import { askParts, gated } from './parts.ts';
 import { Blocked, keptOf, matters, proofNow, reread, type Reread } from './reread.ts';
 import { recheck, reopened } from './recheck.ts';
 import { refute, type Area } from './refute.ts';
+import { begin, cutOf, finish } from './runs.ts';
 import { recount } from './usage.ts';
-
-/** Последние запуски. Проверок от агентов бывает двадцать в сутки: считаем их отдельно, чтобы они не вытеснили оценки. */
-export function recentRuns(runs: Hero['runs']): Hero['runs'] {
-  const keep = new Set([...runs.filter((r) => r.agent).slice(-60), ...runs.filter((r) => !r.agent).slice(-60)]);
-  return runs.filter((r) => keep.has(r));
-}
 
 /** Что приложение узнало испытанием: исполнителю, чтобы он не гадал о тестах. */
 export function trialNotes(h: Hero, now?: Trial): Record<string, string> {
@@ -82,7 +77,7 @@ const NOT_SAME = 'Без исполнителя ответить не получ
 /** Характеристику не спрашивали, потому что меняться ей было не от чего. */
 const SAME = { code: 'Код не менялся', paper: 'Файлы не менялись' };
 
-export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal>; /** На что ответа не вышло: прежний ответ остаётся, а характеристика ждёт «Продолжить». `why` — почему. */ undone?: { ids: string[]; why: string } }
+export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal>; /** На что ответа не вышло: прежний ответ остаётся, а характеристика ждёт «Продолжить». `why` — почему. */ undone?: { ids: string[]; why: string }; /** Сколько ответов спросили и сколько оставили прежними, когда читают только изменения. */ again: number; kept: number }
 /** Места одной проверки, за которые отвечает задание. `closed` — номера исправленных; нет — о них не спрашивали. */
 /** Был ли выпуск. Посмотреть не вышло — прежнее «выпусков нет» больше не довод. */
 export function lookedOut(h: Hero, m: Material): void { if (m.release) h.release = m.release; else if (m.release === null) delete h.release; }
@@ -113,8 +108,9 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const heads = headsOf(m);
   // Ответ новый или заново подтверждён: прежняя пометка «не задет» к нему не относится.
   const stamped = (list: readonly Answer[]): Answer[] => list.map(({ kept: _, ...a }) => ({ ...a, base: heads, ...(m.tag !== null && a.judge.by === 'model' && onRelease(kit.get(a.id)!) ? { tag: m.tag } : {}) }));
-  if (ask.length === 0) return { answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen };
-  if (!asker && plan) return { answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen, undone: { ids: ask.map((k) => k.id), why: ask.some((k) => plan.since.get(k.id)?.changed.length) ? NOT_FREE : NOT_SAME } };
+  const tally = { again: asker ? ask.length : 0, kept: kept0.length };
+  if (ask.length === 0) return { ...tally, answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen };
+  if (!asker && plan) return { ...tally, answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen, undone: { ids: ask.map((k) => k.id), why: ask.some((k) => plan.since.get(k.id)?.changed.length) ? NOT_FREE : NOT_SAME } };
   if (!asker) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
   const still = new Map(await Promise.all(ask.map(async (k) => [k.id, await agreedNow(h, k, m)] as const)));
   const x: AskContext = { ...asker, agreed: (id) => still.get(id) ?? [] };
@@ -212,7 +208,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     // Второе мнение оставило прежний ответ: вместе с ним остались и его места, что бы ни сказал новый.
     if (said && a && a.verdict !== said.verdict && a.verdict !== 'unknown') Object.assign(g, { closed: [], ...(a.second ? { held: a.second } : {}) });
   }
-  return { answers: [...stamped(kept), ...kept0], summary: r.summary, unreleased: r.unreleased, asked: true, seen, goals, ...(blind.length > 0 ? { undone: { ids: blind.map((a) => a.id), why: hideSecrets(`Поиск исключений не закончен: ${blind[0]!.probe!.note!}`) } } : {}) };
+  return { ...tally, answers: [...stamped(kept), ...kept0], summary: r.summary, unreleased: r.unreleased, asked: true, seen, goals, ...(blind.length > 0 ? { undone: { ids: blind.map((a) => a.id), why: hideSecrets(`Поиск исключений не закончен: ${blind[0]!.probe!.note!}`) } } : {}) };
 }
 
 /** Чем запуск отличается от полного: так его помнят герой и история. */
@@ -234,7 +230,10 @@ export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort,
 async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Running, only: Only | undefined): Promise<void> {
   const mark = markOf(only);
   const free = only === 'free';
-  const started = Date.now();
+  const log = begin(h, r, 'assess', { asked: stats.length, ...mark });
+  let end: RunEnd = { how: 'done' };
+  /** Файлы, которые изменились с прежних ответов, и что с этими ответами стало. */
+  const again = { files: new Set<string>(), again: 0, kept: 0 };
   // Записано до начала: если приложение закроют, останется «Продолжить».
   h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...mark };
   if (!free) c.settings.last = by;
@@ -260,6 +259,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     }
     r.view.note = old;
     c.changed();
+    for (const s of plan?.since.values() ?? []) for (const f of s.changed) again.files.add(f);
     const same = plan !== null && plan.since.size > 0 && [...plan.since.values()].every((s) => s.changed.length === 0);
     const { left, error } = await pool(stats, width, async (stat) => {
       if (r.stop.signal.aborted) throw new Error('Остановлено');
@@ -269,6 +269,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       try {
         const a = await answer(c, h, stat, ids, x, material, null, plan);
         if (stat === 'rel' && a.unreleased !== null) h.unreleased = a.unreleased;
+        again.again += a.again; again.kept += a.kept;
         apply(h, a.answers, { scene: false, note: NOTES.assess, title: '', seen: a.seen, run: r.view.id });
         // Узнали, что версия не выходила, или форму сохранили посреди оценки.
         recount(h, Date.now(), true, r.view.id);
@@ -297,14 +298,16 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     });
     const why = error?.message ?? r.view.stats.find((s) => s.state === 'failed')?.note ?? 'Оценка не закончена';
     h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...mark, ...(undone.length > 0 ? { ask: undone } : {}) } : null;
+    if (left.length > 0) end = { how: 'failed', why };
   } catch (e) {
     const { changes, ...rest } = h.left!;
     // Только изменения прочитать нельзя: «Продолжить» значит прочитать всё, и причина об этом говорит.
     h.left = { ...rest, ...(changes && !(e instanceof Blocked) ? { changes } : {}), why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
+    end = { how: 'failed', why: message(e) };
   } finally {
+    // Всё уже прочитано — остановка опоздала: оценка закончена.
+    finish(h, log, end.how === 'done' ? end : cutOf(r) ?? end, { stats: done, ...(mark.changes && done.length > 0 ? { reread: { files: again.files.size, again: again.again, kept: again.kept } } : {}), ...spent.total(), ...spent.kinds() });
     await m?.dispose();
-    if (done.length > 0 || spent.any()) h.runs.push({ id: r.view.id, reason: 'assess', at: new Date(started).toISOString(), ms: Date.now() - started, by: free ? null : by, stats: done, asked: stats.length, ...mark, ...spent.total(), ...spent.kinds() });
-    h.runs = recentRuns(h.runs);
     await c.save(h);
   }
 }

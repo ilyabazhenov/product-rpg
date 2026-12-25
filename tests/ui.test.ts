@@ -23,6 +23,7 @@ import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
 import { aligned, byRank, flawsOf, foundText, harmText, proofOf, rankTag, rankWhy, restOf, restOfProofs } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
+import { T } from '../src/ui/texts.ts';
 import { contrast, hex, oklch } from './color.ts';
 
 const KIT = kitOf('app');
@@ -149,6 +150,7 @@ describe('слова и числа', () => {
     expect(stepTip(full)).toBe('исключения: проверяет отмену\nsrc/a.ts');
     expect(stepTip(s({ step: 'ищет по коду', why: 'ищет ввод' }))).toBe('ищет ввод');
   });
+  it('в бесплатном пересчёте никто не читает', () => expect([T.run.reading(3), T.run.reading(2, true)]).toEqual(['Сейчас читает: 3', 'Сейчас считает: 2']));
   it('время и модели', () => {
     expect([duration(5_000), duration(125_000), duration(3_700_000)]).toEqual(['5 с', '2 мин 5 с', '1 ч 1 мин']);
     expect(['claude-opus-5-5', 'claude-haiku-4-5-20251001', 'gpt-5.5', 'свой'].map(fullModel)).toEqual(['Opus 5.5', 'Haiku 4.5', 'gpt-5.5', 'свой']);

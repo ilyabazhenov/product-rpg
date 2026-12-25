@@ -141,7 +141,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const level = heroLevel(kit, h.answers);
     const waiting = forRelease(kit, h);
     return {
-      ...rest, path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
+      // Идущую работу показывает `jobs`: до её конца запись о ней говорит только о том, что она началась.
+      ...rest, runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Ответ с тех пор мог смениться, а другое задание — засчитать. У засчитанного остаётся то, с чем его взяли: по нему видно, что рана закрыта.
       tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q) } : {}) })),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.

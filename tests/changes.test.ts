@@ -41,7 +41,7 @@ describe('код тот же', () => {
     expect(now.answers[rest[0]!]!.kept?.base).toEqual(was.answers[rest[0]!]!.base);
     expect(now.summaries).toEqual(was.summaries);
     expect(now.readAt).toEqual(was.readAt);
-    expect(now.runs.at(-1)).toMatchObject({ changes: true, by: null, input: 0 });
+    expect(now.runs.at(-1)).toMatchObject({ changes: true, by: null, input: 0, end: { how: 'done' }, reread: { files: 0, again: 0, kept: rest.length + 1 }, level: { from: was.level.level, to: was.level.level } });
   });
   it('другая модель — только весь продукт', async () => {
     const claude = fake(say);

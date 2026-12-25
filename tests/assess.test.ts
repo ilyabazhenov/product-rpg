@@ -211,12 +211,13 @@ describe('оценка', () => {
     await e.idle();
     h = await e.view(id);
     expect(h.quest!.reason).toBe('Обрыв связи');
-    expect(h.runs.at(-1)).toMatchObject({ reason: 'recheck', stats: [], input: 70 });
-    // Исполнитель о расходе не сказал — пустой записи нет.
+    expect(h.runs.at(-1)).toMatchObject({ reason: 'recheck', stats: [], input: 70, end: { how: 'failed', why: 'Обрыв связи' } });
+    // Исполнитель о расходе не сказал, но запуск был: история его помнит.
     f.ask = async () => { throw new RunnerError('failed', 'Обрыв связи'); };
     await e.api.assess(id, ['ui'], BY, true);
     await e.idle();
-    expect((await e.view(id)).runs).toHaveLength(3);
+    expect((await e.view(id)).runs.at(-1)).toMatchObject({ reason: 'assess', stats: [], input: 0, end: { how: 'failed', why: 'Обрыв связи' } });
+    expect(lastJudge(await e.view(id))).toEqual(BY);
   });
   it('расход разложен по видам разговоров, сумма сходится и после сбоя', async () => {
     const d = repo(APP);

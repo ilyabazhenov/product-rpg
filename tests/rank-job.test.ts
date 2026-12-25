@@ -60,7 +60,7 @@ describe('«Узнать важность»', () => {
     expect([h.changes.at(-1), h.path.at(-1)]).toMatchObject([step, step]);
     // Работы не было: прогрессом это не считаем.
     expect(h.path.at(-1)!.items.some((x) => x.own)).toBe(false);
-    expect(h.runs.at(-1)).toMatchObject({ reason: 'rank', stats: [], kinds: { danger: { asks: 2 } } });
+    expect(h.runs.at(-1)).toMatchObject({ reason: 'rank', stats: [], kinds: { danger: { asks: 2 } }, end: { how: 'done' } });
   });
   it('понижение без верной цитаты не засчитано, но важность известна: второй раз о ней не спрашиваем', async () => {
     const w = await world(said(MUST, 'no', [old(1, true)]), { recheck: says('обычная работа', 'косметика', { quote: 'такой строки нет' }) });
@@ -107,6 +107,7 @@ describe('«Узнать важность»', () => {
     const h = await w.ask();
     expect(w.f.rechecks.length).toBeLessThan(4);
     expect(h.unranked).toMatchObject({ flaws: 40, note: expect.stringContaining('Лимит') as string });
+    expect(h.runs.at(-1)).toMatchObject({ end: { how: 'failed', why: 'Лимит до вечера' } });
     expect(h.answers[WIDE]!.verdict).toBe('no');
   });
   it('строки в коде больше нет — о ней не спрашиваем и говорим об этом', async () => {

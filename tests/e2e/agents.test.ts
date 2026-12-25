@@ -243,8 +243,8 @@ describe('productrpg-mcp и приложение', () => {
     await page.getByText('Вижу. Засчитано').waitFor();
     await page.getByText('Сдал агент: Claude Code').waitFor();
     await page.getByRole('button', { name: 'К герою' }).click();
-    await page.locator('.pr-log summary').click();
-    await page.locator('.pr-log li').filter({ hasText: 'Сдал агент: Claude Code' }).first().waitFor();
+    await page.locator('.pr-tabs nav').getByRole('button', { name: 'История' }).click();
+    await page.locator('.pr-log-day li').filter({ hasText: 'агент Claude Code' }).filter({ hasText: 'Принято' }).first().waitFor();
   });
   it('открыли, выключили, перезапустили сценарии, закрыли — один и тот же агент работает дальше', async () => {
     const w = world('agents');

@@ -4,8 +4,8 @@ import type { Place } from './app.ts';
 import { jobOf } from './format.ts';
 import { T } from './texts.ts';
 
-export type HeroTab = 'stats' | 'quests' | 'lessons' | 'trials';
-export const TABS: readonly HeroTab[] = ['stats', 'quests', 'lessons', 'trials'];
+export type HeroTab = 'stats' | 'quests' | 'lessons' | 'trials' | 'history';
+export const TABS: readonly HeroTab[] = ['stats', 'quests', 'lessons', 'trials', 'history'];
 
 /** Экран героя, у которого есть «назад». */
 type Inner = Extract<Place, { from?: Place }>;
@@ -34,7 +34,7 @@ const withFrom = (to: Inner, from: Place | undefined): Place => (from ? { ...to,
 
 /** Куда ведут «назад» и Esc. */
 export function back(p: Place): Place {
-  if (p.at === 'hero') return p.stat ? { at: 'hero', id: p.id } : { at: 'armory' };
+  if (p.at === 'hero') return p.stat ? { at: 'hero', id: p.id, ...(p.tab ? { tab: p.tab } : {}) } : { at: 'armory' };
   if (!isInner(p)) return { at: 'armory' };
   return p.from ?? { at: 'hero', id: p.id, tab: tabOf(p) ?? 'stats' };
 }

@@ -76,9 +76,22 @@ export interface RunRecord {
   kinds?: Partial<Record<AskKind, KindSpent>>;
   /** Проверку запустил агент: как он себя назвал. Нет — человек. */
   agent?: string;
-  /** Работу по этому заданию приняли, хотя проверка ещё не «да»: другого следа в истории могло не остаться. */
+  /** Работу по этому заданию приняли, хотя проверка ещё не «да». Только в старых записях: теперь это говорят `quest` и `end`. */
   accepted?: string;
+  /** Чем кончилось. В старых записях нет. */
+  end?: RunEnd;
+  /** Какое задание проверяли. Самого задания может уже не быть. */
+  quest?: { id: string; title: string };
+  /** Уровень героя до и после. */
+  level?: { from: number | null; to: number | null };
+  /** Счёт боя: сколько ошибок заметили тесты и из скольких. */
+  score?: { hit: number; of: number };
+  /** Читали только изменения: сколько файлов изменилось, сколько ответов спросили заново и сколько оставили. */
+  reread?: { files: number; again: number; kept: number };
 }
+export const RUN_ENDS = ['done', 'accepted', 'refused', 'stopped', 'failed'] as const;
+/** `refused` — работу не приняли, `failed` — проверка сорвалась, и о самой работе это ничего не говорит. */
+export interface RunEnd { how: (typeof RUN_ENDS)[number]; why?: string }
 
 export type { Change };
 

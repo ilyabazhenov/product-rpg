@@ -103,7 +103,7 @@ describe('испытание', () => {
     expect(h.trials).toEqual([]);
     expect(h.runs).toHaveLength(1);
     // Два вопроса сразу: атаки и чтение тестов.
-    expect(h.runs[0]).toMatchObject({ reason: 'trial', stats: [], input: 140, turns: 6 });
+    expect(h.runs[0]).toMatchObject({ reason: 'trial', stats: [], input: 140, turns: 6, end: { how: 'stopped', why: 'Вы остановили проверку' } });
   }, 60_000);
   it('модель отказала при чтении тестов: бой засчитан, прочитанное осталось, о сбое сказано', async () => {
     const d = repo(APP);
@@ -118,6 +118,7 @@ describe('испытание', () => {
     expect(h.trials[0]).toMatchObject({ unread: 'Лимит Claude Code исчерпан' });
     expect(h.trials[0]!.refused).toBeUndefined();
     expect(h.trials[0]!.attacks).toHaveLength(1);
+    expect(h.runs.at(-1)).toMatchObject({ id: h.trials[0]!.id, end: { how: 'done' }, score: { of: 1 } });
     expect(h.answers['К2']!.verdict).toBe('no');
     expect(h.answers['А2']).toBeUndefined();
   }, 60_000);

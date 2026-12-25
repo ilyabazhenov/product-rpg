@@ -16,7 +16,7 @@ export const runId = (): string => randomBytes(6).toString('hex');
 /** Сколько ждём одну характеристику: самая долгая в пробах шла 14 минут. */
 export const ASK_MS = 25 * 60_000;
 
-export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; total(): Usage; /** Он же по видам разговоров; ничего не потрачено — пусто. */ kinds(): Pick<RunRecord, 'kinds'>; /** Потрачено хоть что-то. */ any(): boolean }
+export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; total(): Usage; /** Он же по видам разговоров; ничего не потрачено — пусто. */ kinds(): Pick<RunRecord, 'kinds'>; }
 /** Расход работы целиком: и того, что пропало из-за остановки или сбоя. */
 export function meter(): Meter {
   let sum: Usage = NO_USAGE;
@@ -55,8 +55,6 @@ export function meter(): Meter {
     }),
     total: () => sum,
     kinds: () => (Object.keys(kinds).length > 0 ? { kinds } : {}),
-    // Местный сервис токенов может не назвать, а ходы были.
-    any: () => sum.input + sum.output > 0 || (sum.turns ?? 0) > 0,
   };
 }
 
