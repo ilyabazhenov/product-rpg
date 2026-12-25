@@ -1,15 +1,16 @@
-import type { Hero, Unranked } from '../contract/state.ts';
+import type { Choice, Hero, Unranked } from '../contract/state.ts';
 import { regraded, unranked } from '../core/accepted.ts';
 import { NOTES } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { kitFor } from '../core/checks.ts';
 import { stillThere } from '../core/refute.ts';
-import { again, graded } from '../core/rank.ts';
+import { again, graded, gradeOf } from '../core/rank.ts';
 import type { Check, Flaw } from '../core/types.ts';
 import { AT_ONCE, RunnerError, type Runner } from '../runners/types.ts';
 import { apply } from './apply.ts';
 import { isFinal, meter, type AskContext } from './assess.ts';
 import { allow, message, runnerOf, startJob, type Ctx, type Running } from './context.ts';
+import { choiceOf, choose, PICK_ASKS, PICKING } from './focus.ts';
 import { refreshCopies } from './download.ts';
 import { gather, type Material } from './material.ts';
 import { gated } from './parts.ts';
@@ -25,26 +26,35 @@ const waiting = (c: Ctx, h: Hero): Suspect[] => { const gone = c.ranks.get(h.id)
 /** Больше не спросим, что бы ни случилось: запрос на порцию и ещё один на неё же — подтвердить или повторить ответ не по форме. */
 const asksFor = (flaws: number): number => Math.ceil(flaws / PORTION) * 2;
 
-/** Находки, о важности которых ещё не спрашивали. null — таких нет. */
+/** Находки, о которых ещё есть что спросить: важность или подтверждение «критично». null — таких нет. */
 export function unrankedOf(c: Ctx, h: Hero): Unranked | null {
   const all = unranked(kitFor(h), h.answers).length;
   if (all === 0) return null;
-  const flaws = waiting(c, h).length;
-  return { flaws, asks: asksFor(flaws), gone: all - flaws, note: c.ranks.get(h.id)?.note ?? null };
+  const list = waiting(c, h);
+  const flaws = list.length;
+  return { flaws, blank: list.filter((x) => !gradeOf(x.flaw)).length, asks: asksFor(flaws), gone: all - flaws, note: c.ranks.get(h.id)?.note ?? null };
 }
 
-/** Спросить о важности старых находок. Продукт заново не оцениваем: судья, дата и код ответов остаются прежними. */
-export function startRank(c: Ctx, h: Hero): void {
+/** Из чего выбрать, что исправить первым, и сколько это запросов. Важность старых находок узнаём тем же нажатием. */
+export function choiceNow(c: Ctx, h: Hero): Choice | null {
+  const x = choiceOf(c, h);
+  return x && { ...x, asks: asksFor(waiting(c, h).length) + PICK_ASKS };
+}
+
+/** `pick` — потом выбрать, что исправить первым. Спросить о важности старых находок. Продукт заново не оцениваем: судья, дата и код ответов остаются прежними. */
+export function startRank(c: Ctx, h: Hero, pick = false): void {
   if (c.queue.some((w) => w.h === h)) throw new Error('Сначала проверим работу, которую сдал агент: от неё список находок изменится');
   const list = waiting(c, h);
-  if (list.length === 0) throw new Error('Важность всех находок уже известна');
+  if (pick && choiceOf(c, h) === null) throw new Error('Выбирать не из чего');
+  if (list.length === 0 && !pick) throw new Error('Важность всех находок уже известна');
   if (h.sources.length === 0) throw new Error('У героя нет ни одного источника');
   const by = lastJudge(h) ?? c.settings.last;
   if (!by) throw new Error('Не выбрано, кто проверяет героя: нажмите «Проверить заново»');
   // Согласие берём прежнее: без него код никто не читает.
   allow(c, h, by, false);
-  startJob(c, 'rank', h.id, by, [], (r) => run(c, h, list, by, r));
-  c.ranks.delete(h.id);
+  startJob(c, 'rank', h.id, by, [], (r) => run(c, h, list, by, r, pick));
+  if (list.length > 0) c.ranks.delete(h.id);
+  c.picks.delete(h.id);
 }
 
 /** Тот же исполнитель, но не больше обещанного. После лимита и отказа во входе остальных не спрашиваем: ответ был бы тем же. */
@@ -69,9 +79,11 @@ function limited(r: Runner, max: number, failed: (e: unknown) => void): Runner {
 /** Одна порция: первый запрос узнаёт важность, второй подтверждает понижение и новое «критично». Не подтвердить некому — находка ждёт следующего раза. */
 async function askPortion(x: AskContext, list: readonly Suspect[]): Promise<Map<Flaw, Flaw>> {
   const out = new Map<Flaw, Flaw>();
-  const doubt: { was: Flaw; next: Suspect }[] = [];
-  for (const r of await askRanks(x, list, false) ?? []) {
-    const { check, flaw: was } = list[r.n - 1]!;
+  // Важность известна, но «критично» никто не подтверждал: сразу ко второму запросу.
+  const [raw, blank] = [list.filter((s) => gradeOf(s.flaw)), list.filter((s) => !gradeOf(s.flaw))];
+  const doubt: { was: Flaw; next: Suspect }[] = raw.map((s) => ({ was: s.flaw, next: s }));
+  for (const r of blank.length > 0 ? await askRanks(x, blank, false) ?? [] : []) {
+    const { check, flaw: was } = blank[r.n - 1]!;
     if (!r.grade?.story) continue;
     const { recheck: old, ...bare } = was;
     const next = again(was, graded({ ...bare, grade: r.grade, ...(r.grade.cost === 'loss' ? { loss: true } : {}) }), false);
@@ -79,7 +91,7 @@ async function askPortion(x: AskContext, list: readonly Suspect[]): Promise<Map<
     else out.set(was, old?.harm === next.harm ? { ...next, recheck: old } : next);
   }
   const sure = doubt.length > 0 ? await settleRanks(x, doubt.map((d) => d.next), false) : null;
-  if (sure) for (const { was, next } of doubt) out.set(was, sure.get(next.flaw) ?? next.flaw);
+  if (sure) for (const { was, next } of doubt) { const now = sure.get(next.flaw) ?? (next.flaw === was ? undefined : next.flaw); if (now) out.set(was, now); }
   return out;
 }
 
@@ -93,16 +105,20 @@ function write(h: Hero, checks: ReadonlyMap<string, Check>, known: ReadonlyMap<s
   if (answers.length > 0) apply(h, answers, { note: NOTES.rank, title: '', scene: false, said: 'rank', run });
 }
 
-async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Running['view']['by']>, r: Running): Promise<void> {
+async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Running['view']['by']>, r: Running, pick: boolean): Promise<void> {
   const log = begin(h, r, 'rank');
   const spent = meter();
   const known = new Map<string, Flaw>();
   const gone = new Set<string>();
   let note: string | null = null;
   let m: Material | null = null;
+  let final = false;
+  let picked = false;
   try {
-    r.view.note = 'Готовлю снимок проекта';
+    // Запуск в истории с самого начала: программу могут закрыть, пока модель отвечает.
     await c.save(h);
+    if (list.length === 0) return;
+    r.view.note = 'Готовлю снимок проекта';
     await refreshCopies(c, h, r);
     // Расчёт и сеть не нужны: спрашиваем только о местах.
     m = await gather(c, h, { net: false, bare: true, signal: r.stop.signal });
@@ -117,7 +133,7 @@ async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Ru
     r.view.done = 0;
     c.changed();
     const width = runnerOf(c, by.runner).atOnce ?? AT_ONCE;
-    const runner = gated(limited(spent.of(runnerOf(c, by.runner)), asksFor(list.length), (e) => { note ??= message(e); }), width);
+    const runner = gated(limited(spent.of(runnerOf(c, by.runner)), asksFor(list.length), (e) => { note ??= message(e); final ||= isFinal(e); }), width);
     const x: AskContext = { runner, by, material: m, signal: r.stop.signal };
     let ready = 0;
     await inPortions(r.stop.signal, here, async (part, signal) => {
@@ -134,8 +150,17 @@ async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Ru
   } finally {
     // Остановили или сорвалось — узнанное остаётся.
     write(h, new Map(list.map((x) => [x.check.id, x.check])), known, r.view.id);
-    c.ranks.set(h.id, { gone, note: r.stop.signal.aborted ? null : note });
-    finish(h, log, cutOf(r) ?? { how: note !== null && known.size === 0 ? 'failed' : 'done', ...(note === null ? {} : { why: note }) }, { ...spent.total(), ...spent.kinds() });
+    if (list.length > 0) c.ranks.set(h.id, { gone, note: r.stop.signal.aborted ? null : note });
+    // После лимита ответ был бы тем же. Остальные сбои выбору не мешают: он решает по описаниям.
+    if (pick && final) c.picks.set(h.id, note!);
+    if (pick && !final && !r.stop.signal.aborted) {
+      r.view.note = PICKING;
+      r.view.done = null;
+      c.changed();
+      picked = await choose(c, h, null, { runner: limited(spent.of(runnerOf(c, by.runner)), PICK_ASKS, () => undefined), by, signal: r.stop.signal });
+      note ??= c.picks.get(h.id) ?? null;
+    }
+    finish(h, log, cutOf(r) ?? { how: note !== null && known.size === 0 && !picked ? 'failed' : 'done', ...(note === null ? {} : { why: note }) }, { ...spent.total(), ...spent.kinds() });
     await m?.dispose();
     await c.save(h);
   }

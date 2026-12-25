@@ -1,10 +1,12 @@
 import type { Kit } from './checks.ts';
-import { ofProgram, SPLIT } from './change.ts';
+import { ofProgram, SPLIT, under } from './change.ts';
 import { covered } from './cover.ts';
 import { countOf } from './quest.ts';
-import { concluded, isFlawList, listed, MASK, nearOf, PARTIAL, sameText, sorted, spots, tally, unfinished, union, type Sorted } from './refute.ts';
-import { gradeOf, isMinor } from './rank.ts';
+import { concluded, isFlawList, isSealed, isSpot, listed, nearOf, PARTIAL, sorted, spots, tally, unfinished, union, type Sorted } from './refute.ts';
+import { gradeOf, isMinor, rankOf, softened } from './rank.ts';
 import type { Answer, Answers, Check, Evidence, Flaw } from './types.ts';
+
+export { isSealed, isSpot };
 
 /** Почему находка не считается: так задумано, она неверна или человек проверил это сам. Для уровня виды одинаковы. */
 export const KINDS = ['meant', 'wrong', 'checked'] as const;
@@ -20,21 +22,6 @@ export const ACCEPTED = 100;
 /** Столько возражений ждёт ответа и столько решённых помним. */
 export const WAITING = 20;
 export const DECIDED = 100;
-
-/** Вместо секрета в цитате пометка, и под неё подошёл бы и новый секрет: такое место не принимаем и не узнаём. */
-export const isSealed = (f: Flaw): boolean => MASK.test(f.quote) || (f.near?.rows.some((r) => MASK.test(r)) ?? false);
-
-/** Одно ли это место: тот же файл, та же строка целиком и хотя бы один прежний сосед. Строка в файле не одна — нужны оба соседа. */
-export function isSpot(a: Flaw, b: Flaw): boolean {
-  if (a.file !== b.file || isSealed(a) || isSealed(b)) return false;
-  const [x, y] = [a.near, b.near];
-  // Соседей в старом ответе нет: узнаём только саму эту находку.
-  if (!x || !y) return a.quote === b.quote && a.line === b.line && !x?.twin && !y?.twin;
-  if (!sameText(a, b) || !x.rows.some((r) => y.rows.includes(r))) return false;
-  const [up, down] = [x.up === y.up, x.down === y.down];
-  if (x.twin || y.twin) return up && down;
-  return (up && x.up !== null) || (down && x.down !== null) || (up && down);
-}
 
 /** Где принятое место стоит теперь. null — его там нет, его изменили или не отличить от такого же рядом. */
 export function placeNow(lines: readonly string[], f: Flaw, hide: (s: string) => string): Flaw | null {
@@ -69,11 +56,11 @@ function byOld(a: Answer, full: NonNullable<Answer['probe']>['full'] & object, l
   return { verdict: 'unknown', why: calm ? SMALL : PARTIAL, evidence };
 }
 
-/** Находки, о важности которых ещё не спрашивали. Часть находок не сохранили — по остальным ответ не пересчитать, их важность узнает новая оценка. */
+/** Находки, о важности которых ещё не спрашивали, и критичные, которых не подтвердил отдельный запуск. Часть находок не сохранили — по остальным ответ не пересчитать, их важность узнает новая оценка. */
 export const unranked = (kit: Pick<Kit, 'checks'>, answers: Answers): { check: Check; flaw: Flaw }[] => kit.checks.flatMap((check) => {
   const a = ofProgram(answers[check.id]);
   if (!check.hunt || !isArguable(a) || a.checkVersion !== check.version || a.probe?.outcome !== 'found' || a.probe.cut) return [];
-  return a.probe.flaws.filter((f) => !gradeOf(f)).map((flaw) => ({ check, flaw }));
+  return a.probe.flaws.filter((f) => !gradeOf(f) || (rankOf(f) === 'critical' && !f.recheck)).map((flaw) => ({ check, flaw }));
 });
 /** Тот же ответ, когда о находках узнали важность. Что из них принял человек, учтёт запись. */
 export function regraded(a: Answer, next: (f: Flaw) => Flaw | undefined, check: Check): Answer {
@@ -123,6 +110,29 @@ export function judged(raw: Answer, accepted: readonly Accepted[] | undefined, c
   const t = tally({ ...a, verdict: p.was, why, evidence }, named, list, check, { ...bare, outcome });
   const { verdict, why: said, evidence: shown } = p.map ? covered(t, p.map.total, p.map.missed, p.map.left) : t;
   return { ...a, verdict, why: said, evidence: shown, probe };
+}
+
+/**
+ * Метка `soft` на всех находках ответа и под ним. Сменилась — ответ считаем заново: судья, дата и код прежние.
+ * Ответ, который решали не находки (мнения разошлись, проверка не закончена), остаётся как был: мелочи только уходят из находок.
+ */
+export function eased(a: Answer, accepted: readonly Accepted[] | undefined, check: Check): Answer {
+  const mark = (f: Flaw): Flaw => softened(f, check);
+  const all = (l: Flaw[]): Flaw[] => (l.some((f) => mark(f) !== f) ? l.map(mark) : l);
+  const before = a.before && eased(a.before, accepted, check);
+  if (before && before !== a.before) return eased(a.judge.by === 'user' ? under(a, before) : { ...a, before }, accepted, check);
+  const p = a.probe;
+  const known = a.known && all(a.known);
+  const doubted = p?.doubted && all(p.doubted);
+  const own = p && doubted !== p.doubted ? { ...p, doubted: doubted! } : p;
+  const out: Answer = known === a.known && own === p ? a : { ...a, ...(known ? { known } : {}), ...(own ? { probe: own } : {}) };
+  // Мест в испорченном ответе может не быть: новая оценка его заменит.
+  if (!Array.isArray(own?.flaws) || union(own).every((x) => mark(x.flaw) === x.flaw)) return out;
+  if (a.judge.by === 'model' && a.second !== SPLIT && (isArguable(a) || own.taken)) return judged(regraded(out, mark, check), accepted, check);
+  const [flaws, minor] = [own.flaws.map(mark), (own.minor ?? []).map(mark)];
+  const small = [...minor, ...flaws.filter(isMinor)];
+  const left = flaws.filter((f) => !isMinor(f));
+  return { ...out, probe: { ...own, flaws: left, ...(small.length > 0 ? { minor: small } : {}), ...(own.taken ? { taken: own.taken.map((x) => ({ ...x, flaw: mark(x.flaw) })) } : {}), ...(own.outcome === 'found' && left.length === 0 ? { outcome: own.note ? 'skipped' : 'clean' } : {}) } };
 }
 
 /** Та же находка среди тех, что понижают ответ. Цитата могла стать другой длины, а строка — сдвинуться. */

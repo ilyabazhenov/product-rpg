@@ -5,9 +5,10 @@ import type { Cause } from '../core/cause.ts';
 import { acceptedFor, isArguable, isPending, objectionTo } from '../core/accepted.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { gradeOf, type Grade } from '../core/grade.ts';
-import { forOwner, forRelease, forWord, heldBack } from '../core/held.ts';
+import type { Pick as Spot } from '../core/focus.ts';
+import { forOwner, forRelease, forWord } from '../core/held.ts';
 import { ceiling, heroLevel, type HeroLevel } from '../core/levels.ts';
-import { AGENT_FAULTS, AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, quests, workSize, type Shelf } from '../core/quest.ts';
+import { AGENT_FAULTS, AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, onlyGoals, type Goals, workSize, type Shelf } from '../core/quest.ts';
 import { STAGE_NAMES, STAT_NAMES } from '../core/names.ts';
 import { isWound } from '../core/rank.ts';
 import { ship } from '../core/ship.ts';
@@ -24,7 +25,8 @@ import { inFlaw, worded } from './apply.ts';
 import { busy, folders, message, type Ctx } from './context.ts';
 import { placeOf } from './queue.ts';
 import { BY_BUILD, byNumber, closedTo, mayWork, submit } from './submit.ts';
-import { openTasks, takeFor, type OpenTask } from './tasks.ts';
+import { samePlace } from '../core/refute.ts';
+import { goalsOf, openTasks, takeFor, type OpenTask } from './tasks.ts';
 
 /** Подключений разом: каждый чат держит своё. Следующему честно отвечаем, что мест нет, а совсем лишних не слушаем. */
 const LINKS = 32;
@@ -142,16 +144,17 @@ function heroText(h: Hero, args: Args): string {
 
 /** Править дальше или выпускать. Форму владельца не учитываем: по числу обязательных без ответа её можно вычислить. */
 function shipText(h: Hero): string {
-  const s = ship(kitFor(h), { ...h, answers: openTo(h) }, h.tasks);
-  if (!s) return '';
-  if (s.say === 'ship') return ` Критичного и важного не осталось. Дальше выгоднее выпускать, чем править.`;
-  return ` Критичного и важного не осталось, но выпускать рано: обязательные проверки без ответа — ${s.checks.map((c) => `${c.id} «${c.title}»`).join(', ')}. Оценку запускает человек в ProductRPG.`;
+  const s = ship(kitFor(h), { ...h, answers: openTo(h) });
+  if (!s || s.say === 'fix' || s.say === 'recheck') return '';
+  if (s.say === 'ship') return ' Критичного не осталось, можно выпускать: остальное выгоднее поправить потом.';
+  return ` Критичного не осталось, но выпускать рано: обязательные проверки без ответа — ${s.checks.map((c) => `${c.id} «${c.title}»`).join(', ')}. Оценку запускает человек в ProductRPG.`;
 }
 const SHELF: Record<Shelf, string> = { critical: '. Критично', important: '. Важно', rest: '' };
 
 /** Почему задание есть и сколько в нём работы: по строке на проверку. */
-function reasons(h: Hero, { key, checks, why }: OpenTask['plan']): string[] {
-  const open = key.startsWith('К6') ? [] : checks.flatMap((id) => { const a = h.answers[id]; return a && a.judge.by !== 'owner' && (a.verdict === 'no' || a.verdict === 'almost') ? [a] : []; });
+function reasons(h: Hero, { plan: { key, checks, why }, places }: OpenTask): string[] {
+  const answers = onlyGoals(h.answers, places);
+  const open = key.startsWith('К6') ? [] : checks.flatMap((id) => { const a = answers[id]; return a && a.judge.by !== 'owner' && (a.verdict === 'no' || a.verdict === 'almost') ? [a] : []; });
   return open.length === 0 ? cited(why) : [...open.map(brief), workSize(open) ?? ''].filter(Boolean);
 }
 
@@ -160,11 +163,14 @@ function tasksText(h: Hero, page: number, may: boolean, full = false): string {
   const list = openTasks(h);
   const apart = `${shipText(h)}${[...ownerText(h), ...waitText(h)].map((t) => ` ${t}`).join('')}`;
   if (list.length === 0) return `${AGENT_MARK}. ${h.name}: заданий нет.${apart} ${!levelOf(h).studied ? 'Героя ещё не изучили: оценку запускает человек в ProductRPG' : 'Всё, что можно исправить кодом, засчитано'}.`;
+  const order = `${list.every((t) => t.aside) ? 'срочных заданий нет' : 'задания по порядку, первое важнее'}.${list.some((t) => t.aside) ? ' С пометкой «Попутно» — не срочные: беритесь за них, только если человек попросил.' : ''}`;
+  const by = (t: OpenTask): string => (t.aside ? '. Попутно' : '');
   const work = (q: Quest | null): string => (q ? `. Уже в работе${may ? `, номер ${q.id}` : ''}` : '');
-  if (full) return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. ${may ? 'До первой правки возьмите задание: take_task с его ключом.' : BY_HAND} ${MATERIAL}${apart}`, list.map(({ plan: q, quest, text }, i) => `${i + 1}${q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}. Ключ: ${q.key}${work(quest)}\n${text}`), page);
-  return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}${apart}`, list.map(({ plan: q, quest }, i) => {
+  if (full) return paged(`${AGENT_MARK}. ${h.name}: ${order} ${may ? 'До первой правки возьмите задание: take_task с его ключом.' : BY_HAND} ${MATERIAL}${apart}`, list.map((t, i) => { const { plan: q, quest, text } = t; return `${i + 1}${q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}${by(t)}. Ключ: ${q.key}${work(quest)}\n${text}`; }), page);
+  return paged(`${AGENT_MARK}. ${h.name}: ${order} Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}${apart}`, list.map((t, i) => {
+    const { plan: q, quest } = t;
     const gains = q.gains.filter((g) => g.stat !== 'use' && grows(g)).map((g) => `${STAT_NAMES[g.stat]} с ${g.from} до ${g.to}`);
-    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${quest?.attackId || q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}${q.wound ? '. Ранение' : ''}${work(quest)}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
+    return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${quest?.attackId || q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}${q.wound ? '. Ранение' : ''}${by(t)}${work(quest)}`, ...reasons(h, t), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }
 
@@ -192,8 +198,8 @@ const FAULTS: Record<Fault, string> = {
   stopped: 'проверку прервали', closed: 'ProductRPG закрыли посреди проверки', other: 'сбой в самой ProductRPG, подробности видит человек',
 };
 const faultText = (f: string | undefined): string => (f === undefined ? '' : `Прошлая проверка сорвалась не из-за вашей работы: ${FAULTS[f as Fault] ?? FAULTS.other}. Попытка не потрачена. `);
-/** Задание по местам, которых в прежнем не было. Ключ связки мог смениться: часть её проверок уже закрыта. */
-const nextOf = (h: Hero, q: Quest): string => { const key = quests(kitFor(h), h.answers, heldBack(kitFor(h), h)).find((p) => p.checks.some((x) => q.plan.checks.includes(x)))?.key; return key ? `Это отдельное задание: take_task с task = ${key}. ` : ''; };
+/** Задание по местам, которых в прежнем не было. Ключ связки мог смениться: часть её проверок уже закрыта. За попутным не зовём. */
+const nextOf = (h: Hero, q: Quest): string => { const key = openTasks(h).find((t) => !t.aside && !t.quest && t.plan.checks.some((x) => q.plan.checks.includes(x)))?.plan.key; return key ? `Это отдельное задание: take_task с task = ${key}. ` : ''; };
 /** Что со взятым заданием. Кто сдаёт дальше, решаем в одном месте: совет не должен расходиться с отказом `submit_task`. */
 function stateText(c: Ctx, h: Hero, q: Quest): string {
   const human = 'попросите человека нажать «Проверить работу» в ProductRPG';
@@ -204,7 +210,7 @@ function stateText(c: Ctx, h: Hero, q: Quest): string {
   switch (q.state) {
     case 'checking': { const n = placeOf(c, q); if (n > 0) return `Работа ждёт проверки, в очереди она ${n}-я. Проверим код, каким он был при сдаче. Итог ещё не готов, спросите снова с wait.`;
       const at = busy(c, h.id)?.view.check?.at; return `Работу проверяют${at ? `: проверка сейчас ${PHASES[at]}` : ''}. Итог ещё не готов, спросите снова с wait.`; }
-    case 'done': if (q.others) return `Работа принята: все места из задания исправлены. Проверка пока не «да»: нашлись другие нарушения, они были и до правки, мест: ${q.others}. ${nextOf(h, q)}Сейчас у «${h.name}» ${levelLine(h)}.`;
+    case 'done': if (q.others) return `Работа принята: все места из задания исправлены. Проверка пока не «да»: нашлись другие нарушения, мест: ${q.others}.${because(q.reason)}${nextOf(h, q)}Сейчас у «${h.name}» ${levelLine(h)}.`;
       return `Засчитано${q.byUser ? ' человеком' : ''}.${because(q.byUser ? undefined : q.reason)}Сейчас у «${h.name}» ${levelLine(h)}.`;
     case 'failed': return `Пока не засчитано.${because(q.reason)}${next ?? `Исправьте и сдайте снова: submit_task. Агентам осталось попыток: ${AGENT_RUNS - (q.agent?.runs ?? 0)}.`}`;
     default: return `${q.fault ? faultText(q.fault) : q.reason && !q.stopped ? 'Прошлая проверка не дошла до конца, причину видит человек в ProductRPG. ' : ''}${next ?? 'Когда закончите, сдайте работу: submit_task.'}`;
@@ -213,8 +219,8 @@ function stateText(c: Ctx, h: Hero, q: Quest): string {
 
 /** Столько знаков из находки хватает, чтобы узнать её: полностью она в тексте задания. */
 const HINT = 160;
-/** Находки с ключами для `dispute_finding` и решения человека. Причин возражений здесь нет: их видит только он. Ключ считаем по сохранённой цитате, а показываем вычищенное. */
-function findingsText(h: Hero, checks: readonly string[], clean: (s: string) => string): string {
+/** Находки с ключами для `dispute_finding` и решения человека. Причин возражений здесь нет: их видит только он. Ключ считаем по сохранённой цитате, а показываем вычищенное. У задания на часть мест — только они. */
+function findingsText(h: Hero, checks: readonly string[], clean: (s: string) => string, places?: Goals): string {
   const lines = checks.flatMap((id) => {
     const a = h.answers[id];
     if (!isArguable(a) || kitFor(h).get(id)?.by === 'owner') return [];
@@ -222,14 +228,14 @@ function findingsText(h: Hero, checks: readonly string[], clean: (s: string) => 
     const line = (key: string, about: string, o = objectionTo(h, a, null)): string => `- ${key}: ${about}${!o ? '' : isPending(o) ? '. Вы возразили, человек ещё не ответил' : '. Человек решил: исправить'}`;
     const taken = acceptedFor(a, h.accepted).length;
     return [
-      ...(flaws.length === 0 ? [line(id, 'весь ответ')] : flaws.map((f) => line(keyOf(id, f, flaws), `${flat(clean(f.what)).slice(0, HINT)} — ${clean(f.file)}${f.line ? `:${f.line}` : ''}`, objectionTo(h, a, f)))),
+      ...(flaws.length === 0 ? [line(id, 'весь ответ')] : flaws.filter((f) => !places?.[id]?.length || places[id].some((p) => samePlace(p, inFlaw(f, clean)))).map((f) => line(keyOf(id, f, flaws), `${flat(clean(f.what)).slice(0, HINT)} — ${clean(f.file)}${f.line ? `:${f.line}` : ''}`, objectionTo(h, a, f)))),
       ...(taken > 0 ? [`- ${id}: ${taken} из прежних находок человек принял, их исправлять не нужно`] : []),
     ];
   });
   return lines.length === 0 ? '' : `\n\nКлючи находок. Так задумано, находка неверна или закрыть её может только человек — dispute_finding с ключом:\n${lines.join('\n')}`;
 }
 
-function taskText(c: Ctx, h: Hero, key: string, findings: (checks: readonly string[]) => string): string {
+function taskText(c: Ctx, h: Hero, key: string, findings: (checks: readonly string[], places?: Goals) => string): string {
   const may = c.settings.agentsSubmit;
   const known = may ? byNumber(h, key.trim()) : undefined;
   const task = known ? openTasks(h).find((t) => t.quest === known) : taskAt(h, key);
@@ -237,10 +243,10 @@ function taskText(c: Ctx, h: Hero, key: string, findings: (checks: readonly stri
   // Правленый человеком текст агенту не показываем: только то, что задание уже делают.
   const text = task?.text ?? '';
   if (!may) return `${text}\n\n${quest ? '' : 'Лучше до правок попросите человека начать это задание в ProductRPG: программа запомнит, что где лежало. '}${BY_HAND}`;
-  if (!quest) return `${text}${findings(task!.plan.checks)}\n\nДо первой правки возьмите задание: take_task.`;
+  if (!quest) return `${text}${findings(task!.plan.checks, task!.places)}\n\nДо первой правки возьмите задание: take_task.`;
   const state = `${AGENT_MARK}. ${flat(quest.plan.title)}. Номер задания: ${quest.id}. ${stateText(c, h, quest)}`;
   // Пока проверяют и когда засчитали, прежний текст только собьёт.
-  const all = quest.state === 'checking' || quest.state === 'done' || !text ? state : `${state}\n\n${text}${quest.attackId ? '' : findings(quest.plan.checks)}`;
+  const all = quest.state === 'checking' || quest.state === 'done' || !text ? state : `${state}\n\n${text}${quest.attackId ? '' : findings(quest.plan.checks, goalsOf(h, quest))}`;
   return all.includes('\n> ') && !all.includes(MATERIAL) ? `${all}\n\n${MATERIAL}` : all;
 }
 
@@ -326,8 +332,10 @@ export function createAgents(c: Ctx, version: string): Agents {
     const h = pick(seen, args.hero as string | undefined);
     // Чистим до обрезки: разрезанный ключ или путь потом уже не узнать.
     const places = (list: Quest['places']): Quest['places'] => list && Object.fromEntries(Object.entries(list).map(([id, l]) => [id, l.map((f) => inFlaw(f, clean))]));
-    const tidy = (): Hero => ({ ...h, ...(h.accepted ? { accepted: h.accepted.map((x) => ({ ...x, flaw: inFlaw(x.flaw, clean) })) } : {}), ...(h.objections ? { objections: h.objections.map((x) => ({ ...x, flaw: x.flaw && inFlaw(x.flaw, clean) })) } : {}), tasks: h.tasks.map((q) => ({ ...q, ...(q.places ? { places: places(q.places)! } : {}), ...(q.left ? { left: places(q.left)! } : {}) })), answers: Object.fromEntries(Object.entries(h.answers).map(([id, a]) => [id, worded(a, clean)])), trials: h.trials.map((t) => ({ ...t, attacks: t.attacks.map((x) => ({ ...x, title: clean(x.title), file: clean(x.file), before: clean(x.before), after: clean(x.after) })) })) });
-    const findings = (checks: readonly string[]): string => findingsText(h, checks, clean);
+    // Выбор сверяется с ответами по словам: чистим оба одинаково, иначе место из него потеряется.
+    const picks = (list: readonly Spot[]): Spot[] => list.map((p) => ({ ...p, flaw: p.flaw && inFlaw(p.flaw, clean) }));
+    const tidy = (): Hero => ({ ...h, ...(h.focus ? { focus: { ...h.focus, picks: picks(h.focus.picks), ...(h.focus.passed ? { passed: picks(h.focus.passed) } : {}) } } : {}), ...(h.accepted ? { accepted: h.accepted.map((x) => ({ ...x, flaw: inFlaw(x.flaw, clean) })) } : {}), ...(h.objections ? { objections: h.objections.map((x) => ({ ...x, flaw: x.flaw && inFlaw(x.flaw, clean) })) } : {}), tasks: h.tasks.map((q) => ({ ...q, ...(q.places ? { places: places(q.places)! } : {}), ...(q.left ? { left: places(q.left)! } : {}) })), answers: Object.fromEntries(Object.entries(h.answers).map(([id, a]) => [id, worded(a, clean)])), trials: h.trials.map((t) => ({ ...t, attacks: t.attacks.map((x) => ({ ...x, title: clean(x.title), file: clean(x.file), before: clean(x.before), after: clean(x.after) })) })) });
+    const findings = (checks: readonly string[], of?: Goals): string => findingsText(h, checks, clean, of);
     if (tool === 'get_hero') return heroText(tidy(), args);
     if (tool === 'list_tasks') return tasksText(tidy(), Number(args.page ?? 1), c.settings.agentsSubmit, args.full === true);
     const task = String(args.task);

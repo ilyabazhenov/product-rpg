@@ -247,6 +247,7 @@ button.pr-log-stat { cursor: pointer; transition: background-color var(--dur-ins
 .pr-notes { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; } 
 .pr-answer-more { display: flex; flex-direction: column; gap: 12px; padding: 0 0 16px 24px; animation: pr-in var(--dur-base) var(--ease-out); }
 .pr-facts { display: flex; flex-direction: column; gap: 4px; } .pr-facts small { display: block; } .pr-facts p { color: var(--fg-muted); text-wrap: pretty; } .pr-facts b { color: var(--fg); font-weight: 500; } .pr-answer-more > .pr-row > .hx-btn--ghost:first-child { margin-left: -11px; }
+.pr-later > .pr-muted { margin: 4px 0 8px; } .pr-later > .pr-quests { padding-left: 17px; } .pr-later .pr-quests b { color: var(--fg-muted); } .pr-later > .pr-hunt { margin: 8px 0 0 17px; }
 .pr-hunt { margin-block: -4px; } .pr-hunt > .pr-proofs, .pr-hunt > ul { margin-top: 8px; } .pr-hunt > ul:not(.pr-proofs) { padding-left: 17px; } .pr-hunt > ul:not(.pr-proofs) li { padding: 2px 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 .pr-proofs { display: flex; flex-direction: column; gap: 8px; } .pr-proofs li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-2); } .pr-proofs p { overflow-wrap: anywhere; }
 .pr-proof-at { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .pr-proof-at > span { display: flex; flex: none; }

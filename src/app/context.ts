@@ -28,6 +28,8 @@ export interface Ctx extends Ground {
   queue: Waiting[];
   /** Номер героя → чем кончился прошлый вопрос о важности находок. */
   ranks: Map<string, Ranking>;
+  /** Почему в прошлый раз не вышло выбрать, что исправить первым. Живёт в памяти. */
+  picks: Map<string, string>;
   /** Какая-то работа закончилась: можно начинать следующую. */
   freed(r: Running): void;
   sourceViews: Map<string, SourceView>;

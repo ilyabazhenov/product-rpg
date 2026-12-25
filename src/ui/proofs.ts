@@ -1,5 +1,6 @@
-import { gradeOf, rankBy, rankOf } from '../core/rank.ts';
-import { isFlawList } from '../core/refute.ts';
+import { gradeOf, isMinor, rankBy, rankOf } from '../core/rank.ts';
+import type { Goals } from '../core/quest.ts';
+import { isFlawList, samePlace } from '../core/refute.ts';
 import type { Answer, Evidence, Flaw, Probe } from '../core/types.ts';
 import { T } from './texts.ts';
 
@@ -18,7 +19,7 @@ export function rankWhy(f: Flaw): string[] {
   if (!g) return [harmText(f)].filter((x) => x !== null);
   const S = T.stat;
   const moved = rankBy(g) !== rankOf(f);
-  return [g.story, [`${S.ways[g.way]}, ${S.costs[g.cost]}.`, f.recheck?.why, f.harm && !f.recheck && S.rankRaw, moved && (f.floor ? S.rankFloor : S.rankLoss)].filter(Boolean).join(' ')];
+  return [g.story, [`${S.ways[g.way]}, ${S.costs[g.cost]}.`, f.recheck?.why, f.harm && !f.recheck && S.rankRaw, moved && (isMinor(f) ? S.rankSoft : f.floor ? S.rankFloor : S.rankLoss)].filter(Boolean).join(' ')];
 }
 /** Что нашлось, числом по важности. Важности нет ни у одной — прежние слова. */
 export function foundText(p: Pick<Probe, 'flaws' | 'minor'>): string {
@@ -40,6 +41,12 @@ export function restOfProofs(a: Answer): Evidence[] {
 export function flawsOf(a: Answer | undefined): { flaws: Flaw[]; listed: boolean } {
   const flaws = a?.probe?.outcome === 'found' ? a.probe.flaws : [];
   return { flaws, listed: flaws.length > 0 && isFlawList(a!.why) };
+}
+/** Места, которые просит исправить само задание, и сколько у проверки других. Своих не осталось — показываем все: ответ держат они. */
+export function goalFlaws(a: Answer | undefined, goals: Goals | undefined): { flaws: Flaw[]; listed: boolean; apart: number } {
+  const all = flawsOf(a);
+  const own = a && goals?.[a.id]?.length ? all.flaws.filter((f) => goals[a.id]!.some((p) => samePlace(p, f))) : [];
+  return own.length > 0 ? { ...all, flaws: own, apart: all.flaws.length - own.length } : { ...all, apart: 0 };
 }
 
 /** Чего о причине отказа ещё не сказано в самих проверках: одно и то же дважды не показываем. */

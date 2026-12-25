@@ -4,6 +4,7 @@ import { isPending } from '../core/accepted.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { forOwner, forRelease } from '../core/held.ts';
 import { AGENT_FAULTS, AGENT_RUNS, needs } from '../core/quest.ts';
+import { samePlace } from '../core/refute.ts';
 import { realPath } from '../platform/files.ts';
 import { isGit } from '../sources/repo.ts';
 import { busy, type Ctx } from './context.ts';
@@ -35,7 +36,7 @@ export function byNumber(h: Hero, id: string): Quest | undefined {
 /** Почему этого задания агенту не закрыть, что бы он ни исправил. null — закрыть можно. */
 export function closedTo(h: Hero, q: { plan: { checks: readonly string[] }; places?: Quest['places'] }): string | null {
   const kit = kitFor(h);
-  if (h.objections?.some((o) => isPending(o) && q.plan.checks.includes(o.check))) return 'Сначала человек ответит на возражение: до этого находка в силе. Сдавать пока не нужно, решение покажет get_task';
+  if (h.objections?.some((o) => isPending(o) && q.plan.checks.includes(o.check) && (!o.flaw || !q.places?.[o.check]?.length || q.places[o.check]!.some((p) => samePlace(p, o.flaw!))))) return 'Сначала человек ответит на возражение: до этого находка в силе. Сдавать пока не нужно, решение покажет get_task';
   const [owner, release] = [forOwner(kit, h), forRelease(kit, h)];
   // Места названы, когда задание брали: их исправление мы проверим и без чатов.
   if (q.plan.checks.some((id) => owner.includes(id) && !(q.places?.[id]?.length))) return 'Это подтверждает человек: по коду ответа не видно, нужны чаты, а их чтение не разрешено. Исправлять здесь нечего, сдавать работу не нужно';

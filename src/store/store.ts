@@ -5,6 +5,7 @@ import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
 import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
 import { savedChanges } from '../core/cause.ts';
+import { TOP, type Focus, type Pick as Picked } from '../core/focus.ts';
 import { savedPath } from '../core/path.ts';
 import { about } from '../core/quest.ts';
 import { savedRank } from '../core/rank.ts';
@@ -86,6 +87,14 @@ function savedAnswer({ known, ...own }: Answer): Answer {
 const isWordOf = (v: unknown): v is Accepted => isObj(v) && isWord(v.check) && Number.isInteger(v.version) && KINDS.includes(v.kind as Kind) && typeof v.why === 'string' && isWord(v.at) && maybe(v.agent, 'string');
 /** Принятое и возражения. Негодная запись выпадает одна: герой от неё не пропадает. */
 const savedAccepted = (v: unknown): Accepted[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Accepted => isWordOf(x) && isFlaw(x.flaw)).map((x) => ({ ...x, flaw: savedRank(x.flaw) })).slice(-ACCEPTED);
+/** Выбор модели. Негодный отпадает целиком, негодное место — одно: герой от этого не пропадает. */
+function savedFocus(v: unknown): Focus | undefined {
+  if (!isObj(v) || !isWord(v.at) || !Number.isInteger(v.of) || (v.of as number) < 0 || !Array.isArray(v.picks)) return undefined;
+  const picks = (list: unknown): Picked[] => (Array.isArray(list) ? (list as unknown[]) : []).flatMap((p) => (isObj(p) && isWord(p.check) && (p.flaw === null || isFlaw(p.flaw)) ? [{ check: p.check, ...(Array.isArray(p.checks) && p.checks.length > 0 && p.checks.every(isWord) ? { checks: p.checks } : {}), flaw: p.flaw && savedRank(p.flaw) }] : []));
+  const passed = picks(v.passed);
+  const tags = isObj(v.tags) ? Object.fromEntries(Object.entries(v.tags).filter((e): e is [string, string] => typeof e[1] === 'string')) : null;
+  return { at: v.at, of: v.of as number, ...(tags ? { tags } : {}), picks: picks(v.picks).slice(0, TOP), ...(passed.length > 0 ? { passed } : {}) };
+}
 const savedObjections = (v: unknown): Objection[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Objection => { if (!isWordOf(x) || !isWord(x.agent)) return false; const o: { flaw: unknown; decided?: unknown } = x; return (o.flaw === null || isFlaw(o.flaw)) && (o.decided === undefined || o.decided === 'yes' || o.decided === 'no'); }).map((x) => (x.flaw ? { ...x, flaw: savedRank(x.flaw) } : x));
 
 /** Файл из будущей версии не читаем и не перезаписываем. */
@@ -108,6 +117,8 @@ function readHero(v: unknown, id: string): Hero | null {
   // Прежняя версия принятые места в памяти ответа не помечала.
   h.answers = Object.fromEntries(Object.entries(h.answers).map(([k, a]) => [k, isObj(a) ? remarked(a, accepted) : a]));
   if (objections.length > 0) h.objections = objections; else delete h.objections;
+  const focus = savedFocus(v.focus);
+  if (focus) h.focus = focus; else delete h.focus;
   // Имена репозиториев уходят в запросы.
   const r = v.release;
   if (isObj(r) && typeof r.seen === 'boolean' && Array.isArray(r.repos) && r.repos.every((x) => typeof x === 'string' && /^[\w.-]+\/[\w.-]+$/.test(x))) h.release = { seen: r.seen, repos: r.repos as string[] }; else delete h.release;

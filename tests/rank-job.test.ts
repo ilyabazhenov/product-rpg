@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '../src/app/context.ts';
 import { startRank } from '../src/app/rank.ts';
+import { KEPT } from '../src/app/recheck.ts';
 import type { Hero, HeroView } from '../src/contract/state.ts';
 import { regraded } from '../src/core/accepted.ts';
 import { NOTES } from '../src/core/cause.ts';
@@ -17,7 +18,7 @@ import { commit, put, repo, tmp } from './helpers.ts';
 afterEach(closeAll);
 const KIT = kitOf('app');
 const AT = '2026-12-20T10:00:00.000Z';
-const [MUST, FREE, WIDE] = ['И8', 'И2', 'С3'];
+const [MUST, FREE, WIDE] = ['И8', 'И2', 'И12'];
 const ROWS = Array.from({ length: 45 }, (_, i) => `step${i + 1}();`);
 const CODE = `${ROWS.join('\n')}\nexport const keep = 1;\n`;
 /** Находка прежней версии: опасно или нет, и больше ничего. */
@@ -48,7 +49,7 @@ describe('«Узнать важность»', () => {
   it('мелочи подтвердил второй запрос: ответ сдвинулся с причиной, а дата, код и судья прежние; запуск записан', async () => {
     const rest = Object.assign({}, ...KIT.checks.map((c) => { const { [c.id]: a } = said(c.id, 'yes', []); const { probe: _, ...bare } = a!; return { [c.id]: { ...bare, why: 'Есть' } }; })) as Answers;
     const w = await world({ ...rest, ...said(FREE, 'almost', [old(1), old(2)]) }, { recheck: small });
-    expect((await w.view()).unranked).toEqual({ flaws: 2, asks: 2, gone: 0, note: null });
+    expect((await w.view()).unranked).toEqual({ flaws: 2, blank: 2, asks: 2, gone: 0, note: null });
     expect(w.f.rechecks).toHaveLength(0);
     const h = await w.ask();
     expect(w.f.rechecks).toHaveLength(2);
@@ -65,7 +66,7 @@ describe('«Узнать важность»', () => {
   it('понижение без верной цитаты не засчитано, но важность известна: второй раз о ней не спрашиваем', async () => {
     const w = await world(said(MUST, 'no', [old(1, true)]), { recheck: says('обычная работа', 'косметика', { quote: 'такой строки нет' }) });
     const h = await w.ask();
-    expect(h.answers[MUST]).toMatchObject({ verdict: 'no', probe: { flaws: [{ harm: true, floor: 'critical' }] } });
+    expect(h.answers[MUST]).toMatchObject({ verdict: 'no', probe: { flaws: [{ harm: true, floor: 'critical', recheck: { harm: true, why: KEPT } }] } });
     expect(h.level.wounds).toContain(MUST);
     expect(h.unranked).toBeNull();
     await expect(w.e.api.rankFlaws('hero-one')).rejects.toThrow('уже известна');
@@ -136,6 +137,21 @@ describe('«Узнать важность»', () => {
     expect(w.f.rechecks).toHaveLength(2);
     expect(h.answers[MUST]).toMatchObject({ verdict: 'no', probe: { flaws: [{ harm: true, recheck: { harm: true } }] } });
     expect(h.level.wounds).toContain(MUST);
+  });
+  it('важность известна, а «критично» не подтверждали: один запрос, и второй раз не спрашиваем, чем бы он ни кончился', async () => {
+    const raw: Flaw = { ...old(1, true), grade: { way: 'work', cost: 'loss', story: 'Стёр запись', v: 1 } };
+    for (const [recheck, end] of [[says('обычная работа', 'потеря', { line: 1, quote: ROWS[0] }), 'Рядом копия'], [says('обычная работа', 'косметика', { quote: 'такой строки нет' }), KEPT]] as const) {
+      const w = await world(said(FREE, 'no', [raw]), { recheck });
+      expect((await w.view()).unranked).toMatchObject({ flaws: 1, blank: 0 });
+      const h = await w.ask();
+      expect(w.f.rechecks).toHaveLength(1);
+      expect(h.answers[FREE]).toMatchObject({ verdict: 'no', probe: { flaws: [{ harm: true, grade: { cost: 'loss' }, recheck: { harm: true, why: end } }] } });
+      expect(h.unranked).toBeNull();
+    }
+    const w = await world(said(FREE, 'no', [raw]), { failRecheck: () => { throw new RunnerError('failed', 'Обрыв связи'); } });
+    const h = await w.ask();
+    expect(h.unranked).toMatchObject({ flaws: 1, note: expect.stringContaining('Обрыв связи') as string });
+    expect(h.answers[FREE]!.probe!.flaws[0]).not.toHaveProperty('recheck');
   });
   it('слово человека остаётся за ним, а важность узнаём под ним; принятая находка принята и дальше', async () => {
     const mine = said(FREE, 'almost', [old(1)])[FREE]!;

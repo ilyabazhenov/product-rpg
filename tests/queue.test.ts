@@ -214,7 +214,7 @@ describe('очередь сдач', () => {
     expect((await w.task(a)).state).toBe('done');
   });
   it('закоммитили сразу после сдачи — что было изменено, программа помнит, и опасность перепроверяет', async () => {
-    const [NOTE, TRASH, ID] = ['removeNote(id);', 'clearTrash();', 'Н7'];
+    const [NOTE, TRASH, ID] = ['removeNote(id);', 'clearTrash();', 'И12'];
     const [dir, d] = [tmp(), repo({ 'src/sum.ts': 'export const sum = 1;\n', 'src/a.ts': `// заметки\n${NOTE}\n// корзина\n${TRASH}\n`, 'src/guard.ts': 'export const backup = true;\n' })];
     // Опасным это место не сочли из-за копии в другом файле, а правка её убирает.
     const safe = { what: 'Удаление заметки', harm: false, file: 'src/a.ts', line: 2, quote: NOTE, recheck: { harm: false, why: 'Есть копия', file: 'src/guard.ts' } };

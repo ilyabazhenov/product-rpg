@@ -1,5 +1,6 @@
 import type { Accepted, Objection } from '../core/accepted.ts';
-import type { Gain, QuestPlan } from '../core/quest.ts';
+import type { Gain, Goals, QuestPlan } from '../core/quest.ts';
+import type { Focus, FocusView } from '../core/focus.ts';
 import type { Change } from '../core/cause.ts';
 import type { Growth, Step } from '../core/path.ts';
 import type { Grade } from '../core/grade.ts';
@@ -207,6 +208,8 @@ export interface Hero {
   answers: Answers;
   /** Находки, которые принял человек. */
   accepted?: Accepted[];
+  /** Что модель отобрала первым. Нет — отбора не было. */
+  focus?: Focus;
   /** Возражения агентов: ждут ответа человека или уже решены. */
   objections?: Objection[];
   summaries: Partial<Record<Stat, string>>;
@@ -239,7 +242,7 @@ export interface Hero {
   /** Что известно о пользователях, со слов владельца. Лежит только на этом Mac: исполнителю, в задание и в журнал не попадает. */
   usage: Usage | null;
   /** Характеристики, которые осталось оценить после остановки. */
-  left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Спрашивали только недостающее. */ missing?: true; /** Проверки, на которые ответа не вышло, а прежний оставили: пересчётом их не решить. */ ask?: string[]; /** Читали только изменения. */ changes?: true } | null;
+  left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Начинали как полную оценку: остаток её закончит. */ full?: true; /** Спрашивали только недостающее. */ missing?: true; /** Проверки, на которые ответа не вышло, а прежний оставили: пересчётом их не решить. */ ask?: string[]; /** Читали только изменения. */ changes?: true } | null;
 }
 
 export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded' | /** Нет места или прав. */ 'disk' | /** Причину не узнали: ответ стоит в примечании. */ 'failed';
@@ -248,9 +251,9 @@ export interface SourceView { id: string; problem: SourceProblem | null; note: s
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
 /** Задание для окна: со своими найденными изменениями, без точки отсчёта. */
-export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number }
+export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number; /** Задание только на эти места проверок. Нет — на все. */ goals?: Goals }
 
-export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
+export interface HeroView extends Omit<Hero, 'version' | 'tasks' | 'focus'> {
   /** Вместе с просто открытыми: у них `open` и нет `edited`. */
   tasks: TaskView[];
   growth: Growth;
@@ -262,6 +265,8 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   stale: boolean;
   sourceViews: SourceView[];
   quests: QuestPlan[];
+  /** Что исправить первым. null — исправлять нечего. */
+  focus: FocusView | null;
   /** Что закроет только владелец: по коду этого не видно. */
   owner: string[];
   /** Что ждёт первого выпуска, и выше какого уровня до него не подняться. */
@@ -274,9 +279,13 @@ export interface HeroView extends Omit<Hero, 'version' | 'tasks'> {
   canRetype: boolean;
   /** Находки, о важности которых ещё не спрашивали. null — таких нет. */
   unranked: Unranked | null;
+  /** Модель может выбрать, что исправить первым. null — выбирать не из чего. */
+  choice: Choice | null;
 }
+/** `of` — сколько мест она сравнит. `asks` — больше запросов не понадобится, вместе с вопросами о важности. `note` — почему не вышло в прошлый раз. */
+export interface Choice { of: number; asks: number; note: string | null }
 /** `asks` — больше запросов не понадобится. `gone` — строк уже нет в коде, спросить не о чем. `note` — почему в прошлый раз вышло не всё. */
-export interface Unranked { flaws: number; asks: number; gone: number; note: string | null }
+export interface Unranked { flaws: number; /** У скольких из них важности нет совсем: остальным нужно только подтвердить «критично». */ blank: number; asks: number; gone: number; note: string | null }
 
 export type JobKind = 'assess' | 'recheck' | 'trial' | 'rank' | 'download';
 export type StepMode = 'hunt' | 'second';

@@ -35,6 +35,7 @@ export function retype(h: Hero, type: HeroType): void {
   if (!HERO_TYPES.includes(type)) throw new Error('Такого типа нет');
   if (!canRetype(h)) throw new Error('Героя уже изучали: тип не сменить. Добавьте продукт заново');
   h.type = type;
+  delete h.focus;
   const kit = kitOf(type);
   h.answers = Object.fromEntries(Object.entries(h.answers).filter(([id]) => kit.get(id)));
   recount(h);

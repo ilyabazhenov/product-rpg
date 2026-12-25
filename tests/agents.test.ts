@@ -242,8 +242,8 @@ describe('что получает агент', () => {
   it('тексты всех заданий одним вызовом: те же, что по одному, и страницами', async () => {
     const d = repo();
     const ids = kitOf('app').checks.filter((c) => c.by === 'model').slice(0, 14).map((c) => c.id);
-    const flaws = Array.from({ length: 40 }, (_, i): Flaw => ({ what: `Место ${i} ${'о'.repeat(60)}`, harm: false, file: `src/f${i}.ts`, line: i + 1, quote: `код ${i}` }));
-    const e = await start([make('Раз', d, { answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: 'Нашлись исключения: Место 0.', probe: { outcome: 'found', was: 'yes', places: [], flaws } }))) as Hero['answers'] })]);
+    const flaws = (id: string) => Array.from({ length: 40 }, (_, i): Flaw => ({ what: `Место ${i} ${'о'.repeat(60)}`, harm: false, file: `src/f${i}.ts`, line: i + 1, quote: `код ${id} ${i};` }));
+    const e = await start([make('Раз', d, { answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: 'Нашлись исключения: Место 0.', probe: { outcome: 'found', was: 'yes', places: [], flaws: flaws(id) } }))) as Hero['answers'], focus: { at: '2026-12-20T10:00:00.000Z', of: 14, picks: [] } })]);
     const u = await user(e.sock, d);
     const first = (await u.tool('list_tasks', { full: true })).text;
     const pages = Number(/Страница 1 из (\d+)/.exec(first)![1]);
@@ -390,12 +390,14 @@ describe('что получает агент', () => {
     } })]);
     const u = await user(e.sock, d);
     const [hero, list] = [(await u.tool('get_hero')).text, (await u.tool('list_tasks')).text];
-    for (const t of [hero, list]) {
-      expect(t).toMatch(/\n> Критично, не перепроверено: Место 5\nНайдено мест: 6, файлов: 3, критичных: 1/);
-      // Сохранены не все: файлов может быть больше.
-      expect(t).toContain('Найдено мест: 14, файлов: не меньше 3, критичных: 1');
-      expect(t).not.toMatch(/Место 0|искали:/);
-    }
+    expect(hero).toMatch(/\n> Критично, не перепроверено: Место 5\nНайдено мест: 6, файлов: 3, критичных: 1/);
+    // Сохранены не все: файлов может быть больше.
+    expect(hero).toContain('Найдено мест: 14, файлов: не меньше 3, критичных: 1');
+    expect(hero).not.toMatch(/Место 0|искали:/);
+    // В списке заданий — только места, которые просим исправить сейчас.
+    expect(list).toMatch(/Ключ: И8[^\n]*\n> Критично, не перепроверено: Место 5/);
+    // И3 назвала те же места: второго задания на них нет.
+    expect(list).not.toMatch(/Ключ: И3|Найдено мест: 6|искали:/);
     // У половины связки мест не знаем: число за всю работу не выдаём.
     const bundle = /Ключ: Б2\+Т1[\s\S]*?(?=\n\n|$)/.exec(list)![0];
     expect(bundle).toContain('\n> Важность не определена: Место 1\n> Причина Т1');

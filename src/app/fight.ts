@@ -389,3 +389,6 @@ export function dispute(c: Ctx, h: Hero, attackId: string): void {
     await c.save(h);
   });
 }
+
+/** Пробитые атаки последнего боя, которые ещё не закрыли тестом. */
+export const openAttacks = (h: Hero): Attack[] => lastFight(h)?.attacks.filter((a) => a.outcome === 'missed' && !a.defended) ?? [];

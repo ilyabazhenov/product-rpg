@@ -25,9 +25,11 @@ export const gradeOf = (f: Flaw): Grade | undefined => f.recheck?.grade ?? f.gra
 /**
  * Важность находки. Старым и не ответившим хватает `harm`: опасное критично, остальное важно, мелочью без ответов не бывает ничто.
  * Названное потерей не опускается ниже важного, а понижение ждёт подтверждения (`floor`).
+ * У проверок с `soft` помеха — мелочь, и подтверждать это незачем. Потерю, критичное и находку без оценки это не трогает.
  */
 export function rankOf(f: Flaw): Rank {
   const g = gradeOf(f);
+  if (f.soft && g && g.cost !== 'loss' && !f.loss && f.floor !== 'critical') return 'minor';
   const by = g ? rankBy(g) : f.harm ? 'critical' : 'important';
   return top(f.loss ? top(by, 'important') : by, f.floor ?? 'minor');
 }
@@ -37,14 +39,21 @@ export const isMinor = (f: Flaw): boolean => rankOf(f) === 'minor';
 /** `harm` в файле значит ровно «критично»: его читает и прежняя версия программы. */
 export const graded = (f: Flaw): Flaw => { const harm = rankOf(f) === 'critical'; return f.harm === harm ? f : { ...f, harm }; };
 
+/** Метка `soft` по проверке: есть у неё признак — есть и у находки. Ничего не сменилось — та же находка. */
+export function softened(f: Flaw, check: Pick<Check, 'soft'> | undefined): Flaw {
+  if (!check?.soft === !f.soft) return f;
+  const { soft: _, ...rest } = f;
+  return check?.soft ? { ...rest, soft: true } : rest;
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const isGrade = (v: unknown): v is Grade => isObj(v) && WAYS.includes(v.way as Way) && COSTS.includes(v.cost as Cost) && typeof v.story === 'string' && v.story !== '' && v.v === SCALE;
 /** Находка из файла: негодная важность отпадает одна, без находки. */
 export function savedRank(f: Flaw): Flaw {
-  const { grade, loss, floor, recheck, ...rest } = f;
+  const { grade, loss, floor, soft, recheck, ...rest } = f;
   const { grade: again, ...said } = recheck ?? { harm: false, why: '' };
   return {
-    ...rest, ...(isGrade(grade) ? { grade } : {}), ...(loss === true ? { loss } : {}), ...(floor === 'critical' || floor === 'important' ? { floor } : {}),
+    ...rest, ...(isGrade(grade) ? { grade } : {}), ...(loss === true ? { loss } : {}), ...(floor === 'critical' || floor === 'important' ? { floor } : {}), ...(soft === true ? { soft } : {}),
     ...(recheck ? { recheck: { ...said, ...(isGrade(again) ? { grade: again } : {}) } } : {}),
   };
 }
@@ -80,5 +89,7 @@ export function again(was: Flaw, now: Flaw, steady: boolean): Flaw {
   const [old, fresh] = [rankOf(was), rankOf(now)];
   if (!higher(old, fresh)) return graded({ ...now, ...mark });
   if (!now.grade) return graded({ ...was, ...mark });
-  return graded({ ...now, ...mark, floor: old as 'critical' | 'important' });
+  const next = { ...now, ...mark, floor: old as 'critical' | 'important' };
+  // Порог её не держит: спрашивать подтверждение не о чем.
+  return graded(isMinor(next) ? { ...now, ...mark } : next);
 }

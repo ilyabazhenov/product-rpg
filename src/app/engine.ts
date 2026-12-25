@@ -33,11 +33,11 @@ import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { changesOf } from './reread.ts';
 import { onlyOf, startAssess } from './study.ts';
-import { bringBack, check, copyOut, drop, edit, freeAttack, lessonsOf, noLessons, renewTasks, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
+import { bringBack, check, copyOut, drop, edit, focusNow, freeAttack, goalsOf, lessonsOf, noLessons, renewTasks, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { placeOf, pump, unqueue } from './queue.ts';
 import { createRefresher } from './refresh.ts';
 import { alignStage, readyOf, canRetype, recount, restage, retype, setUsage } from './usage.ts';
-import { startRank, unrankedOf } from './rank.ts';
+import { choiceNow, startRank, unrankedOf } from './rank.ts';
 import { createSaving } from './saving.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
@@ -110,7 +110,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const c: Ctx = {
     store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(),
     runners: new Map<RunnerId, Runner>([['claude', o.runners?.claude ?? createClaude(o.programs)], ['codex', o.runners?.codex ?? createCodex(o.programs)]]),
-    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), queue: [], ranks: new Map(), freed: (r) => { if (!closed) pump(c, r); }, sourceViews: new Map(), works: new Map(), looked: new Map(), dropped: new Map(),
+    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), queue: [], ranks: new Map(), picks: new Map(), freed: (r) => { if (!closed) pump(c, r); }, sourceViews: new Map(), works: new Map(), looked: new Map(), dropped: new Map(),
     changed() {
       if (closed || timer) return;
       // Ход оценки меняется часто: окну хватает нескольких обновлений в секунду.
@@ -140,15 +140,17 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     const level = heroLevel(kit, h.answers);
     const waiting = forRelease(kit, h);
+    const focus = focusNow(h);
     return {
       // Идущую работу показывает `jobs`: до её конца запись о ней говорит только о том, что она началась.
       ...rest, runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Ответ с тех пор мог смениться, а другое задание — засчитать. У засчитанного остаётся то, с чем его взяли: по нему видно, что рана закрыта.
-      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => ({ ...q, plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q) } : {}) })),
+      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q) } : {}) }; }),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
       owner: [...new Set([...forOwner(kit, h), ...forWord(kit, h)])], waiting, ceiling: ceiling(kit, h.answers, waiting),
       quests: quests(kit, h.answers, heldBack(kit, h)).filter((q) => q.key !== 'К6' || freeAttack(h) !== undefined),
-      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), canRetype: canRetype(h), unranked: unrankedOf(c, h),
+      focus,
+      lessons: lessonsOf(c, h), noLessons: noLessons(c, h), canRetype: canRetype(h), unranked: unrankedOf(c, h), choice: choiceNow(c, h),
     };
   }
   const state = (): AppState => ({
@@ -340,6 +342,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async changesOf(id, stats, by) { return changesOf(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by); },
     async assess(id, stats, by, agreed, only) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, ONLY.find((o) => o === only)); clear(hero(c, id), ASSESSED); forgotten.delete(id); c.ranks.delete(id); },
     async rankFlaws(id) { startRank(c, hero(c, id)); },
+    async pickFocus(id) { startRank(c, hero(c, id), true); },
     async resume(id, by) {
       const h = hero(c, id);
       if (!h.left) throw new Error('Продолжать нечего');

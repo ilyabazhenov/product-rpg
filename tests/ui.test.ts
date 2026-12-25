@@ -18,7 +18,9 @@ import type { PathItem, Step } from '../src/core/path.ts';
 import { graded } from '../src/core/rank.ts';
 import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
 import { gateText } from '../src/ui/gate.ts';
-import { byUrgency, criticalOf, askedOf, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { ship } from '../src/core/ship.ts';
+import type { FocusRow } from '../src/core/focus.ts';
+import { byUrgency, criticalOf, askedOf, finished, hasNext, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
@@ -387,8 +389,10 @@ describe('Оружейная', () => {
     const of = (s: 'me' | 'circle' | 'all'): unknown => { const r = rowsOf(hero, s); return [r.offers.map((o) => o.plan.checks[0]), r.drafts.length, r.working.length]; };
     expect([of('me'), of('circle'), of('all')]).toEqual([[['И8', 'Б2'], 0, 1], [['И8', 'Б2'], 0, 1], [['И8', 'Ц1', 'Б2'], 1, 1]]);
   });
+  const row = (plan: QuestPlan, more: Partial<FocusRow> = {}): FocusRow => ({ plan, places: null, size: 1, marks: [], ...more });
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
-    id: 'h', type: 'app', stage: 'all', name: 'Демо', tasks: [], left: null, quests: [], answers: {}, owner: [], sources: [{ kind: 'folder' }], ...more,
+    id: 'h', type: 'app', stage: 'all', name: 'Демо', tasks: [], left: null, quests: [], answers: {}, owner: [], sources: [{ kind: 'folder' }],
+    focus: { by: 'rules', of: 9, picked: 5, left: 5, top: (more.quests ?? []).map((q) => row(q)), critical: [], aside: [] }, ...more,
     level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
   const taken = (key: string, more: Partial<TaskView> = {}): TaskView => ({ id: `q-${key}`, plan: task(key), text: '', state: 'sent', openedAt: null, works: [], ...more });
@@ -439,6 +443,23 @@ describe('Оружейная', () => {
     expect(r.offers.map((o) => [o.plan.key, o.draft])).toEqual([['a', true], ['b', false]]);
     expect(r.drafts.map((q) => q.id)).toEqual(['q-c', 'l']);
     expect([r.working.length, r.count]).toEqual([0, 4]);
+  });
+  it('попутное не считаем и на главную не зовём; его черновик виден, а строка без задания ведёт на проверку', () => {
+    const h = view({ focus: { by: 'model', of: 9, picked: 2, left: 2, top: [row(task('a')), row(task('b'), { marks: ['blank'], link: true })], critical: [row(task('c', true))], aside: [row(task('d')), row(task('e'))] }, tasks: [taken('e', { state: 'open', edited: true })] });
+    const r = rowsOf(h);
+    expect([r.offers.map((o) => o.plan.key), r.top.length, r.aside.map((x) => x.plan.key), r.drafts.map((q) => q.id), r.count]).toEqual([['a', 'c'], 2, ['d'], ['q-e'], 4]);
+    expect(linesOf(h, []).map((l) => l.title)).toEqual(['Задание c', 'Задание a', 'Задание e']);
+  });
+  it('отобранное сделано — полоса внизу говорит об этом, но не при оставшемся критичном и не по правилам', () => {
+    const over = { by: 'model' as const, of: 9, picked: 2, left: 0, top: [], critical: [], aside: [row(task('d'))] };
+    const see = (focus: HeroView['focus']): boolean[] => { const h = view({ focus }); return [finished(h), hasNext(h)]; };
+    expect(see(over)).toEqual([true, true]);
+    expect(see({ ...over, critical: [row(task('c', true), { link: true })] })).toEqual([false, false]);
+    expect(see({ ...over, by: 'rules' })).toEqual([false, false]);
+  });
+  it('пробитые места взяли все — «Научить тесты» в отобранном не предлагаем', () => {
+    const focus = { by: 'rules' as const, of: 1, picked: 1, left: 1, top: [row(task('К6'))], critical: [], aside: [] };
+    expect([rowsOf(view({ focus })).count, rowsOf(view({ focus, quests: [task('К6')] })).count]).toEqual([0, 1]);
   });
   it('остался один черновик — на главной он виден', () => {
     const lines = linesOf(view({ tasks: [taken('a', { state: 'open', edited: true })] }), []);
@@ -658,30 +679,35 @@ describe('агенты', () => {
 });
 
 describe('можно ли пользоваться или отдать', () => {
-  const said = (bad: Record<string, Verdict>, o: { stage?: Stage; type?: HeroType; ago?: number; quests?: number } = {}) => {
-    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan) };
+  const said = (bad: Record<string, Verdict>, o: { stage?: Stage; type?: HeroType; ago?: number; quests?: number; flaws?: Record<string, Flaw[]> } = {}) => {
+    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan), chats: null, unreleased: false };
     const kit = kitFor(h);
     // Давно отвечена одна обязательная, остальные — сегодня.
     const at = (id: string): string => new Date(Date.now() - (id === 'Б3' ? o.ago ?? 0 : 0) * 86_400_000).toISOString();
-    const answers = Object.fromEntries(kit.checks.map((c) => [c.id, { verdict: bad[c.id] ?? bad['*'] ?? 'yes', at: at(c.id) } as Answer]));
-    const { tone, title, text } = gateText(h, gate(kit, answers));
-    return [tone, title, text];
+    const answers = Object.fromEntries(kit.checks.map((c) => [c.id, { verdict: bad[c.id] ?? bad['*'] ?? 'yes', at: at(c.id), ...(o.flaws?.[c.id] ? { probe: { outcome: 'found', flaws: o.flaws[c.id] } } : {}) } as Answer]));
+    const { tone, title, text, rows } = gateText({ ...h, answers }, gate(kit, answers));
+    const s = ship(kit, { ...h, answers });
+    // Обе вкладки говорят одно: «можно» только там, где совет выпускать.
+    if (tone !== 'none') expect(tone === 'ok').toBe(s?.say === 'ship');
+    return [tone, title, text, rows.map((c) => c.id).join(' ')];
   };
-  it('пока рано: ранения, а без них — «почти»', () => {
-    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', '2 ранения, 1 не до конца, 1 без ответа.']);
-    expect(said({ Б5: 'no' }, { stage: 'circle' })).toEqual(['early', 'Отдавать своим пока рано', '1 ранение.']);
-    expect(said({ Б4: 'almost' })[2]).toBe('Ранений не нашли, но 1 обязательная проверка доказана не до конца.');
-    expect(said({ Б4: 'almost', Б3: 'almost', Н4: 'unknown', Н6: 'unknown' }, { stage: 'all' })).toEqual(['early', 'Отдавать всем пока рано', 'Ранений не нашли, но 2 обязательные проверки доказаны не до конца и 2 без ответа.']);
+  const bad = (sure: boolean): Flaw => ({ what: 'Стирает', harm: true, file: 'a', line: 1, quote: 'x', ...(sure ? { recheck: { harm: true, why: 'Копии нет' } } : {}) });
+  it('пока рано: ранения и критичное в любой проверке', () => {
+    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', '2 ранения, 1 без ответа.', 'И8 Б3 Н4']);
+    expect(said({ Б5: 'no' }, { stage: 'circle' })).toEqual(['early', 'Отдавать своим пока рано', '1 ранение.', 'Б5']);
+    expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(true), bad(true)] } })).toEqual(['early', 'Отдавать своим пока рано', '2 критичных места.', 'Н7']);
   });
-  it('без ответа — неизвестно, а не «нет»', () => {
-    expect(said({ Н4: 'unknown', Н6: 'unknown', Н10: 'unknown' }, { stage: 'circle' })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Ранений не нашли, но 3 обязательные проверки без ответа.']);
+  it('критичное не перепроверили или обязательное без ответа — неизвестно, а не «нет»', () => {
+    expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(false)] } })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Не перепроверено: 1 критичное место.', 'Н7']);
+    expect(said({ Н4: 'unknown', Н6: 'unknown', Н10: 'unknown' }, { stage: 'circle' }).slice(0, 3)).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Критичного не нашли, но 3 обязательные проверки без ответа.']);
   });
-  it('можно: число, день самого давнего ответа и задания, если они есть', () => {
-    expect(said({})).toEqual(['ok', 'Можно спокойно пользоваться', 'Все обязательные проверки доказаны: 12.']);
+  it('можно: число, день самого давнего ответа и задания; доказанное не до конца называем', () => {
+    expect(said({})).toEqual(['ok', 'Можно спокойно пользоваться', 'Все обязательные проверки доказаны: 12.', '']);
+    expect(said({ Б4: 'almost' }, { quests: 1 })).toEqual(['ok', 'Можно спокойно пользоваться', 'Критичного нет. Можно улучшить: 1 обязательная проверка.', 'Б4']);
     expect(said({}, { ago: 1, quests: 2 })[2]).toBe('Все обязательные проверки доказаны: 12. Проверяли вчера. Остальные задания поднимут уровень.');
-    expect(said({}, { stage: 'all', quests: 2 })).toEqual(['ok', 'Можно отдать всем', 'Все обязательные проверки доказаны: 17. Отдельных проверок для незнакомых людей среди них пока нет.']);
+    expect(said({}, { stage: 'all', quests: 2 }).slice(0, 3)).toEqual(['ok', 'Можно отдать всем', 'Все обязательные проверки доказаны: 17. Отдельных проверок для незнакомых людей среди них пока нет.']);
   });
   it('ни одна обязательная не подходит — так и говорим', () => {
-    expect(said({ '*': 'na' }, { type: 'lib' })).toEqual(['none', 'Обязательных проверок здесь нет', 'Судите по уровню.']);
+    expect(said({ '*': 'na' }, { type: 'lib' })).toEqual(['none', 'Обязательных проверок здесь нет', 'Судите по уровню.', '']);
   });
 });

@@ -1,22 +1,25 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { worded } from '../src/app/apply.ts';
+import { soften, trackRules, TRIFLES, worded } from '../src/app/apply.ts';
+import type { Hero } from '../src/contract/state.ts';
 import { reopened } from '../src/app/recheck.ts';
-import { judged, type Accepted } from '../src/core/accepted.ts';
-import { accept } from '../src/core/change.ts';
+import { eased, judged, type Accepted } from '../src/core/accepted.ts';
+import { accept, SPLIT } from '../src/core/change.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { gate, heroLevel } from '../src/core/levels.ts';
-import { again, COSTS, graded, isWound, rankOf, remembered, twice, WAYS } from '../src/core/rank.ts';
+import { again, COSTS, graded, isWound, rankOf, remembered, softened, twice, WAYS } from '../src/core/rank.ts';
 import { tally, union, weigh, type RawProbe, without } from '../src/core/refute.ts';
-import type { Answer, Check, Cost, Flaw, Grade, Probe, Verdict, Way } from '../src/core/types.ts';
+import { HERO_TYPES, type Answer, type Check, type Cost, type Flaw, type Grade, type Probe, type Verdict, type Way } from '../src/core/types.ts';
 import { hideSecrets } from '../src/facts/secrets.ts';
 import { Store } from '../src/store/store.ts';
 import { tmp } from './helpers.ts';
 
 const KIT = kitOf('app');
 /** Обязательная, необязательная и та, где хватает одного исключения. */
-const [MUST, FREE] = [KIT.get('И8')!, KIT.get('Н7')!];
+const [MUST, FREE] = [KIT.get('И8')!, KIT.get('И12')!];
+/** Мелочь, если ничего не теряется. */
+const SOFT = KIT.get('Н7')!;
 const STRICT = KIT.get('Б11')!;
 const AT = '2026-12-20T10:00:00.000Z';
 const grade = (way: Way, cost: Cost, story = 'Закрыл окно и потерял запись'): Grade => ({ way, cost, story, v: 1 });
@@ -141,6 +144,55 @@ describe('ранение', () => {
     expect(tally(first(MUST), 0, union(old.probe!), MUST, old.probe!).verdict).toBe('no');
     expect(isWound(MUST, old)).toBe(true);
     expect(judged(old, [], MUST)).toBe(old);
+  });
+});
+
+describe('помеха без потери — мелочь', () => {
+  const soft = (f: Flaw): Flaw => softened(f, SOFT);
+  it('только у трёх проверок приложения, и ни одна из них не обязательная', () => {
+    const marked = HERO_TYPES.map((t) => kitOf(t).checks.filter((c) => c.soft).map((c) => c.id));
+    expect(marked).toEqual([['И3', 'С3', 'Н7'], [], [], [], []]);
+    expect(KIT.checks.filter((c) => c.soft && c.wound)).toEqual([]);
+  });
+  it('помеха — мелочь, а потеря, критичное и находка без оценки остаются как были', () => {
+    expect(rankOf(soft(important(1)))).toBe('minor');
+    expect(rankOf(soft({ ...important(1), floor: 'important' }))).toBe('minor');
+    const kept = [critical(1), at(1), { ...at(1), harm: true }, at(1, grade('rare', 'loss')), at(1, grade('work', 'trouble'), { loss: true }), { ...important(1), floor: 'critical' as const }];
+    expect(kept.map((f) => rankOf(soft(f)))).toEqual(kept.map(rankOf));
+    expect(rankOf(softened(soft(important(1)), FREE))).toBe('important');
+  });
+  it('новая находка получает метку при приёме, и подтверждать мелочь незачем', async () => {
+    const { answer } = await weigh(first(SOFT), 0, [], raw([important(1), critical(2)]), SOFT, reader);
+    expect(answer).toMatchObject({ verdict: 'no', probe: { flaws: [{ line: 2 }], minor: [{ line: 1, soft: true }] } });
+    expect(again(soft(at(1)), soft(important(1)), false)).not.toHaveProperty('floor');
+    expect(again(soft(critical(1)), soft(important(1)), false)).toMatchObject({ floor: 'critical', harm: true });
+    expect(reopened(soft({ ...important(1), recheck: { harm: false, why: 'x', grade: grade('work', 'trouble') } }), ['src/a.ts'])).not.toHaveProperty('floor');
+  });
+  it('старый ответ пересчитан и под словом человека, а решённое не находками остаётся', () => {
+    const old = count([important(1), important(2)], SOFT);
+    expect(old.verdict).toBe('almost');
+    const now = eased(old, [], SOFT);
+    expect(now).toMatchObject({ verdict: 'yes', at: old.at, judge: old.judge, probe: { outcome: 'clean', flaws: [], minor: [{ line: 1 }, { line: 2 }] } });
+    expect(eased(now, [], SOFT)).toBe(now);
+    const word: Answer = { ...first(SOFT, 'no'), judge: { by: 'user' }, probe: old.probe!, before: old };
+    expect(eased(word, [], SOFT)).toMatchObject({ verdict: 'no', probe: { flaws: [] }, before: { verdict: 'yes' } });
+    const split = eased({ ...old, verdict: 'unknown', second: SPLIT }, [], SOFT);
+    expect(split).toMatchObject({ verdict: 'unknown', probe: { flaws: [], minor: [{ line: 1 }, { line: 2 }] } });
+    // На чём держалось «да», в старом ответе не сохранили.
+    const { first: _, ...bare } = old.probe!;
+    expect(eased({ ...old, evidence: [], probe: bare }, [], SOFT).verdict).toBe('unknown');
+  });
+  it('герой при запуске: уровень вырос по причине «правила», задание из одних мелочей закрыто, второй раз менять нечего', () => {
+    const old = count([important(1)], SOFT);
+    const quest = { id: 'q-1', plan: { key: 'Н7', checks: ['Н7'], title: 'т', why: '', wound: false, gains: [] }, text: 'т', state: 'sent', openedAt: AT, places: { Н7: [important(1)] } };
+    const h = { id: 'h', type: 'app', stage: 'all', answers: { Н7: old }, tasks: [quest], changes: [], path: [{ at: AT, from: null, to: 1, note: 'Оценка', title: '', scale: 2, checked: 1, of: 1, items: [] }], scenes: [], accepted: [], objections: [{ check: 'Н7', version: 1, flaw: important(1), kind: 'meant', why: 'x', at: AT, agent: 'a' }] } as unknown as Hero;
+    expect(trackRules(h, () => undefined)).toBe(true);
+    expect(h.answers['Н7']).toMatchObject({ verdict: 'yes', judge: old.judge });
+    expect(h.tasks[0]).toMatchObject({ state: 'done', reason: TRIFLES, places: { Н7: [{ soft: true }] } });
+    expect(h.objections).toBeUndefined();
+    expect(h.changes.flatMap((c) => c.items ?? []).every((x) => x.cause === 'rules')).toBe(true);
+    const text = JSON.stringify(h);
+    expect([trackRules(h, () => undefined), soften(h), JSON.stringify(h)]).toEqual([false, false, text]);
   });
 });
 

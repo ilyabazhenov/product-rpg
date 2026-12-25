@@ -9,7 +9,7 @@ import { commit, g, put, repo, tmp } from './helpers.ts';
 
 const KIT = kitOf('app');
 /** Проверка без ранения: одна неопасная находка оставляет её на «почти». */
-const ID = 'Н7';
+const ID = 'И12';
 const AT = '2026-12-20T10:00:00.000Z';
 afterEach(closeAll);
 
@@ -64,13 +64,25 @@ describe('цель задания не сдвигается', () => {
     expect(text).not.toContain('Удаление заметки');
   });
   it('новое место появилось вместе с правкой — задание не засчитано, и названо почему', async () => {
-    const t = await taken(() => said([place('Стирает черновики', 'dropDrafts();', 'src/a.ts', 5)], BOTH));
+    const t = await taken(() => ({ ...said([], BOTH), outcome: 'нашёл', flaws: [{ ...place('Стирает черновики', 'dropDrafts();', 'src/a.ts', 5), harm: 'опасно' }] }));
     commit(t.d, { 'src/a.ts': `${FIXED}dropDrafts();\n` });
     const q = await t.go();
     expect(q.state).toBe('failed');
     expect(q.reason).toContain('Исправлено мест из задания: 2 из 2');
     expect(q.reason).toContain('Появилось вместе с правкой: Стирает черновики — src/a.ts:5');
     expect(q.left![ID]).toHaveLength(1);
+  });
+  it('правка принесла важное — работа принята, и об этом сказано; критичное не прощаем', async () => {
+    const fresh = (cost: string): Record<string, unknown> => { const s = said([place('Стирает черновики', 'dropDrafts();', 'src/a.ts', 5)], BOTH); return { ...s, flaws: (s.flaws as object[]).map((f) => ({ ...f, way: 'обычная работа', cost, story: 'Нажал и увидел' })) }; };
+    const t = await taken(() => fresh('помеха'));
+    commit(t.d, { 'src/a.ts': `${FIXED}dropDrafts();\n` });
+    const q = await t.go();
+    expect(q).toMatchObject({ state: 'done', others: 1 });
+    expect(q.reason).toBe('Появилось вместе с правкой, но заданию не мешает: Стирает черновики — src/a.ts:5.');
+    const bad = await taken(() => fresh('потеря'));
+    commit(bad.d, { 'src/a.ts': `${FIXED}dropDrafts();\n` });
+    const b = await bad.go();
+    expect([b.state, b.reason]).toEqual(['failed', expect.stringContaining('Появилось вместе с правкой: Стирает черновики') as string]);
   });
   it('одно место осталось — вернули с ним, а новое давнее в причину и в текст не попало', async () => {
     const t = await taken(() => said([PLACES[1]!, place('Удаление папки', WIPE, 'src/old.ts')], [BOTH[0]!]));
@@ -117,7 +129,7 @@ describe('цель задания не сдвигается', () => {
     expect((await t.hero()).verdict).toBe('yes');
   });
   it('открыли ещё раз после неудачи — сломанное правкой не прощаем', async () => {
-    const t = await taken(() => said([place('Стирает черновики', 'dropDrafts();', 'src/a.ts', 5)], BOTH));
+    const t = await taken(() => ({ ...said([], BOTH), outcome: 'нашёл', flaws: [{ ...place('Стирает черновики', 'dropDrafts();', 'src/a.ts', 5), harm: 'опасно' }] }));
     commit(t.d, { 'src/a.ts': `${FIXED}dropDrafts();\n` });
     expect((await t.go()).state).toBe('failed');
     await t.e.api.startQuest(t.id, t.q);
@@ -167,9 +179,9 @@ describe('цель задания не сдвигается', () => {
 it('деление находок: сомнение — против задания', () => {
   const [a, b] = PLACES as [Flaw, Flaw];
   const [x, y] = [place('Новое', 'x();', 'src/x.ts'), place('Давнее', 'y();', 'src/y.ts')];
-  expect(divide([a, b], [1], [{ ...b, line: 9 }, x, y], new Set([y]))).toEqual({ left: [{ ...b, line: 9 }], broke: [x], others: [y], small: [] });
+  expect(divide([a, b], [1], [{ ...b, line: 9 }, x, y], new Set([y]))).toEqual({ left: [{ ...b, line: 9 }], broke: [x], brought: [], others: [y], small: [] });
   // Строки уже нет, но исправленным место никто не назвал.
   expect(divide([a, b], [1], [y], new Set([y])).left).toEqual([b]);
   // Место на месте, но оказалось мелочью: сдаче оно не мешает.
-  expect(divide([a, b], [1], [y], new Set([y]), [{ ...b, line: 9 }])).toEqual({ left: [], broke: [], others: [y], small: [b] });
+  expect(divide([a, b], [1], [y], new Set([y]), [{ ...b, line: 9 }])).toEqual({ left: [], broke: [], brought: [], others: [y], small: [b] });
 });

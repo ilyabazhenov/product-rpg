@@ -71,30 +71,35 @@ describe('взятое задание, где остались одни мело
 });
 
 describe('пора выпускать', () => {
-  const now = (more: Partial<Hero>) => { const h = hero({ answers: all(), ...more }); return ship(kitFor(h), h, h.tasks); };
-  it('обязательные пройдены, находок в силе нет', () => {
-    expect(now({})).toEqual({ say: 'ship' });
-    // Мелочи и проверки без мест совету не мешают.
-    expect(now({ answers: { ...all(), ...said(HEAVY, 'yes', [minor(1)]), ...said(LIGHT, 'no') } })).toEqual({ say: 'ship' });
+  const now = (more: Partial<Hero>) => { const h = hero({ answers: all(), ...more }); const s = ship(kitFor(h), h); return s && [s.say, ...('spots' in s ? s.spots.map((x) => `${x.check.id}:${x.flaw?.line ?? '?'}`) : (s.say === 'ask' ? s.checks : s.polish).map((c) => c.id))]; };
+  const sure = (line: number): Flaw => ({ ...critical(line), recheck: { harm: true, why: 'Копии нет' } });
+  it('важное, мелочи и взятые задания не мешают; обязательные без критичного — «можно улучшить»', () => {
+    expect(now({})).toEqual(['ship']);
+    expect(now({ answers: { ...all(), ...said(HEAVY, 'yes', [minor(1)]), ...said(LIGHT, 'almost', [important(1)]) }, tasks: [quest(HEAVY, 'sent', [])] })).toEqual(['ship']);
+    expect(now({ answers: { ...all(), ...said('Н12', 'almost'), ...said('И8', 'no', [1, 2, 3, 4].map(important)) } })).toEqual(['ship', 'И8', 'Н12']);
   });
-  it('обязательная без ответа — называем её', () => {
-    expect(now({ answers: { ...all(), ...said('И8', 'unknown') } })).toMatchObject({ say: 'ask', checks: [{ id: 'И8' }] });
+  it('подтверждённое критичное и ранение без мест — исправить', () => {
+    expect(now({ answers: { ...all(), ...said(LIGHT, 'no', [sure(1), critical(2)]), ...said('И8', 'no') } })).toEqual(['fix', 'И8:?', `${LIGHT}:1`]);
   });
-  it('находка в силе, взятое задание, невыполненное обязательное и неизученный герой — совета нет', () => {
-    expect(now({ answers: { ...all(), ...said(LIGHT, 'almost', [important(1)]) } })).toBeNull();
-    expect(now({ tasks: [quest(HEAVY, 'sent', [])] })).toBeNull();
-    expect(now({ answers: { ...all(), ...said('Н12', 'almost') } })).toBeNull();
+  it('критичное без перепроверки и ранение без важности — сначала спросить', () => {
+    expect(now({ answers: { ...all(), ...said(LIGHT, 'no', [critical(2)]) } })).toEqual(['recheck', `${LIGHT}:2`]);
+    const { grade: _, ...blank } = important(3);
+    expect(now({ answers: { ...all(), ...said('И8', 'no', [blank]) } })).toEqual(['recheck', 'И8:3']);
+    expect(now({ answers: { ...all(), ...said(LIGHT, 'almost', [blank]) } })).toEqual(['ship']);
+  });
+  it('обязательная без ответа — называем её; неизученный герой — совета нет', () => {
+    expect(now({ answers: { ...all(), ...said('И8', 'unknown') } })).toEqual(['ask', 'И8']);
     expect(now({ answers: {} })).toBeNull();
   });
-  it('важное место помним под прямым «нет» — совета нет; принятое человеком не мешает', () => {
+  it('критичное помним под прямым «нет», принятое человеком не мешает', () => {
     const under = (f: Flaw): Partial<Hero> => ({ answers: { ...all(), ...said(LIGHT, 'no', [], { known: [f] }) } });
-    expect(now(under(critical(1)))).toBeNull();
-    expect([now(under(minor(1))), now(under({ ...critical(1), agreed: true }))]).toEqual([{ say: 'ship' }, { say: 'ship' }]);
+    expect(now(under(critical(1)))).toEqual(['recheck', `${LIGHT}:1`]);
+    expect([now(under(minor(1))), now(under({ ...critical(1), agreed: true }))]).toEqual([['ship'], ['ship']]);
   });
-  it('возражение на критичную находку убирает задание, но не даёт совета', () => {
-    const f = critical(1);
+  it('возражение на критичную находку убирает задание, но выпуск она держит', () => {
+    const f = sure(1);
     const objections: Objection[] = [{ check: 'И8', version: KIT.get('И8')!.version, flaw: f, kind: 'checked', why: 'Проверит человек', at: AT, agent: 'codex' }];
-    expect(now({ answers: { ...all(), ...said('И8', 'no', [f]) }, objections })).toBeNull();
+    expect(now({ answers: { ...all(), ...said('И8', 'no', [f]) }, objections })).toEqual(['fix', 'И8:1']);
   });
 });
 
@@ -118,6 +123,35 @@ describe('что видит агент', () => {
     const r = await u.tool('dispute_finding', { finding: keyOf('И8', minor(3), []), kind: 'так задумано', why: 'Не нужно' });
     expect([r.bad, r.text]).toEqual([true, expect.stringContaining('Это мелочь: исправлять её не нужно') as string]);
   });
+  it('сначала отобранное, потом остальное критичное, а попутное помечено: ключи прежние, взять его можно', async () => {
+    const heavy: Flaw = { ...critical(4), recheck: { harm: true, why: 'Копии нет' } };
+    const answers = { ...all(), ...said('И8', 'no', [heavy]), ...said(HEAVY, 'almost', [important(2), important(9)]), ...said(LIGHT, 'almost', [important(6)]) };
+    const { u, disk } = await world(answers, { focus: { at: AT, of: 4, picks: [{ check: HEAVY, flaw: important(2) }] } });
+    const list = (await u.tool('list_tasks')).text;
+    expect([...list.matchAll(/Ключ: (\S+?)\..*$/gm)].map((m) => [m[1], m[0].includes('. Попутно')])).toEqual([[HEAVY, false], ['И8', false], [LIGHT, true]]);
+    expect(list).toContain('беритесь за них, только если человек попросил');
+    // В задании только отобранное место, о другом сказано числом.
+    const task = (await u.tool('get_task', { task: HEAVY })).text;
+    expect([task.includes('Место 2'), task.includes('Место 9'), task.includes('Других мест у этой проверки: 1')]).toEqual([true, false, true]);
+    await u.tool('take_task', { task: LIGHT });
+    expect(disk().tasks.map((q) => q.plan.key)).toEqual([LIGHT]);
+  });
+  it('ключ в отобранном месте вычищен, и место из-за этого не теряется', async () => {
+    const key = ['sk', 'ant', 'api03', 'Zx9'.repeat(12)].join('-');
+    const f = { ...important(2), what: `Ключ ${key} виден всем`, quote: `const k = '${key}';` };
+    const { u } = await world({ ...all(), ...said(HEAVY, 'almost', [f, important(9)]) }, { focus: { at: AT, of: 2, picks: [{ check: HEAVY, flaw: f }] } });
+    const all2 = [(await u.tool('list_tasks')).text, (await u.tool('get_task', { task: HEAVY })).text];
+    expect(all2.join()).not.toContain(key);
+    expect(all2[0]).toMatch(new RegExp(`1\\. [^\\n]+Ключ: ${HEAVY}\\. Важно\\n`));
+    expect(all2[1]).not.toContain('Место 9');
+  });
+  it('всё отобранное исправлено — срочного нет, и за попутным не зовём', async () => {
+    const { u } = await world({ ...all(), ...said(HEAVY, 'almost', [important(9)]) }, { focus: { at: AT, of: 2, picks: [{ check: HEAVY, flaw: important(2) }] }, tasks: [{ ...quest(HEAVY, 'done', [important(2)]), others: 1 }] });
+    expect((await u.tool('list_tasks')).text).toContain('срочных заданий нет');
+    const done = (await u.tool('get_task', { task: `q-${HEAVY}` })).text;
+    expect(done).toContain('Работа принята');
+    expect(done).not.toContain('Это отдельное задание');
+  });
   it('такая же строка есть среди мелочей: на критичную возразить можно, и мелочью её не называем', async () => {
     const twin = { file: 'src/a.ts', quote: 'catch {}' };
     const { u } = await world(said('И8', 'no', [{ ...critical(1), ...twin }, { ...minor(3), ...twin }]));
@@ -129,7 +163,7 @@ describe('что видит агент', () => {
   it('править нечего — совет выпускать; обязательная без ответа — названа, а о форме владельца ни слова', async () => {
     const own = KIT.checks.filter((c) => c.by === 'owner');
     const done = await world({ ...all(), ...Object.assign({}, ...own.map((c) => said(c.id, 'unknown', [], { judge: { by: 'owner' } }))) as Answers });
-    expect((await done.u.tool('list_tasks')).text).toContain('Критичного и важного не осталось. Дальше выгоднее выпускать');
+    expect((await done.u.tool('list_tasks')).text).toContain('Критичного не осталось, можно выпускать');
     const ask = await world({ ...all(), ...said('И8', 'unknown') });
     const text = (await ask.u.tool('list_tasks')).text;
     expect(text).toContain('выпускать рано: обязательные проверки без ответа — И8 «');

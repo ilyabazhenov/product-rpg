@@ -1,14 +1,16 @@
 import type { Hero, Quest } from '../contract/state.ts';
-import { judged, standing } from '../core/accepted.ts';
+import { eased, judged, standing } from '../core/accepted.ts';
 import { cut, explain, join, NOTES, SOON, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept, ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { NO_CHATS } from '../core/evidence.ts';
+import { followed } from '../core/focus.ts';
 import { isBlindOld } from '../core/held.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
 import { glue, keep, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
 import { plain, short } from '../core/quest.ts';
-import { STORY } from '../core/rank.ts';
+import { softened, STORY } from '../core/rank.ts';
+import { inPlay } from '../core/goal.ts';
 import { sameText } from '../core/refute.ts';
 import type { Answer, Evidence, Flaw, Grade, Probe, Stage } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
@@ -140,17 +142,33 @@ export function markBlind(hero: Hero): boolean {
   return old.length > 0;
 }
 
-/** Смысл проверок или их набор сменился. true — в истории новая запись. */
+/** Метку `soft` ставим и снимаем по нынешним проверкам везде, где лежит находка. true — что-то сменилось. */
+export function soften(hero: Hero): boolean {
+  const kit = kitOf(hero.type);
+  let moved = false;
+  const same = <T>(was: T, now: T): T => { if (now !== was) moved = true; return now; };
+  const mark = (id: string, f: Flaw): Flaw => same(f, softened(f, kit.get(id)));
+  for (const [id, a] of Object.entries(hero.answers)) { const check = kit.get(id); if (check) hero.answers[id] = same(a, eased(a, hero.accepted, check)); }
+  for (const x of [...hero.accepted ?? [], ...hero.objections ?? []]) if (x.flaw) x.flaw = mark(x.check, x.flaw);
+  if (hero.focus) for (const p of [...hero.focus.picks, ...hero.focus.passed ?? []]) if (p.flaw) p.flaw = mark(p.check, p.flaw);
+  for (const q of hero.tasks) for (const places of [q.places, q.left]) for (const [id, l] of Object.entries(places ?? {})) places![id] = l.map((f) => mark(id, f));
+  return moved;
+}
+
+/** Смысл проверок или их набор сменился. true — в истории новая запись или сменились метки находок. */
 export function trackRules(hero: Hero, change: () => void): boolean {
   const [last, step] = [hero.changes.at(-1), hero.path.at(-1)];
-  track(hero, { note: NOTES.rules, said: 'rules' }, change);
-  return hero.changes.at(-1) !== last || hero.path.at(-1) !== step;
+  let moved = false;
+  track(hero, { note: NOTES.rules, said: 'rules' }, () => { change(); moved = soften(hero); prune(hero); });
+  if (moved) release(hero);
+  return moved || hero.changes.at(-1) !== last || hero.path.at(-1) !== step;
 }
 
 /** Положить ответы на место прежних. Что человек принял, пока шла оценка, учитываем здесь же. `gone` — ответы формы, которых больше нет: под ними мог лежать другой. */
 export function put(hero: Hero, answers: readonly Answer[], gone: readonly string[] = [], quest?: boolean): void {
   for (const id of gone) { const was = hero.answers[id]?.before; if (was) hero.answers[id] = was; else delete hero.answers[id]; }
   for (const a of answers) hero.answers[a.id] = accept(hero.answers[a.id], judged(safeAnswer(a), hero.accepted, kitOf(hero.type).get(a.id)), quest);
+  if (hero.focus) hero.focus = followed(hero.focus, hero.answers);
   prune(hero);
 }
 /** Возражения, о которых больше нечего спрашивать: уведомление не должно вести в никуда. */
@@ -161,10 +179,11 @@ export function prune(hero: Hero): void {
 }
 
 export const TRIFLES = 'Остались мелочи, исправлять не нужно';
-/** В задании остались одни мелочи: его проверки пройдены, а место, ради которого его взяли, ещё на месте. Исправлено всё — это обычная сдача. */
+/** В задании остались одни мелочи: место, ради которого его взяли, ещё на месте, но исправлять его не нужно. Другие места той же проверки не мешают. Исправлено всё — это обычная сдача. */
 export function trifling(hero: Hero, q: Quest): boolean {
   const said = q.plan.checks.map((id) => ({ id, a: ofProgram(hero.answers[id]) }));
-  return plain(q) && said.every(({ a }) => (a?.verdict === 'yes' || a?.verdict === 'na') && !a.probe?.note) && said.some(({ id, a }) => {
+  const calm = (id: string, a: typeof said[number]['a']): boolean => a?.verdict === 'yes' || a?.verdict === 'na' || (a !== undefined && a.verdict !== 'unknown' && a.probe?.outcome === 'found' && (q.places?.[id]?.length ?? 0) > 0 && !inPlay(a, [...q.places![id]!, ...q.left?.[id] ?? []]));
+  return plain(q) && said.every(({ id, a }) => calm(id, a) && !a?.probe?.note) && said.some(({ id, a }) => {
     const [small, places] = [a?.probe?.minor ?? [], q.places?.[id] ?? []];
     return places.length > 0 ? places.some((p) => small.some((m) => sameText(p, m))) : small.length > 0;
   });

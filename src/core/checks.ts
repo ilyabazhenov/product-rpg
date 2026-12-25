@@ -28,17 +28,18 @@ function kit(type: HeroType, checks: readonly Check[]): Kit {
 }
 
 /** Что тип вправе изменить у общей проверки. Название, вес и характеристика у номера одни на всех: по ним ответ узнают без набора. `version` прибавляется к общей. */
-type Fit = Partial<Pick<Check, 'from' | 'proof' | 'na' | 'accepts' | 'hunt' | 'version'>>;
+type Fit = Partial<Pick<Check, 'from' | 'proof' | 'na' | 'accepts' | 'hunt' | 'soft' | 'version'>>;
 /** Общие — проверки приложения и те свои, которые взял ещё один тип. */
 const COMMON = new Map(([...app.checks, ...web.own] as Check[]).map((c) => [c.id, c]));
 
-/** Файл типа: общие проверки по номерам, свои и правки общих. */
+/** Файл типа: общие проверки по номерам, свои и правки общих. `soft` проверен только на приложениях, поэтому сам к другим типам не переходит. */
 function listOf(file: { use: string[]; own: unknown; fit: unknown }): Check[] {
   const fit = file.fit as Record<string, Fit>;
   const shared = file.use.map((id) => {
     const c = COMMON.get(id);
     if (!c) throw new Error(`Нет общей проверки ${id}`);
-    return { ...c, ...fit[id], version: c.version + (fit[id]?.version ?? 0) };
+    const { soft: _, ...common } = c;
+    return { ...common, ...fit[id], version: c.version + (fit[id]?.version ?? 0) };
   });
   return [...shared, ...(file.own as Check[])];
 }

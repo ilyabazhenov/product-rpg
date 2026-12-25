@@ -196,7 +196,7 @@ function tell(d: Draft, rows: readonly Change[], first: boolean, book: Book): Pi
   // Засчитанное задание помнит запуск, на котором его приняли.
   const task = book.tasks.find((q) => q.state === 'done' && q.run === r.id)?.plan.title;
   const title = r.quest?.title ?? r.accepted ?? task ?? (step?.note === NOTES.recheck ? step.title : '');
-  const name = first ? L.first : r.reason === 'assess' ? assessName(r, book) : r.reason === 'recheck' && title ? T.path.task(title) : NOTES[r.reason];
+  const name = first ? L.first : r.reason === 'assess' ? assessName(r, book) : r.reason === 'recheck' && title ? T.path.task(title) : r.reason === 'rank' && r.kinds?.pick && !r.kinds.danger ? L.picked : NOTES[r.reason];
   const { score, refused } = fightOf(r, book);
   const end = endOf(r, task, refused);
   switch (end?.how) {

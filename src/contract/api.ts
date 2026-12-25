@@ -53,6 +53,8 @@ export interface Api {
   changesOf(id: string, stats: Stat[], by: Effort): Changes;
   /** Узнать важность старых находок прежним исполнителем и с прежним согласием. Продукт заново не оцениваем. */
   rankFlaws(id: string): void;
+  /** Выбрать, что исправить первым: сначала важность старых находок, потом сам выбор. */
+  pickFocus(id: string): void;
   resume(id: string, by: Effort | null): void;
   forgetLeft(id: string): void;
   /** Вернуть незаконченную оценку, пока приложение открыто. */
@@ -105,7 +107,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
-  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'changesOf', 'rankFlaws', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'changesOf', 'rankFlaws', 'pickFocus', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
   'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'unqueueQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
 ];
 

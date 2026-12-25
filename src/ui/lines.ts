@@ -1,6 +1,7 @@
 import type { HeroView, Job, TaskView } from '../contract/state.ts';
 import { isPending, type Objection } from '../core/accepted.ts';
 import { kitFor, kitOf, needed } from '../core/checks.ts';
+import type { FocusRow } from '../core/focus.ts';
 import { STAT_NAMES } from '../core/names.ts';
 import { isFresh } from '../core/levels.ts';
 import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
@@ -24,10 +25,19 @@ export const gains = (q: QuestPlan): string => q.gains.filter(grows).map((g) => 
 /** Правили, но в работу ещё не отдали. */
 export const isDraft = (q: TaskView): boolean => q.state === 'open' && q.edited === true;
 
+/** Строка отобранного или критичного. */
+export interface Offer extends FocusRow { draft: boolean }
 export interface Rows {
   working: TaskView[];
-  offers: { plan: QuestPlan; draft: boolean }[];
-  /** Черновики, чьего предложения в списке нет: урок, атака или проверка уже пройдена. */
+  /** Сначала это. */
+  top: Offer[];
+  /** Критичное сверх отобранного. */
+  critical: Offer[];
+  /** Попутно: ни на главном экране, ни в счётчике вкладки этого нет. */
+  aside: FocusRow[];
+  /** За что можно взяться: отобранное, за ним критичное. */
+  offers: Offer[];
+  /** Черновики, которых выше нет: урок, атака, попутное или проверка уже пройдена. */
   drafts: TaskView[];
   count: number;
 }
@@ -38,9 +48,14 @@ export function rowsOf(hero: HeroView, stage: Stage = 'all'): Rows {
   const mine = (q: QuestPlan): boolean => stage === 'all' || q.checks.some((id) => { const c = kit.get(id); return c !== undefined && needed(c, stage); });
   const working = hero.tasks.filter(inWork);
   const taken = takenBy(hero.tasks);
-  const offers = hero.quests.filter((q) => !taken(q) && mine(q)).map((plan) => ({ plan, draft: hero.tasks.some((q) => isDraft(q) && plain(q) && q.plan.key === plan.key) }));
+  const drafted = (key: string): boolean => hero.tasks.some((q) => isDraft(q) && plain(q) && q.plan.key === key);
+  // Пробитые места уже взяты все до одного: «Научить тесты» решит только новое испытание.
+  const free = (rows: readonly FocusRow[] = []): Offer[] => rows.filter(({ plan: q, link }) => !taken(q) && mine(q) && (link || q.key !== 'К6' || hero.quests.some((x) => x.key === 'К6'))).map((r) => ({ ...r, draft: drafted(r.plan.key) }));
+  const [top, critical] = [free(hero.focus?.top), free(hero.focus?.critical)];
+  const offers = [...top, ...critical].filter((r) => !r.link);
   const drafts = hero.tasks.filter((q) => isDraft(q) && mine(q.plan) && !(plain(q) && offers.some((o) => o.plan.key === q.plan.key)));
-  return { working, offers, drafts, count: working.length + offers.length + drafts.length };
+  const aside = free(hero.focus?.aside).filter((r) => !r.draft);
+  return { working, top, critical, aside, offers, drafts, count: working.length + top.length + critical.length + drafts.length };
 }
 
 /** Раздел задания. У урока, атаки и старого черновика важности нет: решает ранение. */
@@ -122,3 +137,8 @@ export const weakFirst = (hero: HeroView): Stat[] => {
 /** Уровень сравним только у продуктов с одной целью: сначала те, что для всех. В группе сильные впереди, а где мало данных — после них. Неизученные последними. */
 const rank = (h: HeroView): number => (h.grade === null ? 100 : (STAGES.length - STAGES.indexOf(h.stage)) * 2 + Number(h.grade === 'few'));
 export const byLevel = (a: HeroView, b: HeroView): number => rank(a) - rank(b) || (b.level.level ?? 0) - (a.level.level ?? 0);
+
+/** Всё отобранное моделью сделано, и критичного сверх него нет: выбирать следующее или выпускать, решают в «Заданиях». */
+export const finished = (h: HeroView): boolean => h.focus?.by === 'model' && h.focus.left === 0 && h.focus.critical.length === 0;
+/** Есть ли что показать в полосе «Следующее задание». */
+export const hasNext = (h: HeroView): boolean => { const { working, offers } = rowsOf(h); return working.length + offers.length > 0 || finished(h); };

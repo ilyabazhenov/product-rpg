@@ -55,7 +55,7 @@ export function reopened(f: Flaw, changed: readonly string[] | null | undefined)
   if (!rest.grade) return { ...rest, harm: true };
   // Важность подняло это решение: без него она не падает молча, а ждёт нового. Мелочью место сделало оно же — её снова подтверждают.
   const [was, now] = [rankOf(f), rankOf(rest)];
-  return graded(higher(was, now) ? { ...rest, floor: was as 'critical' | 'important' } : isMinor(rest) ? { ...rest, floor: 'important' } : rest);
+  return graded(higher(was, now) ? { ...rest, floor: was as 'critical' | 'important' } : isMinor(rest) && !rest.soft ? { ...rest, floor: 'important' } : rest);
 }
 
 export interface Talk<T> { kind: AskKind; system: string; prompt: (x: PromptInput) => string; schema: Record<string, unknown>; read: (json: unknown, run: string) => T; /** Сколько ходов хватит. */ turns?: number; /** Обрыв тоже стоит одного повтора. */ again?: true }
@@ -94,6 +94,9 @@ export async function shield(r: { file: string; line?: number; quote: string }, 
 /** Один разговор о важности порции находок; null — ответа нет. */
 export const askRanks = (c: AskContext, list: readonly Suspect[], must: boolean): Promise<RawRecheck[] | null> => talk<RawRecheck[]>(c, { kind: 'danger', system: SYSTEM, prompt: (x) => recheckPrompt(x, list), schema: RECHECK_SCHEMA, read: (json, run) => readRechecks(json, run, list.length) }, must);
 
+/** «Критично» хотели снять, а защиты в коде не показали: больше не переспрашиваем, пока код не сменится. */
+export const KEPT = 'отдельная проверка сочла место безопасным, но не показала в коде, почему';
+
 /** Решение отдельного запуска: важность каждой находки, которую он подтвердил. null — ответа нет, и ничего не решено. */
 export async function settleRanks(c: AskContext, list: readonly Suspect[], must: boolean): Promise<Map<Flaw, Flaw> | null> {
   const got = await askRanks(c, list, must);
@@ -115,6 +118,7 @@ export async function settleRanks(c: AskContext, list: readonly Suspect[], must:
     // Снять «критично» может только защита, а о мелочи говорит и сама строка: спорят там о вреде, а не о том, есть ли он.
     const file = await shield(r, { check, flaw }, c, !lower || rankOf(flaw) !== 'critical');
     if (!lower || file) out.set(flaw, { ...next, recheck: { ...next.recheck!, harm: next.harm, ...(file ? { file } : {}) } });
+    else if (rankOf(flaw) === 'critical') out.set(flaw, { ...flaw, harm: true, recheck: { harm: true, why: KEPT } });
   }
   return out;
 }
@@ -122,7 +126,7 @@ export async function settleRanks(c: AskContext, list: readonly Suspect[], must:
 /** Каждое «опасно» решает отдельный запуск. Снятое прежде держится, только если речь о том же: в одной строке бывает и другая беда. Снимает опасность только ответ с подтверждённой цитатой: без него всё остаётся как было. */
 export async function recheck(c: AskContext, answers: readonly Answer[], o: RecheckOptions): Promise<Answer[]> {
   const found = answers.map((a) => (a.probe?.outcome === 'found' ? a.probe.flaws.map((f) => { const was = o.prior(a.id).find((p) => !f.grade && p.recheck && same(p, f) && (p.recheck.harm || p.what === f.what)); return was ? { ...f, harm: was.harm, recheck: was.recheck! } : f; }) : []));
-  const list = answers.flatMap((a, i) => found[i]!.flatMap((flaw): Suspect[] => ((flaw.harm && !flaw.recheck) || flaw.floor ? [{ check: o.checks.get(a.id)!, flaw }] : [])));
+  const list = answers.flatMap((a, i) => found[i]!.flatMap((flaw): Suspect[] => ((flaw.harm && !flaw.recheck) || (flaw.floor && !flaw.recheck && !isMinor(flaw)) ? [{ check: o.checks.get(a.id)!, flaw }] : [])));
   const done = new Map((await inPortions(c.signal, list, (p, signal) => settleRanks({ ...c, signal }, p, o.must))).flatMap((m) => [...m ?? []]));
   return answers.map((a, i) => {
     const flaws = found[i]!.map((f) => done.get(f) ?? f);

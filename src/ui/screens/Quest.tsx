@@ -21,7 +21,7 @@ import { Figure, hasGear, HEAD, lookOf, withLevels } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
 import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
-import { flawsOf, foundText, restOf } from '../proofs.ts';
+import { flawsOf, foundText, goalFlaws, restOf } from '../proofs.ts';
 import { T } from '../texts.ts';
 import { Next } from './HeroCard.tsx';
 import { Dispute } from './StatPanel.tsx';
@@ -50,14 +50,14 @@ function Works({ works, value, onPick, how }: { works: Work[]; value: string | n
 
 /** Что именно перепроверяют. Ответы здесь прежние, поэтому красного нет: исправлено ли, ещё не знаем. */
 function Checking({ hero, quest: q }: { hero: HeroView; quest: TaskView }) {
-  const found = q.attackId ? 0 : q.plan.checks.reduce((n, c) => n + (hero.answers[c]?.verdict === 'yes' ? 0 : flawsOf(hero.answers[c]).flaws.length), 0);
+  const found = q.attackId ? 0 : q.plan.checks.reduce((n, c) => n + (hero.answers[c]?.verdict === 'yes' ? 0 : goalFlaws(hero.answers[c], q.goals).flaws.length), 0);
   const row = (key: string, title: string, why: string | undefined, ok = false) => <li key={key}><span className={`pr-mark ${ok ? 'is-ok' : ''}`}><Icon name={ok ? 'check' : 'todo'} label={ok ? T.verdicts.yes : Q.waits} /></span><span className="pr-answer-main"><b>{title}</b><span>{why}</span></span></li>;
   return (
     <section>
       <Head title={Q.what} hint={q.attackId ? undefined : Q.before(found ? plural(found, ...Q.flaws) : null)} />
       {q.attackId ? <ul className="pr-fixes">{row(q.attackId, Q.missed, q.plan.why)}</ul> : q.plan.checks.map((c) => {
         const a = hero.answers[c];
-        const { flaws, listed } = flawsOf(a);
+        const { flaws, listed } = goalFlaws(a, q.goals);
         if (flaws.length === 0 || a?.verdict === 'yes') return <ul key={c} className="pr-fixes">{row(c, titleOf(c)!, a?.why, a?.verdict === 'yes')}</ul>;
         return <div key={c}>{(q.plan.checks.length > 1 || !listed) && <div className="pr-checking-name"><b>{titleOf(c)!}</b>{!listed && <p className="pr-muted">{a!.why}</p>}</div>}<Flaws hero={hero} list={flaws} waiting /></div>;
       })}
@@ -108,7 +108,9 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const { level: now, wounds } = hero.level.stats[stat];
   const left = wounds.filter((w) => !q.plan.checks.includes(w));
   // «7 → 7» ничего не обещает. Закроется последняя рана — вещь на герое станет целой и при том же уровне.
-  const to = next !== now || (wounds.length > 0 && left.length === 0) ? next : null;
+  // Исправят только часть мест — ответ останется прежним, и роста не обещаем.
+  const part = q.plan.checks.some((c) => goalFlaws(hero.answers[c], q.goals).apart > 0);
+  const to = !part && (next !== now || (wounds.length > 0 && left.length === 0)) ? next : null;
   /** Исправлять нечего, не хватает ответа владельца. */
   const asked = askedOf(hero, q);
   const folder = hasFolder(hero);
@@ -123,7 +125,8 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const more = q.state === 'done' && q.others ? q.plan.checks.flatMap((c) => flawsOf(hero.answers[c]).flaws) : [];
   const places = more.length > 0 ? Object.values(q.places ?? {}).flat() : [];
   const nextTask = hero.tasks.find((t) => t.id !== q.id && t.state !== 'done' && plain(t) && t.plan.checks.some((c) => q.plan.checks.includes(c)));
-  const offer = hero.quests.find((p) => p.checks.some((c) => q.plan.checks.includes(c)));
+  // Зовём только к отобранному и критичному: попутные места той же проверки ждут.
+  const offer = rowsOf(hero).offers.find(({ plan: p }) => p.checks.some((c) => q.plan.checks.includes(c)))?.plan;
   const reason = q.reason && !q.attackId ? restOf(q.reason, q.plan.checks.flatMap((c) => [hero.answers[c]?.why ?? '', ofProgram(hero.answers[c])?.why ?? ''])) : q.reason;
   const repo = hero.sources.find((s) => s.kind === 'repo');
   const { works } = q;
@@ -170,7 +173,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
           {checking && to !== null && <p className="pr-quest-gain">{STAT_NAMES[stat]} <b>{now ?? '?'} → {to}</b> {Q.gain}</p>}</div>
       )}
       {job ? <CheckCard job={job} /> : more.length > 0 ? (
-        <div className="pr-notice" role="status"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{Q.accepted(plural(places.length, ...Q.places))}</b> {Q.rest(plural(more.length, ...Q.places), more.length > 1, more.some((f) => f.harm))}</p>
+        <div className="pr-notice" role="status"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{Q.accepted(plural(places.length, ...Q.places))}</b> {Q.rest(plural(more.length, ...Q.places), more.length > 1, more.some((f) => f.harm), nextTask !== undefined || offer !== undefined)}{q.reason && ` ${q.reason}`}</p>
           {(nextTask || offer) && <Button onClick={() => { if (nextTask) go({ at: 'quest', id, quest: nextTask.id }); else void show(hero, 'showQuest', offer!.key); }}>{Q.openNext}</Button>}</div>
       ) : q.state === 'done' ? (
         /* Закрыто без проверки: остались одни мелочи, и «засчитано» было бы неправдой. */
@@ -191,12 +194,12 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
         <ul className="pr-fixes">{q.attackId ? <li><span className={`pr-mark is-${q.state === 'done' ? 'ok' : 'bad'}`}><Icon name={q.state === 'done' ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{q.state === 'done' ? Q.caught : Q.missed}</b><span>{q.plan.why}</span></span></li> : q.plan.checks.map((c) => {
           const a = hero.answers[c];
           const ok = a?.verdict === 'yes';
-          const { flaws, listed } = q.state === 'done' || ok ? { flaws: [], listed: false } : flawsOf(a);
+          const { flaws, listed, apart } = q.state === 'done' || ok ? { flaws: [], listed: false, apart: 0 } : goalFlaws(a, q.goals);
           /* Не проверено — не то же, что опасно. */
           const open = a?.verdict === 'unknown';
           // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
           const argue = q.state === 'failed' && !busy && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
-          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? foundText(a!.probe!) : isBlind(a) && (asked || again) ? a!.why.replace(NO_CHATS, '').trim() : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} said={c === asked ? T.stat.agreeChecked : ''} />}</span>{argue && arguing !== c && c !== asked && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
+          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? apart > 0 ? `${foundText({ flaws })}. ${Q.apart(apart)}` : foundText(a!.probe!) : isBlind(a) && (asked || again) ? a!.why.replace(NO_CHATS, '').trim() : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} said={c === asked ? T.stat.agreeChecked : ''} />}</span>{argue && arguing !== c && c !== asked && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
         })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}

@@ -76,6 +76,9 @@ export const CONFIRM_SCHEMA = obj({
 /** Разбор изменений: какие ответы правка могла изменить. `why` нужно самой модели: программа его не хранит. */
 export const SIFT_SCHEMA = obj({ run: text1, touched: { type: 'array', items: obj({ id: text1, why: text1 }) } });
 
+/** Что исправить первым: номера мест из запроса. */
+export const PICK_SCHEMA = obj({ run: text1, picks: { type: 'array', items: { type: 'integer' } } });
+
 export const ATTACK_SCHEMA = obj({
   run: { type: 'string' },
   attacks: { type: 'array', items: obj({ title: { type: 'string' }, file: { type: 'string' }, before: { type: 'string' }, after: { type: 'string' }, hidden: { type: 'boolean' } }) },
@@ -178,6 +181,15 @@ export function readSift(json: unknown, run: string, asked: readonly string[]): 
   // Назвала то, о чём не спрашивали: возможно, это испорченный номер задетой проверки.
   if (json.touched.length !== ids.length || ids.some((id) => !asked.includes(id))) throw new FormError('В ответе незнакомый номер проверки');
   return new Set(ids);
+}
+
+/** Номера из ответа. Назвали одни чужие — это не выбор, а сбой; пустой список — ответ: стоящего нет. */
+export function readPicks(json: unknown, run: string, count: number): number[] {
+  if (!isObj(json) || !Array.isArray(json.picks)) throw new FormError('Ответ не по форме');
+  if (json.run !== run) throw new FormError('В ответе чужой номер оценки');
+  const own = [...new Set(json.picks as unknown[])].filter((n): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= count);
+  if (json.picks.length > 0 && own.length === 0) throw new FormError('В ответе нет ни одного номера из списка');
+  return own;
 }
 
 export interface AttackIdea { title: string; file: string; before: string; after: string; hidden: boolean }

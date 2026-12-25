@@ -3,7 +3,7 @@ import type { Kit } from './checks.ts';
 import { inFacts } from './evidence.ts';
 import { isFresh, levelAfter, lostBy, statLevel } from './levels.ts';
 import { gradeOf, isWound, rankOf, remembered } from './rank.ts';
-import { isFlawList, listed } from './refute.ts';
+import { isFlawList, listed, samePlace } from './refute.ts';
 import type { Answer, Answers, Evidence, Flaw, Stat } from './types.ts';
 
 /** Проверки, которые чинятся одной работой: обновление платформы закрывает и уязвимость, и поддержку. */
@@ -94,24 +94,28 @@ function shelfOf(kit: Kit, ids: readonly string[], answers: Answers): Pick<Quest
   return { shelf: top || wound ? 'critical' : flaws.length > 0 ? 'important' : 'rest', ...(story && gradeOf(story)?.story ? { story: gradeOf(story)!.story } : {}) };
 }
 
-/** Одно задание на одну или несколько связанных проверок. */
-export function questFor(kit: Kit, ids: readonly string[], answers: Answers, title?: string): QuestPlan {
+/** Входят ли в задание все места его проверок. Не все — «да» оно не даст, и прирост обещать нельзя. */
+const isWhole = (places: Goals, answers: Answers): boolean => Object.entries(places).every(([id, own]) => { const a = answers[id]; return !a || own.length === 0 || flawsOf(a).every((f) => own.some((p) => samePlace(p, f))); });
+
+/** Одно задание на одну или несколько связанных проверок. `places` — только на эти их места. */
+export function questFor(kit: Kit, ids: readonly string[], answers: Answers, title?: string, places?: Goals): QuestPlan {
+  const own = onlyGoals(answers, places);
   const checks = ids.map((id) => kit.get(id)!);
   const wounds = new Set(checks.flatMap((c) => statLevel(kit, c.stat, answers).wounds));
   return {
     key: ids.join('+'),
     checks: [...ids],
     title: title ?? (ids[0] === 'Б2' && isEvil(answers) ? 'Удалить вредоносный пакет и сменить ключи' : checks[0]!.todo),
-    why: answers[ids[0]!]?.why ?? '',
+    why: own[ids[0]!]?.why ?? '',
     wound: ids.some((id) => wounds.has(id)),
-    ...shelfOf(kit, ids, answers),
-    gains: gainsOf(kit, ids, answers),
+    ...shelfOf(kit, ids, own),
+    gains: places && !isWhole(places, answers) ? [] : gainsOf(kit, ids, answers),
   };
 }
 
 /** План взятого задания по нынешним ответам: пометка, причина и прирост, сохранённые при взятии, могли устареть. Ответа нет — причина прежняя. */
-export const planNow = (kit: Kit, { story: _, ...plan }: QuestPlan, answers: Answers): QuestPlan => ({
-  ...plan, ...shelfOf(kit, plan.checks, answers), why: answers[plan.checks[0]!]?.why ?? plan.why, gains: gainsOf(kit, plan.checks, answers),
+export const planNow = (kit: Kit, { story: _, ...plan }: QuestPlan, answers: Answers, places?: Goals): QuestPlan => ({
+  ...plan, ...shelfOf(kit, plan.checks, onlyGoals(answers, places)), why: onlyGoals(answers, places)[plan.checks[0]!]?.why ?? plan.why, gains: places && !isWhole(places, answers) ? [] : gainsOf(kit, plan.checks, answers),
   wound: plan.checks.some((id) => { const stat = kit.get(id)?.stat; return stat !== undefined && statLevel(kit, stat, answers).wounds.includes(id); }),
 });
 
@@ -253,7 +257,7 @@ function findings(list: readonly Answer[], room: number): string[] {
 }
 
 /** `limit` — предел длины: по умолчанию такой, чтобы текст прошёл в ссылку. */
-export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answers, extra: { lesson?: LessonSource; attack?: AttackSource } = {}, limit = TEXT_LIMIT): string {
+export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answers, extra: { lesson?: LessonSource; attack?: AttackSource; /** Сколько мест этой проверки в задание не вошло. */ others?: number } = {}, limit = TEXT_LIMIT): string {
   const checks = plan.checks.map((id) => kit.get(id)!);
   const now = checks.flatMap((c) => { const a = answers[c.id]; return a && a.verdict !== 'yes' ? [a] : []; });
   const top = [`${QUEST_MARK}: ${short(flat(hero), 100)}`, `Цель. ${short(flat(plan.title), 300)}.`];
@@ -261,6 +265,7 @@ export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answ
   const end = [
     `Готово, когда:\n${checks.map((c) => `- ${c.title}. Доказательство: ${c.proof}.`).join('\n')}`,
     ...(now.some((a) => flawsOf(a).length > 0) ? ['Засчитаем, когда исправлены все эти места и правка не сломала ничего рядом. Другие нарушения, если найдутся, станут отдельным заданием.'] : []),
+    ...(extra.others ? [`Других мест у этой проверки: ${extra.others}. Исправлять их сейчас не нужно.`] : []),
     'Не трогать: данные и настройки пользователя, незакоммиченные изменения, которые не относятся к заданию. Тесты не ослаблять и не отключать.',
     'Проверьте результат сами, потом скажите, что изменилось и чем это подтверждается.',
   ];

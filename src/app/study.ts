@@ -17,6 +17,7 @@ import { askChecks, factAnswer, merge, meter, pool, type AskContext } from './as
 import { compare, headsOf, pastOf, related, wasThere } from './changes.ts';
 import { confirm } from './confirm.ts';
 import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, turned, type Ctx, type Running } from './context.ts';
+import { choose, isDue, PICKING } from './focus.ts';
 import { refreshCopies } from './download.ts';
 import { gather, type Material } from './material.ts';
 import { askParts, gated } from './parts.ts';
@@ -234,13 +235,16 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   /** Файлы, которые изменились с прежних ответов, и что с этими ответами стало. */
   const again = { files: new Set<string>(), again: 0, kept: 0 };
   // Записано до начала: если приложение закроют, останется «Продолжить».
-  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...mark };
+  const full = kitFor(h).assessed.every((s) => stats.includes(s)) || (h.left?.full === true && h.left.stats.every((s) => stats.includes(s))) ? { full: true as const } : {};
+  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...mark, ...full };
   if (!free) c.settings.last = by;
   await Promise.all([c.save(h), ...(free ? [] : [keepChoice(c)])]);
   let m: Material | null = null;
   const spent = meter();
   const done: Stat[] = [];
   const undone: string[] = [];
+  // Всё уже прочитано — остановка опоздала: оценка закончена.
+  const close = (): void => finish(h, log, end.how === 'done' ? end : cutOf(r) ?? end, { stats: done, ...(mark.changes && done.length > 0 ? { reread: { files: again.files.size, again: again.again, kept: again.kept } } : {}), ...spent.total(), ...spent.kinds() });
   try {
     r.view.note = 'Готовлю снимок проекта';
     c.changed();
@@ -296,16 +300,23 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
       }
     });
     const why = error?.message ?? r.view.stats.find((s) => s.state === 'failed')?.note ?? 'Оценка не закончена';
-    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...mark, ...(undone.length > 0 ? { ask: undone } : {}) } : null;
+    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...mark, ...full, ...(undone.length > 0 ? { ask: undone } : {}) } : null;
     if (left.length > 0) end = { how: 'failed', why };
+    // Ответы уже записаны: сорвётся выбор — оценка всё равно закончена.
+    if (runner && !r.stop.signal.aborted && isDue(h, m.tags, full.full === true)) {
+      r.view.note = PICKING;
+      // Закроют программу, пока модель выбирает, — оценка в истории всё равно законченная.
+      close();
+      await c.save(h);
+      await choose(c, h, m.tags, { runner, by, signal: r.stop.signal });
+    }
   } catch (e) {
     const { changes, ...rest } = h.left!;
     // Только изменения прочитать нельзя: «Продолжить» значит прочитать всё, и причина об этом говорит.
     h.left = { ...rest, ...(changes && !(e instanceof Blocked) ? { changes } : {}), why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
     end = { how: 'failed', why: message(e) };
   } finally {
-    // Всё уже прочитано — остановка опоздала: оценка закончена.
-    finish(h, log, end.how === 'done' ? end : cutOf(r) ?? end, { stats: done, ...(mark.changes && done.length > 0 ? { reread: { files: again.files.size, again: again.again, kept: again.kept } } : {}), ...spent.total(), ...spent.kinds() });
+    close();
     await m?.dispose();
     await c.save(h);
   }

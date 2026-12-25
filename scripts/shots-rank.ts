@@ -1,7 +1,7 @@
-/** Снимки важности находок: разделы заданий, мелочи, метки, «можно выпускать», «нужен ваш ответ». npx vite-node scripts/shots-rank.ts <папка> [light|dark] [ширина] [высота] */
+/** Снимки заданий и важности находок: «Сначала это», «Ещё критичное», «Попутно», мелочи, первый выпуск, «нужен ваш ответ». npx vite-node scripts/shots-rank.ts <папка> [light|dark] [ширина] [высота] */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Quest } from '../src/contract/state.ts';
+import type { Hero, Quest } from '../src/contract/state.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { graded, isMinor } from '../src/core/rank.ts';
 import type { Answer, Cost, Flaw, Way } from '../src/core/types.ts';
@@ -37,23 +37,25 @@ const rated = (id: string, all: Flaw[]): Answer => {
     probe: { outcome: 'found', was: 'yes', places: ['src/a.ts: шаги'], flaws, ...(minor.length ? { minor } : {}) } };
 };
 const calm = Object.fromEntries(KIT.checks.map((c): [string, Answer] => [c.id, { ...base['Б11']!, id: c.id, checkVersion: c.version, verdict: 'yes', why: 'Выполнено: нашли в коде и в истории.' }]));
-const scene = async (name: string, own: Record<string, Answer>, go: (p: Page) => Promise<void>, tasks: Quest[] = []): Promise<void> => {
+const scene = async (name: string, own: Record<string, Answer>, go: (p: Page) => Promise<void>, more: Partial<Hero> = {}): Promise<void> => {
   const x = world(`shots-rank-${name}-${scheme}-${width}`);
   plan(x, {});
   const home = project(x, 'recorder', files);
-  seed(x, [hero('recorder', { name: 'Диктофон', about: 'Записывает и расшифровывает голосовые заметки', answers: own, tasks, assessedAt: day(0), readers: ['claude'], sources: [{ id: 'src-recorder', kind: 'folder', path: home, remote: null }], runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }], createdAt: day(12) })]);
+  seed(x, [hero('recorder', { name: 'Диктофон', about: 'Записывает и расшифровывает голосовые заметки', answers: own, assessedAt: day(0), readers: ['claude'], sources: [{ id: 'src-recorder', kind: 'folder', path: home, remote: null }], runs: [{ id: 'r1', reason: 'assess', at: day(0), ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }], ...more, createdAt: day(12), ...more })]);
   const run = await launch(x, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
   await run.page.locator('.pr-solo-hero, .pr-tabs').first().waitFor();
   if (await run.page.locator('.pr-solo-hero').count() > 0) await run.page.locator('.pr-solo-hero').click();
   await go(run.page); await run.close();
 };
+const aside = (p: Page) => p.locator('.pr-later > summary');
 const open = (p: Page, name: string): Promise<void> => p.locator('.pr-tabs nav button').filter({ hasText: name }).click();
-await scene('mixed', { ...base, Н6: rated('Н6', [rules, backup, queue, button]), С3: rated('С3', import40) }, async (p) => {
+await scene('mixed', { ...base, Н6: rated('Н6', [rules, backup, queue, button]), И12: rated('И12', import40) }, async (p) => {
   await open(p, 'Задания'); await shot('12-shelves', p);
+  await aside(p).click(); await aside(p).evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('13-aside', p);
   await p.getByText('Можно не трогать: 2').click(); await p.getByText('Можно не трогать: 2').evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('13-trifles', p);
   await open(p, 'Характеристики'); await p.locator('.pr-stats button').filter({ hasText: 'Надёжность' }).first().click();
   const line = p.locator('.pr-answers > li').filter({ hasText: KIT.get('Н6')!.title }); await line.locator('.pr-answer').click(); await line.evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('14-ranks', p);
-  await open(p, 'Задания'); await p.locator('.pr-quests button').filter({ hasText: KIT.get('С3')!.todo }).click(); await shot('15-quest', p);
+  await open(p, 'Задания'); if (!await p.locator('.pr-later').evaluate((e) => (e as HTMLDetailsElement).open)) await aside(p).click(); await p.locator('.pr-quests button').filter({ hasText: KIT.get('И12')!.todo }).first().click(); await shot('15-quest', p);
 });
 await scene('ship', { ...calm, Н6: rated('Н6', [rules, button]), ...Object.fromEntries(['Р5', 'Г8', 'П9'].map((id) => [id, { ...calm[id]!, verdict: 'unknown' as const, evidence: [], why: 'Записи о живой проверке не нашлось.' }])) }, async (p) => {
   await open(p, 'Задания'); await shot('16-ship', p);
@@ -65,9 +67,9 @@ const hole = Object.fromEntries(Object.entries(calm).filter(([id]) => id !== nee
 await scene('early', { ...hole, Н6: rated('Н6', [rules]) }, async (p) => { await open(p, 'Задания'); await shot('18-early', p); });
 // Находки прежней версии: важность ещё не узнавали.
 const old = (n: number, harm = false): Flaw => ({ ...spot(n, `Шаг ${n} не показывает ход и не отменяется.`), harm });
-await scene('old', { ...calm, С3: { ...rated('С3', []), verdict: 'no', why: 'Нашлись исключения: долгие шаги не показывают ход.', probe: { outcome: 'found', was: 'yes', places: [], flaws: Array.from({ length: 40 }, (_, i) => old(i + 1)) } }, И8: { ...rated('И8', []), verdict: 'no', why: 'Нашлось исключение: очередь удаляется без вопроса.', probe: { outcome: 'found', was: 'yes', places: [], flaws: [old(3, true)] } } }, async (p) => {
+await scene('old', { ...calm, И12: { ...rated('И12', []), verdict: 'no', why: 'Нашлись исключения: долгие шаги не показывают ход.', probe: { outcome: 'found', was: 'yes', places: [], flaws: Array.from({ length: 40 }, (_, i) => old(i + 1)) } }, И8: { ...rated('И8', []), verdict: 'no', why: 'Нашлось исключение: очередь удаляется без вопроса.', probe: { outcome: 'found', was: 'yes', places: [], flaws: [old(3, true)] } } }, async (p) => {
   await open(p, 'Задания'); await shot('19-unranked', p);
-  await p.getByRole('button', { name: 'Узнать важность' }).click(); await p.getByRole('button', { name: 'Узнать важность' }).waitFor({ state: 'detached' }); await shot('20-ranking', p);
+  await p.getByRole('button', { name: 'Выбрать главное' }).click(); await p.getByRole('button', { name: 'Выбрать главное' }).waitFor({ state: 'detached' }); await shot('20-ranking', p);
   await p.locator('.pr-notice.is-busy').waitFor({ state: 'detached' }); await shot('21-ranked', p);
 });
 // Без чатов модель ответа не дала: исправлять нечего, отвечает владелец.
@@ -78,4 +80,23 @@ await scene('word', { ...base, Н10: { ...base['Б11']!, id: 'Н10', checkVersio
   await p.locator('.pr-quests button').filter({ hasText: KIT.get('Н10')!.todo }).click(); await shot('23-word', p);
   await p.getByRole('button', { name: 'Ответить самому' }).click(); await shot('24-word-form', p);
   await p.getByRole('button', { name: 'Отменить' }).click(); await p.getByRole('button', { name: 'Разрешить чаты' }).click(); await shot('25-word-chats', p);
-}, [asked]);
+}, { tasks: [asked] });
+// Модель выбрала пять, но одно критичное она не назвала, а ещё одно появилось позже.
+const silent = flaw(5, 'Без сети расшифровка молча пропускается.', 'fault', 'trouble', 'Вы записали встречу в поезде: расшифровки нет, а почему — программа не говорит.');
+const slow = flaw(12, 'Импорт не показывает ход и не отменяется.', 'work', 'trouble', 'Вы импортируете часовую запись, и окно три минуты выглядит зависшим.');
+const leak = flaw(20, 'Письмо с записью уходит без подтверждения адреса.', 'work', 'loss', 'Вы ошиблись буквой в адресе, и запись разговора ушла чужому человеку.');
+const fresh: Flaw = { ...flaw(27, 'Удаление проекта стирает записи без вопроса.', 'work', 'loss', 'Вы убрали проект из списка, и вместе с ним пропали все его записи.') };
+delete fresh.recheck;
+const [IMPORT, NET, MAIL, WIPE] = ['И12', 'И13', 'Б5', 'И8'];
+const at = (check: string, f: Flaw | null) => ({ check, flaw: f });
+const picked = { at: day(1), of: 24, picks: [at('Н6', queue), at(NET, silent), at(IMPORT, slow), at('Р5', null)], passed: [at(MAIL, leak)] };
+const found = { ...calm, Н6: rated('Н6', [rules, backup, queue, button]), [NET]: rated(NET, [silent]), [IMPORT]: rated(IMPORT, [slow, flaw(33, 'Экспорт не показывает ход.', 'fault', 'trouble', 'Диск занят, и экспорт идёт дольше обычного.')]), [MAIL]: rated(MAIL, [leak]), [WIPE]: rated(WIPE, [fresh]), Р5: { ...calm.Р5!, verdict: 'unknown' as const, evidence: [], why: 'Записи о живой проверке не нашлось.' } };
+await scene('focus', found, async (p) => {
+  await open(p, 'Задания'); await shot('26-focus', p);
+  await aside(p).click(); await aside(p).evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('27-focus-aside', p);
+  await p.locator('.pr-quests button').filter({ hasText: KIT.get(IMPORT)!.todo }).first().click(); await shot('28-focus-quest', p);
+}, { focus: picked });
+await scene('finished', { ...calm, [IMPORT]: found[IMPORT]! }, async (p) => { await open(p, 'Задания'); await shot('29-finished', p); await open(p, 'Характеристики'); await shot('29-finished-next', p); }, { focus: { ...picked, picks: [at('Н6', queue), at(NET, silent), at(IMPORT, slow)].map((x) => (x.check === IMPORT ? at(IMPORT, flaw(38, 'Старое место.', 'work', 'trouble', 'Его исправили.')) : x)), passed: [] } });
+const unborn = { unreleased: true, release: { seen: false, repos: [] } };
+await scene('unborn-fix', found, async (p) => { await open(p, 'Задания'); await shot('30-unborn-fix', p); }, { focus: picked, ...unborn });
+await scene('unborn-ship', { ...calm, [NET]: found[NET]!, [IMPORT]: found[IMPORT]! }, async (p) => { await open(p, 'Задания'); await shot('31-unborn-ship', p); }, { focus: { ...picked, picks: [at(NET, silent), at(IMPORT, slow)], passed: [] }, ...unborn });

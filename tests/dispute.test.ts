@@ -13,7 +13,7 @@ import { commit, put, repo, tmp } from './helpers.ts';
 import { dropUsers, socketUser } from './socketUser.ts';
 
 const KIT = kitOf('app');
-const ID = 'Н7';
+const ID = 'И12';
 const AT = '2026-12-20T10:00:00.000Z';
 const WHY = 'Временная заметка: терять в ней нечего';
 const NOTE = 'removeNote(id);';
@@ -30,11 +30,11 @@ const found = (flaws: Flaw[]): Partial<Answer> => ({
   verdict: 'almost', why: `Нашлись исключения: ${flaws.map((f) => f.what).join('; ')}.`, evidence: flaws.map((f) => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what })),
   probe: { outcome: 'found', was: 'yes', places: [], flaws, first: { why: 'Есть', evidence: [{ kind: 'quote', file: 'src/sum.ts', quote: 'export const sum', status: 'verified' }], named: 0 } },
 });
-/** Герой с двумя находками у Н7 и агент в его папке. */
+/** Герой с двумя находками у И12 и агент в его папке. */
 async function world(o: { answers?: Answer[]; hero?: Partial<Hero>; hunt?: Say; settings?: object; first?: Say } = {}) {
   const [dir, d] = [tmp(), repo(files)];
   const h: Partial<Hero> = {
-    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['arm'], input: 0, output: 0, usd: null }],
+    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }],
     answers: Object.fromEntries((o.answers ?? [answer(ID, found(PLACES))]).map((a) => [a.id, a])), ...o.hero,
   };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(h), 'settings.json': JSON.stringify({ version: 1, welcomed: true, agents: true, agentsSubmit: true, ...o.settings }) });
@@ -56,7 +56,7 @@ describe('агент возражает на находку', () => {
     const w = await world();
     const was = await w.view();
     const [first] = await w.keys();
-    expect(first).toMatch(/^Н7-[0-9a-f]{8}$/);
+    expect(first).toMatch(/^И12-[0-9a-f]{8}$/);
     const r = await w.say(first!);
     expect(r).toMatchObject({ bad: false, text: expect.stringContaining('увидит человек') as string });
     const now = await w.view();
@@ -85,7 +85,7 @@ describe('агент возражает на находку', () => {
     now = [{ ...now[0]!, quote: `// заметки\n${NOTE}`, line: 1 }];
     // Другой ответ с той же находкой: прежнее место узнаётся по строке, а не по ключу.
     commit(w.d, { 'src/a.ts': `// начало\n${FILE}` });
-    await w.e.api.assess('hero-one', ['arm'], BY, true);
+    await w.e.api.assess('hero-one', ['ui'], BY, true);
     await w.e.idle();
     const flaws = (await w.view()).answers[ID]!.probe!.flaws;
     const at = flaws.findIndex((f) => f.quote.includes(NOTE));
@@ -121,7 +121,7 @@ describe('агент возражает на находку', () => {
   it('неизвестный и устаревший ключ, чужой герой, выключенный переключатель, пустая причина', async () => {
     const w = await world();
     const [first] = await w.keys();
-    for (const k of ['Н7-00000000', 'Я9-3fa2c19b', 'Ц4', 'И8']) expect(await w.refused(k)).toContain('Такой находки уже нет');
+    for (const k of ['И12-00000000', 'Я9-3fa2c19b', 'Ц4', 'И8']) expect(await w.refused(k)).toContain('Такой находки уже нет');
     expect(await w.refused(ID)).toContain('Возражайте на отдельные находки');
     expect(await w.refused(first!, ' \u202E\u200B ')).toContain('почему');
     expect(await w.refused(first!, 'x'.repeat(401))).toContain('не длиннее 400');
@@ -188,7 +188,7 @@ describe('агент возражает на находку', () => {
     const [first] = await w.keys();
     await w.say(first!);
     commit(w.d, { 'src/a.ts': '// заметки\nif (await sure()) drop(id);\n' });
-    await w.e.api.assess('hero-one', ['arm'], BY, true);
+    await w.e.api.assess('hero-one', ['ui'], BY, true);
     await w.e.idle();
     expect((await w.view()).answers[ID]!.verdict).toBe('yes');
     expect(await w.view()).not.toHaveProperty('objections');

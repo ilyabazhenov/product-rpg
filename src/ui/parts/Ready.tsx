@@ -18,9 +18,10 @@ export function Ready({ hero, open, onOpen }: { hero: HeroView; open: boolean; o
   const { go } = useApp();
   const kit = kitFor(hero);
   const g = gate(kit, hero.answers);
-  const { tone, title, text } = gateText(hero, g);
+  const { tone, title, text, rows } = gateText(hero, g);
   const mark = TONES[tone];
-  const row = (c: Check, v: Verdict) => {
+  const row = (c: Check) => {
+    const v: Verdict = hero.answers[c.id]?.verdict ?? 'unknown';
     const hurt = g.wounds.includes(c);
     const m = hurt ? WOUND_MARK : MARK[v];
     return (
@@ -30,15 +31,14 @@ export function Ready({ hero, open, onOpen }: { hero: HeroView; open: boolean; o
       </button></li>
     );
   };
-  const blocked = tone === 'early' || tone === 'unknown';
   return (
     <section className="pr-gate">
       <div className="pr-gate-head">
         <span className={`pr-mark is-${mark.tone}`}><Icon name={mark.icon} /></span>
         <div><h2>{title}</h2><p>{text}</p></div>
-        {blocked && <Button size="sm" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? T.stat.hide : R.why}</Button>}
+        {rows.length > 0 && <Button size="sm" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? T.stat.hide : tone === 'ok' ? R.later : R.why}</Button>}
       </div>
-      {blocked && open && <ul>{g.no.map((c) => row(c, 'no'))}{g.almost.map((c) => row(c, 'almost'))}{g.unknown.map((c) => row(c, 'unknown'))}</ul>}
+      {rows.length > 0 && open && <ul>{rows.map(row)}</ul>}
     </section>
   );
 }

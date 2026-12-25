@@ -1,12 +1,14 @@
 import type { Attack, CheckPhase, Effort, Fault, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
 import { isSpot } from '../core/accepted.ts';
 import { kitFor, kitOf, type Kit } from '../core/checks.ts';
+import { focusOf, type FocusRow, type FocusView } from '../core/focus.ts';
+import { isSettled } from '../core/goal.ts';
 import { heldBack, isBlind } from '../core/held.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
 import { about, inWork, needs, onlyGoals, plain, QUEST_MARK, quests, questFor, questText, planNow, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
-import type { Answer, Stat, Verdict } from '../core/types.ts';
+import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
 import { isDirectory } from '../platform/files.ts';
@@ -14,7 +16,7 @@ import { apply, trifling, TRIFLES } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
 import { headsOf } from './changes.ts';
 import { allow, bound, busy, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
-import { lastFight, replay, rerun } from './fight.ts';
+import { lastFight, openAttacks, replay, rerun } from './fight.ts';
 import { refreshCopies } from './download.ts';
 import { judgeGoal, placesAt } from './goal.ts';
 import { gather, repoDir, workPlace, type Material } from './material.ts';
@@ -63,9 +65,17 @@ function show(c: Ctx, h: Hero, q: Quest): string {
   return now.id;
 }
 
+/** Что исправить первым, по нынешним ответам. */
+export const focusNow = (h: Hero): FocusView | null => focusOf(kitFor(h), h, openAttacks(h).length > 0);
+/** Отобранная строка с этим ключом: её задание — только на эти места. */
+export const rowOf = (f: FocusView | null, key: string): FocusRow | undefined => (f ? [...f.top, ...f.critical, ...f.aside].find((r) => !r.link && r.plan.key === key) : undefined);
+/** Сколько мест этой проверки в строку не вошло. */
+const apartOf = (h: Hero, row: FocusRow | undefined): number => Object.entries(row?.places ?? {}).reduce((n, [id, l]) => n + (h.answers[id]?.probe?.flaws.length ?? 0) - l.length, 0);
+
 export function showQuest(c: Ctx, h: Hero, key: string): string {
   const kit = kitOf(h.type);
-  const plan = quests(kitFor(h), h.answers).find((q) => q.key === key) ?? (kit.get(key) ? questFor(kit, [key], h.answers) : undefined);
+  const row = rowOf(focusNow(h), key);
+  const plan = row?.plan ?? quests(kitFor(h), h.answers).find((q) => q.key === key) ?? (kit.get(key) ? questFor(kit, [key], h.answers) : undefined);
   if (!plan || plan.checks.some((id) => kit.get(id)?.by === 'owner')) throw new Error(GONE);
   // «Научить тесты замечать поломку» — это всегда конкретная пробитая атака.
   if (key === 'К6') {
@@ -73,7 +83,9 @@ export function showQuest(c: Ctx, h: Hero, key: string): string {
     if (!missed) throw new Error('Все пробитые места уже закрыты тестами. Проведите новое испытание');
     return showAttack(c, h, missed.id);
   }
-  return show(c, h, newQuest(plan, questText(kit, h.name, plan, h.answers)));
+  // Места запоминаем вместе с текстом: список до начала работы может смениться, а судим по тому, что написано.
+  const places = { ...placesAt(h, plan.checks), ...structuredClone(row?.places ?? {}) };
+  return show(c, h, { ...newQuest(plan, questText(kit, h.name, plan, onlyGoals(h.answers, row?.places ?? undefined), { others: apartOf(h, row) })), places });
 }
 
 /** Первая правка делает открытое задание черновиком. */
@@ -109,10 +121,10 @@ export async function bringBack(c: Ctx, h: Hero, id: string): Promise<void> {
   await c.save(h);
 }
 
+const settled = (h: Hero, q: Quest, id: string): boolean => isSettled(h.answers[id], [...q.places?.[id] ?? [], ...q.left?.[id] ?? []]);
 /** Задания, которые закроет ваш ответ: вы оспорили последнее, что держало их открытыми. `taken` — и взятое, которое ещё не проверяли: вы решили судьбу самой находки, и исправлять в нём больше нечего. */
 export function closedBy(h: Hero, check: string, taken: boolean): Quest[] {
-  const fine = (v: Verdict | undefined): boolean => v === 'yes' || v === 'na';
-  return h.tasks.filter((q) => !q.attackId && (q.state === 'failed' || (taken && q.state === 'sent')) && q.plan.checks.includes(check) && q.plan.checks.every((id) => fine(h.answers[id]?.verdict)));
+  return h.tasks.filter((q) => !q.attackId && (q.state === 'failed' || (taken && q.state === 'sent')) && q.plan.checks.includes(check) && q.plan.checks.every((id) => settled(h, q, id)));
 }
 
 /** Засчитать с ваших слов. `at` — шаг пути, который это записал. */
@@ -124,9 +136,8 @@ export function closeBy(q: Quest, at: string): void {
 
 /** Вернули ответ проверки: задания, засчитанные с ваших слов, снова такие, какими были. */
 export function reopen(h: Hero, check: string): void {
-  const fine = (id: string): boolean => ['yes', 'na'].includes(h.answers[id]?.verdict ?? 'unknown');
   for (const q of h.tasks) {
-    if (q.state !== 'done' || !q.byUser || !q.plan.checks.includes(check) || q.plan.checks.every(fine)) continue;
+    if (q.state !== 'done' || !q.byUser || !q.plan.checks.includes(check) || q.plan.checks.every((id) => settled(h, q, id))) continue;
     const { state = 'failed', reason, print } = q.was ?? {};
     q.state = state;
     if (reason !== undefined) q.reason = reason;
@@ -180,8 +191,6 @@ export function renewTasks(h: Hero): void {
   h.tasks = out;
 }
 
-/** Пробитые атаки последнего боя, которые ещё не закрыли тестом. */
-const openAttacks = (h: Hero): Attack[] => lastFight(h)?.attacks.filter((a) => a.outcome === 'missed' && !a.defended) ?? [];
 /** Первая из них, которую ещё не взяли и не правили: у черновика своя строка. */
 export const freeAttack = (h: Hero): Attack | undefined => openAttacks(h).find((a) => !h.tasks.some((q) => q.state !== 'done' && q.attackId === a.id));
 
@@ -192,11 +201,11 @@ function attackTask(h: Hero, attack: Attack): { plan: QuestPlan; text: string } 
   return { plan, text: questText(kit, h.name, plan, {}, { attack }) };
 }
 
-export interface OpenTask { plan: QuestPlan; text: string; /** Его уже делают, вот оно. */ quest: Quest | null }
+export interface OpenTask { plan: QuestPlan; text: string; /** Его уже делают, вот оно. */ quest: Quest | null; /** Не вся проверка, а только эти её места. */ places?: Record<string, Flaw[]>; /** Исправить первым его не просим. */ aside?: true }
 /** Агенту текст идёт ответом, а не ссылкой: места в нём называем все. */
 const AGENT_LIMIT = 24_000;
 /** Без принятого человеком: чинить это не нужно. */
-const goalsOf = (h: Hero, q: Quest | null): Goals | undefined => (q ? Object.fromEntries(Object.entries({ ...q.places, ...q.left }).map(([id, list]) => [id, list.filter((f) => !h.accepted?.some((x) => x.check === id && isSpot(x.flaw, f)))])) : undefined);
+export const goalsOf = (h: Hero, q: Pick<Quest, 'places' | 'left'> | null): Goals | undefined => (q ? Object.fromEntries(Object.entries({ ...q.places, ...q.left }).map(([id, list]) => [id, list.filter((f) => !h.accepted?.some((x) => x.check === id && isSpot(x.flaw, f)))])) : undefined);
 
 /** Задания героя для агента, вместе со взятыми. Каждая незакрытая атака — своя строка и свой ключ: он не сменит смысл, когда одну из них возьмут. Ничего не берёт и не записывает. */
 export function openTasks(h: Hero): OpenTask[] {
@@ -206,12 +215,23 @@ export function openTasks(h: Hero): OpenTask[] {
   const kit = kitOf(h.type);
   const mine = kitFor(h);
   const open = Object.fromEntries(Object.entries(h.answers).filter(([, a]) => a.judge.by !== 'owner'));
-  const rows = quests(mine, h.answers, heldBack(mine, h)).flatMap((plan): OpenTask[] => (plan.key !== 'К6'
-    ? [{ plan, text: questText(kit, h.name, plan, onlyGoals(h.answers, goalsOf(h, doing(plan))), {}, AGENT_LIMIT), quest: doing(plan) }]
-    : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, quest: h.tasks.find((q) => inWork(q) && q.attackId === a.id) ?? null }; })));
+  const focus = focusNow(h);
+  const rows = quests(mine, h.answers, heldBack(mine, h)).flatMap((whole): OpenTask[] => {
+    const own = doing(whole);
+    // Все её места уже названы другой проверкой: второго задания на них нет и на экране.
+    if (!own && focus && ![...focus.top, ...focus.critical, ...focus.aside].some((r) => r.plan.key === whole.key)) return [];
+    const row = own ? undefined : rowOf(focus, whole.key);
+    const plan = own ? planNow(kit, whole, h.answers, goalsOf(h, own)) : row?.plan ?? whole;
+    return plan.key !== 'К6'
+      ? [{ plan, text: questText(kit, h.name, plan, onlyGoals(h.answers, own ? goalsOf(h, own) : row?.places ?? undefined), { others: apartOf(h, row) }, AGENT_LIMIT), quest: own, ...(row?.places ? { places: row.places } : {}) }]
+      : openAttacks(h).map((a) => { const t = attackTask(h, a); return { text: t.text, plan: { ...t.plan, key: `К6:${a.id}` }, quest: h.tasks.find((q) => inWork(q) && q.attackId === a.id) ?? null }; });
+  });
   // Взятое, которого среди предложений нет: осталось от ступени выше или проверка ответила «неизвестно». Агент его ещё делает.
   const apart = own.filter((q) => !rows.some((r) => r.quest === q)).map((q): OpenTask => ({ plan: { ...(q.attackId ? q.plan : planNow(kit, q.plan, open)), gains: [] }, text: questText(kit, h.name, q.plan, onlyGoals(open, goalsOf(h, q)), {}, AGENT_LIMIT), quest: q }));
-  return [...rows, ...apart];
+  // Сначала взятое, за ним — как на экране героя: отобранное, критичное и попутное.
+  const first = focus ? [...focus.top, ...focus.critical].map((r) => r.plan.key) : [];
+  const place = (t: OpenTask): number => { const i = first.indexOf(t.plan.key.replace(/^К6:.*/, 'К6')); return t.quest ? -1 : i < 0 ? first.length : i; };
+  return [...rows, ...apart].map((t): OpenTask => (place(t) === first.length ? { ...t, aside: true } : t)).sort((a, b) => place(a) - place(b));
 }
 
 export function showAttack(c: Ctx, h: Hero, attackId: string): string {
@@ -290,6 +310,7 @@ async function handOver(c: Ctx, h: Hero, { q: read, openedAt, state }: Asked, si
   q.openedAt = new Date().toISOString();
   // Запоминаем один раз: после неудачной проверки ответ уже другой.
   q.gaps ??= Object.fromEntries(q.plan.checks.flatMap((x) => { const a = ofProgram(h.answers[x]); return a?.verdict === 'no' ? [[x, a.gaps ?? []]] : []; }));
+  // В тексте прежних черновиков — вся проверка.
   q.places ??= placesAt(h, q.plan.checks);
   q.state = 'sent';
   delete q.reason;
@@ -484,7 +505,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     // Плохого больше нет, а непроверенным осталось то же, что и до задания: работа сделана, но уровня за это не даём.
     const partly = rest.filter(({ a, was }) => a!.verdict === 'unknown' && was !== undefined && (a!.gaps?.length ?? 0) > 0 && a!.gaps!.every((f) => was.includes(f)));
     const judges = new Map(await Promise.all(rest.map(async ({ a }) => [a!.id, await judgeGoal(c, h, q, work, material, a!, goals.get(a!.id))] as const)));
-    // Места задания исправлены, а другие были и раньше: работа принята, проверка «да» не становится.
+    // Места задания исправлены, а среди других нет критичного от самой правки: работа принята, проверка «да» не становится.
     const open = rest.filter((x) => !partly.includes(x) && judges.get(x.a!.id)?.left.length !== 0).map(({ a }) => a!);
     q.left = Object.fromEntries(open.flatMap((a) => { const j = judges.get(a.id); return j ? [[a.id, j.left]] : []; }));
     q.others = open.length > 0 ? 0 : [...judges.values()].reduce((n, j) => n + (j?.others ?? 0), 0);
@@ -494,6 +515,8 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (open.length === 0 && partly.length > 0) q.reason = `Опасного больше нет, но уровень пока не вырос. ${partly.map(({ a }) => a!.why).join(' ')}`;
     if (open.length === 0 && rest.some(({ a }) => isBlind(a))) q.reason = PROVED;
     if (open.length === 0 && trifling(h, q)) q.reason = TRIFLES;
+    const brought = [...judges.values()].map((j) => j?.brought).filter(Boolean).join(' ');
+    if (open.length === 0 && brought) q.reason = [q.reason, brought].filter(Boolean).join(' ');
     if (open.length > 0) q.reason = open.map((a) => judges.get(a.id)?.why ?? a.why).join(' ');
     judged = [...stats];
     if (q.agent) delete q.agent.faults;

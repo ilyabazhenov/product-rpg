@@ -1,5 +1,5 @@
 import { bare, findQuote, verifyEvidence, type EvidenceReader } from './evidence.ts';
-import { again, graded, gradeOf, isMinor, twice } from './rank.ts';
+import { again, graded, gradeOf, isMinor, softened, twice } from './rank.ts';
 import type { Answer, Check, Evidence, Flaw, Near, Probe, Verdict } from './types.ts';
 
 /** Ответ поиска до сверки. */
@@ -51,6 +51,44 @@ export function same(a: Flaw, b: Flaw): boolean {
 export function sameText(a: Flaw, b: Flaw): boolean {
   const [x, y] = [rowsOf(a.quote), rowsOf(b.quote)];
   return a.file === b.file && (MASK.test(a.quote) || MASK.test(b.quote) || x.some((p) => y.some((q) => p.includes(q) || q.includes(p))));
+}
+/** Вместо секрета в цитате пометка, и под неё подошёл бы и новый секрет: такое место не принимаем и не узнаём. */
+export const isSealed = (f: Flaw): boolean => MASK.test(f.quote) || (f.near?.rows.some((r) => MASK.test(r)) ?? false);
+/** Одно ли это место: тот же файл, та же строка целиком и хотя бы один прежний сосед. Строка в файле не одна — нужны оба соседа. */
+export function isSpot(a: Flaw, b: Flaw): boolean {
+  if (a.file !== b.file || isSealed(a) || isSealed(b)) return false;
+  const [x, y] = [a.near, b.near];
+  // Соседей в старом ответе нет: узнаём только саму эту находку.
+  if (!x || !y) return a.quote === b.quote && a.line === b.line && !x?.twin && !y?.twin;
+  if (!sameText(a, b) || !x.rows.some((r) => y.rows.includes(r))) return false;
+  const [up, down] = [x.up === y.up, x.down === y.down];
+  if (x.twin || y.twin) return up && down;
+  return (up && x.up !== null) || (down && x.down !== null) || (up && down);
+}
+/** На столько строк место сдвигается от правки рядом. */
+export const CLOSE = 3;
+const worded = (f: Flaw): Flaw => ({ ...f, quote: rowsOf(f.quote).filter((r) => /[\p{L}\p{N}]/u.test(r)).join('\n') || f.quote });
+/** Тот же файл и общая строка со словами: одной скобки мало. */
+export const sameWords = (a: Flaw, b: Flaw): boolean => sameText(worded(a), worded(b));
+/** Цитату того же места взяли длиннее: прежние строки внутри новой, и сосед прежний, хоть и попал в неё. */
+function isInside(a: Near, b: Near): boolean {
+  if (a.rows.length === 0 || a.rows.length > b.rows.length) return false;
+  return b.rows.some((_, i) => {
+    if (!a.rows.every((r, k) => b.rows[i + k] === r)) return false;
+    const words = (list: readonly string[]): string | undefined => list.find((l) => WORDY.test(l));
+    const up = a.up === (words(b.rows.slice(0, i).reverse()) ?? b.up);
+    const down = a.down === (words(b.rows.slice(i + a.rows.length)) ?? b.down);
+    return a.twin || b.twin ? up && down : (up && a.up !== null) || (down && a.down !== null);
+  });
+}
+/**
+ * Та же находка в другом ответе: по соседним строкам, а сменились и они — по словам совсем рядом. Похожая строка вдали — другое место.
+ * Соседей не знаем или строка с секретом — остаются слова; место с секретом не равно месту без него.
+ */
+export function samePlace(a: Flaw, b: Flaw): boolean {
+  if (MASK.test(a.quote) !== MASK.test(b.quote) || !sameWords(a, b)) return false;
+  if (!a.near || !b.near || isSealed(a) || isSealed(b)) return true;
+  return isSpot(a, b) || isInside(a.near, b.near) || isInside(b.near, a.near) || Math.abs((a.line ?? 0) - (b.line ?? 0)) <= CLOSE;
 }
 /** Проверка, для которой программа находит места сама: чужое не должно стать командой, запросом, разметкой или путём. */
 export const MAPPED = 'Б4';
@@ -248,7 +286,7 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
     else if (still.some((s) => same(s, { ...f, line: e.line! }))) heard = true;
     else {
       const { named: which, ...bare } = f;
-      const at = { ...bare, ...(which && which <= named ? { named: which } : {}), line: e.line! };
+      const at = softened({ ...bare, ...(which && which <= named ? { named: which } : {}), line: e.line! }, check);
       // Мелочь в обязательной проверке подтверждает отдельный запрос.
       put(flaws, graded(check.wound && isMinor(at) ? { ...at, floor: 'important' } : at));
     }

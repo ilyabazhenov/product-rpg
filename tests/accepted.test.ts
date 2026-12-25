@@ -14,7 +14,7 @@ import { commit, g, put, repo, tmp } from './helpers.ts';
 
 const KIT = kitOf('app');
 /** Проверка без ранения: неопасная находка оставляет её на «почти». */
-const ID = 'Н7';
+const ID = 'И12';
 const CHECK = KIT.get(ID)!;
 const AT = '2026-12-20T10:00:00.000Z';
 const WHY = 'Удаляем временную заметку, терять в ней нечего';
@@ -40,7 +40,7 @@ async function world(hunt: Say, o: { files?: Record<string, string>; first?: Say
   const answer = async (): Promise<Answer> => (await view()).answers[ID]!;
   return {
     d, dir, f, e, view, answer, disk: () => readFileSync(join(dir, 'heroes/hero-one.json'), 'utf8'),
-    async study() { await e.api.assess('hero-one', ['arm'], BY, true); await e.idle(); return answer(); },
+    async study() { await e.api.assess('hero-one', ['ui'], BY, true); await e.idle(); return answer(); },
     async take(what: string, why = WHY) { const a = await answer(); await e.api.acceptFlaw('hero-one', ID, (a.before ?? a).probe!.flaws.find((x) => x.what === what)!, 'meant', why); return answer(); },
     async back(what: string) { await e.api.returnFlaw('hero-one', ID, (await view()).accepted!.find((x) => x.flaw.what === what)!.at); return answer(); },
   };
@@ -104,7 +104,7 @@ describe('принятая находка', () => {
     await w.study();
     let go = (): void => undefined;
     gate = new Promise((r) => { go = r; });
-    await w.e.api.assess('hero-one', ['arm'], BY, false);
+    await w.e.api.assess('hero-one', ['ui'], BY, false);
     await w.take('Удаление заметки');
     go();
     await w.e.idle();

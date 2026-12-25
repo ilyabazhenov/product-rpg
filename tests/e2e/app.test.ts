@@ -144,10 +144,10 @@ describe('весь круг', () => {
     const after = (await state(r)).heroes[0]!.level.stats.ui;
     expect(after.wounds).toEqual([]);
     expect(after.level!).toBeGreaterThan(before.level!);
-    // Итог говорит, что изменилось, и сразу даёт следующее задание.
+    // Итог говорит, что изменилось. Отобрано было одно место, и чинить дальше не зовём: остальное попутно.
     await text(r, /^Уровень героя: \d+ → \d+\. Ранение залечено\.$/).waitFor();
     expect(await r.page.getByText('ранение', { exact: true }).count()).toBe(0);
-    await text(r, 'Следующее задание').waitFor();
+    await text(r, 'Главное сделано.').waitFor();
     await button(r, 'К герою').click();
     await r.page.locator('.pr-tabs nav [aria-current=page]').filter({ hasText: 'Характеристики' }).waitFor();
 
@@ -361,7 +361,7 @@ describe('ничего не теряется', () => {
     const r = await start(w);
     await text(r, 'Демо').click();
     await button(r, 'Задания').click();
-    const rows = r.page.locator('.pr-quests button');
+    const rows = r.page.locator('.pr-quests:not(.pr-later *) button');
     for (const n of [2, 1]) {
       await expect.poll(async () => (await state(r)).heroes[0]!.tasks.length).toBe(n);
       // Правый край первой строки закрыт уведомлением о прошлом.
@@ -397,7 +397,7 @@ describe('ничего не теряется', () => {
     await text(r, 'Демо').click();
     await button(r, 'Задания').click();
     const work = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: 'В работе' }) }).locator('.pr-quests button');
-    const rest = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: /^(Критично|Важно|Остальное|Куда вложить силы)$/ }) }).locator('.pr-quests button');
+    const rest = r.page.locator('section').filter({ has: r.page.getByRole('heading', { name: /^(Сначала это|Ещё критичное)$/ }) }).locator('.pr-quests button');
     const count = await rest.count();
     for (const n of [1, 2]) {
       await rest.nth(0).click();

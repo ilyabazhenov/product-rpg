@@ -47,6 +47,8 @@ export interface Material {
   releasedAt: string | null;
   /** Последние метки версий всех источников; null — не смотрели. */
   tag: string | null;
+  /** Они же по источникам; меток нет — пустая строка. null — не смотрели. */
+  tags: Record<string, string> | null;
   /** Где программа точно нашла обращение к модели: «модели нет» от исполнителя тогда не принимаем. */
   models: string[];
   /** Места всех источников, где чужое значение может стать командой, запросом, разметкой или путём. */
@@ -243,6 +245,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
       ...(ready.length > 0 ? { release: outOf(ready) } : {}),
       releasedAt: ready.flatMap((r) => r.releasedAt ?? []).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null,
       tag: ready.some((r) => r.tag !== undefined) ? ready.map((r) => r.tag ?? '').join(' ').trim() : null,
+      tags: ready.some((r) => r.tag !== undefined) ? Object.fromEntries(ready.flatMap((r, i) => (r.tag === undefined ? [] : [[parts[i]!.source.id, r.tag]]))) : null,
       released: async () => outOf(await Promise.all(parts.map((p, i) => releasedYet(input(p), i === 0 ? github : [], github)))),
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
