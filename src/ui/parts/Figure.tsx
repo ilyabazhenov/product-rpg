@@ -1,7 +1,7 @@
 import { useId, useMemo, type CSSProperties } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { STATS, type Beast, type HeroType, type Hue, type Stat } from '../../core/types.ts';
-import { knight, type Levels, type Mode } from '../figure/knight.ts';
+import { knight, UNSURE_LEVEL, type Levels, type Mode } from '../figure/knight.ts';
 import { outfit } from '../figure/outfits.ts';
 import { land, LAND_HUE, LAND_VIEW } from '../figure/scenes.ts';
 
@@ -11,19 +11,25 @@ export const hasGear = (type: HeroType): type is 'app' => type === 'app';
 export const FULL = '-26 -34 290 326';
 export const HEAD = '56 -4 128 136';
 
-interface Look { type: HeroType; beast: Beast; hue: Hue; levels: Levels; wounds: readonly Stat[]; mode: Mode }
+interface Look { type: HeroType; beast: Beast; hue: Hue; levels: Levels; wounds: readonly Stat[]; unsure: readonly Stat[]; mode: Mode }
 
 /** Цвет героя для меток и пять тонов его места. */
 export const hueOf = (hue: Hue): CSSProperties => ({ '--hue': `var(--pj-${hue})`, ...Object.fromEntries(['sky', 'glow', 'far', 'mid', 'near'].map((t) => [`--${t}`, `oklch(var(--tone-${t}) ${LAND_HUE[hue]})`])) } as CSSProperties);
 
+/** Ответов мало, а ранение уже есть: вещь рисуем на этом уровне, иначе поломку было бы не на чем показать. */
+export const WOUNDED_LEVEL = 2;
+/** О чём нет данных: ответов мало или не спрашивали. «Не подходит» сюда не входит, раненая вещь тоже: о ней главное известно. */
+export const unsureOf = (h: HeroView): Stat[] => STATS.filter((s) => { const l = h.level.stats[s]; return l.level === null && !l.na && l.total > 0 && l.wounds.length === 0; });
 export function levelsOf(h: HeroView): Levels {
-  // Ответов мало, а ранение уже есть: вещь рисуем, иначе трещину было бы не на чем показать.
-  return Object.fromEntries(STATS.map((s) => { const l = h.level.stats[s]; return [s, l.level ?? (l.wounds.length > 0 ? 2 : null)]; }));
+  const unsure = unsureOf(h);
+  return Object.fromEntries(STATS.map((s) => { const l = h.level.stats[s]; return [s, l.level ?? (l.wounds.length > 0 ? WOUNDED_LEVEL : unsure.includes(s) ? UNSURE_LEVEL : null)]; }));
 }
 export const woundsOf = (h: HeroView): Stat[] => STATS.filter((s) => h.level.stats[s].wounds.length > 0);
-export const lookOf = (h: HeroView): Look => ({ type: h.type, beast: h.beast, hue: h.hue, levels: levelsOf(h), wounds: woundsOf(h), mode: h.grade === null ? 'fog' : h.stale ? 'dim' : 'ok' });
+export const lookOf = (h: HeroView): Look => ({ type: h.type, beast: h.beast, hue: h.hue, levels: levelsOf(h), wounds: woundsOf(h), unsure: unsureOf(h), mode: h.grade === null ? 'fog' : h.stale ? 'dim' : 'ok' });
+/** Тот же герой, но у этих вещей другой уровень. Раз он известен, бледными они быть не могут. */
+export const withLevels = (look: Look, levels: Levels): Look => ({ ...look, levels: { ...look.levels, ...levels }, unsure: look.unsure.filter((s) => !(s in levels)) });
 /** Новичок на экране добавления: снаряжение среднее, уровней ещё нет. */
-export const sample = (type: HeroType, beast: Beast, hue: Hue): Look => ({ type, beast, hue, levels: Object.fromEntries(STATS.map((s) => [s, 6])), wounds: [], mode: 'ok' });
+export const sample = (type: HeroType, beast: Beast, hue: Hue): Look => ({ type, beast, hue, levels: Object.fromEntries(STATS.map((s) => [s, 6])), wounds: [], unsure: [], mode: 'ok' });
 
 interface FigureProps { look: Look; crop?: string; className?: string; style?: CSSProperties; onPart?: (s: Stat) => void }
 

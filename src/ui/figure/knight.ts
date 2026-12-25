@@ -9,17 +9,24 @@ const BODY = 'M82 136Q120 112 158 136Q166 184 154 232Q120 244 86 232Q74 184 82 1
 const CRACK = 'M14 -44L6 -24L20 -12L8 6L18 20L10 36';
 
 type Metal = readonly [string, string, string];
+/** Вещь, о которой нет данных: не цвет героя и не цвет металла, чтобы её не приняли ни за слабую, ни за целую. */
+const PALE: Paint = { H: '#d3d1ca', D: '#bfbcb4', L: '#e0dfd9', P: '#efeeea', I: '#a8a59d', G: '#c9c6be' };
+const PALE_METAL: Metal = ['#e6e5e0', '#dad8d2', '#b9b6ae'];
 export type Mode = 'ok' | 'dim' | 'fog';
 export type Levels = Partial<Record<Stat, number | null>>;
-export interface KnightOptions { beast: Beast; hue: Hue; levels: Levels; wounds?: readonly Stat[]; mode?: Mode; id: string }
+export interface KnightOptions { beast: Beast; hue: Hue; levels: Levels; wounds?: readonly Stat[]; /** О чём нет данных: ответов мало или не спрашивали. */ unsure?: readonly Stat[]; mode?: Mode; id: string }
 
 const n0 = (x: number): string => x.toFixed(0);
 const n1 = (x: number): string => x.toFixed(1);
 const part = (stat: Stat, inner: string): string => (inner ? `<g data-part="${stat}">${inner}</g>` : '');
 const crack = (d: string, wide: number, thin: number): string => `<g data-crack=""><path d="${d}" stroke="${INK}" stroke-width="${wide}" fill="none" stroke-linejoin="round"/><path d="${d}" stroke="${PAPER}" stroke-width="${thin}" fill="none" stroke-linejoin="round"/></g>`;
 
+/** Уровень, на котором рисуем вещь без данных: средняя, без украшений. */
+export const UNSURE_LEVEL = 4;
+
 /** Размеры, которые растут с уровнем. По ним же `points.ts` ставит точки подписей. */
 export const bannerLeft = (level: number): number => 36 - Math.min([0, 14, 24, 34, 44, 54, 62, 70, 78, 84, 90][level]!, 54);
+export const BANNER_LOW = [0, 26, 30, 36, 44, 52, 60, 66, 72, 78, 84] as const;
 export const lanternScale = (level: number): number => 0.8 + level * 0.025;
 export const bagScale = (level: number): number => 0.82 + level * 0.034;
 export const pauldronRadius = (level: number): number => 14 + level * 1.1;
@@ -34,22 +41,35 @@ export function shield(x: number, y: number, k: number, level: number, c: Paint,
 
 function banner(level: number, c: Paint, m: Metal, torn: boolean): string {
   const pole = `<path d="M36 -18V286" stroke="${m[2]}" stroke-width="5" stroke-linecap="round"/><circle cx="36" cy="-22" r="6" fill="${level >= 6 ? c.G : m[1]}"/>`;
-  if (torn) return `${pole}<path d="M33 -12Q10 -22 -14 -12L-8 2L-20 12L-6 22L-14 36L4 30L8 46L20 34L33 42ZM8 8L16 14L10 22L2 16Z" fill="${c.H}" fill-rule="evenodd"/><path d="M33 -12Q10 -22 -14 -12L-11 -3Q10 -11 33 -2Z" fill="${c.D}"/>`;
   const x = bannerLeft(level);
-  const h = [0, 26, 30, 36, 44, 52, 60, 66, 72, 78, 84][level]!;
+  const h = BANNER_LOW[level]!;
+  if (torn) {
+    // Клочья той же величины, что и целое: иначе ранение у слабого героя выглядело бы прибавкой.
+    const p = (a: number, b: number): string => `${n1(33 - (33 - x) * a)} ${n1(-10 + (h + 10) * b)}`;
+    return `${pole}<path d="M33 -10Q${p(0.5, -0.17)} ${p(0.96, 0)}L${p(0.74, 0.2)}L${p(1, 0.36)}L${p(0.66, 0.5)}L${p(0.88, 0.78)}L${p(0.6, 0.68)}L${p(0.56, 1)}L${p(0.36, 0.7)}L${p(0.2, 0.92)}L${p(0, 0.74)}ZM${p(0.34, 0.3)}L${p(0.2, 0.42)}L${p(0.32, 0.56)}L${p(0.48, 0.42)}Z" fill="${c.H}" fill-rule="evenodd"/><path d="M33 -10Q${p(0.5, -0.17)} ${p(0.96, 0)}L${p(0.84, 0.11)}Q${p(0.5, 0.02)} ${p(0, 0.18)}Z" fill="${c.D}"/>`;
+  }
   const mid = n0((33 + x) / 2);
   return `${pole}<path d="M33 -10Q${mid} -20 ${x} -8V${h}L${mid} ${h - 12}L33 ${h}Z" fill="${c.H}"/><path d="M33 -10Q${mid} -20 ${x} -8V2Q${mid} -8 33 2Z" fill="${c.D}"/>${level >= 7 ? `<circle cx="${mid}" cy="${n0(h / 2 + 4)}" r="9" fill="${c.G}"/>` : ''}`;
 }
 
-/** Дыры в знамени и прореха в плаще вырезаны насквозь: за ними видно место, где стоит герой. */
-function cape(level: number, c: Paint, torn: boolean, id: string): string {
+/** Подол порванного плаща висит лоскутами, между ними видно место, где стоит герой. */
+function rags(w: number, y: number, c: Paint): string {
+  const l = 120 - w - 12;
+  const r = 120 + w + 12;
+  // Не выше пояса, иначе лоскуты спрячутся за телом, и не ниже земли.
+  const b = Math.min(246, Math.max(232, y));
+  const p = (x: number, dy: number): string => `L${n0(x)} ${b + dy}`;
+  return `<path d="M92 122Q${n0(120 - w)} 150 ${n0(l + 6)} ${b - 34}${p(l - 14, 14)}${p(l + 4, -12)}${p(l + 8, 36)}${p(l + 24, -10)}${p(l + 34, 24)}${p(108, -12)}${p(120, 12)}${p(132, -12)}${p(r - 34, 24)}${p(r - 25, -8)}${p(r - 9, 38)}${p(r - 4, -12)}${p(r + 14, 18)}${p(r - 6, -34)}Q${n0(120 + w)} 150 148 122Z" fill="${c.D}"/>`;
+}
+
+function cape(level: number, c: Paint, torn: boolean): string {
   const y = [0, 206, 212, 220, 228, 236, 244, 252, 260, 266, 270][level]!;
   const w = 40 + level * 3.4;
+  if (torn) return rags(w, y, c);
   const hem = `${n0(120 - w - 12)} ${y}Q${n0(120 - w + 14)} ${y + 12} 120 ${y + 4}Q${n0(120 + w - 14)} ${y + 12} ${n0(120 + w + 12)} ${y}`;
-  const cloth = `<path d="M92 122Q${n0(120 - w)} 150 ${hem}Q${n0(120 + w)} 150 148 122Z" fill="${c.D}"/>`
+  return `<path d="M92 122Q${n0(120 - w)} 150 ${hem}Q${n0(120 + w)} 150 148 122Z" fill="${c.D}"/>`
     + (level >= 5 ? `<path d="M${hem}" fill="none" stroke="${c.G}" stroke-width="5" stroke-linecap="round"/>` : '')
     + (level >= 7 ? [120 - w + 2, 120 - w + 20, 120 + w - 20, 120 + w - 2].map((x) => `<circle cx="${n0(x)}" cy="${y - 14}" r="3.2" fill="${c.G}"/>`).join('') : '');
-  return torn ? `<clipPath id="${id}c"><path clip-rule="evenodd" d="M-26 90H264V292H-26ZM${n0(120 - w - 16)} ${y + 14}L${n0(120 - w + 2)} ${y - 34}L${n0(120 - w + 10)} ${y - 8}L${n0(120 - w + 20)} ${y + 14}Z"/></clipPath><g clip-path="url(#${id}c)">${cloth}</g>` : cloth;
 }
 
 function boots(level: number, c: Paint, m: Metal, wound: boolean): string {
@@ -92,10 +112,11 @@ function companion(level: number, c: Paint, wound: boolean): string {
 /** Сумка у пояса — «Переносимость»: со второго уровня, с пятого торчит карта, с седьмого застёжка золотая. Порванная — ранение. */
 function bag(level: number, c: Paint, m: Metal, wound: boolean): string {
   const k = bagScale(level);
+  const [skin, seam] = c === PALE ? [PALE.H, PALE.D] : ['#8a5a34', '#6b4326'];
   const at = `<g transform="translate(72 234) rotate(-5) scale(${k.toFixed(2)})">`;
   if (level < 2 && !wound) return `${at}<path d="M-17 -12H17V12Q0 18 -17 12Z" fill="none" stroke="${c.L}" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round"/></g>`;
   const map = level >= 5 ? `<path d="M-13 -26H5V-8H-13Z" fill="${c.P}" stroke="${m[2]}" stroke-width="1.8" stroke-linejoin="round"/><path d="M-9 -20l5 3l5 -4" fill="none" stroke="${c.H}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : '';
-  return `${at}<path d="M15 -12L30 -20" stroke="${c.I}" stroke-width="5" stroke-linecap="round"/>${map}<path d="M-18 -13H18V11Q0 19 -18 11Z" fill="#8a5a34" stroke="#6b4326" stroke-width="2" stroke-linejoin="round"/><path d="M-18 -13H18V-2Q0 8 -18 -2Z" fill="#6b4326"/><rect x="-5" y="-4" width="10" height="11" rx="2" fill="${level >= 7 ? c.G : m[1]}"/>${wound ? crack('M10 -12L5 -4L12 2L6 14', 5, 2) : ''}</g>`;
+  return `${at}<path d="M15 -12L30 -20" stroke="${c.I}" stroke-width="5" stroke-linecap="round"/>${map}<path d="M-18 -13H18V11Q0 19 -18 11Z" fill="${skin}" stroke="${seam}" stroke-width="2" stroke-linejoin="round"/><path d="M-18 -13H18V-2Q0 8 -18 -2Z" fill="${seam}"/><rect x="-5" y="-4" width="10" height="11" rx="2" fill="${level >= 7 ? c.G : m[1]}"/>${wound ? crack('M10 -12L5 -4L12 2L6 14', 5, 2) : ''}</g>`;
 }
 
 /** Фонарь на древке знамени — «ИИ»: со второго уровня, с пятого светит, с седьмого крышка золотая. Разбитое стекло — ранение. */
@@ -117,8 +138,19 @@ function sword(level: number, c: Paint, m: Metal): string {
   return `${at}<path d="M${n1(238 - w)} ${n1(top)}H${n1(238 + w)}V280L238 290L${n1(238 - w)} 280Z" fill="${m[0]}" stroke="${m[2]}" stroke-width="2" stroke-linejoin="round"/>${level >= 5 ? `<path d="M238 ${n1(top + 6)}V270" stroke="${m[2]}" stroke-width="2.4" stroke-linecap="round"/>` : ''}<rect x="222" y="${n1(top - 6)}" width="32" height="7" rx="3" fill="${gold}" stroke="${m[2]}" stroke-width="1.6"/><path d="M238 ${n1(top - 7)}V${n1(top - 24)}" stroke="${c.D}" stroke-width="7" stroke-linecap="round"/><circle cx="238" cy="${n1(top - 28)}" r="5.5" fill="${gold}" stroke="${m[2]}" stroke-width="1.6"/></g>`;
 }
 
-/** Рыцарь: каждая характеристика — часть снаряжения. `dim` — проверки устарели, `fog` — не изучен. */
-export function knight({ beast, hue, levels, wounds = [], mode = 'ok', id }: KnightOptions): string {
+const ROPE = '#d9b77c';
+const ROPE_EDGE = '#7d5a2c';
+/** Пояс лопнул, вместо него верёвка с узлом. */
+function rope(id: string): string {
+  const round = 'M70 224Q120 238 170 224';
+  const ends = 'M117 232L104 250M123 232L135 247';
+  const line = (d: string, color: string, width: number): string => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+  const twist = [88, 97, 106, 134, 143, 152].map((x) => `M${x - 3} ${n0(234 - Math.abs(x - 120) * 0.12)}l6 -7`).join('');
+  return `<g clip-path="url(#${id}b)">${line(round, ROPE_EDGE, 11)}${line(round, ROPE, 7)}${line(twist, ROPE_EDGE, 2)}</g>${line(ends, ROPE_EDGE, 9)}${line(ends, ROPE, 5)}<ellipse cx="120" cy="231" rx="10" ry="8" fill="${ROPE}" stroke="${ROPE_EDGE}" stroke-width="2.4"/>${line('M114 228q6 5 12 6', ROPE_EDGE, 2)}`;
+}
+
+/** Рыцарь: каждая характеристика — часть снаряжения. `dim` — проверки устарели, `fog` — не изучен. Вещь без данных бледная. */
+export function knight({ beast, hue, levels, wounds = [], unsure = [], mode = 'ok', id }: KnightOptions): string {
   const fog = mode === 'fog';
   let c = paint(hue);
   let m: Metal = ['#d9d7d0', '#b4b1a8', '#85827a'];
@@ -128,36 +160,43 @@ export function knight({ beast, hue, levels, wounds = [], mode = 'ok', id }: Kni
     m = ['#dcdad4', '#c6c3bb', '#a3a098'];
   }
   if (fog) { c = { H: '#dcdad4', D: '#cfccc5', L: '#e4e3de', P: '#e9e8e4', I: '#a8a59d', G: '#cfccc5' }; m = ['#e0dfd9', '#d2d0ca', '#bdbbb4']; }
-  const lv = (s: Stat, min = 0): number => Math.max(min, Math.min(10, fog ? 3 : levels[s] ?? 0));
-  const hurt = (s: Stat): boolean => !fog && wounds.includes(s);
+  const pale = (s: Stat): boolean => !fog && unsure.includes(s);
+  /** Краски вещи и обёртка, по которой тёмная тема её приглушает. */
+  const ink = (s: Stat): [Paint, Metal] => (pale(s) ? [PALE, PALE_METAL] : [c, m]);
+  const soft = (s: Stat, inner: string): string => (pale(s) && inner ? `<g data-unsure="">${inner}</g>` : inner);
+  const none = (s: Stat): boolean => fog || (!pale(s) && (levels[s] === undefined || levels[s] === null));
+  const lv = (s: Stat, min = 0): number => Math.max(min, Math.min(10, fog ? 3 : pale(s) ? UNSURE_LEVEL : levels[s] ?? 0));
+  const hurt = (s: Stat): boolean => !fog && !pale(s) && wounds.includes(s);
   const arm = lv('arm');
   const belt = 6 + lv('arc') * 0.8;
 
+  const [, plate] = ink('arm');
+  const [beltInk, beltMetal] = ink('arc');
   const armour = `<clipPath id="${id}b"><path d="${BODY}"/></clipPath><path d="${BODY}" fill="${c.H}"/><g clip-path="url(#${id}b)">`
-    + (arm >= 3 ? `<path d="M70 110H170V208Q120 226 70 208Z" fill="${m[0]}"/>` : '') + (arm >= 5 ? `<path d="M70 208Q120 226 170 208V224Q120 242 70 224Z" fill="${m[1]}"/>` : '')
-    + (arm >= 7 ? `<path d="M70 222Q120 240 170 222" stroke="${m[2]}" stroke-width="3" fill="none"/>` : '')
+    + soft('arm', (arm >= 3 ? `<path d="M70 110H170V208Q120 226 70 208Z" fill="${plate[0]}"/>` : '') + (arm >= 5 ? `<path d="M70 208Q120 226 170 208V224Q120 242 70 224Z" fill="${plate[1]}"/>` : '')
+    + (arm >= 7 ? `<path d="M70 222Q120 240 170 222" stroke="${plate[2]}" stroke-width="3" fill="none"/>` : ''))
     + `<path d="M134 100H190V260H120Q146 190 134 100Z" fill="${INK}" opacity="${fog ? 0 : 0.12}"/></g>`;
-  const strap = `<g clip-path="url(#${id}b)"><path d="M60 ${n1(229 - belt / 2)}h120v${n1(belt)}H60Z" fill="${c.I}" opacity=".9"/></g>` + (hurt('arc')
-    ? `<path d="M108 218l9 7l-7 6l8 9h-12v-22Z" fill="${c.G}"/><path d="M132 218l-8 8l7 5l-6 9h9v-22Z" fill="${c.G}"/>`
-    : `<rect x="${n1(120 - belt * 0.8)}" y="${n1(229 - belt * 0.75)}" width="${n1(belt * 1.6)}" height="${n1(belt * 1.5)}" rx="3" fill="${fog ? m[1] : c.G}"/>${lv('arc') >= 6 ? `<circle cx="120" cy="229" r="3" fill="${c.I}"/>` : ''}`);
+  const strap = hurt('arc') ? rope(id) : soft('arc', `<g clip-path="url(#${id}b)"><path d="M60 ${n1(229 - belt / 2)}h120v${n1(belt)}H60Z" fill="${beltInk.I}" opacity=".9"/></g>`
+    + `<rect x="${n1(120 - belt * 0.8)}" y="${n1(229 - belt * 0.75)}" width="${n1(belt * 1.6)}" height="${n1(belt * 1.5)}" rx="3" fill="${fog ? beltMetal[1] : beltInk.G}"/>${lv('arc') >= 6 ? `<circle cx="120" cy="229" r="3" fill="${beltInk.I}"/>` : ''}`);
   const emblem = fog ? `<text x="120" y="192" text-anchor="middle" font-weight="600" font-size="48" fill="${c.I}">?</text>`
     : `<circle cx="120" cy="175" r="26" fill="${arm < 3 ? c.D : c.P}"/><path d="${EMBLEM[beast]}" stroke="${arm >= 3 ? c.D : c.P}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
   const arms = `<path d="M84 142Q62 160 46 186" stroke="${c.D}" stroke-width="20" stroke-linecap="round" fill="none"/><circle cx="42" cy="190" r="11" fill="${c.H}"/><path d="M156 142Q176 158 182 182" stroke="${c.D}" stroke-width="20" stroke-linecap="round" fill="none"/>`;
   const sec = lv('sec', 1);
   const at = shieldPlace(sec);
 
+  const thing = (s: Stat, inner: (c: Paint, m: Metal) => string): string => part(s, soft(s, inner(...ink(s))));
   return [
-    fog ? '' : part('rel', banner(lv('rel', 1), c, m, hurt('rel'))),
-    fog || levels.ai === undefined || levels.ai === null ? '' : part('ai', lantern(lv('ai'), c, m, hurt('ai'))),
-    fog || levels.use === undefined || levels.use === null ? '' : part('use', sword(lv('use'), c, m)),
-    part('ui', cape(lv('ui', 1), c, hurt('ui'), id)),
-    part('sp', boots(lv('sp'), c, m, hurt('sp'))),
-    part('arm', armour), part('arc', strap), fog || levels.prt === undefined || levels.prt === null ? '' : part('prt', bag(lv('prt'), c, m, hurt('prt'))), part('arm', emblem + (hurt('arm') ? crack('M86 150L92 162L84 174L93 188L87 201', 7, 3) : '')),
+    fog ? '' : thing('rel', (p, q) => banner(lv('rel', 1), p, q, hurt('rel'))),
+    none('ai') ? '' : thing('ai', (p, q) => lantern(lv('ai'), p, q, hurt('ai'))),
+    none('use') ? '' : thing('use', (p, q) => sword(lv('use'), p, q)),
+    thing('ui', (p) => cape(lv('ui', 1), p, hurt('ui'))),
+    thing('sp', (p, q) => boots(lv('sp'), p, q, hurt('sp'))),
+    part('arm', armour), part('arc', strap), none('prt') ? '' : thing('prt', (p, q) => bag(lv('prt'), p, q, hurt('prt'))), part('arm', emblem + (hurt('arm') ? crack('M86 150L92 162L84 174L93 188L87 201', 7, 3) : '')),
     arms,
-    fog ? '' : part('tst', glove(lv('tst'), c, m, hurt('tst'))),
-    !fog && (arm >= 4 || lv('stk') > 0) ? part('stk', pauldrons(lv('stk'), c, m, hurt('stk'))) : '',
+    fog ? '' : thing('tst', (p, q) => glove(lv('tst'), p, q, hurt('tst'))),
+    !fog && (arm >= 4 || lv('stk') > 0) ? thing('stk', (p, q) => pauldrons(lv('stk'), p, q, hurt('stk'))) : '',
     headGroup(beast, c, id, fog ? 0 : 0.1, fog),
-    fog ? `<circle cx="186" cy="188" r="11" fill="${c.H}"/>` : part('sec', shield(at.x, at.y, at.k, sec, c, m, hurt('sec'), id)),
-    fog || levels.agt === undefined || levels.agt === null ? '' : part('agt', companion(lv('agt'), c, hurt('agt'))),
+    fog ? `<circle cx="186" cy="188" r="11" fill="${c.H}"/>` : thing('sec', (p, q) => shield(at.x, at.y, at.k, sec, p, q, hurt('sec'), id)),
+    none('agt') ? '' : thing('agt', (p) => companion(lv('agt'), p, hurt('agt'))),
   ].join('');
 }

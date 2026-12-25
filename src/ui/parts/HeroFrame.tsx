@@ -12,7 +12,7 @@ import { T } from '../texts.ts';
 import { Callouts } from './Callouts.tsx';
 import { Level } from './common.tsx';
 import { Path } from './Path.tsx';
-import { Figure, hasGear, hueOf, Land, levelsOf, lookOf, woundsOf } from './Figure.tsx';
+import { Figure, hasGear, hueOf, Land, lookOf, withLevels, WOUNDED_LEVEL, woundsOf } from './Figure.tsx';
 
 const H = T.hero;
 const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,7 +62,9 @@ function Stage({ hero, stat, scenes, healing, hit }: { hero: HeroView; stat: Sta
   const callouts = wide && hasGear(hero.type);
   const onStat = (s: Stat): void => go({ at: 'hero', id: hero.id, stat: s });
   const look = lookOf(hero);
-  const old = healing ? { ...look, levels: { ...levelsOf(hero), ...Object.fromEntries(scenes.filter((s) => s.from !== null).map((s) => [s.stat, s.from])) }, wounds: [...new Set([...woundsOf(hero), ...scenes.filter((s) => s.healed.length > 0).map((s) => s.stat)])] } : look;
+  // Пока вещь чинится, показываем её прежней: и ту, где ответов мало, а было ранение.
+  const before = scenes.filter((s) => s.from !== null || s.healed.length > 0).map((s) => [s.stat, s.from ?? WOUNDED_LEVEL]);
+  const old = healing ? { ...withLevels(look, Object.fromEntries(before)), wounds: [...new Set([...woundsOf(hero), ...scenes.filter((s) => s.healed.length > 0).map((s) => s.stat)])] } : look;
   const parts = [...new Set(scenes.map((s) => `is-fresh-${s.stat}`))].join(' ');
   const { level } = hero.level;
   return (

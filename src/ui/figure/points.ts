@@ -1,10 +1,9 @@
 import type { Stat } from '../../core/types.ts';
-import { bagScale, bannerLeft, lanternScale, pauldronRadius, shieldPlace, type Levels } from './knight.ts';
+import { bagScale, BANNER_LOW, bannerLeft, lanternScale, pauldronRadius, shieldPlace, type Levels } from './knight.ts';
 
-/** Место плаща, не закрытое рукой и сумкой: с восьмого уровня — левый край подола, раньше — просвет между рукой и телом. У рваного просвет сдвинут вырезом. */
-function capePoint(level: number, torn: boolean): [number, number] {
+/** Место плаща, не закрытое рукой и сумкой: с восьмого уровня — левый край подола, раньше — просвет между рукой и телом. */
+function capePoint(level: number): [number, number] {
   if (level >= 8) return [[49, 217], [47, 226], [45, 228]][level - 8] as [number, number];
-  if (torn && level < 6) return [[70, 191], [67, 194], [64, 200], [62, 201], [61, 201]][level - 1] as [number, number];
   return [level === 1 ? 72 : level === 2 ? 69 : 65, 201];
 }
 
@@ -12,10 +11,10 @@ function capePoint(level: number, torn: boolean): [number, number] {
 export function pointOf(stat: Stat, levels: Levels, wounded: boolean): [number, number] {
   const lv = Math.max(stat === 'rel' || stat === 'ui' || stat === 'sec' ? 1 : 0, Math.min(10, levels[stat] ?? 0));
   switch (stat) {
-    case 'rel': return wounded ? [22, 4] : [(33 + bannerLeft(lv)) / 2, 6];
+    case 'rel': return wounded ? [33 - (33 - bannerLeft(lv)) * 0.15, -10 + (BANNER_LOW[lv]! + 10) * 0.3] : [(33 + bannerLeft(lv)) / 2, 6];
     case 'ai': return [10 - (lv < 2 && !wounded ? 13 : 11) * lanternScale(lv), 134 + 2 * lanternScale(lv)];
     case 'tst': return wounded && lv < 4 ? [34, 188] : [40, 189];
-    case 'ui': return capePoint(lv, wounded);
+    case 'ui': return capePoint(lv);
     case 'prt': return [72 - (lv < 2 && !wounded ? 17 : 11) * bagScale(lv), 235 + 2 * bagScale(lv)];
     case 'sp': return [91, 272];
     case 'agt': return [236, 52];

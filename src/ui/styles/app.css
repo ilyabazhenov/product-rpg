@@ -94,6 +94,7 @@ details::details-content { block-size: 0; overflow-y: clip; transition: block-si
 /* Герой */
 .pr-figure { display: block; width: 100%; height: auto; overflow: visible; }
 .pr-figure.is-fog { filter: brightness(var(--boot-dim)); }
+.pr-figure [data-unsure] { filter: brightness(var(--boot-dim)); }
 .pr-figure text { font-family: var(--font-sans); }
 .pr-figure.is-live [data-part] { cursor: pointer; }
 .pr-figure [data-part] { transition: filter var(--dur-fast) var(--ease-out); }

@@ -5,6 +5,7 @@ import { isOwnPage, resolvePath } from '../src/main/scheme.ts';
 import { agentsNote, CLIENTS, configFor, lastText } from '../src/ui/agents.ts';
 import { aboutNote, barEnds, commandParts, dataNote, day, duration, fullModel, homeless, huntLines, levelText, partOf, plural, runnersNote, stepText, stepTip, tilde, usual, usualText } from '../src/ui/format.ts';
 import { knight } from '../src/ui/figure/knight.ts';
+import { levelsOf, lookOf, unsureOf, withLevels } from '../src/ui/parts/Figure.tsx';
 import { outfit } from '../src/ui/figure/outfits.ts';
 import { HUE } from '../src/ui/figure/paint.ts';
 import { land, LAND_HUE } from '../src/ui/figure/scenes.ts';
@@ -299,10 +300,54 @@ describe('рисунки', () => {
       expect([hue, contrast(hex(circle!), hex(line!)) >= 4.5]).toEqual([hue, true]);
     }
   });
-  it('дыры в знамени и плаще сквозные: фон за ними не закрашен', () => {
+  const piece = (svg: string, s: Stat): string => new RegExp(`<g data-part="${s}">(.*?)</g>(?=<|$)`).exec(svg)![1]!;
+  it('дыра в знамени сквозная: фон за ней не закрашен', () => {
     const torn = knight({ beast: 'owl', hue: 'blue', levels: { rel: 3, ui: 5 }, wounds: ['rel', 'ui'], id: 'x' });
     expect(torn).not.toContain('var(');
-    expect(torn.match(/evenodd/g)).toHaveLength(2);
+    expect(torn.match(/evenodd/g)).toHaveLength(1);
+  });
+  it('рваное знамя не больше целого, порванный плащ не ниже земли', () => {
+    const numbers = (d: string): number[] => d.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    /** Самая широкая ткань: в знамени нет дуг и сокращённых команд, поэтому числа — пары координат. */
+    const cloth = (level: number, wounds: Stat[]): number => Math.min(...numbers(/<path d="(M33 -10Q[^"]+)"/.exec(piece(knight({ beast: 'owl', hue: 'blue', levels: { rel: level }, wounds, id: 'x' }), 'rel'))![1]!.replace(/[ZV].*/, '')).filter((_, i) => i % 2 === 0));
+    for (let level = 0; level <= 10; level++) {
+      expect([level, cloth(level, ['rel']) >= cloth(level, [])]).toEqual([level, true]);
+      const rags = numbers(/ d="([^"]+)"/.exec(piece(knight({ beast: 'owl', hue: 'blue', levels: { ui: level }, wounds: ['ui'], id: 'x' }), 'ui'))![1]!);
+      expect([level, Math.max(...rags.filter((_, i) => i % 2 === 1)) <= 288]).toEqual([level, true]);
+    }
+  });
+  it('поломка меняет саму вещь: каждая раненая отличается от целой того же уровня', () => {
+    for (const s of STATS.filter((x) => x !== 'use')) for (const level of [2, 5, 9]) {
+      const draw = (wounds: Stat[]): string => knight({ beast: 'owl', hue: 'blue', levels: Object.fromEntries(STATS.map((x) => [x, level])), wounds, id: 'x' });
+      expect([s, level, draw([s]) === draw([])]).toEqual([s, level, false]);
+    }
+    const [torn, whole] = [['ui'], []].map((w) => piece(knight({ beast: 'owl', hue: 'blue', levels: { ui: 5 }, wounds: w as Stat[], id: 'x' }), 'ui'));
+    // У лоскутов прямые края, у целого подола — плавные.
+    expect([torn!.split('L').length > 10, whole!.includes('L')]).toEqual([true, false]);
+  });
+  it('вещь без данных бледная и среднего размера, а не самая слабая', () => {
+    const draw = (levels: Partial<Record<Stat, number | null>>, unsure: Stat[]): string => knight({ beast: 'owl', hue: 'blue', levels, unsure, id: 'x' });
+    for (const s of STATS) {
+      const pale = draw({ [s]: null }, [s]);
+      expect([s, pale.split('data-unsure').length - 1]).toEqual([s, 1]);
+      expect([s, pale]).not.toEqual([s, draw({ [s]: 0 }, [])]);
+      expect(pale).not.toMatch(/undefined|NaN/);
+    }
+    expect(draw({ sec: 0, rel: 0 }, [])).not.toContain('data-unsure');
+    // Бледное — серое: ни цвета героя, ни золота, ни кожи.
+    for (const s of STATS) for (const [, g] of draw({ [s]: null }, [s]).matchAll(/<g data-unsure="">(.*?)<\/g><\/g>/g)) for (const [color] of g!.matchAll(/#[0-9a-f]{6}/g)) {
+      const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+      expect([s, color, Math.max(...rgb) - Math.min(...rgb) <= 16]).toEqual([s, color, true]);
+    }
+  });
+  it('нет данных — это мало ответов или не спрашивали; «не подходит», чужая ступень и ранение — другое', () => {
+    const none = { level: null, na: false, thin: false, total: 0, unknown: 0, wounds: [] as string[] };
+    const stats = { ...Object.fromEntries(STATS.map((s) => [s, none])), sec: { ...none, total: 9, thin: true }, rel: { ...none, total: 4 }, ui: { ...none, total: 5, na: true }, sp: { ...none, total: 6, thin: true, wounds: ['С1'] }, arm: { ...none, total: 7, level: 0 } };
+    const h = { level: { stats } } as unknown as HeroView;
+    expect([...unsureOf(h)].sort()).toEqual(['rel', 'sec']);
+    // Уровень подменили — вещь уже не бледная: крупный план «после» и лечение.
+    expect(withLevels(lookOf(h), { sec: 2 })).toMatchObject({ levels: { sec: 2, rel: 4 }, unsure: ['rel'] });
+    expect(levelsOf(h)).toMatchObject({ sec: 4, rel: 4, ui: null, sp: 2, arm: 0, ai: null });
   });
 });
 

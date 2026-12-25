@@ -17,7 +17,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { askedOf, hasFolder, isDraft, rowsOf } from '../lines.ts';
 import { CheckCard } from '../parts/CheckCard.tsx';
 import { Check, CopyButton, Head, Proof } from '../parts/common.tsx';
-import { Figure, hasGear, HEAD, lookOf } from '../parts/Figure.tsx';
+import { Figure, hasGear, HEAD, lookOf, withLevels } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
 import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
@@ -32,9 +32,9 @@ const CLOSE: Record<Stat, string> = {
   ui: '34 108 172 172', sp: '54 212 132 84', sec: '128 130 136 136', arm: '70 118 100 122', rel: '-26 -34 84 140', arc: '74 196 92 62', stk: '56 118 128 56', tst: '18 136 74 76', agt: '182 24 90 72', prt: '34 196 80 72', ai: '-26 92 72 72', use: '196 186 68 108',
 };
 
-function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { level: number | null; healed: boolean } | null }) {
+function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { level: number; healed: boolean } | null }) {
   const look = lookOf(hero);
-  const shown = after ? { ...look, mode: 'ok' as const, levels: { ...look.levels, [stat]: after.level }, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
+  const shown = after ? { ...withLevels(look, { [stat]: after.level }), mode: 'ok' as const, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;
   return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(STAT_NAMES[stat])}</small></span>;
 }
