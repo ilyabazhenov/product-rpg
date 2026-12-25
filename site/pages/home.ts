@@ -5,7 +5,7 @@ import { COPY, esc, face, figure, link, pathOf, shell, type Page } from './parts
 
 /** Клетки примера: y — доказано, a — почти, n — нет, u — не проверено, w — ранение. Строка — характеристика. */
 export const GRID: Record<Stat, string> = {
-  sec: 'wyyaunyua', arm: 'yuyynyauuy', tst: 'yynaun', ui: 'yyayyuynau', sp: 'uynun', rel: 'ynyuna', arc: 'yynu', stk: 'yyan', agt: 'ynua', prt: 'nyyu', ai: 'ynuayun', use: 'yunyu',
+  sec: 'wyyaunyua', arm: 'yuyynyauuy', tst: 'yynaun', ui: 'yyayyuynau', sp: 'uynun', rel: 'ynyuna', arc: 'yynu', stk: 'yyan', agt: 'ynua', prt: 'nyyu', ai: 'ynuayunnyu', use: 'yunyu',
 };
 const KIND = { y: 'yes', a: 'almost', n: 'no', u: 'unknown', w: 'wound' } as const;
 

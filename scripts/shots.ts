@@ -75,7 +75,8 @@ const shot = async (n: string): Promise<void> => { await page.waitForTimeout(250
 const home = (): Promise<void> => page.locator('.pr-rail-item').first().click();
 const open = async (name: string): Promise<void> => { await home(); const rest = page.locator('.pr-stage-more[aria-expanded=false]'); if (await rest.count() > 0) await rest.click(); await page.locator('.pr-hero-col').filter({ hasText: name }).click(); };
 const back = (): Promise<void> => page.locator('.pr-back').click();
-const gear = (stat: string): Promise<void> => page.locator('.pr-stats button').filter({ hasText: stat }).first().click();
+/** Имя целиком: «ИИ» без этого находится и в слове «версии». */
+const gear = (stat: string): Promise<void> => page.locator('.pr-stats button').filter({ has: page.getByText(stat, { exact: true }) }).first().click();
 const tab = (name: string): Promise<void> => page.locator('.pr-tabs nav button').filter({ hasText: name }).click();
 await shot('01-armory');
 await page.locator('.pr-rail-item').nth(3).hover(); await page.waitForTimeout(500); await shot('01a-rail-tip'); await page.mouse.move(600, 5);

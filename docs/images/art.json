@@ -1,5 +1,5 @@
 {
- "print": "8b272ae4286ecf55",
+ "print": "5960e6c781739b06",
  "files": {
   "docs/images/social.png": "b347e142a189b51a",
   "docs/images/ru/lens.svg": "49c3631326aad4e2",
@@ -9,11 +9,11 @@
   "docs/images/ru/gear.png": "11b07d2d3449cb17",
   "docs/images/ru/proof.png": "f7c3052c0f899721",
   "docs/images/ru/strikes.png": "1e26b2ae55de0a1e",
-  "docs/images/ru/task.png": "99b6a5a27c3fee9f",
+  "docs/images/ru/task.png": "5625171916f0782a",
   "docs/images/ru/gear-phone.png": "a26076f20a9f779f",
   "docs/images/ru/proof-phone.png": "3e3e4894c4c44426",
   "docs/images/ru/strikes-phone.png": "4ce9458c30b1fb5c",
-  "docs/images/ru/task-phone.png": "5b58911e3c5f3fcc",
+  "docs/images/ru/task-phone.png": "0df7e003baa219ea",
   "docs/images/en/lens.svg": "b96d8bc72fc556a0",
   "docs/images/en/lens.png": "76972e2c63775884",
   "docs/images/en/lens-phone.svg": "e7d05e052209ecb8",
@@ -21,10 +21,10 @@
   "docs/images/en/gear.png": "45d88a5b7eb4d36b",
   "docs/images/en/proof.png": "215a7b692cc89a3a",
   "docs/images/en/strikes.png": "65e0fef721247c47",
-  "docs/images/en/task.png": "79a69046e9b985ae",
+  "docs/images/en/task.png": "46e3ad8a9823a279",
   "docs/images/en/gear-phone.png": "e3993858b90a9531",
   "docs/images/en/proof-phone.png": "7002f3d6993b7c21",
   "docs/images/en/strikes-phone.png": "98e446a6ec74ef15",
-  "docs/images/en/task-phone.png": "91ba3f3e31092a6d"
+  "docs/images/en/task-phone.png": "a18279ddda8db379"
  }
 }

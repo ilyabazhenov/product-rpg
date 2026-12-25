@@ -855,7 +855,9 @@ describe('окно', () => {
     const w = world('rail');
     plan(w, {});
     const at = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
-    const make = (id: string, name: string, days: number, more = {}) => hero(id, { name, sources: folder(id, project(w, id, APP)), answers: sample('c'), assessedAt: at(0), createdAt: at(days), readers: ['claude'], ...more });
+    // Модели в продукте нет: иначе без ответа больше половины проверок, и вместо слова уровня стоит «Мало данных».
+    const noModel: Answers = Object.fromEntries(KIT.of('ai').map((c) => [c.id, { id: c.id, verdict: 'na' as const, why: 'Продукт не обращается к модели', evidence: [], judge: { by: 'program' as const }, at: at(0), checkVersion: c.version }]));
+    const make = (id: string, name: string, days: number, more = {}) => hero(id, { name, sources: folder(id, project(w, id, APP)), answers: { ...sample('c'), ...noModel }, assessedAt: at(0), createdAt: at(days), readers: ['claude'], ...more });
     // Порядок — по дню появления, а не по порядку в файле.
     seed(w, [make('two', 'Второй', 2), make('one', 'Первый', 3), make('three', 'Третий', 1, { left: { stats: ['sec'], by: null, why: 'вы остановили', until: null } })]);
     writeFileSync(join(w.bin, 'hold'), '');

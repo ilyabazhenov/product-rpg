@@ -63,7 +63,11 @@ export function restage(h: Hero, stage: Stage): void {
   if (!STAGES.includes(stage)) throw new Error('Такой ступени нет');
   if (h.stage === stage) return;
   track(h, { note: `Теперь ${STAGE_NAMES[stage].toLowerCase()}`, stage }, () => settle(h, stage));
-  // Прерванную оценку продолжим только там, где на новой ступени ещё есть о чём спросить.
+  trimLeft(h);
+}
+
+/** Прерванную оценку продолжим только там, где ещё есть о чём спросить. */
+export function trimLeft(h: Hero): void {
   const kit = kitFor(h);
   const open = h.left?.missing ? unasked(kit, h.answers).map((c) => c.stat) : kit.assessed;
   const left = h.left?.stats.filter((s) => open.includes(s)) ?? [];

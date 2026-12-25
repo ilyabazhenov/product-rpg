@@ -22,6 +22,7 @@ export const CHECKS_EN: Record<string, string> = {
   П1: 'The program has been tested on every system it promises', П5: 'No paths from the author’s computer in the code', П9: 'Data and settings can move to another computer', П10: 'A different system language, time zone or keyboard layout breaks nothing',
   М1: 'A command measures answer quality, and the latest run met its target', М3: 'Outside text can’t give the model orders', М4: 'Code or a person stops a dangerous action by the model', М5: 'The model’s answer is validated before it is used',
   М6: 'Users can see that an answer came from a model, and can check it', М7: 'Spending is capped, and the user can see it', М8: 'A failing or retired model does not ruin the work',
+  М11: 'Users can see what the model did on its own', М12: 'Work that wasn’t done is never reported as done', М13: 'After an interruption, the model’s action isn’t repeated',
   Ц1: 'It says who the product is for, what job it does and why it beats today’s way', Ц4: 'Someone other than the author uses the product', Ц5: 'People come back to the product',
   Ц7: 'Feedback is kept in one place, and every item has a decision', Ц9: 'People pay for the product',
 };

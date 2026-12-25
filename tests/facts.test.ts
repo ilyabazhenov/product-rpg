@@ -6,6 +6,7 @@ import { lockedVersions } from '../src/facts/deps.ts';
 import { readCode } from '../src/facts/code.ts';
 import { graph, pairs } from '../src/facts/links.ts';
 import { bare } from '../src/facts/syntax.ts';
+import { kitOf } from '../src/core/checks.ts';
 import { MODEL_CHECKS, modelFiles, modelsText, modelUse } from '../src/facts/models.ts';
 import { hideSecrets } from '../src/facts/secrets.ts';
 import { createGit } from '../src/platform/git.ts';
@@ -369,9 +370,12 @@ describe('обращения к модели', () => {
     expect(await sure({ 'requirements.txt': 'anthropic==0.40\n', 'app/main.py': 'from anthropic import Anthropic\n' })).toEqual(['app/main.py:1', 'requirements.txt:1']);
     expect(await sure(BARE, ['models/small.gguf'])).toEqual(['models/small.gguf']);
   });
+  it('расчёт «модели нет» знает все проверки «ИИ»: забытую пришлось бы спрашивать у исполнителя', () => {
+    expect([...MODEL_CHECKS]).toEqual(kitOf('app').of('ai').map((c) => c.id));
+  });
   it('модели нет — «не подходит» по всем проверкам; настройки агента и описания не в счёт', async () => {
     const r = await compute(MODEL_CHECKS, x(BARE));
-    expect([...r.values()].map((f) => f?.verdict)).toEqual(Array.from({ length: 7 }, () => 'na'));
+    expect([...r.values()].map((f) => f?.verdict)).toEqual(MODEL_CHECKS.map(() => 'na'));
     expect(r.get('М1')!.why).toContain('не обращается к модели');
   });
   it('любое сомнение — вопрос исполнителю', async () => {

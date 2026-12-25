@@ -5,10 +5,10 @@ export const en: Copy = {
   ...play,
   lang: 'en', locale: 'en_US', other: 'Русский', otherShort: 'RU',
   skip: 'Skip to content',
-  nav: { label: 'Sections', checks: 'The 74 checks', tests: 'Testing your tests', how: 'How it works', faq: 'Questions', repo: 'GitHub', home: 'ProductRPG home' },
+  nav: { label: 'Sections', checks: 'The 77 checks', tests: 'Testing your tests', how: 'How it works', faq: 'Questions', repo: 'GitHub', home: 'ProductRPG home' },
   meta: {
-    home: { title: 'ProductRPG — proof-based checks for AI-built apps', description: 'A Mac app that audits the products you build, with AI or without. It runs 74 checks, asks for proof behind every “yes”, and tells you what to fix first.' },
-    checks: { title: 'Production readiness checklist for vibe-coded apps: 74 checks', description: 'A 74-point checklist for AI-built apps: security, reliability, tests, speed, release and seven more areas. Dangerous items are marked, and each area says what counts as proof.' },
+    home: { title: 'ProductRPG — proof-based checks for AI-built apps', description: 'A Mac app that audits the products you build, with AI or without. It runs 77 checks, asks for proof behind every “yes”, and tells you what to fix first.' },
+    checks: { title: 'Production readiness checklist for vibe-coded apps: 77 checks', description: 'A 77-point checklist for AI-built apps: security, reliability, tests, speed, release and seven more areas. Dangerous items are marked, and each area says what counts as proof.' },
     tests: { title: 'Do AI-written tests catch bugs? Find out in 12 strikes', description: 'Green tests can check nothing at all. How to find out with mutation testing: 12 deliberate bugs, a code example and a ready-made task for Claude Code.' },
   },
   cuts: {
@@ -16,7 +16,7 @@ export const en: Copy = {
     intro: 'Proof is an old badger, an armorer and the voice of the app. He doesn’t flatter or frighten, and he counts only what he has seen for himself. He read this page too.',
     items: [
       { out: 'Trusted by thousands of teams', now: 'The first version is only just out. No reviews yet.' },
-      { out: 'Revolutionary AI audit', now: '74 checks. A “yes” is a line of code, a log or a measurement. We ask you about users and sales, and say so.' },
+      { out: 'Revolutionary AI audit', now: '77 checks. A “yes” is a line of code, a log or a measurement. We ask you about users and sales, and say so.' },
       { out: 'Instant results', now: 'Trial assessments of seven of the twelve areas took 27 to 32 minutes.' },
       { out: 'Guaranteed security', now: 'We report what we can prove. For the rest we say “Not checked”.' },
     ],
@@ -38,7 +38,7 @@ export const en: Copy = {
     intro: 'A model reads the project here too: Claude Code, Codex or another one you choose. The difference is how its answers are checked and what you get at the end.',
     label: 'Comparison', chat: 'Asking in a chat', app: 'ProductRPG',
     rows: [
-      { what: 'What to check', chat: 'Decides afresh every time', app: '74 fixed checks, so you can compare results' },
+      { what: 'What to check', chat: 'Decides afresh every time', app: '77 fixed checks, so you can compare results' },
       { what: 'An “all good” answer', chat: 'You have to take its word', app: 'The program looks for the line the model pointed to' },
       { what: 'After a fix', chat: 'The chat judges its own work', app: 'A fresh run checks it without seeing the chat that made the fix' },
       { what: 'What to do next', chat: 'A list you have to sort out', app: 'One task, starting with whatever could hurt your users' },
@@ -62,9 +62,9 @@ export const en: Copy = {
     source: 'Stack Overflow 2026 survey, 14,304 answers to this question',
   },
   quest: {
-    title: '74 checks. One task.', intro: 'Nobody fixes a long list of problems. So the app names one job, starting with whatever could hurt your users.',
+    title: '77 checks. One task.', intro: 'Nobody fixes a long list of problems. So the app names one job, starting with whatever could hurt your users.',
     legend: { yes: 'proven', almost: 'almost', no: 'no', unknown: 'not checked', wound: 'wound' },
-    gridAlt: '74 cells, one per check, in twelve areas. One cell is red, a wound in security.',
+    gridAlt: '77 cells, one per check, in twelve areas. One cell is red, a wound in security.',
     label: 'Next task', name: 'Remove secrets from the code and history', why: 'Anyone with the repository can see the database key.', gain: 'Security 6 → 7',
     steps: ['The task opens in Claude Code. You press Send.', 'The chat does the fixing. ProductRPG never changes your code.', 'A fresh run checks the work. A chat can’t approve itself.', 'The proof is there, so the level goes up.'],
     stepsTitle: 'What happens next', sample: 'Sample card',
@@ -82,7 +82,7 @@ export const en: Copy = {
   },
   end: { title: 'Levels are proven, not given.', rights: 'ProductRPG', proofAlt: 'Proof, a badger with a lens', updated: 'Updated', mail: 'Write to us', report: 'Report a problem' },
   checks: {
-    title: '74 checks before you ship', lead: 'A production readiness checklist for any app, especially one built with AI. ProductRPG sets its levels with the same list. Take it and go through it yourself: for every “yes”, ask yourself to show the proof.',
+    title: '77 checks before you ship', lead: 'A production readiness checklist for any app, especially one built with AI. ProductRPG sets its levels with the same list. Take it and go through it yourself: for every “yes”, ask yourself to show the proof.',
     weight: 'weight', rulesTitle: 'How to score', rules: ['An area’s level runs from 0 to 10: the proven share of what you have checked, by weight.', 'Each item shows its weight. 3: a “no” hurts people, data or money. 2: users notice. 1: mostly makes development easier.', '“Almost” counts as half: no more than three exceptions, each one named and none dangerous.', '“I don’t know” doesn’t change the level: only what you have checked counts. If more than half are unknown, there is no level yet.', 'A plan, a code comment or the words “all done” are not proof.'],
     danger: 'dangerous', only: 'Show only the dangerous ones', onlyNote: (n) => `${n} items where a “no” means a user could get hurt right now`, prove: 'What counts as proof', toc: 'Twelve areas',
     how: {
@@ -93,7 +93,7 @@ export const en: Copy = {
       agt: 'Lines in CLAUDE.md or AGENTS.md. Run every command they mention: the outdated ones show up at once.', prt: 'Running it on another computer. Search the code for the name of your home folder.',
       ai: 'A number: how many answers from a set of examples are right. And a test where someone else’s text hides an instruction. No model in the product? Skip this area.', use: 'Records of real people: logs, payments, emails, each number with a date. A feeling that people need it means “I don’t know”.',
     },
-    ctaTitle: '74 items by hand takes a while', ctaText: 'Start with twelve questions, one per area. You’ll end up with a first job and a ready-made task.',
+    ctaTitle: '77 items by hand takes a while', ctaText: 'Start with twelve questions, one per area. You’ll end up with a first job and a ready-made task.',
   },
   tests: {
     title: 'The tests are green. Would they notice a bug?',

@@ -1,15 +1,15 @@
 import type { Hero } from '../contract/state.ts';
 import { NOTES } from '../core/cause.ts';
 import { OUTDATED, ofProgram } from '../core/change.ts';
-import { kitOf } from '../core/checks.ts';
+import { kitFor, kitOf } from '../core/checks.ts';
 import type { Answer } from '../core/types.ts';
-import { OFFLINE, RECOUNTED, UNREAD } from '../facts/index.ts';
+import { MODEL_CHECKS, OFFLINE, RECOUNTED, UNREAD } from '../facts/index.ts';
 import { apply } from './apply.ts';
 import { factAnswer } from './assess.ts';
 import { busy, type Ctx } from './context.ts';
 import { gather } from './material.ts';
 import { headsOf } from './changes.ts';
-import { recount } from './usage.ts';
+import { recount, trimLeft } from './usage.ts';
 
 /** Сеть не ответила: когда спросить снова. */
 const AGAIN = 10 * 60_000;
@@ -18,6 +18,12 @@ const TRIES = 3;
 
 /** Условия сменились или готовую сборку прошлый раз прочитали не всю. */
 const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && (own.why === OUTDATED || (own.verdict === 'unknown' && own.why.includes(UNREAD))); };
+
+/** Модели в продукте программа не нашла, а потом в «ИИ» добавились или сменились проверки: на них ответит тот же поиск, исполнитель не нужен. */
+const noModelYet = (h: Hero): string[] => {
+  const none = MODEL_CHECKS.some((id) => { const own = ofProgram(h.answers[id]); return own?.judge.by === 'program' && own.verdict === 'na'; });
+  return none ? kitFor(h).of('ai').map((c) => c.id).filter((id) => !h.answers[id] || outdated(h.answers[id])) : [];
+};
 
 export interface Refresher { run(): Promise<void>; stop(): Promise<void> }
 
@@ -31,7 +37,8 @@ export function createRefresher(c: Ctx): Refresher {
   const mute = new Set<string>();
   /** Без сети считаем то, чему она не нужна. */
   const able = (): readonly string[] => (c.settings.net ? RECOUNTED : OFFLINE);
-  const waits = (h: Hero): boolean => able().some((id) => outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`));
+  const loud = (h: Hero) => (id: string): boolean => !mute.has(`${h.id}:${id}`);
+  const waits = (h: Hero): boolean => able().some((id) => outdated(h.answers[id]) && loud(h)(id)) || noModelYet(h).some(loud(h));
   /** Сколько раз узнать о выпусках не вышло. Сеть включили — счёт заново. */
   const tried = new Map<string, number>();
   const keyOf = (h: Hero): string => `${h.id}:${c.settings.net}`;
@@ -44,7 +51,8 @@ export function createRefresher(c: Ctx): Refresher {
   async function one(h: Hero, signal: AbortSignal): Promise<void> {
     // Т1 меняется и без новых условий: сроки поддержки идут. Историю ради остальных лишний раз не читаем.
     const net = c.settings.net;
-    const checks = !waits(h) ? [] : able().flatMap((id) => kitOf(h.type).get(id) ?? []).filter(({ id }) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && !mute.has(`${h.id}:${id}`))));
+    const extra = noModelYet(h).filter(loud(h));
+    const checks = !waits(h) ? [] : [...able().filter((id) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && loud(h)(id)))), ...extra].flatMap((id) => kitOf(h.type).get(id) ?? []);
     const m = await gather(c, h, { net, bare: true, signal });
     try {
       if (unseen(h)) {
@@ -58,10 +66,11 @@ export function createRefresher(c: Ctx): Refresher {
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
       if (!allowed(signal) || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
       for (const { id } of checks) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
-      const got = checks.flatMap((k) => { const f = facts.get(k.id); return f && !f.offline && (outdated(h.answers[k.id]) || k.id === 'Т1') ? [{ ...factAnswer(k, f), base: headsOf(m) }] : []; });
+      const got = checks.flatMap((k) => { const f = facts.get(k.id); return f && !f.offline && (outdated(h.answers[k.id]) || k.id === 'Т1' || (extra.includes(k.id) && !h.answers[k.id])) ? [{ ...factAnswer(k, f), base: headsOf(m) }] : []; });
       if (got.length === 0) return;
       apply(h, got, { scene: false, note: NOTES.again, title: '', rejoin: true });
       recount(h);
+      trimLeft(h);
       await c.save(h);
     } finally { await m.dispose(); }
   }

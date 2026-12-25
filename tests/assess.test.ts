@@ -303,7 +303,7 @@ describe('оценка', () => {
     };
     const bare = await study(APP);
     expect(bare.f.asks).toHaveLength(0);
-    expect(KIT.of('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(Array.from({ length: 7 }, () => ['na', 'program']));
+    expect(KIT.of('ai').map((c) => [bare.h.answers[c.id]!.verdict, bare.h.answers[c.id]!.judge.by])).toEqual(KIT.of('ai').map(() => ['na', 'program']));
     expect(bare.h.level.stats.ai).toMatchObject({ level: null, na: true });
     // Похожее слово: решает исполнитель, и ранение словами «искал и не нашёл» не снять.
     const maybe = await study({ ...APP, 'src/ask.ts': "export const prompt = 'Введите имя';\n" });
@@ -506,6 +506,34 @@ describe('оценка', () => {
     expect(f.asks).toEqual([]);
     await until(async () => readdirSync(join(one.dir, 'snapshots')).length === 0);
     expect(readdirSync(join(one.dir, 'snapshots'))).toEqual([]);
+  });
+  it('в «ИИ» добавились проверки: у продукта без модели на них отвечает программа, а нашлась модель — ждут оценки', async () => {
+    const f = fake(no);
+    const e = await engine(f);
+    const dirs = [repo(APP), repo(APP)];
+    const ids = [await e.api.addHero(draft(dirs[0]!)), await e.api.addHero(draft(dirs[1]!))];
+    for (const id of ids) { await e.api.assess(id, ['ai'], BY, true); await e.idle(); }
+    await e.close();
+    const NEW = ['М11', 'М12', 'М13'];
+    for (const id of ids) {
+      const file = join(e.dir, `heroes/${id}.json`);
+      const h = JSON.parse(readFileSync(file, 'utf8')) as Hero;
+      h.answers = Object.fromEntries(Object.entries(h.answers).filter(([k]) => !NEW.includes(k)));
+      put(e.dir, { [`heroes/${id}.json`]: JSON.stringify(h) });
+    }
+    commit(dirs[1]!, { 'src/ask.ts': "export const systemPrompt = 'x';\n" });
+    put(e.dir, { 'settings.json': JSON.stringify({ ...JSON.parse(readFileSync(join(e.dir, 'settings.json'), 'utf8')) as object, net: false, welcomed: true }) });
+    const again = await createEngine({ dataDir: e.dir, programs, onState: () => undefined, runners: { claude: f }, github: noGithub });
+    open.push(again);
+    const seen = async (id: string): Promise<HeroView> => (await again.api.state()).heroes.find((x) => x.id === id)!;
+    await until(async () => (await seen(ids[0]!)).answers['М13'] !== undefined);
+    const v = await seen(ids[0]!);
+    expect(NEW.map((k) => [v.answers[k]!.verdict, v.answers[k]!.judge.by])).toEqual(NEW.map(() => ['na', 'program']));
+    expect(v.level.stats.ai).toMatchObject({ na: true, thin: false });
+    // Пересчёт прошёл обоих: у второго модель уже появилась.
+    await until(async () => (await again.api.state()).waits.length === 0);
+    expect(Object.keys((await seen(ids[1]!)).answers).filter((k) => NEW.includes(k))).toEqual([]);
+    expect(f.asks).toEqual([]);
   });
   it('пересчёт без исполнителя ждёт конца оценки, а взятое задание не раздваивает', async () => {
     const d = repo({ ...APP, 'requirements.txt': 'flask\n' });

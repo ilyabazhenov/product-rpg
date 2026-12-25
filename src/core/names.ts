@@ -13,6 +13,6 @@ export const GEAR_NAMES: Record<Stat, string> = {
 };
 export const STAGE_NAMES: Record<Stage, string> = { me: 'Для себя', circle: 'Для своих', all: 'Для всех' };
 export const TYPE_NAMES: Record<HeroType, string> = {
-  app: 'Приложение', web: 'Сайт или сервис', ext: 'Расширение', bot: 'Бот или агент', lib: 'Библиотека',
+  app: 'Приложение', web: 'Сайт или сервис', ext: 'Расширение', bot: 'Бот', lib: 'Библиотека',
 };
 export const ROLE_NAMES: Record<HeroType, string> = { app: 'Рыцарь', web: 'Страж', ext: 'Следопыт', bot: 'Маг', lib: 'Кузнец' };
