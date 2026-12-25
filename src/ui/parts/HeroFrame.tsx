@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { createPortal } from 'react-dom';
 import type { HeroView, Scene } from '../../contract/state.ts';
 import { TYPE_NAMES } from '../../core/names.ts';
-import { hasTests, kitFor } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, type Place } from '../app.ts';
 import { Button } from '../kit/Button.tsx';
@@ -94,7 +94,7 @@ export function HeroFrame({ hero, place, children }: { hero: HeroView; place: Ex
   const { count } = rowsOf(hero);
   const root = place.at === 'hero' && !place.stat;
   // Первая же проверка сорвалась: уровня ещё нет, а в истории она есть.
-  const tabs = hero.grade === null ? (hero.runs.length > 0 ? (['stats', 'history'] as const) : []) : TABS.filter((t) => t !== 'trials' || hasTests(hero.type));
+  const tabs = hero.grade === null ? (hero.runs.length > 0 ? (['stats', 'history'] as const) : []) : TABS;
   const frame = useMemo<Frame>(() => ({ slot, scenes, done, setHit }), [slot, scenes]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pr-frame" style={hueOf(hero.hue)}>

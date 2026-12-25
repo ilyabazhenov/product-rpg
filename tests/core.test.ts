@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hasTests, kitFor, needed, NO_MODEL, kitOf, withModel, type Kit } from '../src/core/checks.ts';
+import { kitFor, needed, NO_MODEL, kitOf, withModel, type Kit } from '../src/core/checks.ts';
 import { accept, isStale, needsSecondOpinion, settle } from '../src/core/change.ts';
 import { findQuote, judge, type EvidenceReader, type Freshness } from '../src/core/evidence.ts';
 import { ANSWER_SCHEMA, readAnswers, readAttacks, readProbes, REFUTE_SCHEMA } from '../src/core/form.ts';
@@ -47,7 +47,7 @@ describe('проверки', () => {
 describe('наборы других типов', () => {
   const FILES = import.meta.glob<{ type: HeroType; use?: string[]; own?: { id: string }[]; fit?: Record<string, object> }>('../checks/*.json', { eager: true, import: 'default' });
   const files = Object.values(FILES).filter((f) => f.own);
-  const COUNTS: Partial<Record<HeroType, number[]>> = { web: [34, 56, 72], ext: [34, 60, 74], bot: [35, 59, 69], lib: [23, 40, 49], deck: [3, 12, 17], doc: [5, 13, 18] };
+  const COUNTS: Partial<Record<HeroType, number[]>> = { web: [34, 56, 72], ext: [34, 60, 74], bot: [35, 59, 69], lib: [23, 40, 49] };
   it('описания в docs совпадают с наборами', () => {
     for (const t of DOC_TYPES) expect(readFileSync(`docs/checks-${t}.md`, 'utf8'), `docs/checks-${t}.md устарел: npx vite-node scripts/checks-docs.ts`).toBe(checksDoc(t));
     const app = readFileSync('docs/checks-app.md', 'utf8');
@@ -749,7 +749,7 @@ describe('готовность для себя, для своих и для вс
       expect([type, me!.assessed.length > 0, whole!.checks.length]).toEqual([type, true, kitOf(type).checks.length]);
       expect(me!.checks.every((c) => circle!.get(c.id)) && circle!.checks.every((c) => whole!.get(c.id))).toBe(true);
       // Вкладка «Испытания» есть у типа целиком: на любой ступени ей есть что проверить.
-      expect(me!.of('tst').length > 0).toBe(hasTests(type));
+      expect(me!.of('tst').length > 0).toBe(true);
     }
   });
   it('«не подходит» не считается, а без оценки готовности нет', () => {

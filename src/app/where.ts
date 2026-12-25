@@ -1,12 +1,10 @@
 import { join } from 'node:path';
 import type { FilePreview, Hero, Source } from '../contract/state.ts';
 import { FACTS_DIR } from '../core/evidence.ts';
-import { originalOf } from '../core/files.ts';
-import { isPaper } from '../core/names.ts';
 import { exists, inside, readText } from '../platform/files.ts';
 import { isSecretFile, showFile } from '../sources/repo.ts';
 import type { Ctx } from './context.ts';
-import { paperLines, repoOf, subdirs } from './material.ts';
+import { repoOf, subdirs } from './material.ts';
 
 /** Источник и путь внутри него по пути из доказательства. */
 export function locate(h: Hero, file: string): { source: Source; file: string } | null {
@@ -23,8 +21,6 @@ export async function linesOf(c: Ctx, h: Hero, file: string): Promise<{ lines: s
   const at = locate(h, file);
   if (!at || isSecretFile(at.file) || at.file.split('/').includes('..')) return null;
   const repo = await repoOf(c, h.id, at.source);
-  const from = originalOf(at.file);
-  if (from !== at.file && isPaper(h.type)) { const t = await paperLines(c, repo, from); if (t) return { lines: t, path: at.source.kind === 'folder' ? await inside(at.source.path, from) : null }; }
   const path = at.source.kind === 'folder' ? await inside(at.source.path, at.file) : null;
   const text = (repo.git ? await showFile(c.git, repo, at.file) : null) ?? (path ? await readText(path) : null);
   return text === null ? null : { lines: text.split('\n'), path };

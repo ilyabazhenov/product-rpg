@@ -1,6 +1,7 @@
 import type { HeroView, Job, TaskView } from '../contract/state.ts';
 import { isPending, type Objection } from '../core/accepted.ts';
 import { kitFor, kitOf, needed } from '../core/checks.ts';
+import { STAT_NAMES } from '../core/names.ts';
 import { isFresh } from '../core/levels.ts';
 import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
 import { STAGES, type Stage, type Stat } from '../core/types.ts';
@@ -18,7 +19,7 @@ const RANK: Record<Shelf, number> = { critical: 3, important: 4, rest: 5 };
 export interface Line { key: string; hero: HeroView; title: string; why: string; gain: string; wound: boolean; label: string; to: Place; rank: number; show?: string }
 
 /** Весь прирост задания: одна работа часто поднимает несколько характеристик. */
-export const gains = (hero: Pick<HeroView, 'type' | 'stage'>, q: QuestPlan): string => q.gains.filter(grows).map((g) => `${kitFor(hero).names[g.stat]} ${g.from} → ${g.to}`).join(', ');
+export const gains = (q: QuestPlan): string => q.gains.filter(grows).map((g) => `${STAT_NAMES[g.stat]} ${g.from} → ${g.to}`).join(', ');
 
 /** Правили, но в работу ещё не отдали. */
 export const isDraft = (q: TaskView): boolean => q.state === 'open' && q.edited === true;
@@ -85,7 +86,7 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const job = jobOf(jobs, hero.id);
   const rows = rowsOf(hero);
   if (job) add('job', { title: T.run[job.kind], why: job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : job.note ?? T.run.leave, gain: '', wound: false, label: A.watch, rank: RUNNING, to: watchAt(job) });
-  else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => kitFor(hero).names[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
+  else if (hero.left) add('left', { title: T.hero.left(hero.left.why), why: hero.left.stats.map((s) => STAT_NAMES[s]).join(', '), gain: '', wound: false, label: A.continue, to: { at: 'hero', id: hero.id }, rank: 1 });
   // Перепроверка задания уже стоит первой строкой.
   const working = rows.working.filter((q) => q.id !== job?.quest);
   // Сданное ждёт проверки само: рук не просит.
@@ -94,8 +95,8 @@ export function linesOf(hero: HeroView, jobs: readonly Job[]): Line[] {
   const [q] = working;
   // Несколько — одной строкой: иначе они вытеснили бы совет, с чего начать.
   if (working.length > 1) add('working', { title: A.working(plural(working.length, ...A.taskForms)), why: working.map((x) => x.plan.title).join('; '), gain: '', wound: working.some((x) => x.plan.wound), label: A.toQuests, to: { at: 'hero', id: hero.id, tab: 'quests' }, rank });
-  else if (q) add('quest', { title: q.plan.title, why: workText(hero, q), gain: gains(hero, q.plan), wound: q.plan.wound, label: q.works.length && q.state !== 'checking' ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
-  const line = (plan: QuestPlan): Omit<Line, 'key' | 'hero' | 'to'> => ({ title: plan.title, why: reasonOf(plan), gain: gains(hero, plan), wound: plan.wound, rank: RANK[shelfOf(plan)], label: T.open });
+  else if (q) add('quest', { title: q.plan.title, why: workText(hero, q), gain: gains(q.plan), wound: q.plan.wound, label: q.works.length && q.state !== 'checking' ? A.check : T.open, to: { at: 'quest', id: hero.id, quest: q.id }, rank });
+  const line = (plan: QuestPlan): Omit<Line, 'key' | 'hero' | 'to'> => ({ title: plan.title, why: reasonOf(plan), gain: gains(plan), wound: plan.wound, rank: RANK[shelfOf(plan)], label: T.open });
   // Критичный черновик не должен ждать за мелкими предложениями.
   const rest = [
     ...rows.offers.map(({ plan }) => ({ key: plan.key, ...line(plan), to: { at: 'hero', id: hero.id, tab: 'quests' } as Place, show: plan.key })),

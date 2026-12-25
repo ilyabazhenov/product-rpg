@@ -8,7 +8,7 @@ import { gradeOf, type Grade } from '../core/grade.ts';
 import { forOwner, forRelease, forWord, heldBack } from '../core/held.ts';
 import { ceiling, heroLevel, type HeroLevel } from '../core/levels.ts';
 import { AGENT_FAULTS, AGENT_MARK, AGENT_RUNS, agentMay, brief, cited, details, flat, grows, MATERIAL, needs, quests, workSize, type Shelf } from '../core/quest.ts';
-import { isPaper, STAGE_NAMES } from '../core/names.ts';
+import { STAGE_NAMES, STAT_NAMES } from '../core/names.ts';
 import { isWound } from '../core/rank.ts';
 import { ship } from '../core/ship.ts';
 import type { Answer, Answers, Check, Verdict } from '../core/types.ts';
@@ -119,17 +119,16 @@ function changesText(h: Hero, checks: ReadonlySet<string>): string[] {
 
 function heroText(h: Hero, args: Args): string {
   const l = levelOf(h);
-  const { names, stats: all } = kitFor(h);
-  // «Польза» держится на форме владельца. У слайдов и документов формы нет, и скрывать нечего.
-  const stats = all.filter((s) => s !== 'use' || isPaper(h.type));
-  if (args.stat !== undefined && !stats.some((s) => names[s] === args.stat)) throw new Error(`У «${h.name}» нет характеристики «${args.stat}». Есть: ${stats.map((s) => names[s]).join(', ')}`);
-  const mine = shown(h).filter(({ c }) => args.stat === undefined || names[c.stat] === args.stat);
+  // «Польза» держится на форме владельца.
+  const stats = kitFor(h).stats.filter((s) => s !== 'use');
+  if (args.stat !== undefined && !stats.some((s) => STAT_NAMES[s] === args.stat)) throw new Error(`У «${h.name}» нет характеристики «${args.stat}». Есть: ${stats.map((s) => STAT_NAMES[s]).join(', ')}`);
+  const mine = shown(h).filter(({ c }) => args.stat === undefined || STAT_NAMES[c.stat] === args.stat);
   const list = mine.filter(({ a }) => args.all === true || (a.verdict !== 'yes' && a.verdict !== 'na'));
   const full = args.stat !== undefined;
   const waiting = new Set(forRelease(kitFor(h), h));
   const head = [
     `${AGENT_MARK}. ${h.name}: ${levelLine(h)}.${h.assessedAt ? ` Последняя оценка ${h.assessedAt.slice(0, 10)}.` : ''}`,
-    ...(!l.studied ? [] : [`Характеристики, из 10: ${stats.map((s) => `${names[s]} ${l.stats[s].na ? 'не подходит' : l.stats[s].thin ? 'мало ответов' : l.stats[s].level ?? 'не оценена'}`).join(', ')}.`]),
+    ...(!l.studied ? [] : [`Характеристики, из 10: ${stats.map((s) => `${STAT_NAMES[s]} ${l.stats[s].na ? 'не подходит' : l.stats[s].thin ? 'мало ответов' : l.stats[s].level ?? 'не оценена'}`).join(', ')}.`]),
     ...(!l.studied ? [] : waitText(h)),
     ...(!l.studied ? [] : [list.length === 0 ? 'Незасчитанных ответов нет.' : `${args.all === true ? 'Ответы проверок' : 'Незасчитанные проверки'}${full ? '' : ' коротко. Все места в коде и где искали — с аргументом stat'}. ${MATERIAL}`]),
   ].join('\n');
@@ -145,8 +144,8 @@ function heroText(h: Hero, args: Args): string {
 function shipText(h: Hero): string {
   const s = ship(kitFor(h), { ...h, answers: openTo(h) }, h.tasks);
   if (!s) return '';
-  if (s.say === 'ship') return ` Критичного и важного не осталось. Дальше выгоднее ${isPaper(h.type) ? 'отдавать' : 'выпускать'}, чем править.`;
-  return ` Критичного и важного не осталось, но ${isPaper(h.type) ? 'отдавать' : 'выпускать'} рано: обязательные проверки без ответа — ${s.checks.map((c) => `${c.id} «${c.title}»`).join(', ')}. Оценку запускает человек в ProductRPG.`;
+  if (s.say === 'ship') return ` Критичного и важного не осталось. Дальше выгоднее выпускать, чем править.`;
+  return ` Критичного и важного не осталось, но выпускать рано: обязательные проверки без ответа — ${s.checks.map((c) => `${c.id} «${c.title}»`).join(', ')}. Оценку запускает человек в ProductRPG.`;
 }
 const SHELF: Record<Shelf, string> = { critical: '. Критично', important: '. Важно', rest: '' };
 
@@ -164,7 +163,7 @@ function tasksText(h: Hero, page: number, may: boolean, full = false): string {
   const work = (q: Quest | null): string => (q ? `. Уже в работе${may ? `, номер ${q.id}` : ''}` : '');
   if (full) return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. ${may ? 'До первой правки возьмите задание: take_task с его ключом.' : BY_HAND} ${MATERIAL}${apart}`, list.map(({ plan: q, quest, text }, i) => `${i + 1}${q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}. Ключ: ${q.key}${work(quest)}\n${text}`), page);
   return paged(`${AGENT_MARK}. ${h.name}: задания по порядку, первое важнее. Здесь коротко, все места и условие готовности даёт get_task. ${MATERIAL}${apart}`, list.map(({ plan: q, quest }, i) => {
-    const gains = q.gains.filter((g) => (g.stat !== 'use' || isPaper(h.type)) && grows(g)).map((g) => `${kitFor(h).names[g.stat]} с ${g.from} до ${g.to}`);
+    const gains = q.gains.filter((g) => g.stat !== 'use' && grows(g)).map((g) => `${STAT_NAMES[g.stat]} с ${g.from} до ${g.to}`);
     return [`${i + 1}. ${flat(q.title)}. Ключ: ${q.key}${quest?.attackId || q.key.startsWith('К6') ? '' : SHELF[q.shelf ?? 'rest']}${q.wound ? '. Ранение' : ''}${work(quest)}`, ...reasons(h, q), ...(gains.length ? [`Вырастет: ${gains.join(', ')}`] : [])].join('\n');
   }), page);
 }

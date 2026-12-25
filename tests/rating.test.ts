@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { refuteSystemOf } from '../src/app/prompts.ts';
 import type { HeroView } from '../src/contract/state.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { judge } from '../src/core/evidence.ts';
@@ -260,10 +259,4 @@ describe('где хватает одного исключения', () => {
     // Для «да» такого доказательства мало: искать незачем.
     expect((await ask(true, ['раз'], { ...strict, accepts: ['record'] })).verdict).toBe('no');
   });
-});
-
-it('у слайдов и документов свои слова о потере', () => {
-  const [code, paper] = [refuteSystemOf({}), refuteSystemOf({ paper: true })];
-  expect([code.includes('кончилось место'), code.includes('неверное решение')]).toEqual([true, false]);
-  expect([paper.includes('кончилось место'), paper.includes('примут неверное решение')]).toEqual([false, true]);
 });

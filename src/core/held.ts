@@ -29,7 +29,7 @@ export function placesOf(a: Answer | undefined, check: Check | undefined): Flaw[
   if (a.probe?.outcome === 'found' && a.probe.flaws.length > 0) return a.probe.flaws;
   if (!check?.chats) return [];
   return a.evidence.flatMap((e): Flaw[] => (e.kind === 'quote' && e.status === 'verified' && e.file && e.quote && !inFacts(e.file)
-    ? [{ what: a.why, harm: false, file: e.file, quote: e.quote, ...(e.line ? { line: e.line } : {}), ...(e.place ? { place: e.place } : {}) }] : []));
+    ? [{ what: a.why, harm: false, file: e.file, quote: e.quote, ...(e.line ? { line: e.line } : {}) }] : []));
 }
 
 /** Проверки, которые по коду не закрыть: чаты читать не разрешили, а исправлять в коде нечего. Отвечает владелец. */

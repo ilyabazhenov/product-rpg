@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import type { Hero } from '../contract/state.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
-import { isOffice, originalOf, textOf } from '../core/files.ts';
 import { isLockFile } from '../core/locks.ts';
 import { stillThere, union, untouched } from '../core/refute.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
@@ -14,7 +13,7 @@ import { hideSecrets } from '../facts/secrets.ts';
 import { readText, removeDir } from '../platform/files.ts';
 import { changedFiles, commitPrint, commitDepth, diffDirs, diffSize, oldFiles, showFile } from '../sources/repo.ts';
 import type { Ctx } from './context.ts';
-import { paperLines, type Material, type Part } from './material.ts';
+import { type Material, type Part } from './material.ts';
 
 type Reads = Pick<Ctx, 'git' | 'dataDir' | 'github'>;
 /** Что надо знать об источнике, чтобы сравнить его с прежним кодом. */
@@ -53,7 +52,7 @@ export async function linesBefore(c: Reads, base: Record<string, string>, m: Mat
   const p = m.parts.find((x) => !x.sub || name.startsWith(`${x.sub}/`));
   if (!p?.repo) return null;
   const [at, file] = [{ ...p.repo, ref: base[p.source.id]! }, p.sub ? name.slice(p.sub.length + 1) : name];
-  return originalOf(file) !== file ? paperLines(c, at, originalOf(file)) : (await showFile(c.git, at, file))?.split('\n') ?? null;
+  return (await showFile(c.git, at, file))?.split('\n') ?? null;
 }
 
 /** Было ли найденное исключение уже в прежнем коде: правка рядом с давней дырой её не создала. */
@@ -70,7 +69,7 @@ const aside = (a: Answer): Cite[] => [...(a.probe ? union(a.probe).map((x) => x.
 async function intact(before: Before, m: Material, f: string, answers: readonly Answer[], more: readonly Cite[] = []): Promise<boolean | null> {
   // У защиты, снявшей опасность, цитату не храним: любая правка её файла — по делу.
   const cites = [...more, ...answers.flatMap((a): Cite[] => [...a.evidence, ...(a.probe?.flaws ?? []), ...(a.probe?.flaws ?? []).flatMap((x) => (x.recheck?.file ? [{ file: x.recheck.file }] : []))])];
-  const own = cites.filter((e) => e.file !== undefined && (e.file === f || originalOf(e.file) === f));
+  const own = cites.filter((e) => e.file !== undefined && e.file === f);
   // Цитата, которой в файле нет, ни о какой правке не говорит.
   const same = await Promise.all(own.filter((e) => !('status' in e) || e.status !== 'failed').map(async (e) => {
     if (!e.quote) return false;
@@ -88,7 +87,7 @@ export async function related(before: Before, m: Material, changed: readonly str
 export async function hit(before: Before, m: Material, changed: readonly string[], a: Answer): Promise<boolean> {
   return (await Promise.all(changed.map((f) => intact(before, m, f, [a], aside(a))))).includes(false);
 }
-/** Прежний код по файлам. Один файл цитируют много раз, а текст слайдов из истории достаётся долго: читаем его однажды. */
+/** Прежний код по файлам. Один файл цитируют много раз: читаем его однажды. */
 export function pastOf(c: Reads, m: Material): (base: Record<string, string>) => Before {
   const past = new Map<string, ReturnType<typeof linesBefore>>();
   return (base) => (file) => {
@@ -209,9 +208,8 @@ export async function diffOf(c: Reads, m: Material, base: Record<string, string>
       for (const f of await oldFiles(c.git, p.repo!, base[p.source.id]!, names.filter(readable), raw)) { const t = await readText(join(raw, f)); if (t !== null) await put('was', under(p.sub, f), t); }
       const have = new Set(p.snap.files);
       for (const f of names.filter(readable)) {
-        const file = under(p.sub, isOffice(f) ? textOf(f) : f);
-        if (isOffice(f)) { const t = await paperLines(c, { ...p.repo!, ref: base[p.source.id]! }, f); if (t) await put('was', file, t.join('\n')); }
-        const now = have.has(isOffice(f) ? textOf(f) : f) ? await m.reader.lines(file) : null;
+        const file = under(p.sub, f);
+        const now = have.has(f) ? await m.reader.lines(file) : null;
         if (now) await put('now', file, now.join('\n'));
       }
     }
@@ -220,10 +218,10 @@ export async function diffOf(c: Reads, m: Material, base: Record<string, string>
       const head = at < 0 ? t : t.slice(0, at);
       const name = /^\+\+\+ now\/(.*?)\t?$/m.exec(head)?.[1] ?? /^--- was\/(.*?)\t?$/m.exec(head)?.[1];
       if (at < 0 || !name) return [];
-      shown.add(originalOf(name));
+      shown.add(name);
       return [`Файл ${name}${head.includes('\n--- /dev/null') ? ' (новый)' : head.includes('\n+++ /dev/null') ? ' (удалён)' : ''}\n${t.slice(at + 1).trimEnd()}`];
     });
-    return { text: parts.join('\n'), named: changed.filter((f) => !shown.has(originalOf(f))) };
+    return { text: parts.join('\n'), named: changed.filter((f) => !shown.has(f)) };
   } finally { await removeDir(temp); }
 }
 

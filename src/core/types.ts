@@ -50,8 +50,6 @@ export interface Evidence {
   file?: string;
   line?: number;
   quote?: string;
-  /** Слайд или раздел, если строка из текста, который программа достала из файла. */
-  place?: string;
   commit?: string;
   command?: string;
   output?: string;
@@ -74,7 +72,7 @@ export interface Grade { way: Way; cost: Cost; story: string; v: 1 }
 /** Что стоит вокруг места: по этому узнаём его после правок. Строки целиком и ближайшие с буквами сверху и снизу; null — там край файла. */
 export interface Near { rows: string[]; up: string | null; down: string | null; /** Такая цитата в файле не одна. */ twin?: true }
 /** Место, где условие проверки нарушено. Цитату сверила программа. */
-export interface Flaw { what: string; /** Критично. Ставит программа по `grade`; в старых ответах — слово модели «опасно». */ harm: boolean; /** Нет — модель на вопросы о важности не ответила: считаем важным. */ grade?: Grade; /** Хоть раз названо потерей: ниже важного не опускается. */ loss?: true; /** До отдельного подтверждения не ниже этого. */ floor?: 'critical' | 'important'; /** Номер исключения, которое назвал сам первый ответ. */ named?: number; file: string; line?: number; quote: string; place?: string; /** Нет — опасность не перепроверяли или не вышло. */ recheck?: Recheck; /** В старых ответах нет. */ near?: Near; /** Назвали на прежнем коде, а отдельная перепроверка не подтвердила: почему и в каком файле это видно. */ doubt?: { why: string; file?: string }; /** Помним, но человек это место принял: в задания оно не идёт. */ agreed?: true }
+export interface Flaw { what: string; /** Критично. Ставит программа по `grade`; в старых ответах — слово модели «опасно». */ harm: boolean; /** Нет — модель на вопросы о важности не ответила: считаем важным. */ grade?: Grade; /** Хоть раз названо потерей: ниже важного не опускается. */ loss?: true; /** До отдельного подтверждения не ниже этого. */ floor?: 'critical' | 'important'; /** Номер исключения, которое назвал сам первый ответ. */ named?: number; file: string; line?: number; quote: string; /** Нет — опасность не перепроверяли или не вышло. */ recheck?: Recheck; /** В старых ответах нет. */ near?: Near; /** Назвали на прежнем коде, а отдельная перепроверка не подтвердила: почему и в каком файле это видно. */ doubt?: { why: string; file?: string }; /** Помним, но человек это место принял: в задания оно не идёт. */ agreed?: true }
 
 /** Поиск исключений после «да» и «почти». */
 export interface Probe {
@@ -154,8 +152,8 @@ export interface Answer {
 
 export type Answers = Record<string, Answer>;
 
-export type HeroType = 'app' | 'web' | 'ext' | 'bot' | 'lib' | 'deck' | 'doc';
-export const HERO_TYPES: readonly HeroType[] = ['app', 'web', 'ext', 'bot', 'lib', 'deck', 'doc'];
+export type HeroType = 'app' | 'web' | 'ext' | 'bot' | 'lib';
+export const HERO_TYPES: readonly HeroType[] = ['app', 'web', 'ext', 'bot', 'lib'];
 export const BEASTS = ['owl', 'hare', 'fox', 'bear', 'deer', 'raccoon', 'imp'] as const;
 export type Beast = (typeof BEASTS)[number];
 export const HUES = ['blue', 'teal', 'green', 'violet', 'pink', 'red', 'orange', 'yellow'] as const;

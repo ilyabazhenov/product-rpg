@@ -1,6 +1,5 @@
 import type { HeroView } from '../../contract/state.ts';
-import { isPaper } from '../../core/names.ts';
-import { kitFor } from '../../core/checks.ts';
+import { STAT_NAMES } from '../../core/names.ts';
 import { useApp } from '../app.ts';
 import { jobOf, knownText, levelText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
@@ -24,14 +23,14 @@ export function Solo({ hero }: { hero: HeroView }) {
         <span className="pr-solo-pic"><Figure look={lookOf(hero)} /></span>
       </button>
       <div className="pr-solo-side">
-        {fresh ? <Proof mood="unknown" action={<Button variant="primary" onClick={() => go({ at: 'assess', id: hero.id })}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText(isPaper(hero.type))}</p></Proof>
+        {fresh ? <Proof mood="unknown" action={<Button variant="primary" onClick={() => go({ at: 'assess', id: hero.id })}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText}</p></Proof>
             : (
               <>
                 <Head title={H.stats} hint={<Legend />} />
                 <ul className="pr-solo-stats">
                   {weakFirst(hero).map((s) => {
                     const l = hero.level.stats[s];
-                    return <li key={s}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: s })}><b>{kitFor(hero).names[s]}{l.wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(l)}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(l)}</small><Icon name="chevronRight" /></button></li>;
+                    return <li key={s}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: s })}><b>{STAT_NAMES[s]}{l.wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(l)}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(l)}</small><Icon name="chevronRight" /></button></li>;
                   })}
                 </ul>
               </>

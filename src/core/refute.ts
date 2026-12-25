@@ -149,7 +149,7 @@ export function concluded(first: Answer, named: number, found: readonly Flaw[], 
   const verdict: Verdict = first.verdict === 'no' || first.verdict === 'unknown' || check.strict || flaws.some((f) => f.harm) || total > FEW ? 'no' : 'almost';
   // Ответ назвал больше, чем подтвердилось, и понизили его не сами находки: его слова полнее.
   const why = first.verdict === 'no' || (first.verdict === 'almost' && flaws.length < named && !flaws.some((f) => f.harm)) ? first.why : listed(flaws, lost);
-  const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what, ...(f.place ? { place: f.place } : {}) })), ...first.evidence.filter((e) => e.status !== 'failed')];
+  const evidence = [...flaws.map((f): Evidence => ({ kind: 'quote', file: f.file, line: f.line!, quote: f.quote, status: 'verified', note: f.what })), ...first.evidence.filter((e) => e.status !== 'failed')];
   return { verdict, why, evidence: evidence.slice(0, EVIDENCE), flaws: flaws.slice(0, FLAWS) };
 }
 
@@ -248,7 +248,7 @@ export async function weigh(first: Answer, named: number, prior: readonly Flaw[]
     else if (still.some((s) => same(s, { ...f, line: e.line! }))) heard = true;
     else {
       const { named: which, ...bare } = f;
-      const at = { ...bare, ...(which && which <= named ? { named: which } : {}), line: e.line!, ...(e.place ? { place: e.place } : {}) };
+      const at = { ...bare, ...(which && which <= named ? { named: which } : {}), line: e.line! };
       // Мелочь в обязательной проверке подтверждает отдельный запрос.
       put(flaws, graded(check.wound && isMinor(at) ? { ...at, floor: 'important' } : at));
     }

@@ -1,6 +1,6 @@
 /** Текст `docs/checks-<тип>.md` из `checks/*.json`. Правила уровней и проверки приложений описаны вручную в `docs/checks-app.md`. */
 import { kitOf } from '../src/core/checks.ts';
-import { STAGE_NAMES, TYPE_NAMES } from '../src/core/names.ts';
+import { STAGE_NAMES, TYPE_NAMES, STAT_NAMES } from '../src/core/names.ts';
 import { HERO_TYPES, STAGES, type Check, type HeroType } from '../src/core/types.ts';
 
 export const DOC_TYPES = HERO_TYPES.filter((t) => t !== 'app');
@@ -18,6 +18,6 @@ export function checksDoc(type: HeroType): string {
     `# Проверки для уровней: тип «${TYPE_NAMES[type]}»`,
     `Файл собирает \`npx vite-node scripts/checks-docs.ts\` из \`checks/${type}.json\`. Правьте JSON, а не этот текст. Как считается уровень, написано в [checks-app.md](checks-app.md).`,
     STAGES.map((s, i) => `- ${STAGE_NAMES[s]}: ${needed(i)}`).join('\n'),
-    ...kit.stats.map((s) => `## ${kit.names[s]}\n\n| № | С какой ступени | Вес | Проверка | Чем доказать | Не подходит, если |\n|---|---|---|---|---|---|\n${kit.of(s).map(row).join('\n')}`),
+    ...kit.stats.map((s) => `## ${STAT_NAMES[s]}\n\n| № | С какой ступени | Вес | Проверка | Чем доказать | Не подходит, если |\n|---|---|---|---|---|---|\n${kit.of(s).map(row).join('\n')}`),
   ].join('\n\n') + '\n';
 }

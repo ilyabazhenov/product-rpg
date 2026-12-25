@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { STOPPED } from '../../contract/api.ts';
 import type { Candidate, Source, WaitKind } from '../../contract/state.ts';
 import { kitFor } from '../../core/checks.ts';
-import { ROLE_NAMES, TYPE_NAMES } from '../../core/names.ts';
+import { ROLE_NAMES, TYPE_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue, type Stage } from '../../core/types.ts';
 import { messageOf, useApp } from '../app.ts';
 import { day, shortPath, size } from '../format.ts';
@@ -205,7 +205,7 @@ export function AddHero() {
               </section>
               <section>
                 <Head level={3} title={A.grows} hint={A.growsHint} />
-                <ul className="pr-tags" style={hueOf(form.hue)}>{kit.stats.map((s) => <li key={s}>{kit.names[s]}</li>)}</ul>
+                <ul className="pr-tags" style={hueOf(form.hue)}>{kit.stats.map((s) => <li key={s}>{STAT_NAMES[s]}</li>)}</ul>
               </section>
               <div className="pr-foot">
                 <Button variant="primary" disabled={busy || !form.name.trim() || why !== null} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim() || why !== null} onClick={() => void add(false)}>{A.addOnly}</Button>

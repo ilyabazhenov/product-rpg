@@ -31,13 +31,13 @@ export function useChanges(id: string, stats: readonly Stat[], by: Effort, activ
 export const isFree = (c: Changes | null | undefined, chats: boolean): boolean => c?.block === null && c.files === 0 && c.ask === 0 && !chats;
 
 /** `chats` — чаты разрешили только что: ответы, которым их не хватало, спросят снова. */
-export function ReadPicker({ changes: c, value, onChange, paper, chats }: { changes: Changes | null | undefined; value: Read; onChange: (v: Read) => void; paper: boolean; chats: boolean }) {
+export function ReadPicker({ changes: c, value, onChange, chats }: { changes: Changes | null | undefined; value: Read; onChange: (v: Read) => void; chats: boolean }) {
   const off = !c || c.block !== null;
   const since = c?.since ? dated(c.since) : '';
   const files = plural(c?.files ?? 0, ...R.fileForms);
   const first = c === null ? R.looking : c === undefined ? R.block.base
     : c.block === 'big' ? R.big(since, files) : c.block ? R.block[c.block]
-      : c.files > 0 ? R.some(since, files) : isFree(c, chats) ? R.same(since, paper) : R.lacking(since, paper);
+      : c.files > 0 ? R.some(since, files) : isFree(c, chats) ? R.same(since) : R.lacking(since);
   const all = c?.readAt ? (c.old ? R.old(dated(c.readAt)) : R.last(dated(c.readAt))) : R.every;
   const rows = [{ id: 'changes', name: R.changes, text: first, tag: off ? '' : isFree(c, chats) ? R.free : R.cheaper, off }, { id: 'all', name: R.all, text: all, tag: '', off: false }] as const;
   return (

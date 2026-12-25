@@ -192,8 +192,7 @@ describe('тип продукта', () => {
     ['bot', { 'requirements.txt': 'aiogram==3' }],
     ['web', { 'package.json': '{"dependencies":{"next":"1"}}' }],
     ['lib', { 'package.json': '{"main":"a.js"}', 'a.js': '', 'b.js': '', 'c.js': '' }],
-    ['deck', { 'talk.pptx': '' }],
-    ['doc', { 'report.md': '' }],
+    ['app', { 'talk.pptx': '', 'report.md': '' }],
   ] as const)('%s', async (want, files) => expect(await type(files as Record<string, string>)).toBe(want));
 });
 

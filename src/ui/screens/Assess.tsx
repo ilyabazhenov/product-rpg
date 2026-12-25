@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { hasTests, kitFor } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { unasked } from '../../core/levels.ts';
-import { isPaper } from '../../core/names.ts';
+import { STAT_NAMES } from '../../core/names.ts';
 import { isApi, type Stat } from '../../core/types.ts';
 import { useApp, useHero } from '../app.ts';
 import type { Job } from '../../contract/state.ts';
@@ -55,20 +55,20 @@ export function Assess({ id, stats, missing }: { id: string; stats?: Stat[]; mis
         <Back />
         <h2 className="pr-title">{A.title}</h2>
         {job && <JobNote job={job} {...(job.kind === 'assess' ? { onWatch: () => go({ at: 'run', id }) } : {})} />}
-        {again && changes?.block !== 'none' && <ReadPicker changes={changes} value={read} onChange={setPicked} paper={isPaper(hero.type)} chats={newChats} />}
+        {again && changes?.block !== 'none' && <ReadPicker changes={changes} value={read} onChange={setPicked} chats={newChats} />}
         <RunnerPicker idle={free} value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} />
         {folder && <Check checked={chats} onChange={setChats} hint={A.chatsHint}>{A.chats}</Check>}
-        {!known && !free && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor, isPaper(hero.type))}</Check>}
+        {!known && !free && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor)}</Check>}
       </section>
       <section className="pr-aside">
         <Head level={3} title={A.what} hint={want.length && read === 'all' ? (time ? usualText(time) : about(estimate(hero, want.length, part))) : undefined} />
-        <div className="pr-aside-list">{list.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(list.filter((x) => (x === s ? v : want.includes(x))))}>{kit.names[s]}</Check>)}</div>
-        {missing ? <p className="pr-muted">{A.only(plural(asked, ...T.hero.checkForms))}</p> : hasTests(hero.type) && <p className="pr-muted">{A.tests}</p>}
+        <div className="pr-aside-list">{list.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(list.filter((x) => (x === s ? v : want.includes(x))))}>{STAT_NAMES[s]}</Check>)}</div>
+        {missing ? <p className="pr-muted">{A.only(plural(asked, ...T.hero.checkForms))}</p> : <p className="pr-muted">{A.tests}</p>}
         <p className="pr-muted">{run ? A.last(modelName(run.by!, state.runners), day(run.at)) : A.first}</p>
       </section>
       <div className="pr-foot">
         <span data-tip={why ?? undefined} data-tip-side="top" data-tip-align="start"><Button variant="primary" disabled={why !== null} onClick={() => void start()}>{free ? T.reading.recount : read === 'changes' ? T.reading.start : A.start}</Button></span>
-        <small>{why ?? (free ? T.reading.stays(isPaper(hero.type)) : A.agreed(vendor, isApi(by.runner), isPaper(hero.type)))}</small>
+        <small>{why ?? (free ? T.reading.stays : A.agreed(vendor, isApi(by.runner)))}</small>
       </div>
     </main>
   );
@@ -120,7 +120,7 @@ export function Run({ id }: { id: string }) {
               return (
                 <li key={s.stat} className={`is-${s.state}`}>
                   <span className="pr-progress-mark" aria-hidden="true">{s.state === 'running' && <i className="hx-spin" />}</span>
-                  <b>{kitFor(hero).names[s.stat]}</b>
+                  <b>{STAT_NAMES[s.stat]}</b>
                   <span title={s.state === 'running' ? stepTip(s) : undefined}>{s.state === 'failed' ? s.note ?? T.run.states.failed : s.state === 'running' ? stepText(s) : (s.state === 'done' && s.note) || T.run.states[s.state]}</span>
                   <small className="tnum">{took && s.state === 'running' && s.steps > 0 ? `${plural(s.steps, ...T.run.reads)} · ${took}` : took}</small>
                   <strong>{s.state === 'done' && l !== null ? l : ''}</strong>

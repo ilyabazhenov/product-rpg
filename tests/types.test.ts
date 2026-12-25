@@ -1,15 +1,14 @@
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Hero } from '../src/contract/state.ts';
 import { retype } from '../src/app/usage.ts';
 import { kitOf } from '../src/core/checks.ts';
-import { OUTDATED } from '../src/core/change.ts';
 import { HERO_TYPES } from '../src/core/types.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
-import { BY, APP, none, yes, no, fake, engine, draft, closeAll } from './appWorld.ts';
+import { BY, APP, yes, no, fake, engine, draft, closeAll } from './appWorld.ts';
 import { library } from './fakeVitest.ts';
-import { pptx, repo } from './helpers.ts';
+import { repo } from './helpers.ts';
 
 const KIT = kitOf('app');
 afterEach(closeAll);
@@ -43,45 +42,12 @@ describe('другие типы', () => {
     await e.close();
     expect((await (await engine(f, e.dir)).view(id)).answers).toEqual(was);
   });
-  for (const type of ['deck', 'doc'] as const) it(`${type}: шесть характеристик, без тестов и боя; герой переживает запуск, задание говорит словами документа`, async () => {
-    const d = repo({ 'talk.pptx': pptx([{ title: 'Итог', text: ['Нужны 3 млн'], notes: 'Спросить решение' }]) });
-    const quote = (id: string): Record<string, unknown> => ({ ...yes(id), evidence: [{ ...none, kind: 'quote', file: 'talk.pptx.md', line: 1, quote: 'Нужны 3 млн' }] });
-    const kit = kitOf(type);
-    const bad = kit.of('arc')[0]!.id;
-    const f = fake((id) => (id === bad ? no(id) : quote(id)));
-    const e = await engine(f);
-    const id = await e.api.addHero(draft(d, { type }));
-    await expect(e.api.assess(id, [...kit.assessed], BY, false)).rejects.toThrow('слайды и документы');
-    await e.api.assess(id, [...kit.assessed], BY, true);
-    await e.idle();
-    const h = await e.view(id);
-    expect(kit.stats).toEqual(['ui', 'sec', 'arm', 'arc', 'prt', 'use']);
-    expect(h.left).toBeNull();
-    expect(h.level.level).toBeGreaterThan(0);
-    expect(f.asks[0]!.a.system).toContain('talk.pptx.md');
-    expect([...f.asks, ...f.hunts].flatMap((x) => x.ids).filter((x) => !kit.get(x))).toEqual([]);
-    expect(h.quests.map((q) => q.checks)).toEqual([[bad]]);
-    expect(h.answers[kit.of('arc')[1]!.id]!.evidence[0]).toMatchObject({ file: 'talk.pptx.md', place: 'Слайд 1' });
-    const seen = await e.api.preview(id, 'talk.pptx.md', h.answers[kit.of('arc')[1]!.id]!.evidence[0]!.line!);
-    expect(seen.lines.join('\n')).toContain('> Нужны 3 млн');
-    await expect(e.api.trial(id, 6, { command: 'npm test', install: null }, BY, true)).rejects.toThrow();
-    await e.close();
-    // Сменились условия одной проверки: после запуска она «неизвестно», остальное на месте.
-    const file = join(e.dir, 'heroes', `${id}.json`);
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Hero;
-    raw.answers[bad]!.checkVersion = 0;
-    writeFileSync(file, JSON.stringify(raw));
-    const next = await (await engine(f, e.dir)).view(id);
-    expect(next.answers[bad]).toMatchObject({ verdict: 'unknown', why: OUTDATED });
-    expect(Object.keys(next.answers).sort()).toEqual(Object.keys(h.answers).sort());
-  });
-
-  it('согласие дано на код: со сменой типа его спросят заново', async () => {
+  it('согласие дано на код: со сменой типа оно остаётся', async () => {
     const e = await engine(fake(yes));
     const id = await e.api.addHero(draft(repo(APP)));
     const h = { ...JSON.parse(readFileSync(join(e.dir, 'heroes', `${id}.json`), 'utf8')) as Hero, readers: ['claude' as const] };
-    retype(h, 'deck');
-    expect([h.type, h.readers]).toEqual(['deck', []]);
+    retype(h, 'web');
+    expect([h.type, h.readers]).toEqual(['web', ['claude']]);
   });
 
   it('тип меняется, пока героя не изучали; форма владельца остаётся', async () => {

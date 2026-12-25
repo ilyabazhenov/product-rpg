@@ -8,7 +8,7 @@ import { setUsage } from '../src/app/usage.ts';
 import { OUTDATED } from '../src/core/change.ts';
 import { EMPTY_USAGE } from '../src/core/usage.ts';
 import { BY, APP, none, yes, no, clean, flaw, fake, engine, draft, closeAll, type Say } from './appWorld.ts';
-import { commit, g, pptx, put, repo, tmp } from './helpers.ts';
+import { commit, g, put, repo, tmp } from './helpers.ts';
 
 const KIT = kitOf('app');
 afterEach(closeAll);
@@ -37,21 +37,6 @@ describe('почему изменился уровень', () => {
     expect(JSON.stringify((await e.view(id)).changes)).not.toMatch(/sum\.ts|Не защищено|export/);
     await e.show(id, 'И8');
     expect([...f.asks, ...f.hunts].map((x) => x.a.prompt).join('') + (await e.view(id)).quest!.text).not.toMatch(/missed|"cause"/);
-  });
-
-  it('давняя ошибка на слайде не приписывается правке: прежний слайд достаём из истории', async () => {
-    const talk = (more: string) => pptx([{ title: 'Итог', text: ['Нужны 3 млн', 'Рынок растёт'] }, { title: more }]);
-    const places = [{ file: 'talk.pptx.md', what: 'слайды' }];
-    let hunt: Say = () => ({ places });
-    const say: Say = (id) => ({ ...yes(id), evidence: [{ ...none, kind: 'quote', file: 'talk.pptx.md', line: 1, quote: 'Нужны 3 млн' }] });
-    const e = await engine(fake(say, { hunt: (id, n) => hunt(id, n) }));
-    const d = repo({ 'talk.pptx': talk('Раз') });
-    const id = await e.api.addHero(draft(d, { type: 'deck' }));
-    const study = async (): Promise<HeroView> => { await e.api.assess(id, ['ui'], BY, true); await e.idle(); return e.view(id); };
-    await study();
-    hunt = (x) => (x === 'И60' ? { ...flaw(x), flaws: [{ what: 'Мелко', harm: 'опасно', file: 'talk.pptx.md', line: 1, quote: 'Рынок растёт' }] } : { places });
-    commit(d, { 'talk.pptx': talk('Два') });
-    expect((await study()).changes.at(-1)).toMatchObject({ code: 'touched', items: [{ check: 'И60', cause: 'missed' }] });
   });
 
   it('оценка, задание, оценка на том же коммите: код прежний, решает второе мнение', async () => {

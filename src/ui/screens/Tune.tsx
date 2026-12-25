@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HeroView, Source } from '../../contract/state.ts';
 import { TYPE_NAMES } from '../../core/names.ts';
-import { hasTests } from '../../core/checks.ts';
 import { HERO_TYPES } from '../../core/types.ts';
 import { useApp, useAutosave, useHero } from '../app.ts';
 import { day, jobOf, shortPath, size } from '../format.ts';
@@ -101,7 +100,7 @@ export function Tune({ id }: { id: string }) {
           <Check checked={hero.mayTeach} onChange={(mayTeach) => patch({ mayTeach })} hint={U.teachHint}>{U.teach}</Check>
           {hero.sources.some((s) => s.kind === 'folder') && <Check checked={hero.chats ?? false} onChange={(chats) => patch({ chats })} hint={U.chatsHint}>{U.chats}</Check>}
           <p className="pr-muted">{U.readers}: {hero.readers.map((r) => vendorOf(state, r)).join(', ') || U.nobody}</p>
-          {hasTests(hero.type) && <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>}
+          <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>
       </section>
       <div className="pr-danger"><Button variant="danger" icon="trash" onClick={() => void drop()}>{U.drop}</Button><small>{U.dropText}</small></div>
     </main>

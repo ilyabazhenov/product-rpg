@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import type { Change } from '../../core/cause.ts';
-import { hasTests, kitFor } from '../../core/checks.ts';
+import { kitFor } from '../../core/checks.ts';
 import { STAT_NAMES } from '../../core/names.ts';
 import { useApp } from '../app.ts';
 import { big, day, doneOf, duration, jobOf, stepText } from '../format.ts';
@@ -29,7 +29,7 @@ function Moved({ hero, change: c }: { hero: HeroView; change: Change }) {
   const first = c.from === null && !c.items;
   const move = first ? String(c.to) : T.hero.changed(String(c.from ?? '–'), String(c.to ?? '–'));
   const up = c.from === null || c.to === null ? null : c.to > c.from;
-  const name = kit.names[c.stat] ?? STAT_NAMES[c.stat];
+  const name = STAT_NAMES[c.stat];
   const text = <>{up !== null && <Icon name={up ? 'arrowUp' : 'arrowDown'} size={14} className={up ? 'is-up' : 'is-down'} />}{name} <em>{move}</em></>;
   if (!kit.stats.includes(c.stat)) return <span className="pr-log-stat">{text}</span>;
   // Подсказка нужна там, где причина объясняет не все ответы: в заголовке группы числа нет.
@@ -96,7 +96,7 @@ export function History({ hero, view, onView }: { hero: HeroView; view: LogView;
   const days = [...new Set([...(running ? [today] : []), ...shown.map((e) => e.day)])];
   const doing = job?.stats.find((s) => s.state === 'running');
   const note = job && (job.note ?? (job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : doing ? stepText(doing) : T.run[job.kind]));
-  const filters = (Object.keys(L.filters) as Filter[]).filter((k) => k !== 'trial' || hasTests(hero.type));
+  const filters = Object.keys(L.filters) as Filter[];
   return (
     <section className="pr-log" ref={ref}>
       <Head title={L.title} hint={weekText(hero.runs)} />

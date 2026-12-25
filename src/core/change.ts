@@ -1,4 +1,3 @@
-import { originalOf } from './files.ts';
 import type { Answer, Verdict } from './types.ts';
 
 const DAY = 86_400_000;
@@ -16,8 +15,8 @@ export function isStale(assessedAt: string | undefined, lastCommitAt: string | u
   return now - at > STALE_DAYS * DAY && Date.parse(lastCommitAt) > at;
 }
 
-/** Файлы, на которых держится ответ, вместе с защитой, снявшей опасность. Текст слайдов достала программа, а меняется исходник: называем оба. */
-export const filesOf = (a: Answer): string[] => [...new Set([...a.evidence.map((e) => e.file), ...(a.probe?.flaws ?? []).map((f) => f.recheck?.file)].flatMap((f) => (f ? [f, originalOf(f)] : [])))];
+/** Файлы, на которых держится ответ, вместе с защитой, снявшей опасность. */
+export const filesOf = (a: Answer): string[] => [...new Set([...a.evidence.map((e) => e.file), ...(a.probe?.flaws ?? []).map((f) => f.recheck?.file)].filter((f) => f !== undefined))];
 
 /**
  * Ответ изменился, а связанные файлы нет: уровень молча не двигаем, нужно второе мнение.

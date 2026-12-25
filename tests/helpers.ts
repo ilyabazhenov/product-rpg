@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
 
 /** Все временные папки одного файла проверок лежат в общей и удаляются вместе с ней: иначе системная папка разрастается до десятков тысяч. */
 let root = '';
@@ -40,48 +39,6 @@ export const program = (dir: string, name: string, body: string): void => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
   chmodSync(join(dir, name), 0o755);
-};
-
-/** Архив ZIP. `lie` — размер в оглавлении, если он должен врать. */
-export const zip = (files: Record<string, string | Buffer>, o: { lie?: number } = {}): Buffer => {
-  const body: Buffer[] = [];
-  const list: Buffer[] = [];
-  let at = 0;
-  for (const [name, t] of Object.entries(files)) {
-    const raw = deflateRawSync(t);
-    const n = Buffer.from(name);
-    const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(8, 8); head.writeUInt32LE(raw.length, 18); head.writeUInt32LE(o.lie ?? Buffer.byteLength(t), 22); head.writeUInt16LE(n.length, 26);
-    const row = Buffer.alloc(46);
-    row.writeUInt32LE(0x02014b50, 0); row.writeUInt16LE(8, 10); row.writeUInt32LE(raw.length, 20); row.writeUInt32LE(o.lie ?? Buffer.byteLength(t), 24); row.writeUInt16LE(n.length, 28); row.writeUInt32LE(at, 42);
-    body.push(head, n, raw); list.push(row, n);
-    at += 30 + n.length + raw.length;
-  }
-  const dir = Buffer.concat(list);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(at, 16);
-  return Buffer.concat([...body, dir, end]);
-};
-
-const xml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-const rels = (list: string[]): string => `<Relationships>${list.join('')}</Relationships>`;
-export interface Slide { title: string; text?: string[]; notes?: string; hidden?: boolean; link?: string; size?: number }
-/** Настоящий по устройству `.pptx`: порядок слайдов, скрытые, заметки, ссылки. */
-export const pptx = (slides: Slide[], more: Record<string, string | Buffer> = {}): Buffer => {
-  const p = (t: string, x: Slide): string => `<a:p><a:r><a:rPr${x.size ? ` sz="${x.size * 100}"` : ''}>${x.link ? '<a:hlinkClick r:id="rId9"/>' : ''}</a:rPr><a:t>${xml(t)}</a:t></a:r></a:p>`;
-  const files: Record<string, string | Buffer> = {
-    'ppt/presentation.xml': `<?xml version="1.0"?><p:presentation><p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 1}"/>`).join('')}</p:sldIdLst></p:presentation>`,
-    'ppt/_rels/presentation.xml.rels': rels(slides.map((_, i) => `<Relationship Id="rId${i + 1}" Type="x/slide" Target="slides/slide${i + 1}.xml"/>`)),
-  };
-  slides.forEach((x, i) => {
-    files[`ppt/slides/slide${i + 1}.xml`] = `<p:sld${x.hidden ? ' show="0"' : ''}><p:cSld><p:sp><p:nvPr><p:ph type="title"/></p:nvPr><p:txBody>${p(x.title, {} as Slide)}</p:txBody></p:sp><p:sp><p:txBody>${(x.text ?? []).map((t) => p(t, x)).join('')}</p:txBody></p:sp></p:cSld></p:sld>`;
-    files[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = rels([
-      ...(x.notes ? [`<Relationship Id="rId1" Type="x/notesSlide" Target="../notesSlides/notesSlide${i + 1}.xml"/>`] : []),
-      ...(x.link ? [`<Relationship Id="rId9" Type="x/hyperlink" Target="${x.link}" TargetMode="External"/>`] : []),
-    ]);
-    if (x.notes) files[`ppt/notesSlides/notesSlide${i + 1}.xml`] = `<p:notes><p:sp><p:txBody>${p(x.notes, {} as Slide)}</p:txBody></p:sp></p:notes>`;
-  });
-  return zip({ ...files, ...more });
 };
 
 /** Архив Electron: заголовок с размерами и списком файлов, потом сами файлы подряд. */

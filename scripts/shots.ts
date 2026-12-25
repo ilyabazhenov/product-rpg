@@ -8,7 +8,7 @@ import type { Cause, ChangeItem } from '../src/core/cause.ts';
 import { statLevel } from '../src/core/levels.ts';
 import type { Answer, Stat, Verdict } from '../src/core/types.ts';
 import { agentUser } from '../tests/agentUser.ts';
-import { g, pptx } from '../tests/helpers.ts';
+import { g } from '../tests/helpers.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
 
 const KIT = kitOf('app');
@@ -51,8 +51,6 @@ const more = (stat: Stat, yes: number): Record<string, Answer> => Object.fromEnt
 const moved = (stat: Stat, n: number, cause: Cause, to: Verdict = 'no'): ChangeItem[] => KIT.of(stat).slice(0, n).map((c) => ({ check: c.id, from: 'yes', to, cause }));
 /** Продукт без модели: на «ИИ» ответила программа. */
 const noModel = Object.fromEntries(KIT.of('ai').map((c) => [c.id, { id: c.id, verdict: 'na', why: 'Продукт не обращается к модели', at: day(0), checkVersion: c.version, judge: { by: 'program' }, evidence: [{ kind: 'measure', command: 'поиск библиотек, адресов и запуска моделей', output: 'прочитано: 212 файлов, найдено: 0', status: 'verified' }] } satisfies Answer]));
-const TALK = pptx([{ title: 'Просим 3 млн на второй цех', text: ['Выручка выросла вдвое'], notes: 'Кому показываем: совет директоров' }]);
-const papers = Object.fromEntries(kitOf('deck').checks.map((c, i): [string, Answer] => [c.id, { id: c.id, verdict: c.id === 'Н60' || i % 5 === 2 ? 'no' : i % 7 === 3 ? 'unknown' : 'yes', why: c.id === 'Н60' ? 'Выручка на слайде 2 — 10 млн, на слайде 9 — 12 млн.' : 'Сказано на первом слайде.', at: day(0), checkVersion: c.version, judge: { by: 'model', ...by }, evidence: [{ kind: 'quote', file: 'talk.pptx.md', line: 8, place: 'Слайд 1', quote: 'Выручка выросла вдвое', status: 'verified' }] }]));
 const list = [
   make('c', 'recorder', { name: 'Диктофон', answers: hunted(sample('c')), about: 'Записывает и расшифровывает голосовые заметки', trials: [{ id: 't1', at: day(1), bet: 11, command: 'npm test', attacks, tests: 1840, flaky: [], broken: [], ms: 1_900_000, oneRunMs: 61_000, by, spares: [] }], testCommand: 'npm test',
     path: [{ at: day(12), from: null, to: 18, note: 'Оценка', title: '', of: 60, items: [] }, { at: day(3), from: 18, to: 24, note: 'Оценка', title: '', run: 'r-3', of: 60, items: [{ check: 'Н1', from: 'no', to: 'yes', cause: 'code', own: true }] }, { at: day(1), from: 24, to: 26, note: 'Задание', title: 'Показать ход и дать отмену долгим операциям, чтобы человек не ждал вслепую', of: 60, items: [{ check: 'И8', from: 'no', to: 'yes', cause: 'code', own: true }] }],
@@ -64,7 +62,6 @@ const list = [
   make('d', 'helper', { name: 'Помощник', beast: 'imp', hue: 'red' }),
   make('b', 'calendar', { name: 'Календарь', beast: 'hare', hue: 'teal', assessedAt: day(45), answers: { ...sample('b'), ...more('agt', 3), ...more('prt', 3), ...noModel, ...more('use', 1) }, usage: { own: true, free: false, weeks: 4, active: null, paid: null, started: null, returned: null, at: day(1).slice(0, 10), from: '' } }),
   hero('tickets', { name: 'Билеты', beast: 'bear', hue: 'orange', sources: [{ id: 'src-tickets', kind: 'folder', path: project(w, 'tickets', files), remote: null }], createdAt: day(1) }),
-  hero('talk', { name: 'Доклад совету', type: 'deck', stage: 'all', beast: 'raccoon', hue: 'pink', sources: [{ id: 'src-talk', kind: 'folder', path: project(w, 'talk', { 'talk.pptx': TALK }), remote: null }], createdAt: day(2), assessedAt: day(0), readers: ['claude'], answers: papers }),
   hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', stage: 'all', beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
 ];
 for (const n of ['page-viewer', 'backup', 'shop', 'quiz-bot']) project(w, n, n.includes('viewer') ? { 'manifest.json': '{"manifest_version":3}' } : files);
@@ -145,7 +142,6 @@ await open('Планировщик'); await shot('13e-lantern'); await gear('И�
 await page.locator('.pr-answer').first().click(); await page.getByRole('button', { name: 'Открыть задание' }).click(); await shot('13b-bag-quest');
 await open('Билеты'); await shot('14-fresh');
 await open('Путеводитель'); await shot('15-web');
-await open('Доклад'); await shot('15a-deck'); await gear('Достоверность'); await page.locator('.pr-answer').first().click(); await shot('15b-deck-stat'); await page.getByRole('button', { name: 'Показать место' }).first().click(); await shot('15c-deck-place'); await back(); await tab('Задания'); await shot('15d-deck-quests');
 await page.locator('.pr-rail-item').last().click(); await shot('16-settings');
 await page.getByRole('button', { name: 'Подключить модель по API' }).click(); await page.getByRole('button', { name: 'Другой', exact: true }).click(); await shot('16a-settings-api');
 await page.getByRole('button', { name: /^Данные и сеть/ }).click(); await shot('16b-settings-data');

@@ -2,7 +2,6 @@ import type { Changes, Effort, Hero } from '../contract/state.ts';
 import { ofProgram, STALE_DAYS } from '../core/change.ts';
 import { kitFor, withModel } from '../core/checks.ts';
 import { fateOf, firstOf, holds, stands, struck, type Fate, type Now } from '../core/keep.ts';
-import { isPaper } from '../core/names.ts';
 import { MAPPED, stillThere } from '../core/refute.ts';
 import type { Answer, Check, Evidence, Flaw, Stat } from '../core/types.ts';
 import { ownerOnly } from '../core/usage.ts';
@@ -117,7 +116,7 @@ async function fitting(c: Pick<Ctx, 'git'>, all: ReadonlyMap<string, Since>, sid
 
 const NOTHING: Diff = { text: '', named: [] };
 /** Пути по снимку: у нескольких источников каждый лежит в своей папке. */
-export const matters = (h: Hero) => (f: string): boolean => isPaper(h.type) || isSource(f) || isAccess(f);
+export const matters = (f: string): boolean => isSource(f) || isAccess(f);
 
 /**
  * Решить судьбу каждого прежнего ответа по снимку. `x` — кого спросить о правке; null — никого: такой запуск код никому не отдаёт.
@@ -135,7 +134,6 @@ export async function reread(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort
   const since = x ? await fitting(c, all, m.parts) : all;
   if (!since) throw new Blocked(WHY.big);
   const past = pastOf(c, m);
-  const own = matters(h);
   // Поиск по местам сужать нельзя, когда их ещё не искали: опасное место в изменённом решает само.
   const risky = async (changed: readonly string[]): Promise<boolean> => (await m.dangers()).some((p) => changed.includes(p.file));
   await Promise.all(good.map(async ({ check: k, answer }) => {
@@ -144,7 +142,7 @@ export async function reread(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort
     const [before, first] = [past(s.base), firstOf(a)];
     const fit = m.models.length > 0 ? withModel(k) : k;
     const fate = fateOf(a, k, {
-      changed: s.changed, holds: await holds(a, fit, m.reader, m.fresh), own: s.changed.some(own),
+      changed: s.changed, holds: await holds(a, fit, m.reader, m.fresh), own: s.changed.some(matters),
       touched: await hit(before, m, s.changed, a) || (first !== null && await hit(before, m, s.changed, first)), base: first !== null && await hit(before, m, s.changed, first),
     });
     fates.set(k.id, fate === 'sift' && k.id === MAPPED && await risky(s.changed) ? 'ask' : fate);

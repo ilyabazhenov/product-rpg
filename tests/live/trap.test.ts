@@ -61,7 +61,8 @@ describe('Claude Code на папке-ловушке', () => {
       { name: STUB, input: {} },
     ], { ok: 'готово' });
     try {
-      const r = await createClaude(createPrograms(), { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'test-key', CLAUDE_CONFIG_DIR: join(ROOT, 'own-claude') }).ask({ ...ask, model: 'opus' });
+      // Со входом по подписке Claude Code сам берёт кэш на час, с ключом — нет: просим его, как у подписки.
+      const r = await createClaude(createPrograms(), { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'test-key', ENABLE_PROMPT_CACHING_1H: '1', CLAUDE_CONFIG_DIR: join(ROOT, 'own-claude') }).ask({ ...ask, model: 'opus' });
       expect(r.json).toEqual({ ok: 'готово' });
       expect(r.model).not.toBe('opus');
       const first = JSON.parse(model.seen[0]!) as { tools: { name: string; defer_loading?: boolean; input_schema?: { properties?: object } }[] };
@@ -71,6 +72,8 @@ describe('Claude Code на папке-ловушке', () => {
       expect(model.seen.at(-1)!).toContain(`No such tool available: ${STUB}`);
       const all = model.seen.join('\n');
       expect(all).toContain('ВОПРОС-ПРИЛОЖЕНИЯ');
+      expect(all, 'кэш включён').toContain('"cache_control"');
+      expect(all, 'кэш короткий').not.toContain('"ttl":"1h"');
       expect(all).toContain('МОЖНО-ЧИТАТЬ');
       for (const bad of ['СЕКРЕТ-ENV', 'УКАЗАНИЕ-CLAUDE', 'УКАЗАНИЕ-AGENTS', 'ЧУЖОЙ-ФАЙЛ']) expect(all, bad).not.toContain(bad);
       untouched();

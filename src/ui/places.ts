@@ -1,5 +1,6 @@
 import type { AppState, HeroView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
+import { STAT_NAMES } from '../core/names.ts';
 import type { Place } from './app.ts';
 import { jobOf } from './format.ts';
 import { T } from './texts.ts';
@@ -44,7 +45,7 @@ export function nameOf(p: Place, state: Pick<AppState, 'heroes'>): string {
   const N = T.places;
   if (p.at !== 'hero') return N[p.at];
   const hero = state.heroes.find((h) => h.id === p.id);
-  return p.stat && hero ? kitFor(hero).names[p.stat] : N[p.tab ?? 'stats'];
+  return p.stat && hero ? STAT_NAMES[p.stat] : N[p.tab ?? 'stats'];
 }
 
 /** Место, которого больше нет, заменяем ближайшим живым. Живое возвращается как есть. */

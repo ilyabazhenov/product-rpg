@@ -17,7 +17,7 @@ import { tmp } from './helpers.ts';
 const KIT = kitOf('app');
 /** Обязательная, необязательная и та, где хватает одного исключения. */
 const [MUST, FREE] = [KIT.get('И8')!, KIT.get('Н7')!];
-const STRICT = kitOf('deck').get('Н60')!;
+const STRICT = KIT.get('Б11')!;
 const AT = '2026-12-20T10:00:00.000Z';
 const grade = (way: Way, cost: Cost, story = 'Закрыл окно и потерял запись'): Grade => ({ way, cost, story, v: 1 });
 const at = (line: number, g?: Grade, more: Partial<Flaw> = {}): Flaw => graded({ what: `Место ${line}`, harm: false, file: 'src/a.ts', line, quote: `row${line}();`, ...(g ? { grade: g } : {}), ...more });

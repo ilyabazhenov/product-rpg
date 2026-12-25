@@ -10,7 +10,7 @@ import { RunnerError } from '../runners/types.ts';
 import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
 import type { Diff } from './changes.ts';
 import { together } from './parts.ts';
-import { refuteAgain, refuteFix, refutePrompt, refuteSystemOf, type Numbered } from './prompts.ts';
+import { REFUTE_SYSTEM, refuteAgain, refuteFix, refutePrompt, type Numbered } from './prompts.ts';
 
 export interface RefuteOptions {
   /** Проверки, на которые отвечали, с условиями этого типа продукта. */
@@ -102,7 +102,7 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
     try {
       const reply = await runner.ask({
         kind: attempt === 0 ? 'hunt' : 'hunt-retry',
-        dir: material.dir, system: refuteSystemOf(material.prompt(run)), schema: map ? MAP_SCHEMA : REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(o.area ? { turns: AREA_TURNS } : {}),
+        dir: material.dir, system: REFUTE_SYSTEM, schema: map ? MAP_SCHEMA : REFUTE_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(o.area ? { turns: AREA_TURNS } : {}),
         prompt: refutePrompt(material.prompt(run), left.map((a) => ({ check: o.checks.get(a.id)!, answer: a, named: o.named.get(a.id) ?? [], heard: (done.get(a.id)?.raw?.flaws ?? []).map((f) => `${f.what} (${f.file}:${f.line})`), prior: o.prior(a.id), agreed: c.agreed?.(a.id) ?? [], goals: o.goals?.get(a.id) ?? 0, ...(o.area ? { asked: o.area.asked(a.id) } : {}), problem: done.get(a.id)?.problem ?? null })), map && [...new Set(left.flatMap((a) => unseen(a.id)))], o.area?.diff),
         ...(c.onStep ? { onStep: c.onStep } : {}), review,
       });

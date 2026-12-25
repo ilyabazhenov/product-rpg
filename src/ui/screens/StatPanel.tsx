@@ -3,7 +3,7 @@ import type { HeroView } from '../../contract/state.ts';
 import { isPending, objectionTo } from '../../core/accepted.ts';
 import { ofProgram } from '../../core/change.ts';
 import { kitFor } from '../../core/checks.ts';
-import { GEAR_NAMES } from '../../core/names.ts';
+import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { hasGear } from '../parts/Figure.tsx';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
 import { useApp, useShow } from '../app.ts';
@@ -135,17 +135,17 @@ export function StatPanel({ hero, stat, check, notices }: { hero: HeroView; stat
     <div className="pr-stat">
       <div className="pr-stat-head">
         <Back />
-        {!busy && !fresh && asks && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.check(kit.names[stat])}</Button>}
+        {!busy && !fresh && asks && <Button size="sm" icon="refresh" onClick={again}>{tests ? T.trial.again : S.check(STAT_NAMES[stat])}</Button>}
       </div>
       {notices}
-      <div className="pr-stat-title"><h2>{kit.names[stat]}</h2>{hasGear(hero.type) && <small>{GEAR_NAMES[stat]}</small>}<span className="pr-stat-known" title={T.hero.knownTip}>{knownText(level)}</span><strong>{levelText(level)}</strong></div>
+      <div className="pr-stat-title"><h2>{STAT_NAMES[stat]}</h2>{hasGear(hero.type) && <small>{GEAR_NAMES[stat]}</small>}<span className="pr-stat-known" title={T.hero.knownTip}>{knownText(level)}</span><strong>{levelText(level)}</strong></div>
       <Bar hero={hero} stat={stat} size="lg" />
       {level.thin && <p className="pr-muted">{T.hero.thin}</p>}
       {moved?.items && moved.to === level.level && <WhyChanged key={moved.at} change={moved} />}
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
       {checks.some((c) => c.by === 'owner') && <Usage hero={hero} open={data} onOpen={openData} />}
       {fresh
-        ? <Proof mood="unknown" action={!busy && asks && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(kit.names[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{tests ? S.noneTestsText : S.noneText(plural(kit.of(stat).length, 'проверка', 'проверки', 'проверок'))}</p></Proof>
+        ? <Proof mood="unknown" action={!busy && asks && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{tests ? S.noneTestsText : S.noneText(plural(kit.of(stat).length, 'проверка', 'проверки', 'проверок'))}</p></Proof>
         : <>
             {level.wounds.length > 0 && <Proof mood="wound"><p>{S.broken(kit.get(level.wounds[0]!)!.title)}</p></Proof>}
             <ul className="pr-answers">{[...checks].sort((a, b) => rank(a) - rank(b)).map((c) => <Row key={c.id} hero={hero} check={c} answer={hero.answers[c.id]} wound={level.wounds.includes(c.id)} main={main} onData={() => openData(true)} shown={c.id === check} />)}</ul>

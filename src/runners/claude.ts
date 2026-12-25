@@ -22,8 +22,11 @@ export const CLAUDE_LOCKS: readonly string[] = [
 ];
 const FLAGS = [...CLAUDE_LOCKS.filter((f) => f.startsWith('--')), '--json-schema', '--effort', '--model', '--output-format'];
 
-/** Подключения аккаунта claude.ai исполнителю не нужны. */
-const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', DISABLE_AUTOUPDATER: '1' };
+/**
+ * Подключения аккаунта claude.ai исполнителю не нужны.
+ * Кэш — на 5 минут: при входе по подписке программа пишет его на час, а это в 1,6 раза дороже. Каждое обращение срок продлевает, поэтому разговору хватает короткого.
+ */
+const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', DISABLE_AUTOUPDATER: '1', FORCE_PROMPT_CACHING_5M: '1' };
 
 export function claudeArgs(a: Pick<Ask, 'system' | 'schema' | 'model' | 'effort'>): string[] {
   return ['-p', '--output-format', 'stream-json', '--verbose', ...CLAUDE_LOCKS,

@@ -34,12 +34,8 @@ export async function detectType(files: readonly string[], read: (f: string) => 
   }
   const web = has('next', 'nuxt', 'astro', 'vite', 'react-dom', 'vue', 'svelte', 'express', 'fastify', 'hono');
   if (web) return { type: 'web', by: web, about };
-  const slides = files.find((f) => /\.(pptx|key|odp)$/i.test(f));
-  const sources = files.filter((f) => /\.(ts|tsx|js|jsx|py|go|rs|swift|java|kt|rb|php|c|cpp|cs)$/i.test(f)).length;
-  if (slides && sources < 10) return { type: 'deck', by: slides.split('/').at(-1)!, about };
   if (named('index.html')[0]) return { type: 'web', by: named('index.html')[0]!, about };
   const lib = named('package.json')[0] ?? named('Cargo.toml')[0] ?? named('go.mod')[0] ?? named('Package.swift')[0] ?? named('pyproject.toml')[0];
   if (lib) return { type: 'lib', by: lib, about };
-  if (sources < 3 && files.some((f) => /\.(md|docx?|pdf|txt)$/i.test(f))) return { type: 'doc', by: null, about };
   return { type: 'app', by: null, about };
 }

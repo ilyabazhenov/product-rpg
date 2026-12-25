@@ -60,6 +60,10 @@ describe('Claude Code', () => {
     process.env.ANTHROPIC_API_KEY = 'x';
     try { expect((await createPrograms().env()).ANTHROPIC_API_KEY).toBeUndefined(); } finally { delete process.env.ANTHROPIC_API_KEY; }
   });
+  it('кэш короткий: часовой дороже, а разговор столько не длится', async () => {
+    const r = await claude(`cat >/dev/null; echo "{\\"type\\":\\"result\\",\\"is_error\\":false,\\"structured_output\\":{\\"short\\":\\"$FORCE_PROMPT_CACHING_5M\\"}}"`).ask(ask);
+    expect(r.json).toEqual({ short: '1' });
+  });
   it('остановка и предел времени', async () => {
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 1500);

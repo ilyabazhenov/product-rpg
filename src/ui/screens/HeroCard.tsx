@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
 import { isPending } from '../../core/accepted.ts';
 import { kitFor, kitOf, needed, titleOf } from '../../core/checks.ts';
-import { isPaper, STAGE_NAMES } from '../../core/names.ts';
+import { STAGE_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { isFresh, unasked, unassessed } from '../../core/levels.ts';
 import { ofProgram } from '../../core/change.ts';
 import { grows, SHELVES, type QuestPlan, type Shelf } from '../../core/quest.ts';
@@ -29,14 +29,14 @@ import { Trials } from './Trials.tsx';
 
 const H = T.hero;
 
-function News({ hero, scenes, onDone }: { hero: HeroView; scenes: Scene[]; onDone: () => void }) {
+function News({ scenes, onDone }: { scenes: Scene[]; onDone: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
     <div className="pr-news" ref={ref} tabIndex={-1} role="status">
       <Proof mood="proven" action={<Button size="sm" onClick={onDone}>{H.sceneDone}</Button>}>
         {scenes.map((s, i) => (
-          <p key={i}><b>{s.title}.</b> {s.from !== s.to ? `${kitFor(hero).names[s.stat]} ${H.changed(String(s.from ?? '?'), String(s.to ?? '?'))}. ` : ''}{s.healed.length > 0 ? `${H.healed(s.healed.map((id) => titleOf(id) ?? id).join('; '))}.` : s.from === null && s.to === null ? H.defended : ''}</p>
+          <p key={i}><b>{s.title}.</b> {s.from !== s.to ? `${STAT_NAMES[s.stat]} ${H.changed(String(s.from ?? '?'), String(s.to ?? '?'))}. ` : ''}{s.healed.length > 0 ? `${H.healed(s.healed.map((id) => titleOf(id) ?? id).join('; '))}.` : s.from === null && s.to === null ? H.defended : ''}</p>
         ))}
       </Proof>
     </div>
@@ -59,7 +59,7 @@ function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: ид�
       {bad.map((s) => <div key={s.id} className="pr-notice is-bad"><Icon name="alert" /><p>{problemText(s)}{hero.assessedAt ? `. ${T.sourceStays}` : ''}</p>{!job && hero.sources.some((x) => x.id === s.id && x.kind === 'repo') && <Button size="sm" icon="refresh" onClick={() => void ask('reload', hero.id)}>{H.load}</Button>}<Button size="sm" variant="ghost" onClick={() => go({ at: 'tune', id: hero.id })}>{H.tune}</Button></div>)}
       {objected && <div className="pr-notice"><Icon name="info" /><p><b>{H.objected(plural(waiting.filter((o) => o.flaw).length, ...H.flawForms), plural(waiting.filter((o) => !o.flaw).length, ...H.answerForms))}</b> {H.objectedText(waiting.length === 1)}</p><Button size="sm" onClick={() => go({ at: 'hero', id: hero.id, stat: kitOf(hero.type).get(objected.check)!.stat, check: objected.check })}>{H.look}</Button></div>}
       {!job && hero.left && (
-        <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {H.leftStats(hero.left.stats.map((s) => kitFor(hero).names[s]).join(', '))}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
+        <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {H.leftStats(hero.left.stats.map((s) => STAT_NAMES[s]).join(', '))}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
           <Button size="sm" onClick={() => void ask('resume', hero.id, null).then((r) => { if (r) go({ at: 'run', id: hero.id }); })}>{H.resume}</Button>
           <Button size="sm" variant="ghost" onClick={() => go({ at: 'assess', id: hero.id, stats: hero.left!.stats, ...(hero.left!.missing ? { missing: true } : {}) })}>{H.resumeOther}</Button>
           <Button size="sm" variant="ghost" icon="x" label={H.forget} tipAlign="end" onClick={() => void forget()} /></div>
@@ -80,7 +80,7 @@ function Doubts({ hero }: { hero: HeroView }) {
   return (
     <>
       {!job && !hero.left && part && <div className="pr-notice"><Icon name="info" /><p><b>{H.lacks(plural(lacks.length, ...H.checkForms))}</b> {H.lacksText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: kit.assessed.filter((x) => lacks.some((c) => c.stat === x)), missing: true })}>{H.assess}</Button></div>}
-      {!job && !hero.left && fresh.length > 0 && !part && <div className="pr-notice"><Icon name="info" /><p><b>{H.notYet(fresh.map((s) => kitFor(hero).names[s]).join(', '))}</b> {H.notYetText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: fresh })}>{H.assess}</Button></div>}
+      {!job && !hero.left && fresh.length > 0 && !part && <div className="pr-notice"><Icon name="info" /><p><b>{H.notYet(fresh.map((s) => STAT_NAMES[s]).join(', '))}</b> {H.notYetText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: fresh })}>{H.assess}</Button></div>}
       {!job && hero.stale && hero.assessedAt && <div className="pr-notice"><Icon name="clock" /><p><b>{H.staleTitle}.</b> {H.staleText(Math.floor((Date.now() - Date.parse(hero.assessedAt)) / 86_400_000))}</p></div>}
       {hero.sourceViews.some((s) => s.behind > 0) && <div className="pr-notice"><Icon name="info" /><p>{H.behind}</p></div>}
     </>
@@ -98,7 +98,7 @@ export function Next({ hero }: { hero: HeroView }) {
   if (!plan) return null;
   const gain = plan.gains.find(grows);
   const open = (): void => { if (q) go({ at: 'quest', id: hero.id, quest: q.id }); else void show(hero, 'showQuest', plan.key); };
-  return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(hero, plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(kitFor(hero).names[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div>;
+  return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(STAT_NAMES[(gain ?? plan.gains[0])?.stat ?? 'ui'])}</Button></div>;
 }
 
 /** Раскрыто ли «Что мешает». Хранит экран выше: этот пересоздаётся при каждом переходе. */
@@ -120,15 +120,15 @@ function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s:
       <Legend />
       <ul className="pr-stats">
         {weakFirst(hero).map((s) => (
-          <li key={s}><button type="button" onClick={() => onStat(s)}><b>{kitFor(hero).names[s]}{hero.level.stats[s].wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(hero.level.stats[s])}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(hero.level.stats[s])}</small><Icon name="chevronRight" /><span>{line(s)}</span></button></li>
+          <li key={s}><button type="button" onClick={() => onStat(s)}><b>{STAT_NAMES[s]}{hero.level.stats[s].wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(hero.level.stats[s])}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(hero.level.stats[s])}</small><Icon name="chevronRight" /><span>{line(s)}</span></button></li>
         ))}
       </ul>
     </>
   );
 }
 
-function QuestRow({ hero, plan, text, tags, onOpen }: { hero: HeroView; plan: QuestPlan; text: string; tags: string[]; onOpen: () => void }) {
-  const g = gains(hero, plan);
+function QuestRow({ plan, text, tags, onOpen }: { plan: QuestPlan; text: string; tags: string[]; onOpen: () => void }) {
+  const g = gains(plan);
   const bad = shelfOf(plan) === 'critical';
   return (
     <li><button type="button" onClick={onOpen}>
@@ -159,11 +159,10 @@ function Shipping({ hero, small }: { hero: HeroView; small: boolean }) {
   const kit = kitFor(hero);
   const s = ship(kit, hero, hero.tasks);
   if (!s) return null;
-  const paper = isPaper(hero.type);
   const blank = kit.checks.filter((c) => (hero.answers[c.id]?.verdict ?? 'unknown') === 'unknown' && !hero.waiting.includes(c.id)).length;
   return s.say === 'ship'
-    ? <div className="pr-notice"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{T.ready.clear}</b> {T.ready.ship(paper, small)}{blank > 0 && ` ${T.ready.shipBlank(plural(blank, ...T.ready.checks))}`}</p></div>
-    : <div className="pr-notice"><Icon name="info" /><p><b>{T.ready.clear}</b> {T.ready.shipEarly(paper, `${s.checks.slice(0, 3).map((c) => `«${c.title}»`).join(', ')}${s.checks.length > 3 ? ` ${T.stat.more(s.checks.length - 3)}` : ''}`)}</p></div>;
+    ? <div className="pr-notice"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{T.ready.clear}</b> {T.ready.ship(small)}{blank > 0 && ` ${T.ready.shipBlank(plural(blank, ...T.ready.checks))}`}</p></div>
+    : <div className="pr-notice"><Icon name="info" /><p><b>{T.ready.clear}</b> {T.ready.shipEarly(`${s.checks.slice(0, 3).map((c) => `«${c.title}»`).join(', ')}${s.checks.length > 3 ? ` ${T.stat.more(s.checks.length - 3)}` : ''}`)}</p></div>;
 }
 
 /** Старые находки без важности. Сама программа о них не спрашивает: это запросы человека. */
@@ -191,20 +190,20 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
   const advice = stage === hero.stage && ship(kitFor(hero), hero, hero.tasks) !== null;
   const shelves = SHELVES.map((shelf) => ({ shelf, offers: offers.filter((o) => shelfOf(o.plan) === shelf), drafts: drafts.filter((q) => shelfOf(q.plan) === shelf) })).filter((s) => s.offers.length + s.drafts.length > 0);
   const single = shelves.length === 1 && shelves[0]!.shelf === 'rest';
-  const hint = (shelf: Shelf): string | undefined => (single ? undefined : shelf === 'critical' && isPaper(hero.type) ? T.armory.shelfHintPaper : T.armory.shelfHints[shelf]);
+  const hint = (shelf: Shelf): string | undefined => (single ? undefined : T.armory.shelfHints[shelf]);
   return (
     <>
       {hero.stage !== 'me' && <div className="pr-whom"><Chips label={T.ready.stage} value={stage} options={STAGES.filter((s) => needed({ from: s }, hero.stage)).map((s) => ({ value: s, label: STAGE_NAMES[s] }))} onPick={(s) => go({ at: 'hero', id: hero.id, tab: 'quests', stage: s })} /><small>{T.ready.hints[stage]}</small></div>}
       {stage === hero.stage && <Unranked hero={hero} />}
       {advice && <Shipping hero={hero} small={small.length > 0} />}
       {count === 0 && !advice && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none(STAGE_NAMES[stage])}</h3><p>{T.ready.noneText}</p></Proof>}
-      {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={workText(hero, q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
+      {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow key={q.id} plan={q.plan} text={workText(hero, q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
       {shelves.map((s) => (
         <section key={s.shelf}>
           <Head title={single ? T.armory.quests : T.armory.shelves[s.shelf]} hint={hint(s.shelf)} />
           <ul className="pr-quests">
-            {s.offers.map(({ plan, draft }) => <QuestRow hero={hero} key={plan.key} plan={plan} text={reasonOf(plan)} tags={draft ? [H.draft] : []} onOpen={() => void show(hero, 'showQuest', plan.key)} />)}
-            {s.drafts.map((q) => <QuestRow hero={hero} key={q.id} plan={q.plan} text={reasonOf(q.plan)} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}
+            {s.offers.map(({ plan, draft }) => <QuestRow key={plan.key} plan={plan} text={reasonOf(plan)} tags={draft ? [H.draft] : []} onOpen={() => void show(hero, 'showQuest', plan.key)} />)}
+            {s.drafts.map((q) => <QuestRow key={q.id} plan={q.plan} text={reasonOf(q.plan)} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}
           </ul>
         </section>
       ))}
@@ -228,8 +227,8 @@ function Fresh({ hero, onStudy }: { hero: HeroView; onStudy: () => void }) {
   const time = usual(state.heroes, firstEffort(state), n);
   return (
     <>
-      <Proof mood="unknown" action={<Button variant="primary" onClick={onStudy}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText(isPaper(hero.type))}</p><p className="pr-muted">{H.freshPlan(plural(n, ...H.statForms), big(time ? usualText(time) : about(estimate(hero, n))))}</p></Proof>
-      <section><Head title={H.freshStats} /><ul className="pr-plan">{kit.stats.map((s) => <li key={s}><b>{kit.names[s]}</b><small>{kit.assessed.includes(s) ? plural(kit.of(s).length, ...H.checkForms) : s === 'tst' ? H.freshTrial : H.freshOwner}</small></li>)}</ul></section>
+      <Proof mood="unknown" action={<Button variant="primary" onClick={onStudy}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText}</p><p className="pr-muted">{H.freshPlan(plural(n, ...H.statForms), big(time ? usualText(time) : about(estimate(hero, n))))}</p></Proof>
+      <section><Head title={H.freshStats} /><ul className="pr-plan">{kit.stats.map((s) => <li key={s}><b>{STAT_NAMES[s]}</b><small>{kit.assessed.includes(s) ? plural(kit.of(s).length, ...H.checkForms) : s === 'tst' ? H.freshTrial : H.freshOwner}</small></li>)}</ul></section>
     </>
   );
 }
@@ -247,7 +246,7 @@ export function HeroCard({ id, stat, check, tab = 'stats', stage: asked, why, lo
     <main className="pr-card">
       {stats && !stat && !busy && hero.assessedAt && <Acts><Button size="sm" icon="refresh" onClick={again} {...(wide ? {} : { label: H.recheck, tipAlign: 'end' })}>{wide && H.recheck}</Button></Acts>}
       <div className="pr-card-side">
-        {scenes.length > 0 && <News hero={hero} scenes={scenes} onDone={done} />}
+        {scenes.length > 0 && <News scenes={scenes} onDone={done} />}
         {/* Ключ: другая вкладка проявляется заново, а новости над ней стоят на месте. */}
         <div key={stat ?? tab} className="pr-enter">
         {!stat && <Notices hero={hero} feed={tab === 'history'} />}

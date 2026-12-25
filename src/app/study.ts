@@ -4,13 +4,12 @@ import { kitFor, kitOf, withModel } from '../core/checks.ts';
 import { unasked } from '../core/levels.ts';
 import { lower, NOTES, touches, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
-import { isOffice, originalOf, textOf } from '../core/files.ts';
 import { firstOf, onRelease } from '../core/keep.ts';
 import { same, sameText, stillThere, unfinished, union, untouched } from '../core/refute.ts';
 import type { Answer, Check, Flaw, Stat } from '../core/types.ts';
-import { isPaper } from '../core/names.ts';
+import { STAT_NAMES } from '../core/names.ts';
 import { ownerOnly } from '../core/usage.ts';
-import { LEAK_CHECKS, LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
+import { LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE, RunnerError } from '../runners/types.ts';
 import { apply } from './apply.ts';
@@ -67,7 +66,7 @@ async function agreedNow(h: Hero, { id, version }: Check, m: Material): Promise<
 }
 
 /** Проверки исполнителя, на которые сначала пробует ответить расчёт. */
-const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, ...LEAK_CHECKS, LOOK];
+const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, LOOK];
 
 /** Пересчёт обещал обойтись без исполнителя, а код тем временем изменился. */
 const NOT_FREE = 'Без исполнителя ответить не получилось: код изменился';
@@ -75,7 +74,7 @@ const NOT_FREE = 'Без исполнителя ответить не получ
 const NOT_SAME = 'Без исполнителя ответить не получилось: вышел новый выпуск или пропали прежние доказательства';
 
 /** Характеристику не спрашивали, потому что меняться ей было не от чего. */
-const SAME = { code: 'Код не менялся', paper: 'Файлы не менялись' };
+const SAME = 'Код не менялся';
 
 export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal>; /** На что ответа не вышло: прежний ответ остаётся, а характеристика ждёт «Продолжить». `why` — почему. */ undone?: { ids: string[]; why: string }; /** Сколько ответов спросили и сколько оставили прежними, когда читают только изменения. */ again: number; kept: number }
 /** Места одной проверки, за которые отвечает задание. `closed` — номера исправленных; нет — о них не спрашивали. */
@@ -87,7 +86,7 @@ export interface Goal { places: Flaw[]; closed?: readonly number[]; /** Поче
 /** Где искать исключения, если прежний поиск закончен: в изменённом, которое есть в снимке. Удалённое модель видит в правке. */
 async function areaOf(h: Hero, m: Material, plan: Reread, ids: readonly string[], asked: (id: string) => number): Promise<Area | null> {
   if (ids.length === 0) return null;
-  const all = [...new Set(ids.flatMap((id) => plan.since.get(id)!.changed))].filter(matters(h)).map((f) => (isOffice(f) ? textOf(f) : f));
+  const all = [...new Set(ids.flatMap((id) => plan.since.get(id)!.changed))].filter(matters);
   const here = await Promise.all(all.map((f) => m.reader.lines(f)));
   return { ids: new Set(ids), files: all.filter((_, i) => here[i]), diff: plan.diff, asked, was: (id) => ofProgram(h.answers[id])?.probe };
 }
@@ -97,7 +96,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const quest = places !== null;
   // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
   const kit = kitOf(h.type);
-  const named = { id: stat, name: kit.names[stat] };
+  const named = { id: stat, name: STAT_NAMES[stat] };
   const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => kit.get(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
   const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)));
   const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k, f)] : []; });
@@ -131,7 +130,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     const rest = known.filter((f) => !own.some((p) => sameText(p, f)));
     // Ищем только в изменённом — о том, что не менялось, не спрашиваем: такие места идут последними.
     const moved = fate(k.id) === 'hunt' ? plan!.since.get(k.id)!.changed : null;
-    const near = moved ? rest.filter((f) => [f.file, f.recheck?.file ?? f.file].some((p) => moved.includes(originalOf(p)))) : rest;
+    const near = moved ? rest.filter((f) => [f.file, f.recheck?.file ?? f.file].some((p) => moved.includes(p))) : rest;
     count.set(k.id, own.length + near.length);
     return [k.id, [...own, ...near, ...rest.filter((f) => !near.includes(f))].map((f) => reopened(f, seen.get(k.id)?.changed))] as const;
   })));
@@ -143,7 +142,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const first = [...r.answers, ...firsts];
   const area = plan && await areaOf(h, m, plan, again.map((k) => k.id), (id) => count.get(id) ?? 0);
   const closed = new Map<string, readonly number[]>();
-  const hunt = { goals: new Map([...goals].map(([id, g]) => [id, g.places.length])), closed, checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id: string) => prior.get(id) ?? [], must: quest, steady: (id: string, f: Flaw) => { const moved = seen.get(id)?.changed; return !!moved && ![f.file, f.recheck?.file ?? f.file].some((x) => moved.includes(originalOf(x))); } };
+  const hunt = { goals: new Map([...goals].map(([id, g]) => [id, g.places.length])), closed, checks: new Map(ask.map((k) => [k.id, k])), named: r.named, prior: (id: string) => prior.get(id) ?? [], must: quest, steady: (id: string, f: Flaw) => { const moved = seen.get(id)?.changed; return !!moved && ![f.file, f.recheck?.file ?? f.file].some((x) => moved.includes(x)); } };
   const before = pastOf(c, m);
   /** Находки, которых прежний ответ не знал, хотя его код и само место те же: до понижения их подтверждает отдельный запуск. */
   const unseen = async (a: Answer): Promise<Flaw[]> => {
@@ -153,7 +152,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     if (touches([was], { ...s, changed: await related(before(base), m, changed, was, was) })) return [];
     const known = prior.get(a.id)!.filter((f) => !f.doubt);
     const list = await Promise.all(a.probe!.flaws.filter((f) => !known.some((k) => same(k, f) || sameText(k, f))).map(async (f) => {
-      if (!changed.includes(originalOf(f.file))) return [f];
+      if (!changed.includes(f.file)) return [f];
       const [then, now] = await Promise.all([before(base)(f.file), m.reader.lines(f.file)]);
       return then && now && untouched(then, now, f) ? [f] : [];
     }));
@@ -198,7 +197,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     // Известное раньше не в счёт: ответ понизило то, чего прежний ответ не знал, и прежде всего опасное.
     const fresh = a.probe?.flaws.filter((f) => !prior.get(a.id)?.some((x) => same(x, f))) ?? [];
     const flaws = fresh.some((f) => f.harm) ? fresh.filter((f) => f.harm) : fresh;
-    if (s?.base && s.changed && flaws.length > 0) s.old = (await Promise.all(flaws.map(async (f) => !s.changed!.includes(originalOf(f.file)) || wasThere(c, s.base!, m, f)))).some(Boolean);
+    if (s?.base && s.changed && flaws.length > 0) s.old = (await Promise.all(flaws.map(async (f) => !s.changed!.includes(f.file) || wasThere(c, s.base!, m, f)))).some(Boolean);
     const rest = near.get(a.id);
     if (s?.changed && rest && rest.length < s.changed.length) Object.assign(s, { changed: rest, aside: true });
   }
@@ -288,7 +287,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         if (only !== 'missing' || h.assessedAt === null) h.assessedAt = at;
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
         done.push(stat);
-        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? (same ? SAME[isPaper(h.type) ? 'paper' : 'code'] : 'Изменения не задели') : null });
+        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? (same ? SAME : 'Изменения не задели') : null });
         await c.save(h);
       } catch (e) {
         // Остановка — не сбой: недочитанное снова ждёт.

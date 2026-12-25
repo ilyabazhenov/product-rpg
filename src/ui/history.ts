@@ -128,11 +128,11 @@ const levelText = ({ from, to }: Level, first: boolean): string => (from === nul
 const leveled = (l: Level | null): string => (l === null || !shifted(l) ? '' : l.from === null ? L.begun(l.to) : L.moved(T.hero.changed(String(l.from), String(l.to))));
 
 /** «Надёжность 4 → 5», а если их много — «Выросли 4, снизилась 1». */
-function movedText(rows: readonly Change[], names: Record<string, string>): string {
+function movedText(rows: readonly Change[]): string {
   const lost = rows.filter((c) => c.to === null).length;
   const known = rows.filter((c) => c.from !== null && c.to !== null);
   const fresh = rows.length - known.length - lost;
-  if (rows.length <= 2) return rows.map((c) => (isFirst(c) ? `${names[c.stat]} ${c.to}` : `${names[c.stat]} ${T.hero.changed(String(c.from ?? '–'), String(c.to ?? '–'))}`)).join(', ');
+  if (rows.length <= 2) return rows.map((c) => (isFirst(c) ? `${STAT_NAMES[c.stat]} ${c.to}` : `${STAT_NAMES[c.stat]} ${T.hero.changed(String(c.from ?? '–'), String(c.to ?? '–'))}`)).join(', ');
   const up = known.filter((c) => c.to! > c.from!).length;
   return big([[up, L.up], [known.length - up, L.down], [fresh, L.fresh], [lost, L.lost]].flatMap(([n, f]) => (n ? [(f as (n: number) => string)(n as number)] : [])).join(', '));
 }
@@ -158,7 +158,7 @@ export function assessName(r: Pick<RunRecord, 'stats' | 'asked' | 'missing' | 'c
   const n = r.asked ?? r.stats.length;
   if (r.changes || r.missing) return L.assess(r.changes ? L.onlyChanges : L.onlyMissing);
   if (n >= kit.assessed.length || (r.asked === undefined && n >= OLD_FULL)) return L.assess(L.whole);
-  const one = n === 1 && r.stats[0] ? kit.names[r.stats[0]] : null;
+  const one = n === 1 && r.stats[0] ? STAT_NAMES[r.stats[0]] : null;
   // «ИИ» остаётся «ИИ».
   return n === 0 ? NOTES.assess : L.assess(one ? (one === one.toUpperCase() ? one : one[0]!.toLowerCase() + one.slice(1)) : plural(n, ...L.stats));
 }
@@ -188,9 +188,8 @@ function endOf(r: RunRecord, task: string | undefined, refused: string | undefin
 /** Итог, пояснение и имя одного дела. */
 function tell(d: Draft, rows: readonly Change[], first: boolean, book: Book): Pick<Happening, 'name' | 'line' | 'result' | 'tone'> {
   const r = d.record;
-  const names = { ...STAT_NAMES, ...kitFor(book).names };
   const level = levelOf(d);
-  const moved = movedText(rows, names) || (shifted(level) && level!.from !== null ? L.small : '');
+  const moved = movedText(rows) || (shifted(level) && level!.from !== null ? L.small : '');
   const move = { result: level ? levelText(level, first) : '', tone: (level && shifted(level) && level.from !== null ? (level.to > level.from ? 'up' : 'down') : 'flat') as Tone };
   const step = d.steps.at(-1);
   if (!r) return { name: first ? L.first : step?.note === NOTES.recheck && step.title ? T.path.task(step.title) : step?.note ?? d.note, line: first ? plural(rows.length, ...L.stats) : moved, ...move };

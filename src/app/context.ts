@@ -1,5 +1,4 @@
 import type { Effort, Fault, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, StepMode, TrialProgress, Work } from '../contract/state.ts';
-import { isPaper } from '../core/names.ts';
 import type { RunnerId, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import type { Programs } from '../platform/programs.ts';
@@ -118,7 +117,7 @@ export function allow(c: Ctx, h: Hero, by: Effort, agreed: boolean): void {
   const v = c.runnerViews.find((r) => r.id === by.runner);
   if (v && v.state !== 'ready' && v.state !== 'limit') throw new Error(v.note ?? `${v.name} не готов`);
   if (h.readers.includes(by.runner)) return;
-  if (!agreed) throw new Error(`Нужно ваше согласие: ${isPaper(h.type) ? 'слайды и документы' : 'код'} «${h.name}» прочитает ${v?.vendor ?? by.runner}`);
+  if (!agreed) throw new Error(`Нужно ваше согласие: код «${h.name}» прочитает ${v?.vendor ?? by.runner}`);
   h.readers.push(by.runner);
 }
 

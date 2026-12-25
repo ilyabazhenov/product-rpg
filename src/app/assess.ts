@@ -9,7 +9,7 @@ import type { Answer, Answers, AskKind, Check, Flaw, Judge, Stat } from '../core
 import type { Fact } from '../facts/index.ts';
 import { addLooks, addUsage, NO_USAGE, RunnerError, type Ask, type Looks, type Opening, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
-import { assessPrompt, retryPrompt, systemOf } from './prompts.ts';
+import { assessPrompt, retryPrompt, SYSTEM } from './prompts.ts';
 
 export const runId = (): string => randomBytes(6).toString('hex');
 
@@ -91,7 +91,7 @@ export async function askChecks(c: AskContext, stat: { id: Stat; name: string } 
     const prompt = attempt === 0 ? first : retryPrompt(first, left.map((x) => ({ id: x.id, problem: problems.get(x.id) ?? 'Ответа не было' })));
     let reply;
     try {
-      reply = await runner.ask({ kind: attempt === 0 ? kind : 'retry', dir: material.dir, system: systemOf(material.prompt(run)), prompt, schema: ANSWER_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
+      reply = await runner.ask({ kind: attempt === 0 ? kind : 'retry', dir: material.dir, system: SYSTEM, prompt, schema: ANSWER_SCHEMA, model: by.model, effort: by.effort, timeoutMs: ASK_MS, signal, ...(c.onStep ? { onStep: c.onStep } : {}) });
     } catch (e) {
       // Ответ не по форме стоит одного повтора; остальное решает тот, кто спросил.
       if (e instanceof RunnerError && e.kind === 'format' && attempt === 0) { problems = new Map(left.map((x) => [x.id, 'Ответ был не по форме'])); continue; }

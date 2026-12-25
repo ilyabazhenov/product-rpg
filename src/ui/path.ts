@@ -1,6 +1,7 @@
 import type { HeroView } from '../contract/state.ts';
 import { headline, NOTES } from '../core/cause.ts';
-import { statNameOf, statOf } from '../core/checks.ts';
+import { statOf } from '../core/checks.ts';
+import { STAT_NAMES } from '../core/names.ts';
 import { DAY, pull, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
 import { STATS } from '../core/types.ts';
 import { big, day, plural, sinceText } from './format.ts';
@@ -100,7 +101,7 @@ export function draw(dots: readonly Dot[], f: Frame, now: number): Line {
   return { dots: drawn, line: `${line}H${f.right}`, dash, area: `${area}H${f.right}V${f.bottom}Z` };
 }
 
-const statsOf = (items: readonly PathItem[]): string => [...new Set(STATS.flatMap((s) => items.filter((x) => statOf(x.check) === s).map((x) => statNameOf(x.check)!)))].join(', ');
+const statsOf = (items: readonly PathItem[]): string => STATS.filter((s) => items.some((x) => statOf(x.check) === s)).map((s) => STAT_NAMES[s]).join(', ');
 const said = (what: string, items: readonly PathItem[]): string => { const s = statsOf(items); return s ? `${what}: ${s}` : what; };
 
 /** Что показать у точки: «3 декабря: 17 → 13» и отчего. Работу и остальное называем по отдельности. */

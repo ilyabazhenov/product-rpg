@@ -3,7 +3,6 @@ import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { inFacts } from '../core/evidence.ts';
-import { isOffice } from '../core/files.ts';
 import { isLockFile, LOCK_LIMIT } from '../core/locks.ts';
 import { cloneDir, exists, inside, realPath, removeDir, walk } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
@@ -79,25 +78,6 @@ export async function snapshotCommit(git: Git, r: Repo, dest: string): Promise<S
   await mkdir(dest, { recursive: true });
   await checkout(git, r.dir, head.hash, dest, take);
   return { dir: dest, files: take, commit: head.hash, date: head.at, left: all.filter((e) => !wanted(e)).map((e) => e.path) };
-}
-
-const OFFICE_LIMIT = 80_000_000;
-const OFFICE_MAX = 30;
-/** Слайды и документы снимка целиком, в свою временную папку. `path` null — файл слишком большой, лишний или не выписался. */
-export async function officeFiles(git: Git, r: Repo, snap: Snapshot, dest: string): Promise<{ file: string; path: string | null }[]> {
-  const names = snap.left.filter((f) => isOffice(f) && safePath(f) && !/(^|\/)~\$/.test(f)).sort();
-  const sizes = snap.commit ? new Map((await tree(git, { ...r, ref: snap.commit })).filter((e) => e.mode.startsWith('100')).map((e) => [e.path, e.size])) : null;
-  const take: string[] = [];
-  for (const f of names) {
-    // Папка по пути может оказаться ссылкой наружу.
-    const s = sizes || !(await inside(r.dir, f)) ? null : await lstat(join(r.dir, f)).catch(() => null);
-    const size = sizes ? sizes.get(f) : s?.isFile() ? s.size : undefined;
-    if (size !== undefined && size <= OFFICE_LIMIT && take.length < OFFICE_MAX) take.push(f);
-  }
-  await mkdir(dest, { recursive: true });
-  if (snap.commit && take.length > 0) await checkout(git, r.dir, snap.commit, dest, take);
-  else for (const f of take) { await mkdir(dirname(join(dest, f)), { recursive: true }); await copyFile(join(r.dir, f), join(dest, f)); }
-  return names.map((file) => ({ file, path: take.includes(file) ? join(dest, file) : null }));
 }
 
 /** Файлы папки без git: всё, кроме сборок и библиотек. */

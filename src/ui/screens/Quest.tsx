@@ -6,7 +6,7 @@ import { placeName } from '../../core/files.ts';
 import { NO_CHATS } from '../../core/evidence.ts';
 import { isBlind } from '../../core/held.ts';
 import { levelAfter } from '../../core/levels.ts';
-import { isPaper } from '../../core/names.ts';
+import { STAT_NAMES } from '../../core/names.ts';
 import { agentMay, needs, plain } from '../../core/quest.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, useAutosave, useHero, useLook, useShow } from '../app.ts';
@@ -36,7 +36,7 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
   const look = lookOf(hero);
   const shown = after ? { ...look, mode: 'ok' as const, levels: { ...look.levels, [stat]: after.level }, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;
-  return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(kitFor(hero).names[stat])}</small></span>;
+  return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(STAT_NAMES[stat])}</small></span>;
 }
 
 function Works({ works, value, onPick, how }: { works: Work[]; value: string | null; onPick: (p: string) => void; /** Кто делает и что будет дальше. */ how: string }) {
@@ -167,7 +167,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
       {(q.state !== 'done' || more.length > 0) && (
         <div><h2 className="pr-title">{q.plan.title}{q.plan.wound && <> <em className="pr-tag is-bad">{T.hero.wound}</em></>}</h2>
           {q.agent && <p className="pr-muted">{(q.agent.sent ? Q.agentSent : Q.agentTook)(q.agent.name)}</p>}
-          {checking && to !== null && <p className="pr-quest-gain">{kit.names[stat]} <b>{now ?? '?'} → {to}</b> {Q.gain}</p>}</div>
+          {checking && to !== null && <p className="pr-quest-gain">{STAT_NAMES[stat]} <b>{now ?? '?'} → {to}</b> {Q.gain}</p>}</div>
       )}
       {job ? <CheckCard job={job} /> : more.length > 0 ? (
         <div className="pr-notice" role="status"><span className="pr-mark is-ok"><Icon name="check" /></span><p><b>{Q.accepted(plural(places.length, ...Q.places))}</b> {Q.rest(plural(more.length, ...Q.places), more.length > 1, more.some((f) => f.harm))}</p>
@@ -212,7 +212,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
             <Works works={works} value={place} onPick={setWork} how={!q.agent ? Q.sentText : !byTests && state.settings.agentsSubmit && agentMay(q) ? Q.agentWill : Q.agentCant} />
             {busy && <p className="pr-muted">{Q.busyLook}</p>}
             {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
-            {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner), isPaper(hero.type))}</Check>}
+            {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
             <div className="pr-row"><Button variant={works.length && !asked ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
           </div>
         </section>

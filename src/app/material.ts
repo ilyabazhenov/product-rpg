@@ -1,20 +1,18 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Hero, Source, Work } from '../contract/state.ts';
 import type { EvidenceReader, Freshness } from '../core/evidence.ts';
-import { isOwnCode, originalOf, textOf } from '../core/files.ts';
-import { isPaper } from '../core/names.ts';
+import { isOwnCode } from '../core/files.ts';
 import { AGENT_MARK, QUEST_MARK } from '../core/quest.ts';
 import type { Check, Evidence, Verdict } from '../core/types.ts';
-import { compute, LEAK_CHECKS, LINK_CHECKS, LOOK, MODEL_CHECKS, NO_LOOK, NO_RULES, type Fact, type Net } from '../facts/index.ts';
+import { compute, LOOK, MODEL_CHECKS, NO_LOOK, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { dangers, inOrder, type Danger } from '../facts/danger.ts';
-import { OfficeError, officeText } from '../facts/office.ts';
 import { prepare, releasedYet, type Prepared } from '../facts/prepared.ts';
 import { exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
-import { getJson, linkState, urlAnswers } from '../platform/net.ts';
+import { getJson, urlAnswers } from '../platform/net.ts';
 import type { Github } from '../sources/github.ts';
-import { dirtyFiles, headOf, isGit, lineTime, officeFiles, snapshotCommit, snapshotFolder, type Repo, type Snapshot } from '../sources/repo.ts';
+import { dirtyFiles, headOf, isGit, lineTime, snapshotCommit, snapshotFolder, type Repo, type Snapshot } from '../sources/repo.ts';
 import type { PromptInput } from './prompts.ts';
 
 export interface Ground { git: Git; github: Github; dataDir: string }
@@ -122,56 +120,10 @@ async function urlsIn(dir: string, files: readonly string[]): Promise<Set<string
   return out;
 }
 
-const UNREADABLE = /\.(key|pdf|odp|odt|ppt|doc|pages)$/i;
-
-/** Текст слайдов и документов рядом с остальными файлами снимка. Возвращает, что прочитать не вышло. */
-async function addTexts(g: Ground, repo: Repo, snap: Snapshot, base: string, signal?: AbortSignal): Promise<string[]> {
-  const temp = await mkdtemp(join(base, 'o-'));
-  const bad: string[] = snap.left.filter((f) => UNREADABLE.test(f)).map((f) => /\.key$/i.test(f) ? `${f} — если это презентация Keynote, сохраните её и как .pptx` : `${f} — такой вид программа не читает, нужен .pptx или .docx`);
-  // Свой файл с именем нашего текста: его строкам поверили бы как пометкам программы. Убираем до извлечения: диск Mac не различает регистр.
-  for (const f of snap.files.filter((x) => originalOf(x) !== x)) {
-    await rm(join(snap.dir, f), { force: true });
-    snap.files.splice(snap.files.indexOf(f), 1);
-    bad.push(`${f} — имя занято под текст, который программа достаёт из файла; переименуйте его`);
-  }
-  try {
-    for (const { file, path } of await officeFiles(g.git, repo, snap, temp)) {
-      try {
-        if (!path) throw new OfficeError('Файл больше 80 МБ, или таких файлов больше 30');
-        signal?.throwIfAborted();
-        const to = join(snap.dir, textOf(file));
-        await mkdir(dirname(to), { recursive: true });
-        await writeFile(to, await officeText(file, await readFile(path)));
-        snap.files.push(textOf(file));
-        snap.left = snap.left.filter((f) => f !== file);
-      } catch (e) {
-        signal?.throwIfAborted();
-        // В чужой ошибке — полный путь на диске: наружу только свои слова.
-        bad.push(`${file} — ${e instanceof OfficeError ? e.message : 'Прочитать не вышло'}`);
-      }
-    }
-  } finally { await removeDir(temp); }
-  return bad;
-}
-
-/** Текст одного файла слайдов или документа так, как его видел исполнитель; null — прочитать не вышло. */
-export async function paperLines(g: Ground, repo: Repo, file: string): Promise<string[] | null> {
-  const base = join(g.dataDir, 'snapshots');
-  await mkdir(base, { recursive: true });
-  const temp = await mkdtemp(join(base, 'o-'));
-  try {
-    const head = repo.git ? await headOf(g.git, repo) : null;
-    const [got] = await officeFiles(g.git, repo, { dir: '', files: [], left: [file], commit: head?.hash ?? null, date: '' }, temp);
-    return got?.path ? (await officeText(file, await readFile(got.path))).split('\n') : null;
-  } catch { return null; } finally { await removeDir(temp); }
-}
-
 /** Код, каким он был в одну минуту: копия файлов и коммит, от которого дальше читаем историю. Проект после этого можно менять. */
 export interface Frozen {
   dir: string;
   parts: Part[];
-  /** Что прочитать не вышло, по источникам. */
-  unread: Map<string, string[]>;
   dispose(): Promise<void>;
 }
 
@@ -186,7 +138,6 @@ export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Froz
   try {
     const subs = subdirs(hero.sources);
     const parts: Part[] = [];
-    const unread = new Map(was?.unread);
     for (const source of hero.sources) {
       if (o.signal?.aborted) throw new Error('Остановлено');
       const ready = was?.parts.find((p) => p.source.id === source.id);
@@ -204,8 +155,6 @@ export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Froz
       const loose = async (): Promise<string[]> => (fromDisk && head ? dirtyFiles(g.git, repo.dir, head) : []);
       const early = await loose();
       const snap = fromDisk ? await snapshotFolder(g.git, repo.dir, repo.git, to) : await snapshotCommit(g.git, repo, to);
-      // Только у них: договоры из папки приложения никуда не уходят.
-      if (isPaper(hero.type)) unread.set(source.id, (await addTexts(g, repo, snap, base, o.signal)).map((f) => under(sub, f)));
       // Пока копировали, файл могли и поправить, и закоммитить: сомнительный считаем изменённым.
       const edits = [...new Set([...early, ...await loose()])];
       parts.push({
@@ -213,18 +162,17 @@ export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Froz
         dirty: edits.length > 0, edits,
       });
     }
-    return { dir, parts, unread, dispose };
+    return { dir, parts, dispose };
   } catch (e) { await dispose(); throw e; }
 }
 
 /** Снимок всех источников героя с подготовленными фактами. Проект только читается. `frozen` — код, снятый заранее: снимок переходит сюда. */
 export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?: Frozen): Promise<Material> {
-  const { dir, parts, unread: missed, dispose } = await freeze(g, hero, { ...(o.work ? { work: o.work } : {}), ...(o.signal ? { signal: o.signal } : {}) }, frozen);
+  const { dir, parts, dispose } = await freeze(g, hero, { ...(o.work ? { work: o.work } : {}), ...(o.signal ? { signal: o.signal } : {}) }, frozen);
   const now = o.now ?? Date.now();
-  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal), link: (u) => linkState(u, o.signal) } : null;
+  const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal) } : null;
   try {
-    const unread = parts.flatMap((p) => missed.get(p.source.id) ?? []);
-    if (parts.every((p) => p.snap.files.length === 0)) throw new Error(unread.length > 0 ? `Прочитать нечего. ${unread.slice(0, 3).join('; ')}` : 'В проекте нет файлов, которые можно изучить');
+    if (parts.every((p) => p.snap.files.length === 0)) throw new Error('В проекте нет файлов, которые можно изучить');
     const folders = hero.sources.flatMap((s) => (s.kind === 'folder' ? [s.path] : []));
     const github = [...new Set(hero.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : [])))];
     const input = (p: Part) => ({
@@ -232,7 +180,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
       builds: [...(p.fromDisk ? [p.snapFrom] : []), ...(p.source.kind === 'folder' ? [p.source.path] : [])],
       git: g.git, repo: p.repo ? { dir: p.repo.dir, ref: p.repo.ref } : null, dir: p.snap.dir, files: p.snap.files, left: p.snap.left, net, now, ...(o.signal ? { signal: o.signal } : {}),
     });
-    const names: string[] = unread.slice(0, 20).map((f) => `не прочитано: ${f}`);
+    const names: string[] = [];
     const fresh: Freshness = {};
     const ready: Prepared[] = o.bare ? [] : await Promise.all(parts.map((p, i) => prepare(input(p), {
       folder: p.source.kind === 'folder' ? p.source.path : null,
@@ -299,7 +247,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
       dir, parts, reader, fresh, dispose, chats: ready.some((r) => r.chats), models: ready.flatMap((r, i) => r.models.map((f) => under(parts[i]!.sub, f))),
       heads: Object.fromEntries(parts.flatMap((p) => (p.head ? [[p.source.id, p.head]] : []))),
       prompt: (run) => ({
-        hero: hero.name, run, ...(isPaper(hero.type) ? { paper: true } : {}), facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}), ...(fresh.version ? { version: fresh.version, ...(fresh.guessed ? { guessed: true } : {}) } : {}),
+        hero: hero.name, run, facts: names, today: new Date(now).toISOString().slice(0, 10), ...(fresh.ui ? { lastUi: fresh.ui } : {}), ...(fresh.code ? { lastCode: fresh.code } : {}), ...(fresh.ai ? { lastAi: fresh.ai } : {}), ...(fresh.version ? { version: fresh.version, ...(fresh.guessed ? { guessed: true } : {}) } : {}),
         parts: parts.map((p) => ({ name: lastName(p.source), dir: p.sub, note: p.snap.commit ? `коммит ${p.snap.commit.slice(0, 10)} от ${p.snap.date.slice(0, 10)}` : 'рабочая папка, вместе с незакоммиченным' })),
       }),
       async facts(checks) {
@@ -309,8 +257,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
         const main = withCode.length > 0 ? withCode : parts;
         // Модель могут звать из скриптов и держать отдельно от кода: её ищем во всех источниках. Кода нет нигде — судить не по чему.
         const ofModel = (id: string): boolean => (MODEL_CHECKS as readonly string[]).includes(id);
-        const onPaper = (id: string): boolean => ([...LEAK_CHECKS, ...LINK_CHECKS] as readonly string[]).includes(id);
-        const scope = (id: string): Part[] => (id === 'Б1' || id === LOOK || ofModel(id) || onPaper(id) ? parts : main);
+        const scope = (id: string): Part[] => (id === 'Б1' || id === LOOK || ofModel(id) ? parts : main);
         const all = await Promise.all(parts.map((p) => compute(ids.filter((id) => scope(id).includes(p)), input(p))));
         const out = new Map<string, Fact | null>();
         for (const id of ids) {

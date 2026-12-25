@@ -2,7 +2,7 @@ import { readSift, SIFT_SCHEMA } from '../core/form.ts';
 import type { Answer, Check } from '../core/types.ts';
 import type { AskContext } from './assess.ts';
 import type { Diff } from './changes.ts';
-import { siftPrompt, siftSystem } from './prompts.ts';
+import { siftPrompt, SIFT_SYSTEM } from './prompts.ts';
 import { talk } from './recheck.ts';
 
 /** Прежний ответ, о котором спрашиваем. `files` — что менялось с него, если не вся правка: ответы бывают даны по разным коммитам. */
@@ -15,6 +15,6 @@ const TURNS = 15;
 export async function sift(c: AskContext, list: readonly Sifted[], diff: Diff): Promise<Set<string>> {
   if (list.length === 0) return new Set();
   const ids = list.map((x) => x.check.id);
-  const got = await talk<Set<string>>(c, { kind: 'sift', system: siftSystem, prompt: (x) => siftPrompt(x, list, diff), schema: SIFT_SCHEMA, read: (json, run) => readSift(json, run, ids), turns: TURNS, again: true }, false);
+  const got = await talk<Set<string>>(c, { kind: 'sift', system: SIFT_SYSTEM, prompt: (x) => siftPrompt(x, list, diff), schema: SIFT_SCHEMA, read: (json, run) => readSift(json, run, ids), turns: TURNS, again: true }, false);
   return got ?? new Set(ids);
 }

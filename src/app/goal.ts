@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import type { Hero, Quest, Work } from '../contract/state.ts';
 import { ofProgram } from '../core/change.ts';
 import { kitOf } from '../core/checks.ts';
-import { originalOf } from '../core/files.ts';
 import { divide } from '../core/goal.ts';
 import { isBlind, placesOf } from '../core/held.ts';
 import { stillThere } from '../core/refute.ts';
@@ -41,7 +40,7 @@ async function oldOnes(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, q: Q
     if (!starts.has(dir)) starts.set(dir, startOf(c, q, dir, folder));
     const start = await starts.get(dir)!;
     if (!start?.head || !HASH.test(start.head) || !start.files) continue;
-    const file = originalOf(p.sub ? f.file.slice(p.sub.length + 1) : f.file);
+    const file = p.sub ? f.file.slice(p.sub.length + 1) : f.file;
     const was = start.files[file];
     if (typeof was === 'string' && await sameContent(join(m.dir, p.sub, file), was)) { out.add(f); continue; }
     const lines = await linesBefore(c, { [p.source.id]: start.head }, m, f.file);

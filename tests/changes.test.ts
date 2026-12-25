@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { APP, BY, clean, closeAll, draft, engine, fake, flaw, no, yes, type Fake, type Say } from './appWorld.ts';
 import { RunnerError } from '../src/runners/types.ts';
-import { kitOf } from '../src/core/checks.ts';
-import { commit, g, pptx, put, repo } from './helpers.ts';
+import { commit, g, put, repo } from './helpers.ts';
 import type { HeroView, Only } from '../src/contract/state.ts';
 
 afterEach(closeAll);
@@ -267,18 +266,5 @@ describe('правка для модели', () => {
     expect(text).toMatch(/> Файл \S*site\/old\.ts \(удалён\)/);
     // Первую правку уже разобрали: от неё отсчёт сдвинулся.
     expect(text).not.toContain('Первая правка');
-  });
-  it('слайды сравниваем по тексту, а не по файлу', async () => {
-    const claude = fake((id) => ({ ...no(id), verdict: 'неизвестно' }));
-    const dir = repo({ 'talk.pptx': pptx([{ title: 'Начало', text: ['Старые слова'] }]) });
-    const e = await engine(claude);
-    const id = await e.api.addHero(draft(dir, { type: 'deck' }));
-    const { assessed } = kitOf('deck');
-    await e.api.assess(id, [assessed[0]!], BY, true); await e.idle();
-    commit(dir, { 'talk.pptx': pptx([{ title: 'Начало', text: ['Новые слова'] }]) });
-    await e.api.assess(id, [assessed[0]!], BY, true, 'changes'); await e.idle();
-    const text = claude.sifts.map((x) => x.a.prompt).join('\n');
-    expect(text).toMatch(/> -.*Старые слова/);
-    expect(text).toMatch(/> \+.*Новые слова/);
   });
 });

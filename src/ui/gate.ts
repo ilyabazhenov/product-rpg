@@ -1,7 +1,6 @@
 import type { HeroView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
 import type { Gate } from '../core/levels.ts';
-import { isPaper } from '../core/names.ts';
 import { day, plural } from './format.ts';
 import { T } from './texts.ts';
 
@@ -13,7 +12,7 @@ export interface GateText { tone: 'ok' | 'early' | 'unknown' | 'none'; title: st
 /** Ответ словами. «Можно» — только когда доказано всё обязательное: «почти» и «неизвестно» его не дают. */
 export function gateText(hero: Pick<HeroView, 'type' | 'stage' | 'quests'>, g: Gate): GateText {
   if (g.total === 0) return { tone: 'none', title: R.nothing, text: R.byLevel };
-  const say = R.say[hero.stage === 'me' && isPaper(hero.type) ? 'paper' : hero.stage];
+  const say = R.say[hero.stage];
   const [no, almost, unknown] = [g.no.length, g.almost.length, g.unknown.length];
   const hurt = g.wounds.length;
   if (no > 0) return { tone: 'early', title: say.early, text: `${[hurt > 0 && plural(hurt, ...R.wounds), no > hurt && R.unmet(plural(no - hurt, ...R.mustForms), hurt > 0), almost > 0 && R.half(almost), unknown > 0 && R.silent(unknown)].filter(Boolean).join(', ')}.` };

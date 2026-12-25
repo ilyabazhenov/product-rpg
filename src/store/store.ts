@@ -90,10 +90,15 @@ const savedObjections = (v: unknown): Objection[] => (Array.isArray(v) ? (v as u
 
 /** Файл из будущей версии не читаем и не перезаписываем. */
 export class NewerFormat extends Error {}
+/** Виды продуктов, которые программа больше не проверяет. Файл такого героя не трогаем. */
+const GONE: readonly unknown[] = ['deck', 'doc'];
+class GoneType extends Error {}
 
 function readHero(v: unknown, id: string): Hero | null {
   if (!isObj(v) || v.id !== id || !Array.isArray(v.sources) || !isObj(v.answers)) return null;
-  if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${String(v.name)} сохранён более новой версией ProductRPG`);
+  const name = typeof v.name === 'string' ? v.name.slice(0, 100) : id;
+  if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${name} сохранён более новой версией ProductRPG`);
+  if (GONE.includes(v.type)) throw new GoneType(`«${name}»: презентации и исследования ProductRPG больше не проверяет`);
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
@@ -150,7 +155,7 @@ export class Store {
         const hero = readHero(await readJson(this.file(id)), id) ?? readHero(await readJson(`${this.file(id)}.bak`), id);
         if (hero) out.push(hero);
         else this.problems.push(`Не прочитан файл ${this.file(id)}`);
-      } catch (e) { this.problems.push(explain(e)); }
+      } catch (e) { this.problems.push(e instanceof GoneType ? `${e.message}. Файл героя можно удалить: ${this.file(id)}` : explain(e)); }
     }
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }

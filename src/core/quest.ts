@@ -2,7 +2,6 @@ import { placeName } from './files.ts';
 import type { Kit } from './checks.ts';
 import { inFacts } from './evidence.ts';
 import { isFresh, levelAfter, lostBy, statLevel } from './levels.ts';
-import { isPaper } from './names.ts';
 import { gradeOf, isWound, rankOf, remembered } from './rank.ts';
 import { isFlawList, listed } from './refute.ts';
 import type { Answer, Answers, Evidence, Flaw, Stat } from './types.ts';
@@ -217,7 +216,7 @@ function finding(a: Answer, [what, quote]: readonly [number, number]): string[] 
   const more = countOf(a, flaws) - flaws.length;
   return [
     ...(isFlawList(a.why) ? [] : [flat(a.why)]),
-    ...flaws.map((f, i) => `${i + 1}. ${whatOf(f, what)} — ${lineOf({ kind: 'quote', status: 'verified', file: f.file, quote: f.quote, ...(f.line ? { line: f.line } : {}), ...(f.place ? { place: f.place } : {}) }, quote)}`),
+    ...flaws.map((f, i) => `${i + 1}. ${whatOf(f, what)} — ${lineOf({ kind: 'quote', status: 'verified', file: f.file, quote: f.quote, ...(f.line ? { line: f.line } : {}) }, quote)}`),
     ...(more > 0 ? [`Ещё найдено: ${more}. Их места программа не сохранила.`] : []),
   ];
 }
@@ -262,9 +261,7 @@ export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answ
   const end = [
     `Готово, когда:\n${checks.map((c) => `- ${c.title}. Доказательство: ${c.proof}.`).join('\n')}`,
     ...(now.some((a) => flawsOf(a).length > 0) ? ['Засчитаем, когда исправлены все эти места и правка не сломала ничего рядом. Другие нарушения, если найдутся, станут отдельным заданием.'] : []),
-    isPaper(kit.type)
-      ? 'Не трогать: незакоммиченные изменения, которые не относятся к заданию. Числа, источники и цитаты не придумывать: чего не нашли, о том спросить. Правьте исходный файл слайдов или документа, а не его текст.'
-      : 'Не трогать: данные и настройки пользователя, незакоммиченные изменения, которые не относятся к заданию. Тесты не ослаблять и не отключать.',
+    'Не трогать: данные и настройки пользователя, незакоммиченные изменения, которые не относятся к заданию. Тесты не ослаблять и не отключать.',
     'Проверьте результат сами, потом скажите, что изменилось и чем это подтверждается.',
   ];
   // Материал ужимаем под остаток: условие готовности и запреты не обрезаем. 60 — заголовки и пустые строки между частями.

@@ -1,5 +1,5 @@
 import type { Kind } from '../core/accepted.ts';
-import { PAPER_NAMES, STAT_NAMES } from '../core/names.ts';
+import { STAT_NAMES } from '../core/names.ts';
 
 /** Аргумент инструмента. Других видов у нас нет, поэтому и сверка своя, без библиотеки. */
 interface Field { type: 'string' | 'integer' | 'boolean'; description: string; enum?: string[]; maxLength?: number; minimum?: number; maximum?: number }
@@ -14,8 +14,8 @@ export type Args = Record<string, string | number | boolean>;
 
 const HERO: Field = { type: 'string', maxLength: 100, description: 'Номер или название героя из list_heroes. Без него — герой, в чьей папке вы работаете' };
 const PAGE: Field = { type: 'integer', minimum: 1, maximum: 1000, description: 'Страница, если ответ не поместился. Первая — 1' };
-/** У слайдов и документов часть характеристик зовётся иначе. «Польза» у программ держится на форме владельца: по ней не отбираем. */
-const STATS = [...new Set([STAT_NAMES, ...Object.values(PAPER_NAMES)].flatMap((x) => Object.values(x)))].filter((n) => n !== STAT_NAMES.use);
+/** «Польза» держится на форме владельца: по ней не отбираем. */
+const STATS = Object.values(STAT_NAMES).filter((n) => n !== STAT_NAMES.use);
 const READ = { readOnlyHint: true, openWorldHint: false };
 /** Код продукта не трогают: одно запоминает, что где лежало, другое запускает проверку, а она тратит подписку. */
 const TAKE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };

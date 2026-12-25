@@ -85,6 +85,17 @@ describe('журнал сбоев', () => {
   });
 });
 
+it('герой вида, который больше не проверяем: сказано почему, файл цел, остальные на месте', async () => {
+  const d = tmp();
+  const hero = (id: string, type: string, name: string): string => JSON.stringify({ version: 1, id, name, type, beast: 'owl', hue: 'violet', sources: [], createdAt: '2026-12-01T10:00:00.000Z', answers: {} });
+  const talk = hero('hero-talk', 'deck', 'Доклад');
+  put(d, { 'heroes/hero-talk.json': talk, 'heroes/hero-talk.json.bak': talk, 'heroes/hero-book.json': hero('hero-book', 'doc', 'Книга'), 'heroes/hero-one.json': hero('hero-one', 'app', 'Первый') });
+  const s = new Store(d);
+  expect((await s.heroes()).map((h) => h.name)).toEqual(['Первый']);
+  expect([...s.problems].sort()).toEqual([['Доклад', 'talk'], ['Книга', 'book']].map(([name, id]) => `«${name}»: презентации и исследования ProductRPG больше не проверяет. Файл героя можно удалить: ${join(d, `heroes/hero-${id}.json`)}`));
+  expect(readFileSync(join(d, 'heroes/hero-talk.json'), 'utf8')).toBe(talk);
+});
+
 describe('лицензии библиотек', () => {
   const lib = (license: unknown, more: Record<string, string> = {}): string => { const d = tmp(); put(d, { 'node_modules/@a/b/package.json': JSON.stringify({ name: '@a/b', version: '1.0.0', license, author: 'Ann <ann@example.com>' }), ...more }); return d; };
   const files = ['node_modules/@a/b/index.js', '\0/x/node_modules/a/node_modules/c/i.js', 'src/main/index.ts', 'node_modules/@a/b/other.js'];

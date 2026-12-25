@@ -27,7 +27,7 @@ const github: Github = { status: async () => ({ state: 'missing', login: null })
 
 const AT = '2026-12-20T10:00:00.000Z';
 const ans = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Record<string, Answer> => ({
-  [id]: { id, verdict, why: `Причина ${id}`, evidence: [{ kind: 'quote', file: 'src/a.ts', line: 3, quote: `код ${id}`, status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: AT, checkVersion: (KIT.get(id) ?? kitOf('doc').get(id))!.version, ...more },
+  [id]: { id, verdict, why: `Причина ${id}`, evidence: [{ kind: 'quote', file: 'src/a.ts', line: 3, quote: `код ${id}`, status: 'verified' }], judge: { by: 'model', runner: 'claude', model: 'm', effort: 'high' }, at: AT, checkVersion: (KIT.get(id))!.version, ...more },
 });
 const idOf = (name: string): string => `hero-${Buffer.from(name).toString('hex').slice(0, 30)}`;
 const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
@@ -474,23 +474,19 @@ describe('что получает агент', () => {
     const calm = await user((await start([make('Два', d, { answers: ans('И1', 'no'), runs: h.runs.slice(0, 1) })])).sock, d);
     expect((await calm.tool('get_hero')).text).not.toContain('Что сдвинуло уровень');
   });
+  it('характеристики на этой ступени нет — отказ называет, какие есть', async () => {
+    const d = repo();
+    const u = await user((await start([make('Раз', d, { stage: 'me', answers: ans('И8', 'no') })])).sock, d);
+    const got = await u.tool('get_hero', { stat: 'Релиз' });
+    expect(got).toMatchObject({ bad: true, text: expect.stringContaining('У «Раз» нет характеристики «Релиз». Есть: Интерфейс') as string });
+    expect(got.text).not.toContain('Польза');
+  });
   it('не изучен и другой вид продукта — так и сказано', async () => {
     const [a, b] = [repo(), repo()];
-    const e = await start([make('Новый', a, { assessedAt: null }), make('Книга', b, { type: 'doc', assessedAt: null })]);
+    const e = await start([make('Новый', a, { assessedAt: null }), make('Книга', b, { type: 'lib', assessedAt: null })]);
     expect((await (await user(e.sock, a)).tool('get_hero')).text).toContain('ещё не изучен');
     expect((await (await user(e.sock, a)).tool('list_tasks')).text).toContain('оценку запускает человек');
     expect((await (await user(e.sock, b)).tool('get_hero')).text).toContain('ещё не изучен');
-  });
-  it('у исследования свои имена характеристик, «Польза» видна: формы владельца у него нет', async () => {
-    const d = repo();
-    const ids = kitOf('doc').checks.map((c) => c.id);
-    const e = await start([make('Книга', d, { type: 'doc', stage: 'all', answers: Object.assign({}, ...ids.map((id) => ans(id, 'no', { why: `Причина ${id}` }))) as Record<string, Answer> })]);
-    const u = await user(e.sock, d);
-    const all = (await u.tool('get_hero')).text;
-    for (const x of ['Изложение 0', 'Достоверность 0', 'Польза 0', 'Причина Ц70']) expect(all).toContain(x);
-    const one = (await u.tool('get_hero', { stat: 'Достоверность' })).text;
-    expect([one.includes('Причина Н70'), one.includes('Причина А70')]).toEqual([true, false]);
-    expect(await u.tool('get_hero', { stat: 'Тесты' })).toMatchObject({ bad: true, text: expect.stringContaining('нет характеристики «Тесты»') as string });
   });
 });
 

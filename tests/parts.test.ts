@@ -1,3 +1,4 @@
+import { HERO_TYPES } from '../src/core/types.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { meter } from '../src/app/assess.ts';
 import { gated, partsOf } from '../src/app/parts.ts';
@@ -24,7 +25,7 @@ describe('деление характеристики на разговоры', 
     expect(parts.flat()).toEqual(arm);
     const heft = parts.map((p) => p.reduce((n, k) => n + (k.hunt ? 2 : 1), 0));
     expect(Math.max(...heft) - Math.min(...heft)).toBeLessThanOrEqual(2);
-    for (const type of ['app', 'bot', 'ext', 'lib', 'web', 'deck', 'doc'] as const) for (const stat of kitOf(type).assessed) {
+    for (const type of HERO_TYPES) for (const stat of kitOf(type).assessed) {
       const all = kitOf(type).of(stat);
       const got = partsOf(all);
       expect(got.flat(), `${type} ${stat}`).toEqual(all);

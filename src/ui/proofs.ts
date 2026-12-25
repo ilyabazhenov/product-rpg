@@ -28,7 +28,7 @@ export function foundText(p: Pick<Probe, 'flaws' | 'minor'>): string {
 }
 
 /** Исключение как доказательство: место и цитата. */
-export const proofOf = (f: Flaw): Evidence & { rank: RankTag | null; under: string[] } => ({ kind: 'quote', file: f.file, ...(f.line ? { line: f.line } : {}), quote: f.quote, ...(f.place ? { place: f.place } : {}), status: 'verified', note: f.what, rank: rankTag(f), under: rankWhy(f) });
+export const proofOf = (f: Flaw): Evidence & { rank: RankTag | null; under: string[] } => ({ kind: 'quote', file: f.file, ...(f.line ? { line: f.line } : {}), quote: f.quote, status: 'verified', note: f.what, rank: rankTag(f), under: rankWhy(f) });
 
 /** На чём ответ держится помимо найденных исключений: у них своё место на экране. */
 export function restOfProofs(a: Answer): Evidence[] {
