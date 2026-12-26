@@ -19,6 +19,10 @@ const isEvil = (answers: Answers): boolean => answers['Б2']?.verdict === 'no' &
 export const AGENT_RUNS = 5;
 /** После стольких сбоев исполнителя подряд сдаёт только человек: сама проверка, похоже, не работает. */
 export const AGENT_FAULTS = 2;
+/** Сколько проверок в сутки агенты могут запустить у всех героев вместе. Выбирает человек, null — без предела. */
+export const AGENT_DAY = [20, 50, 100, null] as const;
+export type AgentDay = (typeof AGENT_DAY)[number];
+export const isAgentDay = (v: unknown): v is AgentDay => (AGENT_DAY as readonly unknown[]).includes(v);
 /** Сдаст ли агент работу сам. Человек остановил проверку или сдач больше нет — дальше только человек. */
 export const agentMay = (q: { stopped?: boolean; agent?: { runs: number; faults?: number } }): boolean => !q.stopped && (q.agent?.runs ?? 0) < AGENT_RUNS && (q.agent?.faults ?? 0) < AGENT_FAULTS;
 

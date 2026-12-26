@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AGENT_DAY } from '../../core/quest.ts';
 import { CLIENTS, configFor, lastText, type AgentCommand, type Client } from '../agents.ts';
 import { useApp } from '../app.ts';
 import { Button } from '../kit/Button.tsx';
@@ -40,6 +41,12 @@ export function Agents({ command }: { command: AgentCommand | undefined }) {
             <>
               <SwitchRow checked={settings.agentsAll} onChange={(agentsAll) => void ask('saveSettings', { agentsAll })} title={A.all} hint={settings.agentsAll ? A.allOn : A.allOff} />
               <SwitchRow checked={settings.agentsSubmit} onChange={(agentsSubmit) => void ask('saveSettings', { agentsSubmit })} title={A.submit} hint={A.submitHint} />
+              {settings.agentsSubmit && (
+                <div className="pr-source is-middle pr-per-day">
+                  <div className="pr-source-main"><b>{A.perDay}</b><small>{settings.agentsPerDay === null ? A.perDayNone : A.perDayHint}</small></div>
+                  <Chips label={A.perDay} value={String(settings.agentsPerDay)} options={AGENT_DAY.map((n) => ({ value: String(n), label: n === null ? A.noLimit : String(n) }))} onPick={(v) => void ask('saveSettings', { agentsPerDay: AGENT_DAY.find((n) => String(n) === v)! })} />
+                </div>
+              )}
               <div className="pr-source is-middle"><div className="pr-source-main"><b>{A.last}</b><small>{lastText(agents.last, now)}</small></div></div>
             </>
           )}

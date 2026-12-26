@@ -9,7 +9,7 @@ import { gradeOf } from '../core/grade.ts';
 import { forOwner, forRelease, forWord, heldBack } from '../core/held.ts';
 import { ceiling, heroLevel } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
-import { gainsOf, planNow, quests } from '../core/quest.ts';
+import { gainsOf, isAgentDay, planNow, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { removeDir } from '../platform/files.ts';
@@ -241,6 +241,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       await store.changeSettings(c.settings, {
         ...(typeof p.welcomed === 'boolean' ? { welcomed: p.welcomed } : {}), ...(typeof p.net === 'boolean' ? { net: p.net } : {}), ...(typeof p.updates === 'boolean' ? { updates: p.updates } : {}),
         ...(typeof p.agents === 'boolean' ? { agents: p.agents, ...(p.agents ? {} : { agentsAll: false, agentsSubmit: false }) } : {}), ...(typeof p.agentsAll === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsAll: p.agentsAll } : {}), ...(typeof p.agentsSubmit === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsSubmit: p.agentsSubmit } : {}),
+        ...(isAgentDay(p.agentsPerDay) ? { agentsPerDay: p.agentsPerDay } : {}),
         ...(p.last && c.runners.has(p.last.runner) ? { last: { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) } } : {}),
       });
       if (!c.settings.agentsSubmit) unqueue(c, () => true, 'Сдавать работу агентам больше не разрешено');

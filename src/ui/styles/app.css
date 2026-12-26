@@ -178,6 +178,7 @@ details::details-content { block-size: 0; overflow-y: clip; transition: block-si
 .pr-box-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px 4px 16px; } .pr-box-row > .hx-btn--ghost:first-child { margin-left: -10px; }
 .pr-source { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px; }
 .pr-source.is-middle { align-items: center; gap: 16px; } .pr-source label { cursor: pointer; } .pr-source .hx-switch { flex: none; height: 24px; padding: 0; } .pr-source .hx-switch:hover { background: none; }
+.pr-per-day { flex-wrap: wrap; } .pr-per-day .pr-source-main { flex: 1 1 260px; }
 .pr-update { flex-wrap: wrap; } .pr-update .pr-source-main { flex: 1 1 260px; }
 .pr-update-bar { height: 6px; margin-top: 4px; border-radius: var(--radius-full); background: var(--bg-3); overflow: hidden; } .pr-update-bar i { display: block; height: 100%; background: var(--accent); }
 .pr-fatal > .pr-box { width: 100%; margin-top: 12px; }

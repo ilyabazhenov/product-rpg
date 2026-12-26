@@ -14,7 +14,7 @@ export interface Api {
   state(): AppState;
   refreshRunners(): void;
   refreshHeroes(): void;
-  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'updates' | 'last' | 'agents' | 'agentsAll' | 'agentsSubmit'>>): void;
+  saveSettings(patch: Partial<Pick<Settings, 'welcomed' | 'net' | 'updates' | 'last' | 'agents' | 'agentsAll' | 'agentsSubmit' | 'agentsPerDay'>>): void;
 
   /** Модели сервиса по адресу и ключу; `models: null` — списка он не отдаёт. Ничего не сохраняет. */
   apiModels(url: string, key: string): { url: string; models: { id: string; name: string }[] | null };

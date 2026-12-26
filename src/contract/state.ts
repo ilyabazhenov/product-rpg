@@ -1,5 +1,5 @@
 import type { Accepted, Objection } from '../core/accepted.ts';
-import type { Gain, Goals, QuestPlan } from '../core/quest.ts';
+import type { AgentDay, Gain, Goals, QuestPlan } from '../core/quest.ts';
 import type { Focus, FocusView } from '../core/focus.ts';
 import type { Change } from '../core/cause.ts';
 import type { Growth, Step } from '../core/path.ts';
@@ -350,6 +350,8 @@ export interface Settings {
   agentsAll: boolean;
   /** Принимать у агентов работу на проверку: каждая тратит подписку. */
   agentsSubmit: boolean;
+  /** Суточный предел проверок, которые запускают агенты. null — без предела. */
+  agentsPerDay: AgentDay;
   /** Модели по API. Удалённое остаётся здесь без ключа: по нему видно, кто читал код. */
   apis: ApiLink[];
 }

@@ -286,7 +286,37 @@ describe('пределы', () => {
     await sent(u, id);
     await e.idle();
     commit(a, { 'src/c.ts': '1' });
-    expect(await refused(u, id)).toContain('За сутки агенты запустили уже 20 проверок');
+    expect(await refused(u, id)).toContain('Предел — 20 проверок от агентов за сутки');
+    await e.api.saveSettings({ agentsPerDay: 50 });
+    await sent(u, id);
+    await e.idle();
+  });
+  it('без предела сдач сколько угодно; самый большой предел виден и по одному герою: история его не обрезает', async () => {
+    const d = code();
+    const now = Date.now();
+    const many = Array.from({ length: 130 }, (_, i) => run({ id: `r-${i}`, reason: 'recheck', at: new Date(now - 3_600_000).toISOString(), agent: 'Codex' }));
+    const e = await engine([hero('one', d, { runs: [run(), ...many] })], undefined, { agentsPerDay: null });
+    const u = await e.agent(d);
+    const id = await take(u);
+    commit(d, { 'src/b.ts': '1' });
+    await sent(u, id);
+    await e.idle();
+    expect(e.saved().runs.map((r) => r.reason)).toContain('assess');
+    await e.api.saveSettings({ agentsPerDay: 100 });
+    commit(d, { 'src/c.ts': '1' });
+    expect(await refused(u, id)).toContain('Предел — 100 проверок');
+  });
+  it('предел — только из списка: чужое число и испорченная запись его не меняют', async () => {
+    const day = async (e: Test): Promise<unknown> => (await e.api.state()).settings.agentsPerDay;
+    for (const bad of [undefined, '100', 0, 1_000, false]) expect(await day(await engine([], undefined, { agentsPerDay: bad }))).toBe(20);
+    const e = await engine([], undefined, { agentsPerDay: null });
+    expect(await day(e)).toBeNull();
+    await e.api.saveSettings({ agentsPerDay: 7 as never });
+    expect(await day(e)).toBeNull();
+    await e.api.saveSettings({ agentsPerDay: 50 });
+    await e.api.saveSettings({ agentsAll: true });
+    expect(await day(e)).toBe(50);
+    expect((JSON.parse(readFileSync(join(e.dir, 'settings.json'), 'utf8')) as { agentsPerDay: unknown }).agentsPerDay).toBe(50);
   });
   it('вторая сдача ждёт и у другого героя; героя оценивает человек — отказ', async () => {
     const [a, b] = [code(), code()];
@@ -481,7 +511,7 @@ describe('пределы', () => {
     await sent(u, id);
     await e.idle();
     const { runs } = e.saved();
-    expect([runs.length, runs[0]!.id]).toEqual([61, 'first']);
+    expect([runs.length, runs[0]!.id]).toEqual([101, 'first']);
   });
   it('испорченная отметка задание не теряет, но сдаёт его уже человек', async () => {
     const { u } = await one({ tasks: [quest('И8', 'sent', { agent: { name: 'x', runs: -1 } })] });

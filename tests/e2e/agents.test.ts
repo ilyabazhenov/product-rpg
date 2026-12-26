@@ -220,6 +220,11 @@ describe('productrpg-mcp и приложение', () => {
     expect(await allow.getAttribute('aria-checked')).toBe('false');
     await allow.click();
     await page.getByRole('switch', { name: 'Сдавать работу на проверку', checked: true }).waitFor();
+    const perDay = page.getByRole('group', { name: 'Проверок за сутки' });
+    expect(await perDay.getByRole('button', { pressed: true }).textContent()).toBe('20');
+    await perDay.getByRole('button', { name: 'Без предела' }).click();
+    await page.getByText('Агенты могут потратить всю подписку, а у модели по API — все деньги на счёте.').waitFor();
+    expect(await perDay.getByRole('button', { pressed: true }).textContent()).toBe('Без предела');
 
     const taken = await a.tool('take_task', { task: 'И8' });
     expect(taken.bad, taken.text).toBe(false);

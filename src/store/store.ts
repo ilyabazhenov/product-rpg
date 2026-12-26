@@ -7,7 +7,7 @@ import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } f
 import { savedChanges } from '../core/cause.ts';
 import { TOP, type Focus, type Pick as Picked } from '../core/focus.ts';
 import { savedPath } from '../core/path.ts';
-import { about } from '../core/quest.ts';
+import { about, isAgentDay } from '../core/quest.ts';
 import { savedRank } from '../core/rank.ts';
 import { BEASTS, HERO_TYPES, HUES, STAGES, type Answer, type Flaw, type HeroType, type Probe, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
@@ -25,7 +25,7 @@ const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'a
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
-const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, apis: [] };
+const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, agentsPerDay: 20, apis: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -203,8 +203,8 @@ export class Store {
     const v = (await readJson(path)) ?? (await readJson(`${path}.bak`));
     const s: Settings = isObj(v) ? { ...DEFAULTS, ...(v as Partial<Settings>) } : { ...DEFAULTS };
     const whole = (a: unknown): a is ApiLink => isObj(a) && typeof a.id === 'string' && /^api-[a-z0-9]{4,20}$/.test(a.id) && [a.name, a.url, a.model].every((x) => typeof x === 'string' && x !== '');
-    // Доступ открываем только по точному «да»: испорченная запись его не включит.
-    return { ...s, agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
+    // Доступ открываем только по точному «да»: испорченная запись его не включит и предел не снимет.
+    return { ...s, agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
   }
 
   saveSettings(s: Settings): Promise<void> {

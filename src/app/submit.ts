@@ -12,8 +12,7 @@ import { enqueue, HUMAN, inLine, judge, QUEUE } from './queue.ts';
 import { shoot } from './shot.ts';
 import { changed, placesOf, printOf, sinceAnswer } from './watch.ts';
 
-/** Проверка тратит подписку человека, а сдаёт агент. Суточный предел считает запуски, а не итоги: сорвавшийся тоже стоил денег. Предел задания (`AGENT_RUNS`) — только проверки, дошедшие до конца: наш сбой попытки не стоит. */
-const PER_DAY = 20;
+/** Проверка тратит подписку человека, а сдаёт агент. Суточный предел (`agentsPerDay`, его выбирает человек) считает запуски, а не итоги: сорвавшийся тоже стоил денег. Предел задания (`AGENT_RUNS`) — только проверки, дошедшие до конца: наш сбой попытки не стоит. */
 const DAY_MS = 86_400_000;
 /** Ответ зависит не только от кода: от GitHub и сайта продукта, от готовой сборки, которую git не видит. Он меняется и тогда, когда код прежний. */
 const BEYOND: readonly string[] = ['Ц7', 'Р2', 'Р5', 'Р8', 'Р20', 'Н10', 'П1', 'Б1', 'Б7', 'Р6'];
@@ -57,7 +56,8 @@ function ready(c: Ctx, h: Hero, id: string): Quest {
   if (q.stopped) throw new Error(`Человек остановил проверку этого задания, и снова запустить её может только он. ${HUMAN}`);
   if ((q.agent?.runs ?? 0) >= AGENT_RUNS) throw new Error(`Это задание агенты сдавали уже ${AGENT_RUNS} раз, больше нельзя. ${HUMAN}`);
   if ((q.agent?.faults ?? 0) >= AGENT_FAULTS) throw new Error(`Проверка этого задания сорвалась ${AGENT_FAULTS} раза подряд, и дело не в вашей работе. ${HUMAN}: там можно выбрать другую модель`);
-  if (today(c, Date.now()) >= PER_DAY) throw new Error(`За сутки агенты запустили уже ${PER_DAY} проверок, больше нельзя. ${HUMAN} или сдайте завтра`);
+  const most = c.settings.agentsPerDay;
+  if (most !== null && today(c, Date.now()) >= most) throw new Error(`Предел — ${most} проверок от агентов за сутки, и он исчерпан. ${HUMAN} или сдайте завтра`);
   if (inLine(c) >= QUEUE) throw new Error(`Проверки ждёт уже ${QUEUE} работ, больше не принимаем. Повторите, когда закончится хотя бы одна: get_task с wait`);
   // Оценка или испытание человека важнее: их ответы новее нашего снимка.
   const job = busy(c, h.id);

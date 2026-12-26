@@ -1,11 +1,14 @@
 import type { Hero, RunEnd, RunRecord } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
 import { heroLevel } from '../core/levels.ts';
+import { AGENT_DAY } from '../core/quest.ts';
 import { safeText, type Running } from './context.ts';
 
-/** Последние запуски. Проверок от агентов бывает двадцать в сутки: считаем их отдельно, чтобы они не вытеснили оценки. */
+/** Проверок от агентов храним не меньше самого большого суточного предела: он считает их по этой истории. */
+const BY_AGENTS = Math.max(...AGENT_DAY.map((n) => n ?? 0));
+/** Последние запуски. Проверки от агентов считаем отдельно, чтобы они не вытеснили оценки. */
 function recentRuns(runs: Hero['runs']): Hero['runs'] {
-  const keep = new Set([...runs.filter((r) => r.agent).slice(-60), ...runs.filter((r) => !r.agent).slice(-60)]);
+  const keep = new Set([...runs.filter((r) => r.agent).slice(-BY_AGENTS), ...runs.filter((r) => !r.agent).slice(-60)]);
   return runs.filter((r) => keep.has(r));
 }
 
