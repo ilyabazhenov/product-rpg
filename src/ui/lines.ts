@@ -4,7 +4,7 @@ import { kitFor, kitOf, needed } from '../core/checks.ts';
 import type { FocusRow } from '../core/focus.ts';
 import { STAT_NAMES } from '../core/names.ts';
 import { isFresh } from '../core/levels.ts';
-import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
+import { grows, inWork, mentions, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
 import { samePlace } from '../core/refute.ts';
 import { STAGES, type Flaw, type Stage, type Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
@@ -162,11 +162,11 @@ export const finished = (h: HeroView): boolean => h.focus?.by === 'model' && h.f
 /** Есть ли что показать в полосе «Следующее задание». */
 export const hasNext = (h: HeroView): boolean => { const { working, offers } = rowsOf(h); return working.length + offers.length > 0 || finished(h); };
 
-type Told = Pick<TaskView, 'plan' | 'goals' | 'places' | 'attackId' | 'lesson'>;
+type Told = Pick<TaskView, 'plan' | 'goals' | 'places' | 'attackId' | 'lesson' | 'text'>;
 /** Места проверки, которые экран задания показывает. */
 const listedOf = (hero: Pick<HeroView, 'answers'>, q: Told, c: string): Flaw[] => (hero.answers[c]?.verdict === 'yes' ? [] : goalFlaws(hero.answers[c], q.goals).flaws);
-/** Текст для агента называет места, которых на экране уже нет: их приняли или исправили, а текст взятого задания сам не меняется. */
-export const isStale = (hero: Pick<HeroView, 'answers'>, q: Told): boolean => Object.entries(q.places ?? {}).some(([c, own]) => own.some((p) => !listedOf(hero, q, c).some((f) => samePlace(p, f))));
+/** Текст для агента называет места, которых на экране уже нет. Принятое программа убирает сама, но не из строк, которые правил человек. Исправленное остаётся до конца работы. */
+export const isStale = (hero: Pick<HeroView, 'answers'>, q: Told): boolean => Object.entries(q.places ?? {}).some(([c, own]) => { const now = listedOf(hero, q, c); return own.some((p) => !now.some((f) => samePlace(p, f)) && mentions(q.text, p, now)); });
 /** Всё важное из текста для агента уже на экране: находки показаны, а образца из урока и ошибки испытания в нём нет. Такой текст можно свернуть. */
 export function isTold(hero: Pick<HeroView, 'answers'>, q: Told): boolean {
   const open = q.plan.checks.filter((c) => !['yes', 'na'].includes(hero.answers[c]?.verdict ?? 'unknown'));

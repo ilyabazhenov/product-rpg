@@ -74,15 +74,38 @@ describe('экран задания', () => {
     expect(saved(w).tasks[0]!.text).toBe('Мой текст');
   });
 
-  it('место приняли — следующее раскрыто, а текст, где оно осталось, развёрнут с пометкой', async () => {
-    const { r } = await quest('accept', answer('Н6', [lost, gone]));
+  /** Правленые строки программа не трогает: там о снятом месте говорит пометка. */
+  it.each([['в тексте его больше нет', false], ['список правили — сказано, что место в нём осталось', true]] as const)('место приняли — следующее раскрыто, %s', async (_, own) => {
+    const { r } = await quest(`accept-${own}`, answer('Н6', [lost, gone]));
+    const field = r.page.getByLabel(TEXT);
+    if (own) { const t = await field.inputValue(); await r.page.locator('summary').filter({ hasText: TEXT }).click(); await field.fill(t.replace('Черновик пропадает', 'Черновик пропадает совсем')); }
     await button(r, 'Так задумано').click();
     await r.page.locator('.pr-dispute input, .pr-dispute textarea').last().fill('Очередь живёт до закрытия, это описано');
     await r.page.locator('.pr-dispute button[type=submit]').click();
     await expect.poll(() => opened(r)).toEqual(['true']);
     expect(await flaws(r).first().innerText()).toContain('Черновик пропадает');
-    await r.page.getByLabel(TEXT).waitFor();
-    await r.page.getByText('в нём остались места, которых выше уже нет').waitFor();
+    const note = r.page.getByText('в нём остались места, которых выше уже нет');
+    if (own) { await field.waitFor(); await note.waitFor(); return; }
+    await expect.poll(() => field.inputValue()).not.toContain('Очередь живёт только в памяти');
+    expect(await field.inputValue()).toContain('Черновик пропадает');
+    expect([await note.count(), await field.isVisible()]).toEqual([0, false]);
+  });
+
+  it('дописали текст и сразу приняли место — слова целы, место из текста ушло и не вернулось', async () => {
+    const { r } = await quest('accept-typing', answer('Н6', [lost, gone]));
+    const field = r.page.getByLabel(TEXT);
+    await r.page.locator('summary').filter({ hasText: TEXT }).click();
+    await button(r, 'Так задумано').click();
+    await r.page.locator('.pr-dispute input, .pr-dispute textarea').last().fill('Очередь живёт до закрытия, это описано');
+    await field.fill(`${await field.inputValue()}\n\nПиши коротко.`);
+    // Уход из поля сохраняет набранное, и следом сразу идёт решение.
+    await r.page.locator('.pr-dispute button[type=submit]').click();
+    await expect.poll(() => field.inputValue()).not.toContain('Очередь живёт только в памяти');
+    await r.page.waitForTimeout(1200);
+    const text = await field.inputValue();
+    expect(text).not.toContain('Очередь живёт только в памяти');
+    expect(text).toContain('Черновик пропадает');
+    expect(text).toMatch(/Пиши коротко\.$/);
   });
 
   it('начатая причина не пропадает, когда задание взяли в работу', async () => {

@@ -1,6 +1,6 @@
 import { STOPPED } from '../contract/api.ts';
 import type { Attack, CheckPhase, Effort, Fault, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
-import { isSpot } from '../core/accepted.ts';
+import { inForce, isSpot } from '../core/accepted.ts';
 import { kitFor, kitOf, said, type Kit } from '../core/checks.ts';
 import { mayRead } from '../core/consent.ts';
 import { focusOf, type FocusRow, type FocusView } from '../core/focus.ts';
@@ -9,7 +9,7 @@ import { heldBack, isBlind } from '../core/held.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
-import { about, inWork, needs, onlyGoals, OUR_MARKS, plain, QUEST_MARK, quests, questFor, questText, planNow, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
+import { about, citedIn, inWork, needs, onlyGoals, OUR_MARKS, plain, QUEST_MARK, quests, questFor, questText, planNow, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
@@ -88,7 +88,8 @@ export function showQuest(c: Ctx, h: Hero, key: string): string {
   }
   // Места запоминаем вместе с текстом: список до начала работы может смениться, а судим по тому, что написано.
   const places = { ...placesAt(h, plan.checks), ...structuredClone(row?.places ?? {}) };
-  return show(c, h, { ...newQuest(plan, questText(kit, h.name, plan, onlyGoals(h.answers, row?.places ?? undefined), { others: apartOf(h, row) })), places });
+  const text = questText(kit, h.name, plan, onlyGoals(h.answers, row?.places ?? undefined), { others: apartOf(h, row) });
+  return show(c, h, { ...newQuest(plan, text), places, list: citedIn(text) });
 }
 
 /** Первая правка делает открытое задание черновиком. */
@@ -212,8 +213,16 @@ function attackTask(h: Hero, attack: Attack): { plan: QuestPlan; text: string } 
 export interface OpenTask { plan: QuestPlan; text: string; /** Его уже делают, вот оно. */ quest: Quest | null; /** Не вся проверка, а только эти её места. */ places?: Record<string, Flaw[]>; /** Исправить первым его не просим. */ aside?: true }
 /** Агенту текст идёт ответом, а не ссылкой: места в нём называем все. */
 const AGENT_LIMIT = 24_000;
-/** Без принятого человеком: чинить это не нужно. */
-export const goalsOf = (h: Hero, q: Pick<Quest, 'places' | 'left'> | null): Goals | undefined => (q ? Object.fromEntries(Object.entries({ ...q.places, ...q.left }).map(([id, list]) => [id, list.filter((f) => !h.accepted?.some((x) => x.check === id && isSpot(x.flaw, f)))])) : undefined);
+/** За какие места задание отвечает сейчас: без принятых человеком. После проверки — то, что она оставила, и те из прежних, что лежали принятыми, а теперь возвращены: судим и по ним. */
+export function goalsOf(h: Hero, q: Pick<Quest, 'places' | 'left'> | null): Goals | undefined {
+  if (!q) return undefined;
+  return Object.fromEntries(Object.entries({ ...q.places, ...q.left }).map(([id, list]) => {
+    const a = h.answers[id];
+    const held = list.map((f) => inForce(a, f));
+    const back = q.left?.[id] ? (q.places?.[id] ?? []).flatMap((p) => inForce(a, p) ?? []).filter((f, n, all) => !held.includes(f) && all.indexOf(f) === n) : [];
+    return [id, [...back, ...list].filter((f) => !h.accepted?.some((x) => x.check === id && isSpot(x.flaw, f)))];
+  }));
+}
 
 /** Задания героя для агента, вместе со взятыми. Каждая незакрытая атака — своя строка и свой ключ: он не сменит смысл, когда одну из них возьмут. Ничего не берёт и не записывает. */
 export function openTasks(h: Hero): OpenTask[] {
@@ -320,6 +329,9 @@ async function handOver(c: Ctx, h: Hero, { q: read, openedAt, state }: Asked, si
   q.gaps ??= Object.fromEntries(q.plan.checks.flatMap((x) => { const a = ofProgram(h.answers[x]); return a?.verdict === 'no' ? [[x, a.gaps ?? []]] : []; }));
   // В тексте прежних черновиков — вся проверка.
   q.places ??= placesAt(h, q.plan.checks);
+  // Все его места успели принять, а у проверки есть другие: экран и текст просят исправить уже их, по ним и судим.
+  const goals = goalsOf(h, q);
+  for (const [id, own] of Object.entries(q.places)) if (own.length > 0 && goals?.[id]?.length === 0) q.places = { ...q.places, [id]: [...own, ...placesAt(h, [id])[id] ?? []] };
   q.state = 'sent';
   delete q.reason;
   delete q.stopped;

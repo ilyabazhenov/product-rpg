@@ -109,7 +109,7 @@ describe('доказательства', () => {
     expect([[true, false], [true, true], [false, true]].map(([level, healed]) => T.quest.gain(level!, healed!))).toEqual([', если засчитаем', ' и без ранения, если засчитаем', ' без ранения, если засчитаем']);
   });
   it('текст для агента сворачиваем, только если всё из него видно на экране', () => {
-    const told = (more: object = {}, answers: Answers = { И8: answer }, checks = ['И8']) => isTold({ answers }, { plan: { checks } as unknown as QuestPlan, ...more });
+    const told = (more: object = {}, answers: Answers = { И8: answer }, checks = ['И8']) => isTold({ answers }, { plan: { checks } as unknown as QuestPlan, text: '', ...more });
     expect(told()).toBe(true);
     expect([told({ attackId: 'a' }), told({ lesson: { teacher: 'x', check: 'И8' } })]).toEqual([false, false]);
     // Мест нет или ответа нет совсем — читать на экране нечего.
@@ -120,10 +120,12 @@ describe('доказательства', () => {
   });
   it('место приняли или исправили, а в тексте оно осталось — говорим об этом и текст не прячем', () => {
     const other: Flaw = { ...flaw, what: 'Папка чистится молча.', line: 40, quote: 'wipe(dir)' };
-    const q = (places?: Record<string, Flaw[]>) => ({ plan: { checks: ['И8'] } as unknown as QuestPlan, ...(places ? { places } : {}) });
+    const q = (places?: Record<string, Flaw[]>, text = `${flaw.what} ${other.what}`) => ({ plan: { checks: ['И8'] } as unknown as QuestPlan, text, ...(places ? { places } : {}) });
     const both = (places?: Record<string, Flaw[]>, answers: Answers = { И8: answer }) => [isStale({ answers }, q(places)), isTold({ answers }, q(places))];
     expect([both(), both({ И8: [flaw] }), both({ И8: [flaw, other] })]).toEqual([[false, true], [false, true], [true, false]]);
     expect(both({ И8: [flaw] }, { И8: { ...answer, verdict: 'yes' } })).toEqual([true, false]);
+    // Из текста места уже ушли: говорить не о чем.
+    expect([isStale({ answers: { И8: answer } }, q({ И8: [flaw, other] }, flaw.what)), isTold({ answers: { И8: answer } }, q({ И8: [flaw, other] }, flaw.what))]).toEqual([false, true]);
   });
   it('исключения отделены от остального', () => {
     expect(restOfProofs(answer)).toEqual([said]);

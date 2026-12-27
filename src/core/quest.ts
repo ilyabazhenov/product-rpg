@@ -186,7 +186,7 @@ export const AGENT_MARK = pick(AGENT_MARKS);
 /** Наши же тексты на всех языках: язык могли сменить, а разговор остался. */
 export const OUR_MARKS = { quest: Object.values(QUEST_MARKS), agent: Object.values(AGENT_MARKS) };
 /** Ссылка принимает до 5000 знаков. */
-const TEXT_LIMIT = 4600;
+export const TEXT_LIMIT = 4600;
 
 export interface LessonSource { teacher: string; why: string; evidence: Evidence[]; excerpt: string; root: string }
 /** Что осталось сделать по заданию: места, названные при взятии, или те, что нашла последняя проверка. */
@@ -313,4 +313,26 @@ export function questText(kit: Kit, hero: string, plan: QuestPlan, answers: Answ
   if (lesson) middle.push(lesson);
   const text = [...top, ...middle, ...end].join('\n\n');
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
+}
+
+/** Находки в тексте задания, который собрала программа: они идут подряд, и других строк с меткой в нём нет, если это не урок и не пробитая атака. */
+export const citedIn = (text: string): string => text.split('\n').filter((l) => l.startsWith(MARK)).join('\n');
+/** Правленый текст с новым списком находок. Меняем только строки, которые программа вписала сама (`list`), и целиком: тронул человек хоть одну — null. `was` и `now` — тексты программы до решения и после. */
+export function relisted(text: string, list: string, was: string, now: string): string | null {
+  const at = `\n${text}\n`.indexOf(`\n${list}\n`);
+  if (!list || at < 0) return null;
+  let out = text.slice(0, at) + citedIn(now) + text.slice(at + list.length);
+  // Сколько мест осталось за пределами задания, тоже могло смениться: это отдельный абзац без меток.
+  const [old, next] = [was, now].map((t) => t.split('\n\n').filter((p) => !p.split('\n').some((l) => l.startsWith(MARK)))) as [string[], string[]];
+  for (const p of old) if (!next.includes(p)) out = out.replace(`\n\n${p}\n`, () => '\n');
+  next.forEach((p, n) => { if (n > 0 && !old.includes(p) && !out.includes(p)) out = out.replace(`${next[n - 1]!}\n`, (before) => `${before}\n${p}\n`); });
+  return out;
+}
+const wordsOf = (f: Flaw): string => flat(f.what).replace(/\.$/, '').slice(0, 60).trimEnd();
+const spotOf = (f: Flaw): string => flat(placeName(f));
+/** Говорит ли текст об этом месте: словами или строкой кода. `rest` — места, которые в нём и должны быть: сказанное о них не в счёт. */
+export function mentions(text: string, f: Flaw, rest: readonly Flaw[]): boolean {
+  if (text.includes(wordsOf(f)) && !rest.some((x) => flat(x.what).includes(wordsOf(f)))) return true;
+  const spot = spotOf(f);
+  return Boolean(f.line) && !rest.some((x) => spotOf(x) === spot) && new RegExp(`(?<![\\w./-])${spot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`, 'u').test(text);
 }

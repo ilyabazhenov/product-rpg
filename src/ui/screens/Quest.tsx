@@ -81,13 +81,19 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   useEffect(() => { if (!told) setUnfolded(true); }, [told]);
   /** Каким задание пришло в прошлый раз. Набрали что-то ещё, пока оно начиналось, — набранное не затираем, оно сохранится само. */
   const came = useRef(q?.text ?? '');
+  /** Что сохранили последним. Решение о находке могло прийти следом и поменять уже сохранённое: тогда на экране новое, а не то, что печатали. */
+  const given = useRef<string | null>(null);
   useEffect(() => {
     const [was, now] = [came.current, q?.text ?? ''];
     came.current = now;
-    setText((t) => (t === was ? now : t));
+    setText((t) => (t === was || t === given.current ? now : t));
   }, [q?.text]);
   const mayEdit = q !== null && q.state !== 'checking' && q.state !== 'done';
-  const keep = useAutosave(text, mayEdit ? q.text : text, (v) => (leaving.current ? undefined : ask('editQuest', id, quest, v)));
+  const keep = useAutosave(text, mayEdit ? q.text : text, (v) => {
+    if (leaving.current) return undefined;
+    given.current = v;
+    return ask('editQuest', id, quest, v).then((r) => { if (r === undefined && given.current === v) given.current = null; return r; });
+  });
   // Пока задание в работе, следим за папкой: изменения должны появиться сами.
   useLook(sent);
   if (!q) return null;
@@ -234,7 +240,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
         <section className="pr-folds">
           <Trifles hero={hero} list={minor} />
           <details className="pr-hunt pr-fold" open={unfolded} onToggle={(e) => setUnfolded(e.currentTarget.open)}>
-          <summary>{Q.text}<small>{q.edited || text !== q.text ? Q.textEdited : isStale(hero, q) ? Q.textStale : Q.textHint}</small></summary>
+          <summary>{Q.text}<small>{isStale(hero, { ...q, text }) ? Q.textStale : q.edited || text !== q.text ? Q.textEdited : Q.textHint}</small></summary>
           <textarea className="hx-input pr-quest-text" aria-label={Q.text} maxLength={4900} value={text} onChange={(e) => setText(e.target.value)} onBlur={keep} />
           </details>
         </section>

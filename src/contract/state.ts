@@ -109,6 +109,8 @@ export interface Quest {
   text: string;
   /** Текст правил пользователь: сам он не пересобирается. */
   edited?: boolean;
+  /** Список находок, который программа вписала в текст последним: по нему она узнаёт свои строки в правленом тексте. */
+  list?: string;
   state: QuestState;
   openedAt: string | null;
   /** Когда начали впервые: работу ищем с этого времени, сколько бы раз задание ни открывали. */
@@ -276,7 +278,7 @@ export interface SourceView { id: string; problem: SourceProblem | null; note: s
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
 /** Задание для окна: со своими найденными изменениями, без точки отсчёта. */
-export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number; /** Когда для него сняли код. */ shotAt?: string; /** Задание только на эти места проверок. Нет — на все. */ goals?: Goals }
+export interface TaskView extends Omit<Quest, 'base' | 'list'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number; /** Когда для него сняли код. */ shotAt?: string; /** Задание только на эти места проверок. Нет — на все. */ goals?: Goals }
 
 export interface HeroView extends Omit<Hero, 'version' | 'tasks' | 'focus' | 'archived' | 'batch'> {
   /** `live` — проверка идёт прямо сейчас. */

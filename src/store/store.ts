@@ -39,7 +39,7 @@ function isTask(v: unknown): v is Quest {
   if (!isObj(v) || !isWord(v.id) || typeof v.text !== 'string' || !isObj(v.base) || !STATES.includes(v.state as QuestState) || !isObj(v.plan)) return false;
   const { plan: p, lesson: l } = v;
   return isWord(p.key) && isWord(p.title) && maybe(p.why, 'string') && Array.isArray(p.checks) && p.checks.length > 0 && p.checks.every(isWord) && Array.isArray(p.gains) && p.gains.every(isObj)
-    && (v.openedAt === null || maybe(v.openedAt, 'string')) && maybe(v.begunAt, 'string') && maybe(v.reason, 'string') && maybe(v.fault, 'string') && maybe(v.attackId, 'string') && (l === undefined || (isObj(l) && isWord(l.teacher) && isWord(l.check))) && (v.gaps === undefined || isObj(v.gaps));
+    && (v.openedAt === null || maybe(v.openedAt, 'string')) && maybe(v.begunAt, 'string') && maybe(v.reason, 'string') && maybe(v.fault, 'string') && maybe(v.attackId, 'string') && maybe(v.list, 'string') && (l === undefined || (isObj(l) && isWord(l.teacher) && isWord(l.check))) && (v.gaps === undefined || isObj(v.gaps));
 }
 /** Отметка агента держит пределы запусков. Испорченную не выбрасываем вместе с заданием, а считаем проверку остановленной: дальше сдаёт человек. */
 function savedAgent(v: unknown): Pick<Quest, 'agent' | 'stopped'> {

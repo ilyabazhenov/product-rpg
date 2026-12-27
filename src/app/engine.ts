@@ -36,6 +36,7 @@ import { dispute, finishReplacing, startTrial, testsOf, trialsDir } from './figh
 import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { changesOf } from './reread.ts';
+import { retell } from './retell.ts';
 import { onlyOf, startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, edit, focusNow, freeAttack, goalsOf, lessonsOf, noLessons, renewTasks, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { byAgent, placeOf, pump, shotAt, unqueue } from './queue.ts';
@@ -155,7 +156,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       // Идущую работу показывает `jobs`: до её конца запись о ней говорит только о том, что она началась.
       ...rest, ...(archived ? { archive: { count: archived, path: store.archiveOf(h.id) } } : {}), ...(batchNow(c, h) ? { batch: batchNow(c, h)! } : {}), runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Ответ с тех пор мог смениться, а другое задание — засчитать. У засчитанного остаётся то, с чем его взяли: по нему видно, что рана закрыта.
-      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q), shotAt: shotAt(c, q)! } : {}) }; }),
+      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, list: _list, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q), shotAt: shotAt(c, q)! } : {}) }; }),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
       owner: [...new Set([...forOwner(kit, h), ...forWord(kit, h)])], waiting, ceiling: ceiling(kit, h.answers, waiting),
       quests: quests(kit, h.answers, heldBack(kit, h)).filter((q) => q.key !== 'К6' || freeAttack(h) !== undefined),
@@ -392,12 +393,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const h = hero(c, id);
       const { before, judge } = h.answers[check] ?? {};
       if (!before || judge?.by !== 'user') return;
-      say(h, check, () => { h.answers[check] = before; });
+      retell(c, h, check, () => say(h, check, () => { h.answers[check] = before; }));
       await c.save(h);
     },
-    async acceptFlaw(id, check, flaw, kind, why) { const h = hero(c, id); acceptFlaw(h, check, flaw, kind, why); await c.save(h); },
-    async decideObjection(id, check, at, agree) { const h = hero(c, id); decide(h, check, at, agree); await c.save(h); },
-    async returnFlaw(id, check, at) { const h = hero(c, id); returnFlaw(h, check, at); await c.save(h); },
+    async acceptFlaw(id, check, flaw, kind, why) { const h = hero(c, id); retell(c, h, check, () => acceptFlaw(h, check, flaw, kind, why)); await c.save(h); },
+    async decideObjection(id, check, at, agree) { const h = hero(c, id); retell(c, h, check, () => decide(h, check, at, agree)); await c.save(h); },
+    async returnFlaw(id, check, at) { const h = hero(c, id); retell(c, h, check, () => returnFlaw(h, check, at)); await c.save(h); },
     async saveUsage(id, usage) { const h = hero(c, id); setUsage(h, usage); await c.save(h); },
     preview: (id, file, line) => preview(c, hero(c, id), file, line),
     async seen(id) { const h = hero(c, id); if (h.scenes.length > 0) { h.scenes = []; await c.save(h); } },

@@ -5,6 +5,7 @@ import type { Hero, HeroView } from '../src/contract/state.ts';
 import { isSpot, judged, placeNow, type Accepted } from '../src/core/accepted.ts';
 import { kitOf } from '../src/core/checks.ts';
 import { readProbes } from '../src/core/form.ts';
+import { mentions } from '../src/core/quest.ts';
 import { lessons } from '../src/core/mentor.ts';
 import { FLAWS, nearOf, PARTIAL, weigh, type RawProbe } from '../src/core/refute.ts';
 import type { Answer, Check, Flaw, Probe } from '../src/core/types.ts';
@@ -187,6 +188,164 @@ describe('принятая находка', () => {
       expect(await task()).toEqual(was);
       await closeAll();
     }
+  });
+  it('принятое уходит из текста задания, возвращённое возвращается; начатое и только открытое — одинаково', async () => {
+    for (const taken of [false, true]) {
+      const w = await world(() => said(...PLACES));
+      await w.study();
+      const q = await w.e.api.showQuest('hero-one', ID);
+      if (taken) await w.e.api.copyQuest('hero-one', q);
+      const text = async () => (await w.view()).tasks.find((x) => x.id === q)!.text;
+      const was = await text();
+      expect(was).toMatch(/Удаление заметки[\s\S]*Очистка корзины/);
+      await w.take('Удаление заметки');
+      expect(await text()).not.toContain('Удаление заметки');
+      expect(await text()).toMatch(/^> 1\. .*Очистка корзины/m);
+      // Второе место закрывает взятое задание. Вернули первое — задание снова открыто и называет именно его.
+      await w.take('Очистка корзины');
+      await w.back('Удаление заметки');
+      expect(await text()).toContain('Удаление заметки');
+      expect(await text()).not.toContain('Очистка корзины');
+      await w.back('Очистка корзины');
+      expect(await text()).toBe(was);
+      await closeAll();
+    }
+  });
+  /** Открытое задание на обе находки и его текст. */
+  const task = async (list: Flaw[] = PLACES, o: Parameters<typeof world>[1] = {}) => {
+    const w = await world(() => said(...list), o);
+    await w.study();
+    const q = await w.e.api.showQuest('hero-one', ID);
+    const view = async () => (await w.view()).tasks.find((x) => x.id === q)!;
+    return { ...w, q, task: view, text: async () => (await view()).text, edit: (t: string) => w.e.api.editQuest('hero-one', q, t) };
+  };
+  const [A, B] = ['Удаление заметки', 'Очистка корзины'] as const;
+  it('в правленом тексте меняется только список программы: приняли все и вернули одну — названа именно она', async () => {
+    const w = await task();
+    const was = await w.text();
+    const own = `${was}\n\nИ ещё: пиши коротко.`;
+    await w.edit(own);
+    await w.take(A);
+    expect(await w.text()).not.toContain(A);
+    expect(await w.text()).toMatch(/Очистка корзины[\s\S]*И ещё: пиши коротко\.$/);
+    await w.take(B);
+    await w.back(A);
+    expect(await w.text()).toContain(A);
+    expect(await w.text()).not.toContain(B);
+    await w.back(B);
+    expect(await w.text()).toBe(own);
+  });
+  it('строку списка правил человек — весь список не трогаем: ни переписанную, ни дополненную в конце', async () => {
+    for (const change of [(t: string) => t.replace(A, 'Стирание заметки'), (t: string) => t.replace(/^(> 2\. .*)$/m, '$1 — спрашивать всегда')]) {
+      const w = await task();
+      const own = change(await w.text());
+      await w.edit(own);
+      await w.take(B);
+      expect(await w.text()).toBe(own);
+      // Экран узнаёт оставшееся место и по строке кода.
+      const f = (await w.view()).accepted![0]!.flaw;
+      expect(mentions(own.replace(B, 'Другие слова'), f, [])).toBe(true);
+      expect(mentions(own.replace(B, 'Другие слова').replaceAll('a.ts:4', 'a.ts:40'), f, [])).toBe(false);
+      await closeAll();
+    }
+  });
+  it('приняли до проверки, вернули после неё — место снова и в задании, и в тексте', async () => {
+    const w = await task();
+    await w.e.api.copyQuest('hero-one', w.q);
+    await w.take(A);
+    commit(w.d, { 'src/c.ts': 'export const c = 1;\n' });
+    await w.e.api.checkQuest('hero-one', w.q, null, BY, false);
+    await w.e.idle();
+    expect((await w.task()).left![ID]!.map((f) => f.what)).toEqual([B]);
+    await w.back(A);
+    expect((await w.task()).goals![ID]!.map((f) => f.what).sort()).toEqual([B, A].sort());
+    expect(await w.text()).toContain(A);
+    expect(await w.text()).toContain(B);
+    expect(await w.text()).not.toContain('Других мест');
+  });
+  it('у неначатого задания приняли все его места — оно теперь о других, и судим по ним', async () => {
+    const rows = Array.from({ length: 6 }, (_, i) => `drop${i}();`);
+    const many = rows.map((r, i) => place(`Место номер ${i}`, r, i + 1));
+    for (const edited of [false, true]) {
+      const w = await task(many, { files: { 'src/sum.ts': 'export const sum = 1;\n', 'src/a.ts': rows.join('\n') } });
+      const mine = (await w.task()).places![ID]!.map((f) => f.what);
+      const rest = many.map((f) => f.what).filter((x) => !mine.includes(x));
+      expect(rest.length).toBeGreaterThan(0);
+      expect(await w.text()).toContain(`Других мест у этой проверки: ${rest.length}.`);
+      if (edited) await w.edit(`${await w.text()}\n\nКоротко.`);
+      for (const what of mine) await w.take(what);
+      const now = await w.task();
+      for (const what of rest) expect(now.text).toContain(what);
+      for (const what of [...mine, 'Других мест']) expect(now.text).not.toContain(what);
+      expect(now.text.endsWith('Коротко.')).toBe(edited);
+      // Приняли по ошибке и вернули до начала — задание прежнее, чужие места в нём не остались.
+      await w.back(mine[0]!);
+      expect((await w.task()).goals![ID]!.map((f) => f.what)).toEqual([mine[0]]);
+      expect(await w.text()).toContain('Других мест у этой проверки');
+      expect(await w.text()).not.toContain(rest[0]!);
+      await w.take(mine[0]!);
+      await w.e.api.copyQuest('hero-one', w.q);
+      expect((await w.task()).goals![ID]!.map((f) => f.what)).toEqual(rest);
+      await closeAll();
+    }
+  });
+  it('у взятого задания приняли все места, пока шла проверка, — чужих текст не называет', async () => {
+    const rows = Array.from({ length: 6 }, (_, i) => `drop${i}();`);
+    const many = rows.map((r, i) => place(`Место номер ${i}`, r, i + 1));
+    const w = await task(many, { files: { 'src/sum.ts': 'export const sum = 1;\n', 'src/a.ts': rows.join('\n') } });
+    await w.e.api.copyQuest('hero-one', w.q);
+    const mine = (await w.task()).places![ID]!.map((f) => f.what);
+    const rest = many.map((f) => f.what).filter((x) => !mine.includes(x));
+    for (const what of mine) await w.take(what);
+    for (const what of rest) expect(await w.text()).not.toContain(what);
+  });
+  it('две одинаковые строки рядом — разные места: вернули первую, и она снова в задании', async () => {
+    const twins = [place('Первое удаление', 'removeNote(id);', 2), place('Второе удаление', 'removeNote(id);', 4)];
+    const w = await task(twins, { files: { 'src/sum.ts': 'export const sum = 1;\n', 'src/a.ts': 'a();\nremoveNote(id);\nb();\nremoveNote(id);\n' } });
+    await w.e.api.copyQuest('hero-one', w.q);
+    await w.take('Первое удаление');
+    expect(await w.text()).not.toContain('Первое удаление');
+    commit(w.d, { 'src/c.ts': 'export const c = 1;\n' });
+    await w.e.api.checkQuest('hero-one', w.q, null, BY, false);
+    await w.e.idle();
+    await w.back('Первое удаление');
+    expect((await w.task()).goals![ID]!.map((f) => f.what).sort()).toEqual(['Второе удаление', 'Первое удаление']);
+    expect(await w.text()).toContain('Первое удаление');
+  });
+  it('начало чужого описания — не упоминание места', () => {
+    const [short, long] = [place(A, 'x();', 2), place(`${A} без вопроса`, 'y();', 9)];
+    expect(mentions('> 1. Удаление заметки без вопроса — src/a.ts:9', short, [long])).toBe(false);
+    expect(mentions('> 1. Удаление заметки — src/a.ts:2', short, [long])).toBe(true);
+  });
+  it('решили под своим «да» и отозвали его, убрали задание и вернули — текст догоняет', async () => {
+    const w = await task();
+    await w.e.api.copyQuest('hero-one', w.q);
+    await w.e.api.dispute('hero-one', ID, 'yes', 'Проверил сам');
+    await w.take(A);
+    await w.e.api.undispute('hero-one', ID);
+    expect(await w.text()).not.toContain(A);
+    await w.e.api.dropQuest('hero-one', w.q);
+    await w.back(A);
+    await w.e.api.bringBackQuest('hero-one', w.q);
+    expect(await w.text()).toContain(A);
+  });
+  it('правленый текст не вырастает за предел: слова человека в конце целы', async () => {
+    const rows = Array.from({ length: 11 }, (_, i) => `drop${i}(${'x'.repeat(150)});`);
+    const many = rows.map((r, i) => ({ ...place(`Место номер ${i}: ${'долгое описание '.repeat(12)}`.trim(), r, i + 1), harm: true }));
+    const w = await world(() => said(...many), { files: { 'src/sum.ts': 'export const sum = 1;\n', 'src/a.ts': rows.join('\n') } });
+    const flaws = (await w.study()).probe!.flaws;
+    const q = await w.e.api.showQuest('hero-one', ID);
+    const task = async () => (await w.view()).tasks.find((x) => x.id === q)!;
+    const was = (await task()).text;
+    await w.e.api.editQuest('hero-one', q, `${was}\n\n${'я'.repeat(4900 - was.length - 8)}КОНЕЦ.`);
+    const own = (await task()).places![ID]!;
+    expect(flaws.length).toBeGreaterThan(4);
+    await w.take(own[0]!.what);
+    const now = (await task()).text;
+    expect(now.length).toBeLessThanOrEqual(4900);
+    expect(now).toMatch(/КОНЕЦ\.$/);
+    expect(now).not.toContain(own[0]!.what.slice(0, 14) + ':');
+    for (const f of own.slice(1)) expect(now).toContain(f.what.slice(0, 14));
   });
   it('все места задания приняли, а сделать осталось другое — перепроверка о принятом не спрашивает', async () => {
     const w = await world(() => said(...PLACES));
