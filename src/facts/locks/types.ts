@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { ru, W, type Words } from '../words/index.ts';
 
 /** Имена экосистем в osv.dev. Других не отправляем: неизвестная роняет весь запрос. */
 export type Ecosystem = 'npm' | 'PyPI' | 'Go' | 'crates.io' | 'RubyGems' | 'Packagist' | 'Maven' | 'NuGet' | 'Pub' | 'Hex' | 'SwiftURL';
@@ -15,7 +16,11 @@ export interface Pack {
 }
 
 /** Чего мы не знаем: пока пробел есть, «да» не бывает. */
-export interface Gap { from: string; why: string; /** Чего именно не знаем, поштучно: по этому видно, стал ли пробел больше. */ items?: readonly string[] }
+export interface Gap { from: string; /** Как назвать место человеку, если это не файл. */ name?: string; why: string; /** Чего именно не знаем, поштучно: по этому видно, стал ли пробел больше. На всех языках одно и то же, иначе смена языка сошла бы за новый пробел. */ items?: readonly string[] }
+export const fromOf = (g: Gap): string => g.name ?? g.from;
+/** Причина: человеку — на языке программы, для сравнения — всегда по-русски. */
+export type Say = (w: Words) => string;
+export const gap = (from: string, say: Say): Gap => ({ from, why: say(W), items: [say(ru)] });
 /** Пробел по частям, для сравнения с прежним. */
 export const partsOf = (g: Gap): string[] => (g.items ?? [g.why]).slice(0, 200).map((i) => `${tidy(g.from)}: ${i}`);
 
@@ -58,7 +63,7 @@ export const tidy = (s: string, n = 160): string => s.replace(/[\u0000-\u001f\u0
 export function few(names: readonly string[], n = 3): string {
   const good = names.filter(isName).slice(0, n);
   const rest = names.length - good.length;
-  return good.length === 0 ? `библиотек ${names.length}` : `${good.join(', ')}${rest > 0 ? ` и ещё ${rest}` : ''}`;
+  return good.length === 0 ? W.locks.count(names.length) : `${good.join(', ')}${rest > 0 ? W.more(rest) : ''}`;
 }
 
 /**
@@ -86,19 +91,19 @@ export function above(x: Files, dir: string, names: readonly string[]): string |
   }
 }
 
-export const UNREAD = 'не удалось прочитать';
-export const NO_LOCK = 'нет файла блокировки, точных версий не узнать';
+export const UNREAD: Say = (w) => w.locks.unread;
+export const NO_LOCK: Say = (w) => w.locks.noLock;
 
 /** Пакеты не из открытого реестра: имён не называем и наружу не отправляем. */
 export function closedGap(from: string, count: number): Gap[] {
-  return several(from, 'не из открытого реестра', count, ', их не сверяли');
+  return several(from, (w) => w.locks.closed, count, W.locks.closedTail);
 }
 /** Пробел, у которого известно только число. */
-export function several(from: string, what: string, count: number, tail = ''): Gap[] {
-  return count > 0 ? [{ from, why: `${what}: ${count}${tail}`, items: Array.from({ length: Math.min(count, 200) }, (_, i) => `${what} №${i + 1}`) }] : [];
+export function several(from: string, what: Say, count: number, tail = ''): Gap[] {
+  return count > 0 ? [{ from, why: `${what(W)}: ${count}${tail}`, items: Array.from({ length: Math.min(count, 200) }, (_, i) => `${what(ru)} №${i + 1}`) }] : [];
 }
 /** Пробел с именами библиотек. */
-export const listed = (from: string, what: string, names: readonly string[]): Gap => ({ from, why: `${what}: ${few(names)}`, items: names.map((n) => `${what}: ${isName(n) ? n : '?'}`) });
+export const listed = (from: string, what: Say, names: readonly string[]): Gap => ({ from, why: `${what(W)}: ${few(names)}`, items: names.map((n) => `${what(ru)}: ${isName(n) ? n : '?'}`) });
 
 /** Всё, до чего можно дойти от начальных имён. Круги не страшны. */
 export function reach(from: Iterable<string>, next: (n: string) => Iterable<string>): Set<string> {

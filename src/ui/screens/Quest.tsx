@@ -3,9 +3,9 @@ import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
 import { kitFor, kitOf, titleOf } from '../../core/checks.ts';
 import { placeName } from '../../core/files.ts';
-import { NO_CHATS } from '../../core/evidence.ts';
 import { isBlind } from '../../core/held.ts';
 import { levelAfter } from '../../core/levels.ts';
+import { unmarked } from '../../core/marks.ts';
 import { STAT_NAMES } from '../../core/names.ts';
 import { agentMay, needs, plain } from '../../core/quest.ts';
 import type { Stat } from '../../core/types.ts';
@@ -199,7 +199,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
           const open = a?.verdict === 'unknown';
           // Проверка не засчитала работу: с её ответом можно не согласиться прямо здесь.
           const argue = q.state === 'failed' && !busy && a !== undefined && !ok && a.verdict !== 'na' && a.judge.by !== 'owner';
-          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? apart > 0 ? `${foundText({ flaws })}. ${Q.apart(apart)}` : foundText(a!.probe!) : isBlind(a) && (asked || again) ? a!.why.replace(NO_CHATS, '').trim() : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} said={c === asked ? T.stat.agreeChecked : ''} />}</span>{argue && arguing !== c && c !== asked && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
+          return <li key={c}><span className={`pr-mark is-${ok ? 'ok' : open ? 'open' : 'bad'}`}><Icon name={ok ? 'check' : open ? 'question' : 'alert'} label={T.verdicts[a?.verdict ?? 'unknown']} /></span><span className="pr-answer-main"><b>{titleOf(c)!}</b><span>{listed ? apart > 0 ? `${foundText({ flaws })}. ${Q.apart(apart)}` : foundText(a!.probe!) : isBlind(a) && (asked || again) ? unmarked('blind', a!.why) : a?.why}</span>{a?.uncommitted && <span className="pr-notes"><em className="pr-tag">{T.stat.uncommitted}</em></span>}{argue && arguing === c && <Dispute hero={hero} check={kit.get(c)!} answer={a} onDone={() => setArguing(null)} hint={T.stat.disputeQuestHint} said={c === asked ? T.stat.agreeChecked : ''} />}</span>{argue && arguing !== c && c !== asked && <Button variant="ghost" size="sm" onClick={() => setArguing(c)}>{T.stat.dispute}</Button>}{flaws.length > 0 && <div className="pr-fix-flaws"><Flaws hero={hero} list={flaws} answer={a!} /></div>}</li>;
         })}</ul>
         {to !== null && q.state !== 'done' && <div className="pr-closes"><Close hero={hero} stat={stat} after={null} /><Icon name="chevronRight" size={20} /><Close hero={hero} stat={stat} after={{ level: to, healed: left.length === 0 }} /></div>}
         {q.attackId && q.state !== 'done' && <p className="pr-muted">{Q.same}</p>}

@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
+import { STOPPED } from '../contract/api.ts';
 import type { Hero, Source, Work } from '../contract/state.ts';
 import type { EvidenceReader, Freshness } from '../core/evidence.ts';
 import { isOwnCode } from '../core/files.ts';
-import { AGENT_MARK, QUEST_MARK } from '../core/quest.ts';
+import { OUR_MARKS } from '../core/quest.ts';
 import type { Check, Evidence, Verdict } from '../core/types.ts';
 import { compute, LOOK, MODEL_CHECKS, NO_LOOK, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { dangers, inOrder, type Danger } from '../facts/danger.ts';
@@ -14,6 +15,7 @@ import { getJson, urlAnswers } from '../platform/net.ts';
 import type { Github } from '../sources/github.ts';
 import { dirtyFiles, headOf, isGit, lineTime, snapshotCommit, snapshotFolder, type Repo, type Snapshot } from '../sources/repo.ts';
 import type { PromptInput } from './prompts.ts';
+import { W } from './words/index.ts';
 
 export interface Ground { git: Git; github: Github; dataDir: string }
 
@@ -63,7 +65,7 @@ export interface Material {
 }
 
 export const repoDir = (dataDir: string, heroId: string, sourceId: string): string => {
-  if (![heroId, sourceId].every((x) => /^[a-z0-9-]{1,40}$/i.test(x))) throw new Error('Неверный номер источника');
+  if (![heroId, sourceId].every((x) => /^[a-z0-9-]{1,40}$/i.test(x))) throw new Error(W.material.badId);
   return join(dataDir, 'repos', `${heroId}-${sourceId}`);
 };
 
@@ -141,13 +143,13 @@ export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Froz
     const subs = subdirs(hero.sources);
     const parts: Part[] = [];
     for (const source of hero.sources) {
-      if (o.signal?.aborted) throw new Error('Остановлено');
+      if (o.signal?.aborted) throw new Error(STOPPED);
       const ready = was?.parts.find((p) => p.source.id === source.id);
       if (ready) { parts.push(ready); continue; }
       const work = o.work?.sourceId === source.id ? o.work : undefined;
       if (o.folders && source.kind !== 'folder' && !work) continue;
       const live = await repoOf(g, hero.id, source, work ? { path: work.path, ...(work.ref ? { ref: work.ref } : {}) } : undefined);
-      if (source.kind === 'folder' && !work && !(await exists(source.path))) throw new Error(`Папки ${source.path} больше нет. Укажите новую на карточке героя`);
+      if (source.kind === 'folder' && !work && !(await exists(source.path))) throw new Error(W.material.moved(source.path));
       const sub = subs.get(source.id)!;
       const to = join(dir, sub);
       const fromDisk = !live.git || (work !== undefined && !work.ref);
@@ -174,7 +176,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
   const now = o.now ?? Date.now();
   const net: Net | null = o.net ? { json: (u, b) => getJson(u, { ...(b === undefined ? {} : { body: b }), ...(o.signal ? { signal: o.signal } : {}) }), github: (p) => g.github.read(p, false, o.signal) } : null;
   try {
-    if (parts.every((p) => p.snap.files.length === 0)) throw new Error('В проекте нет файлов, которые можно изучить');
+    if (parts.every((p) => p.snap.files.length === 0)) throw new Error(W.material.empty);
     const folders = hero.sources.flatMap((s) => (s.kind === 'folder' ? [s.path] : []));
     const github = [...new Set(hero.sources.flatMap((s) => (s.kind === 'repo' ? [s.repo] : s.remote ? [s.remote] : [])))];
     const input = (p: Part) => ({
@@ -188,7 +190,7 @@ export async function gather(g: Ground, hero: Hero, o: MaterialOptions, frozen?:
       folder: p.source.kind === 'folder' ? p.source.path : null,
       github: i === 0 ? github : [],
       repos: github,
-      chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: QUEST_MARK, marks: [AGENT_MARK] } : null,
+      chats: i === 0 && hero.chats === true && folders.length > 0 ? { dirs: folders, exclude: OUR_MARKS.quest, marks: OUR_MARKS.agent } : null,
       ...(i === 0 && o.notes ? { notes: o.notes } : {}),
     })));
     // Версию называют метки: у части без меток её начало лишь прикинуто.

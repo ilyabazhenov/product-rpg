@@ -1,4 +1,5 @@
 import type { Effort, Fault, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, StepMode, TrialProgress, Work } from '../contract/state.ts';
+import { FormError } from '../core/form.ts';
 import type { RunnerId, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import type { Programs } from '../platform/programs.ts';
@@ -11,6 +12,7 @@ import type { Ground } from './material.ts';
 import type { Waiting } from './queue.ts';
 import type { Ranking } from './rank.ts';
 import type { Waits } from './waits.ts';
+import { W } from './words/index.ts';
 
 export interface Running { view: Job; /** Почему сорвалась проверка задания и на ком. */ failed?: { fault: Fault; by: Effort | null }; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
 
@@ -50,7 +52,7 @@ export const bound = (c: Ctx, signal: AbortSignal): Ctx => ({ ...c, git: stoppab
 
 export function hero(c: Ctx, id: string): Hero {
   const h = c.heroes.get(id);
-  if (!h) throw new Error('Такого героя уже нет');
+  if (!h) throw new Error(W.common.noHero);
   return h;
 }
 
@@ -58,7 +60,7 @@ export const busy = (c: Ctx, id: string): Running | undefined => [...c.jobs.valu
 
 export function startJob(c: Ctx, kind: JobKind, heroId: string, by: Effort | null, stats: readonly Stat[], job: (r: Running) => Promise<void>): Running {
   const now = busy(c, heroId);
-  if (now) throw new Error(now.view.kind === 'download' ? 'Подождите, проект ещё загружается' : 'Этот герой сейчас занят: дождитесь конца или остановите');
+  if (now) throw new Error(now.view.kind === 'download' ? W.common.loading : W.common.busy);
   const r: Running = {
     stop: new AbortController(), over: Promise.resolve(),
     view: {
@@ -104,11 +106,13 @@ export function trialProgress(c: Ctx, r: Running, patch: Partial<TrialProgress>)
 /** Исполнитель по номеру: подключение могли удалить, а герой его помнит. */
 export function runnerOf(c: Ctx, id: RunnerId): Runner {
   const r = c.runners.get(id);
-  if (!r) throw new Error('Это подключение удалено. Выберите, кто проверит теперь');
+  if (!r) throw new Error(W.common.noRunner);
   return r;
 }
 
-export const message = explain;
+/** О сбое формы `core/form.ts` говорит модели, по-русски. Человеку — то же словами его языка. */
+const FORM: Readonly<Record<string, keyof typeof W.form>> = { 'Ответ не по форме': 'shape', 'В ответе чужой номер оценки': 'run', 'В ответе незнакомый номер проверки': 'check', 'В ответе нет ни одного номера из списка': 'picks' };
+export const message = (e: unknown): string => { const at = e instanceof FormError ? FORM[e.message] : undefined; return at ? W.form[at] : explain(e); };
 
 /** Последний выбор исполнителя. Не записался — оценке это не помеха: в следующий раз выберут заново. */
 export const keepChoice = (c: Ctx): Promise<void> => c.store.saveSettings(c.settings).catch((e: unknown) => { console.error('Выбор исполнителя не записался:', e); });
@@ -117,9 +121,9 @@ export const keepChoice = (c: Ctx): Promise<void> => c.store.saveSettings(c.sett
 export function allow(c: Ctx, h: Hero, by: Effort, agreed: boolean): void {
   runnerOf(c, by.runner);
   const v = c.runnerViews.find((r) => r.id === by.runner);
-  if (v && v.state !== 'ready' && v.state !== 'limit') throw new Error(v.note ?? `${v.name} не готов`);
+  if (v && v.state !== 'ready' && v.state !== 'limit') throw new Error(v.note ?? W.common.notReady(v.name));
   if (h.readers.includes(by.runner)) return;
-  if (!agreed) throw new Error(`Нужно ваше согласие: код «${h.name}» прочитает ${v?.vendor ?? by.runner}`);
+  if (!agreed) throw new Error(W.common.consent(h.name, v?.vendor ?? by.runner));
   h.readers.push(by.runner);
 }
 

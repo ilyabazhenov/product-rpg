@@ -1,4 +1,4 @@
-import { closedGap, dirOf, hostIn, listed, NO_LOCK, nothing, named, pathFrom, several, UNREAD, type Files, type Found, type Pack } from './types.ts';
+import { closedGap, dirOf, gap, hostIn, listed, NO_LOCK, nothing, named, pathFrom, several, UNREAD, type Files, type Found, type Pack } from './types.ts';
 import { kid, kids, value, xml, type Tag } from './xml.ts';
 
 const OPEN = ['repo.maven.apache.org', 'repo1.maven.org', 'repo.maven.org', 'maven.google.com', 'dl.google.com', 'plugins.gradle.org', 'jcenter.bintray.com', 'jitpack.io', 'www.jitpack.io', 'oss.sonatype.org', 's01.oss.sonatype.org', 'central.sonatype.com', 'repo.spring.io', 'packages.confluent.io', 'repository.apache.org'];
@@ -62,7 +62,7 @@ async function gradle(x: Files, out: Found): Promise<void> {
   const asks: string[] = [];
   for (const f of scripts) {
     const t = await x.text(f);
-    if (t === null) { if (main.has(f)) out.gaps.push({ from: f, why: UNREAD }); far = true; continue; }
+    if (t === null) { if (main.has(f)) out.gaps.push(gap(f, UNREAD)); far = true; continue; }
     const full = noBlocks(t).replace(/(^|\s)\/\/.*$/gm, '');
     // Туда выкладывают, а не берут оттуда.
     const code = bodies(full, /\bpublishing\s*\{/g).reduce((c, b) => c.replace(b, () => ''), full);
@@ -77,7 +77,7 @@ async function gradle(x: Files, out: Found): Promise<void> {
   for (const f of locks) {
     out.locks.push(f);
     const t = await x.text(f);
-    if (t === null) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (t === null) { out.gaps.push(gap(f, UNREAD)); continue; }
     let closed = 0;
     let odd = 0;
     for (const l of t.split(/\r?\n/)) {
@@ -90,10 +90,10 @@ async function gradle(x: Files, out: Found): Promise<void> {
       out.packs.push({ ecosystem: 'Maven', name: `${m[1]!}:${m[2]!}`, version: m[3]!, ships, from: f });
     }
     // Реестр мог быть назван там, куда мы не смотрим: имена не отдаём, пока не видно, что он открытый.
-    if (blocks.length === 0) { const n = out.packs.length; out.packs = out.packs.filter((p) => p.from !== f); if (out.packs.length < n) out.gaps.push({ from: f, why: 'не видно, из какого реестра библиотеки, их не сверяли' }); }
-    out.gaps.push(...several(f, 'строк не разобрать', odd), ...closedGap(f, closed));
+    if (blocks.length === 0) { const n = out.packs.length; out.packs = out.packs.filter((p) => p.from !== f); if (out.packs.length < n) out.gaps.push(gap(f, (w) => w.locks.registry)); }
+    out.gaps.push(...several(f, (w) => w.locks.odd, odd), ...closedGap(f, closed));
   }
-  for (const f of asks) if (!locks.includes(`${dirOf(f)}gradle.lockfile`)) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
+  for (const f of asks) if (!locks.includes(`${dirOf(f)}gradle.lockfile`)) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
 }
 
 /** Длиннее имена, версии и свойства не бывают. */
@@ -106,7 +106,7 @@ async function maven(x: Files, out: Found): Promise<void> {
   const poms = new Map<string, Pom>();
   for (const f of files) {
     const tag = kid(xml(await x.text(f)) ?? undefined, 'project');
-    if (tag) poms.set(f, { file: f, tag, parent: null }); else out.gaps.push({ from: f, why: UNREAD });
+    if (tag) poms.set(f, { file: f, tag, parent: null }); else out.gaps.push(gap(f, UNREAD));
   }
   for (const p of poms.values()) {
     if (!kid(p.tag, 'parent')) continue;
@@ -149,8 +149,8 @@ async function maven(x: Files, out: Found): Promise<void> {
     }
     if (!any) continue;
     (loose ? out.unlocked : out.locks).push(p.file);
-    if (lost.length > 0) out.gaps.push(listed(p.file, 'версия задана не здесь', lost));
-    out.gaps.push(...closedGap(p.file, closed), { from: p.file, why: 'вложенных библиотек в файле нет' });
+    if (lost.length > 0) out.gaps.push(listed(p.file, (w) => w.locks.elsewhere, lost));
+    out.gaps.push(...closedGap(p.file, closed), gap(p.file, (w) => w.locks.noNested));
   }
 }
 

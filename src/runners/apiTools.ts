@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { pick } from '../lang/index.ts';
 import { inside, isDirectory, readText, walk } from '../platform/files.ts';
 import { run } from '../platform/process.ts';
 import { namesIn, objectIn } from './mend.ts';
@@ -11,7 +12,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 
 export const ANSWER = 'answer';
 /** Для человека, который смотрит на ход оценки. Последним: на сам запрос не влияет. */
-const WHY = { type: 'string', description: 'Зачем, для человека: 3–8 слов по-русски, начни с глагола. Например: проверяет, можно ли отменить удаление. Без кавычек, кода и найденных значений' };
+const WHY = { type: 'string', description: `Зачем, для человека: 3–8 слов ${pick({ ru: 'по-русски', en: 'по-английски' })}, начни с глагола. Например: ${pick({ ru: 'проверяет, можно ли отменить удаление', en: 'checks whether a deletion can be undone' })}. Без кавычек, кода и найденных значений` };
 /** Фраза только для показа: сломалась она — читаем без неё, сам запрос цел. */
 export const readArgs = (raw: string): Record<string, unknown> | undefined => objectIn(raw, READ_NAMES) ?? objectIn(raw.replace(/,\s*"why"\s*:[\s\S]*$/, '}'), READ_NAMES);
 /** Больше соседних строк — уже чтение файла. */

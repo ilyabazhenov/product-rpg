@@ -1,3 +1,5 @@
+import type { Lang } from '../lang/index.ts';
+
 export const STATS = ['ui', 'sp', 'sec', 'arm', 'rel', 'arc', 'stk', 'tst', 'agt', 'prt', 'ai', 'use'] as const;
 export type Stat = (typeof STATS)[number];
 
@@ -129,6 +131,8 @@ export interface Answer {
   judge: Judge;
   at: string;
   checkVersion: number;
+  /** На каком языке написано объяснение. Нет — на русском. */
+  lang?: Lang;
   /** Что проверить не вышло: файл и причина. У «неизвестно» — только если больше ничего не мешает: тогда сделанное задание можно закрыть. */
   gaps?: string[];
   /** Коммит каждого источника, по которому дан ответ. null — сравнить будет не с чем: незакоммиченное или папка без git. В старых ответах нет. */

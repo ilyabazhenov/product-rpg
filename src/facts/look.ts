@@ -1,10 +1,13 @@
 import { join } from 'node:path';
 import { isOwnCode, isTest } from '../core/files.ts';
 import { readText } from '../platform/files.ts';
-import { looked, measured, plural, type Fact, type FactInput } from './types.ts';
+import { looked, measured, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
+
+const L = W.look;
 
 /** Экранов в этом источнике нет: судить о его виде не по чему. Рядом с источником, где экраны есть, не считается. */
-export const NO_LOOK: Fact = { verdict: 'unknown', why: 'Своих экранов не нашли', evidence: [looked('стили, страницы и код экранов')] };
+export const NO_LOOK: Fact = { verdict: 'unknown', why: L.none, evidence: [looked(L.where)] };
 
 const SHEET = /\.(css|scss|sass|less)$/i;
 const PAGE = /\.(html?|vue|svelte|astro|tsx|jsx)$|\.(css|styles?)\.[jt]s$/i;
@@ -223,8 +226,8 @@ export async function oneLook(x: Pick<FactInput, 'dir' | 'files' | 'signal'>): P
     const text = total > TOTAL ? null : await readText(join(x.dir, file), FILE);
     if (text === null) unread.push(flat(file)); else { files.push({ file, text }); total += text.length; }
   }
-  const missed = unread.length > 0 ? `Не прочитали ${plural(unread.length, 'файл', 'файла', 'файлов')}: ${unread.slice(0, 3).join(', ')}` : '';
-  if (unread.length * 10 > list.length) return { verdict: 'unknown', why: `Оформление посчитать не вышло. ${missed}`, evidence: [], gaps: unread.slice(0, 10).map((f) => `${f}: файл слишком большой или не читается`) };
+  const missed = unread.length > 0 ? L.missed(unread.length, unread.slice(0, 3).join(', ')) : '';
+  if (unread.length * 10 > list.length) return { verdict: 'unknown', why: L.failed(missed), evidence: [], gaps: unread.slice(0, 10).map((f) => `${f}: файл слишком большой или не читается`) };
   const packs = await Promise.all(x.files.filter((f) => /(^|\/)package\.json$/.test(f) && !SKIP.test(f)).map(async (f) => (await readText(join(x.dir, f))) ?? ''));
   const tailwind = packs.some((t) => t.includes('"tailwindcss"')) || files.some((f) => /@tailwind\b|@import\s+['"]tailwindcss|cdn\.tailwindcss\.com/.test(f.text));
 
@@ -235,16 +238,16 @@ export async function oneLook(x: Pick<FactInput, 'dir' | 'files' | 'signal'>): P
   const verdict = marks.sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0]!;
   const [often, aside] = [Math.floor(l.often * 100), Math.ceil(l.aside * 100)];
   const said = [
-    ...(bySize ? [l.sizes.size <= OFTEN ? `всего ${plural(l.sizes.size, 'размер', 'размера', 'размеров')} шрифта` : `размеров шрифта ${l.sizes.size}, восемь частых стоят в ${often}% мест`] : []),
-    ...(byColor ? [l.own.size === 0 ? 'все цвета взяты из общего набора' : `мимо общего набора ${aside}% цветов, разных среди них ${l.own.size}`] : []),
+    ...(bySize ? [l.sizes.size <= OFTEN ? L.sizes(l.sizes.size) : L.often(l.sizes.size, often)] : []),
+    ...(byColor ? [l.own.size === 0 ? L.shared : L.aside(aside, l.own.size)] : []),
   ].join('; ');
   const sizes = [...l.sizes].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   const rows = [
-    ...(bySize ? [`размеры: ${sizes.slice(0, 24).map(([n, k]) => `${n}px × ${k}`).join(', ')}${sizes.length > 24 ? ` и ещё ${sizes.length - 24}` : ''}`, ...l.odd.slice(0, 6).map((f) => `редких размеров ${f.n} — ${flat(f.file)}`)] : []),
-    ...(byColor ? l.raw.slice(0, 6).map((f) => `цветов числом ${f.n} — ${flat(f.file)}`) : []),
+    ...(bySize ? [L.list(`${sizes.slice(0, 24).map(([n, k]) => `${n}px × ${k}`).join(', ')}${sizes.length > 24 ? W.more(sizes.length - 24) : ''}`), ...l.odd.slice(0, 6).map((f) => L.odd(f.n, flat(f.file)))] : []),
+    ...(byColor ? l.raw.slice(0, 6).map((f) => L.raw(f.n, flat(f.file))) : []),
   ];
   return {
-    verdict, why: `${verdict === 'yes' ? 'Оформление держится на одном наборе' : verdict === 'almost' ? 'Общий набор есть, но от него часто отступают' : 'Общего набора нет или его обходят'}: ${said}${missed ? `. ${missed}` : ''}`,
-    evidence: [measured('размеры шрифта и цвета в стилях', rows.join('\n') || 'отступлений нет')],
+    verdict, why: `${L[verdict]}: ${said}${missed ? `. ${missed}` : ''}`,
+    evidence: [measured(L.how, rows.join('\n') || L.even)],
   };
 }

@@ -1,4 +1,5 @@
 import type { AskKind, FailKind, RunnerId } from '../core/types.ts';
+import { W } from './words/index.ts';
 
 export type RunnerState = 'ready' | 'missing' | 'login' | 'old' | 'limit' | 'offline';
 
@@ -44,7 +45,7 @@ export interface Ask {
   review?: (json: unknown) => Promise<string | null>;
 }
 
-export const STEP_SEARCH = 'ищет по коду';
+export const STEP_SEARCH = W.step;
 
 /** Путь для показа: от корня снимка, без служебной папки. */
 export function stepFile(dir: string, path: string): string {

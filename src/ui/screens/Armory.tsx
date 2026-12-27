@@ -87,10 +87,10 @@ function Leftovers() {
   useEffect(() => { if (asked.current) first.current?.focus(); asked.current = true; }, [sure]);
   const n = state.leftovers.length;
   if (n === 0) return null;
-  if (!sure) return <div className="pr-quiet"><span>{A.leftovers(plural(n, 'копия', 'копии', 'копий'))}</span><Button ref={first} variant="ghost" size="sm" icon="trash" disabled={state.waits.some((w) => w.kind === 'cleanup')} onClick={() => setSure(true)}>{A.removeLeftovers}</Button></div>;
+  if (!sure) return <div className="pr-quiet"><span>{A.leftovers(plural(n, ...A.copyForms))}</span><Button ref={first} variant="ghost" size="sm" icon="trash" disabled={state.waits.some((w) => w.kind === 'cleanup')} onClick={() => setSure(true)}>{A.removeLeftovers}</Button></div>;
   return (
     <div className="pr-quiet" role="group" aria-labelledby="pr-leftovers" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSure(false); } }}>
-      <span id="pr-leftovers">{A.sureLeftovers(plural(n, 'копию', 'копии', 'копий'))}</span>
+      <span id="pr-leftovers">{A.sureLeftovers(plural(n, ...A.sureForms))}</span>
       {/* «Отменить» встаёт туда, где была «Удалить копии»: второй щелчок подряд ничего не удалит. */}
       <span className="pr-quiet-acts"><Button variant="danger" size="sm" onClick={() => { setSure(false); void ask('removeLeftovers'); }}>{A.sureRemove}</Button><Button ref={first} variant="ghost" size="sm" onClick={() => setSure(false)}>{T.cancel}</Button></span>
     </div>

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { STOPPED } from '../contract/api.ts';
 import type { Attack, Effort, Hero, Trial, Work } from '../contract/state.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
@@ -7,7 +8,9 @@ import { ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { ATTACK_SCHEMA, FormError, readAttacks, type AttackIdea } from '../core/form.ts';
 import { isTest } from '../core/files.ts';
+import { isMarked, mark } from '../core/marks.ts';
 import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
+import { decimal, tagged } from '../lang/index.ts';
 import { cloneDir, exists, readText, realPath, removeDir } from '../platform/files.ts';
 import { RunnerError } from '../runners/types.ts';
 import { copyProject, copyWork, headOf, plainFiles, safePath } from '../sources/repo.ts';
@@ -21,6 +24,7 @@ import { gather, repoOf, workPlace, type Material } from './material.ts';
 import { ATTACK_SYSTEM, attackPrompt } from './prompts.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { answer, trialNotes, type Studied } from './study.ts';
+import { W } from './words/index.ts';
 
 export const FIGHT = 12;
 /** Столько атак надо отбить. */
@@ -70,7 +74,7 @@ interface Field { arena: Arena; files: string[]; dispose(): Promise<void>; sourc
 /** Копия проекта вне его папки. `work` — сделанная работа вместо последнего коммита. */
 async function field(c: Ctx, h: Hero, r: Running, command: string, work: Work | null): Promise<Field> {
   const t = await testsOf(c, h);
-  if (!t) throw new Error('У героя нет папки с кодом');
+  if (!t) throw new Error(W.fight.noFolder);
   const dir = join(trialsDir(c.dataDir), r.view.id);
   await mkdir(dir, { recursive: true });
   const dispose = (): Promise<void> => removeDir(dir);
@@ -109,33 +113,33 @@ async function borrow(from: string, to: string, setup: Setup, r: Running): Promi
 async function prepareLibraries(c: Ctx, r: Running, f: Field, command: string | null): Promise<void> {
   const need = f.arena.setup.install;
   if (!need) return;
-  if (!command) throw new Error(`В проверяемой копии нет библиотек, а на их установку нет вашего согласия. Выполните в ней сами: ${need} — и проверьте снова`);
+  if (!command) throw new Error(W.fight.noConsent(need));
   trialProgress(c, r, { phase: 'install' });
   const i = await install(f.arena, command);
-  if (i.code !== 0) throw new Error(`Библиотеки в копии не установились. Выполните в папке проекта ${need}, исправьте ошибку и начните снова. Установщик ответил: ${i.tail.split('\n').filter((l) => l.trim()).slice(-2).join(' ').slice(0, 300)}`);
+  if (i.code !== 0) throw new Error(W.fight.noLibraries(need, i.tail.split('\n').filter((l) => l.trim()).slice(-2).join(' ').slice(0, 300)));
 }
 
 const measured = (command: string, output: string): Evidence => ({ kind: 'measure', command, output, status: 'verified', date: new Date().toISOString().slice(0, 10) });
 /** Условия испытания одни у всех типов: их задаёт запуск, а не чтение. */
-const given = (id: string, verdict: Verdict, why: string, evidence: Evidence[]): Answer => ({ id, verdict, why, evidence, judge: { by: 'trial' }, at: new Date().toISOString(), checkVersion: kitOf('app').get(id)!.version });
-const seconds = (ms: number): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} с` : `${(ms / 60_000).toFixed(1).replace('.', ',')} мин`);
+const given = (id: string, verdict: Verdict, why: string, evidence: Evidence[]): Answer => ({ id, verdict, why, evidence, judge: { by: 'trial' }, at: new Date().toISOString(), checkVersion: kitOf('app').get(id)!.version, ...tagged() });
+const seconds = (ms: number): string => (ms < 90_000 ? W.fight.seconds(Math.max(1, Math.round(ms / 1000))) : W.fight.minutes(decimal((ms / 60_000).toFixed(1))));
 
 /** По этим словам видно, что прошлая проверка находила ошибки типов. */
-const BAD_TYPES = 'Проверка типов находит ошибки';
-const some = (l: readonly string[]): string => `${l.slice(0, 3).join(', ')}${l.length > 3 ? ` и ещё ${l.length - 3}` : ''}`;
+const BAD_TYPES = mark('badTypes');
+const some = (l: readonly string[]): string => `${l.slice(0, 3).join(', ')}${l.length > 3 ? W.fight.more(l.length - 3) : ''}`;
 
 /** Три чистых запуска и проверка типов — одна проверка. `files` — файлы проекта: по ним видно, есть ли тесты вообще. */
 export function cleanAnswer(command: string, c: Clean, t: Typed | null, files: readonly string[]): Answer {
-  const ev = [measured(`${command}, три раза`, `тестов ${c.total}; всегда падают: ${c.broken.slice(0, 5).join(', ') || 'нет'}; через раз: ${c.flaky.slice(0, 5).join(', ') || 'нет'}; один прогон ${seconds(c.ms)}`)];
-  if (c.refused && c.empty && !files.some(isTest)) return given('К1', 'no', 'В проекте нет ни одного теста', ev);
+  const ev = [measured(W.fight.thrice(command), W.fight.runs(c.total, c.broken.slice(0, 5).join(', ') || W.fight.none, c.flaky.slice(0, 5).join(', ') || W.fight.none, seconds(c.ms)))];
+  if (c.refused && c.empty && !files.some(isTest)) return given('К1', 'no', W.fight.noTests, ev);
   // Запустить не вышло — о тестах ничего не известно; «нет» только за названные упавшие.
   if (c.refused) return given('К1', 'unknown', c.refused, ev);
   if (t?.command) ev.push(measured(t.command, t.output));
-  const bad = [c.broken.length > 0 ? `Всегда падают тесты: ${some(c.broken)}` : '', c.flaky.length > 0 ? `Падают через раз: ${some(c.flaky)}` : '', t?.ok === false ? BAD_TYPES : ''].filter(Boolean);
+  const bad = [c.broken.length > 0 ? W.fight.broken(some(c.broken)) : '', c.flaky.length > 0 ? W.fight.flaky(some(c.flaky)) : '', t?.ok === false ? BAD_TYPES : ''].filter(Boolean);
   if (bad.length > 0) return given('К1', 'no', bad.join('. '), ev);
   // Команда названа, а не сработала. Команды нет — судим по тестам.
-  if (t?.ok === null && t.command) return given('К1', 'unknown', 'Все тесты прошли, но проверка типов не запустилась', ev);
-  return given('К1', 'yes', `Прошли все тесты: ${c.total}${t?.ok ? ', ошибок типов нет' : ''}`, ev);
+  if (t?.ok === null && t.command) return given('К1', 'unknown', W.fight.noTypes, ev);
+  return given('К1', 'yes', W.fight.passed(c.total, t?.ok === true), ev);
 }
 
 const counted = (attacks: readonly Attack[]): { blocked: number; missed: number } =>
@@ -145,10 +149,10 @@ const counted = (attacks: readonly Attack[]): { blocked: number; missed: number 
 export function battleAnswer(attacks: readonly Attack[]): Answer {
   const { blocked, missed } = counted(attacks);
   const disputed = attacks.filter((a) => a.outcome === 'disputed').length;
-  const ev = [measured('намеренные ошибки в копии проекта, по одной', attacks.filter((a) => a.outcome === 'blocked' || a.outcome === 'missed').map((a) => `${a.outcome === 'blocked' ? 'замечена' : 'НЕ замечена'}: ${a.title} (${a.file})`).join('\n'))];
-  if (blocked + missed + disputed >= FIGHT && blocked >= NEED && missed <= FIGHT - NEED) return given('К6', 'yes', `Тесты заметили ${blocked} ошибок из ${blocked + missed}`, ev);
-  if (missed > FIGHT - NEED) return given('К6', 'no', `Тесты не заметили ${missed} ошибок из ${blocked + missed}, можно пропустить не больше двух`, ev);
-  return given('К6', 'unknown', `Удалось провести только ${blocked + missed} атак из ${FIGHT}`, ev);
+  const ev = [measured(W.fight.how, attacks.filter((a) => a.outcome === 'blocked' || a.outcome === 'missed').map((a) => W.fight[a.outcome === 'blocked' ? 'seen' : 'unseen'](a.title, a.file)).join('\n'))];
+  if (blocked + missed + disputed >= FIGHT && blocked >= NEED && missed <= FIGHT - NEED) return given('К6', 'yes', W.fight.held(blocked, blocked + missed), ev);
+  if (missed > FIGHT - NEED) return given('К6', 'no', W.fight.pierced(missed, blocked + missed), ev);
+  return given('К6', 'unknown', W.fight.short(blocked + missed, FIGHT), ev);
 }
 
 async function cleanRuns(c: Ctx, r: Running, f: Field, n: number): Promise<Clean> {
@@ -156,7 +160,7 @@ async function cleanRuns(c: Ctx, r: Running, f: Field, n: number): Promise<Clean
   for (let i = 0; i < n; i += 1) {
     trialProgress(c, r, { phase: 'clean', clean: i });
     runs.push(await runTests(f.arena));
-    if (r.stop.signal.aborted) throw new Error('Остановлено');
+    if (r.stop.signal.aborted) throw new Error(STOPPED);
     // Не запустились с первого раза — повторять незачем.
     if (i === 0 && summarize(runs).refused) break;
   }
@@ -169,7 +173,7 @@ async function typesOf(c: Ctx, r: Running, f: Field, clean: Clean): Promise<Type
   if (clean.refused || clean.broken.length > 0) return null;
   trialProgress(c, r, { phase: 'extras' });
   const t = await types(f.arena, f.files);
-  if (r.stop.signal.aborted) throw new Error('Остановлено');
+  if (r.stop.signal.aborted) throw new Error(STOPPED);
   return t;
 }
 
@@ -203,10 +207,10 @@ async function ideas(x: AskContext, f: Field, count: number, used: Set<string>):
 const toAttack = (trial: Trial, a: AttackIdea, v: { outcome: Attack['outcome']; by: string | null }): Attack => ({ id: `${trial.id}-${trial.attacks.length + 1}`, title: hideSecrets(a.title), file: a.file, before: a.before, after: a.after, outcome: v.outcome, by: v.by && hideSecrets(v.by) });
 
 export function startTrial(c: Ctx, h: Hero, bet: number, tests: { command: string; install: string | null }, by: Effort, agreed: boolean): void {
-  if (kitOf(h.type).of('tst').length === 0) throw new Error('У продуктов этого типа нет тестов: испытывать нечего');
-  if (!Number.isInteger(bet) || bet < 0 || bet > FIGHT) throw new Error('Ставка — от 0 до 12');
+  if (kitOf(h.type).of('tst').length === 0) throw new Error(W.fight.typeless);
+  if (!Number.isInteger(bet) || bet < 0 || bet > FIGHT) throw new Error(W.fight.bet);
   const command = tests.command.trim();
-  if (!command || command.length > 500 || command.includes('\n')) throw new Error('Впишите команду тестов одной строкой');
+  if (!command || command.length > 500 || command.includes('\n')) throw new Error(W.fight.command);
   allow(c, h, by, agreed);
   startJob(c, 'trial', h.id, by, [], (r) => fight(c, h, bet, command, tests.install, by, r));
 }
@@ -253,7 +257,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
     Object.assign(trial, { tests: clean.total, flaky: clean.flaky, broken: clean.broken, oneRunMs: clean.ms });
     if (clean.refused || clean.broken.length > 0) {
       answers.push(cleanAnswer(command, clean, null, f.files));
-      trial.refused = clean.refused ?? `Тесты падают и без наших ошибок: ${clean.broken.slice(0, 5).join(', ')}`;
+      trial.refused = clean.refused ?? W.fight.already(clean.broken.slice(0, 5).join(', '));
       return;
     }
     let broke: { e: unknown } | null = null;
@@ -279,7 +283,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
         const a = queue.shift()!;
         trialProgress(c, r, { phase: 'fight', current: { title: a.title, file: a.file } });
         const v = await battle.attack(a);
-        if (r.stop.signal.aborted) throw new Error('Остановлено');
+        if (r.stop.signal.aborted) throw new Error(STOPPED);
         trial.attacks.push(toAttack(trial, a, v));
         trialProgress(c, r, { attacks: [...trial.attacks], current: null });
       }
@@ -336,16 +340,16 @@ async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answ
 /** Повтор одной атаки на сделанной работе: отбита ли теперь. */
 export async function replay(c: Ctx, h: Hero, r: Running, attack: AttackIdea, work: Work | null): Promise<{ outcome: Attack['outcome']; by: string | null }> {
   const command = h.testConsent;
-  if (!command) throw new Error('Сначала проведите испытание');
+  if (!command) throw new Error(W.fight.first);
   trialProgress(c, r, { phase: 'copy' });
   const f = await field(c, h, r, command, work);
   try {
     await prepareLibraries(c, r, f, h.testInstall);
     const clean = await cleanRuns(c, r, f, 1);
     if (clean.refused) return { outcome: 'invalid', by: clean.refused };
-    if (clean.broken.length > 0) return { outcome: 'invalid', by: `Тесты падают и без ошибки: ${clean.broken.slice(0, 3).join(', ')}` };
+    if (clean.broken.length > 0) return { outcome: 'invalid', by: W.fight.alone(clean.broken.slice(0, 3).join(', ')) };
     const no = await objection(f.arena.dir, attack, new Set());
-    if (no) return { outcome: 'invalid', by: `${no}: код с тех пор изменился. Проведите новое испытание` };
+    if (no) return { outcome: 'invalid', by: W.fight.moved(no) };
     trialProgress(c, r, { phase: 'fight', current: { title: attack.title, file: attack.file } });
     return await new Battle(f.arena, clean).attack(attack);
   } finally { await f.dispose(); }
@@ -354,7 +358,7 @@ export async function replay(c: Ctx, h: Hero, r: Running, attack: AttackIdea, wo
 /** Проверки «Тестов», которые решает запуск, без боя. */
 export async function rerun(c: Ctx, h: Hero, r: Running, ids: readonly string[], work: Work | null): Promise<Answer[]> {
   const command = h.testConsent;
-  if (!command) throw new Error('Эту проверку подтверждает запуск тестов. Сначала проведите испытание');
+  if (!command) throw new Error(W.fight.needsTrial);
   const f = await field(c, h, r, command, work);
   try {
     await prepareLibraries(c, r, f, h.testInstall);
@@ -362,8 +366,8 @@ export async function rerun(c: Ctx, h: Hero, r: Running, ids: readonly string[],
     const t = await typesOf(c, r, f, clean);
     const a = cleanAnswer(command, clean, t, f.files);
     // Раньше ошибки типов были: «проверять нечем» после этого — не сделанное задание.
-    const lost = a.verdict === 'yes' && !t?.ok && ofProgram(h.answers['К1'])?.why.includes(BAD_TYPES);
-    return [lost ? given('К1', 'unknown', 'Не нашли, чем проверить типы, хотя раньше проверка находила ошибки', a.evidence) : a].filter((x) => ids.includes(x.id));
+    const lost = a.verdict === 'yes' && !t?.ok && isMarked('badTypes', ofProgram(h.answers['К1'])?.why);
+    return [lost ? given('К1', 'unknown', W.fight.lostTypes, a.evidence) : a].filter((x) => ids.includes(x.id));
   } finally { await f.dispose(); }
 }
 
@@ -371,11 +375,11 @@ export async function rerun(c: Ctx, h: Hero, r: Running, ids: readonly string[],
 export function dispute(c: Ctx, h: Hero, attackId: string): void {
   const t = lastFight(h);
   const a = t?.attacks.find((x) => x.id === attackId);
-  if (!t || !a || a.outcome !== 'missed') throw new Error('Оспорить можно только пробитую атаку последнего испытания');
+  if (!t || !a || a.outcome !== 'missed') throw new Error(W.fight.onlyMissed);
   startJob(c, 'trial', h.id, t.by, [], async (r) => {
     trialProgress(c, r, { phase: 'fight', bet: t.bet });
     a.outcome = 'disputed';
-    a.by = 'Вы решили, что эта ошибка ничего не меняет для пользователя';
+    a.by = W.fight.disputed;
     await c.save(h);
     while (t.spares.length > 0 && !r.stop.signal.aborted) {
       const next = t.spares.shift()!;

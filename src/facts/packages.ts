@@ -13,8 +13,9 @@ import { php } from './locks/php.ts';
 import { python } from './locks/python.ts';
 import { ruby } from './locks/ruby.ts';
 import { rust } from './locks/rust.ts';
-import { baseOf, calm, isName, isVersion, nothing, several, UNREAD, type Files, type Found, type Gap, type Pack, type Reader } from './locks/types.ts';
+import { baseOf, calm, gap, isName, isVersion, nothing, several, UNREAD, type Files, type Found, type Gap, type Pack, type Reader } from './locks/types.ts';
 import type { FactInput } from './types.ts';
+import { W } from './words/index.ts';
 
 export type { Ecosystem, Found, Gap, Pack } from './locks/types.ts';
 
@@ -54,7 +55,7 @@ const isPlain = (p: Pack): boolean => isName(p.name) && isVersion(p.version);
 export function sane(packs: readonly Pack[]): { packs: Pack[]; gaps: Gap[] } {
   const bad = new Map<string, number>();
   for (const p of packs) if (!isPlain(p)) bad.set(p.from, (bad.get(p.from) ?? 0) + 1);
-  return { packs: packs.filter(isPlain), gaps: [...bad].flatMap(([from, n]) => several(from, 'версию не разобрать', n)) };
+  return { packs: packs.filter(isPlain), gaps: [...bad].flatMap(([from, n]) => several(from, (w) => w.packages.noVersion, n)) };
 }
 
 const filesOf = (list: readonly string[], every: readonly string[], read: (f: string) => Promise<string | null>): Files => {
@@ -64,7 +65,7 @@ const filesOf = (list: readonly string[], every: readonly string[], read: (f: st
 
 async function readAll(files: Files): Promise<Found> {
   // Один сломанный файл не должен отнять ответ об остальных: не вышло — это пробел.
-  const all = await Promise.all(READERS.map((r) => r(files).catch(() => ({ ...nothing(), gaps: [{ from: 'файлы зависимостей', why: UNREAD }] }))));
+  const all = await Promise.all(READERS.map((r) => r(files).catch(() => ({ ...nothing(), gaps: [{ ...gap('файлы зависимостей', UNREAD), name: W.packages.files }] }))));
   return { packs: all.flatMap((r) => r.packs), gaps: all.flatMap((r) => r.gaps), locks: all.flatMap((r) => r.locks), unlocked: all.flatMap((r) => r.unlocked), unsure: all.flatMap((r) => r.unsure) };
 }
 
@@ -79,7 +80,7 @@ export async function readPackages(x: FactInput, npmOrSwift: boolean): Promise<P
   const touched = r.packs.length + r.gaps.length + r.locks.length + r.unlocked.length + r.unsure.length > 0;
   // Программа написана на этом языке, а чем она пользуется, не записано: это не «зависимостей нет».
   // Код на C рядом с npm и Swift обычно вписан в проект целиком: файла зависимостей у него и не бывает.
-  if (lang && !(npmOrSwift && lang === C) && !files.list.some((f) => OWN[lang]!.test(baseOf(f)))) gaps.push({ from: lang, why: 'файла зависимостей нет' });
+  if (lang && !(npmOrSwift && lang === C) && !files.list.some((f) => OWN[lang]!.test(baseOf(f)))) gaps.push({ ...gap(lang, (w) => w.packages.noManifest), ...(lang === C ? { name: W.packages.c } : {}) });
   const uniq = [...new Map(gaps.map((g) => [`${g.from} ${g.why}`, g])).values()];
   return { ...r, packs: good.packs, gaps: uniq, aside: every.filter((f) => ASIDE.test(f) && !/(^|\/)(node_modules|vendor|third_party|Pods|\.venv|venv)\//i.test(f) && MANIFEST.test(baseOf(f))), any: touched || uniq.length > 0 };
 }

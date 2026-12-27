@@ -1,4 +1,5 @@
 import type { Evidence, Verdict } from '../core/types.ts';
+import { form } from '../lang/index.ts';
 import type { Git } from '../platform/git.ts';
 
 /** Ответ расчёта. null — для этого языка или случая расчёта нет, проверку получит исполнитель. */
@@ -6,7 +7,7 @@ export interface Fact {
   verdict: Verdict;
   why: string;
   evidence: Evidence[];
-  /** Что проверить не вышло: файл и причина. У «неизвестно» — только если больше ничего не мешает. */
+  /** Что проверить не вышло: файл и причина. У «неизвестно» — только если больше ничего не мешает. Это ключи: их сравнивают с прежними, а не показывают, поэтому они на всех языках русские. */
   gaps?: string[];
   /** Не ответила сеть: стоит спросить ещё раз. */
   offline?: true;
@@ -41,11 +42,5 @@ export const measured = (command: string, output: string): Evidence => ({ kind: 
 export const committed = (commit: string, note?: string): Evidence => ({ kind: 'commit', commit, status: 'verified', ...(note ? { note } : {}) });
 export const looked = (...where: string[]): Evidence => ({ kind: 'searched', where, status: 'verified' });
 
-const NAMES: [number, number, string][] = [[1, 1, 'one'], [2, 4, 'few']];
-/** 1 файл, 2 файла, 5 файлов. */
-export function plural(n: number, one: string, few: string, many: string): string {
-  const d = n % 10;
-  const h = n % 100;
-  const kind = h > 10 && h < 20 ? 'many' : NAMES.find(([a, b]) => d >= a && d <= b)?.[2] ?? 'many';
-  return `${n} ${kind === 'one' ? one : kind === 'few' ? few : many}`;
-}
+/** 1 файл, 2 файла, 5 файлов; 1 file, 2 files. */
+export const plural = (n: number, one: string, few: string, many = few): string => `${n} ${form(n, [one, few, many])}`;

@@ -95,7 +95,7 @@ export interface Running { app: ElectronApplication; page: Page; opened: () => P
 export async function launch(w: World, o: { width?: number; height?: number; scheme?: 'light' | 'dark'; pick?: string; env?: Record<string, string> } = {}): Promise<Running> {
   const app = await _electron.launch({
     executablePath: electron(), args: [build()],
-    env: { ...process.env as Record<string, string>, PRPG_DATA_DIR: w.data, PRPG_FAKE_BIN: w.bin, PRPG_HIDDEN: '1', CLAUDE_CONFIG_DIR: w.config, ...o.env },
+    env: { ...process.env as Record<string, string>, PRPG_DATA_DIR: w.data, PRPG_FAKE_BIN: w.bin, PRPG_HIDDEN: '1', PRPG_LANG: 'ru', CLAUDE_CONFIG_DIR: w.config, ...o.env },
   });
   const page = await app.firstWindow();
   await page.emulateMedia({ colorScheme: o.scheme ?? 'light' });

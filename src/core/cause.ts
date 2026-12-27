@@ -1,5 +1,6 @@
 import { weightOf, type Kit } from './checks.ts';
-import { filesOf, ofProgram, OUTDATED, SPLIT } from './change.ts';
+import { filesOf, ofProgram } from './change.ts';
+import { isMark } from './marks.ts';
 import { FACTS_DIR } from './evidence.ts';
 import { isFresh, POINTS, shift, statLevel } from './levels.ts';
 import { STAT_LETTERS } from './names.ts';
@@ -59,13 +60,13 @@ export function byRank(p: Answer | undefined, n: Answer): boolean {
 export function causeOf(was: Answer | undefined, now: Answer | undefined, check: Pick<Check, 'strict'>, seen: Compared = NOTHING): Cause {
   const [p, n] = [ofProgram(was), ofProgram(now)];
   if (!n) return 'lost';
-  if (n.why === OUTDATED || p?.why === OUTDATED || (p && p.checkVersion !== n.checkVersion)) return 'rules';
+  if (isMark('outdated', n.why) || isMark('outdated', p?.why) || (p && p.checkVersion !== n.checkVersion)) return 'rules';
   if (p && was?.judge.by === 'user' && p.verdict === n.verdict) return 'proved';
   if (n.judge.by === 'trial') return 'trial';
   // Файл могли и править: место цело, значит, ответ сдвинула не правка.
   if (byRank(p, n)) return 'rank';
   if (check.strict && p?.verdict === 'almost' && n.verdict === 'no') return 'strict';
-  if (n.verdict === 'unknown') return n.second === SPLIT ? 'split' : 'lost';
+  if (n.verdict === 'unknown') return isMark('split', n.second) ? 'split' : 'lost';
   const flaws = n.probe?.outcome === 'found' ? n.probe.flaws : [];
   if (p && flaws.length > 0 && lower(n.verdict, n.probe!.was) && lower(n.verdict, p.verdict)) {
     if (!seen.old) return 'code';

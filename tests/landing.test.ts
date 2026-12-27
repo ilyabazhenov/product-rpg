@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import data from '../checks/app.json' with { type: 'json' };
+import english from '../checks/en/app.json' with { type: 'json' };
 import { buildSite } from '../site/build.ts';
 import { cleanName, decode, encode, firstFix, lookOf, type Reply } from '../site/client/share.ts';
 import { BASE, LANGS, PAGES, PATHS, RUN, SITE } from '../site/config.ts';
 import { GRID } from '../site/pages/home.ts';
-import { CHECKS_EN } from '../site/text/checks.en.ts';
 import { en } from '../site/text/en.ts';
 import { ru } from '../site/text/ru.ts';
 import { STATS } from '../src/core/types.ts';
@@ -32,9 +32,6 @@ describe('тексты сайта', () => {
       const pick = (v: unknown): string[] => [...JSON.stringify(v).matchAll(new RegExp(`"${key}":"(\\w+)"`, 'g'))].map((m) => m[1]!);
       expect(pick(en)).toEqual(pick(ru));
     }
-  });
-  it('переведены ровно те проверки, что есть в приложении', () => {
-    expect(Object.keys(CHECKS_EN).sort()).toEqual(data.checks.map((c) => c.id).sort());
   });
   it('у каждой характеристики одна часть снаряжения, один вопрос и клетка на каждую проверку', () => {
     for (const t of [ru, en]) {
@@ -89,7 +86,7 @@ describe('страницы', () => {
       const text = plain(files.get(p.name)!);
       const want = p.id === 'home'
         ? [t.hero.left, t.hero.right, t.hero.pitch, t.hero.lead, t.how.caption, ...t.how.steps.flatMap((x) => [x.h, x.p]), t.how.limits, ...t.versus.rows.flatMap((r) => [r.what, r.chat, r.app]), ...(SITE.download ? [] : [t.run.text]), ...t.cuts.items.flatMap((c) => [c.out, c.now]), ...t.gear.items.flatMap((g) => [g.gear, g.name, g.text, ...g.checks]), ...t.proof.rows.flatMap((r) => [r.says, r.verdict]), ...t.trial.strikes.map((s) => s.text), ...t.quest.steps, ...t.self.fixed.map((f) => f.q), ...t.faq.items.flatMap((f) => [f.q, f.a])]
-        : p.id === 'checks' ? [t.checks.lead, ...Object.values(t.checks.how), ...(p.lang === 'ru' ? data.checks.map((c) => c.title) : Object.values(CHECKS_EN))]
+        : p.id === 'checks' ? [t.checks.lead, ...Object.values(t.checks.how), ...(p.lang === 'ru' ? data.checks.map((c) => c.title) : Object.values(english.own).map((c) => c.title))]
           : [t.tests.lead, ...t.tests.parts.flatMap((x) => [x.h, ...x.p, x.code ?? ''])];
       for (const s of want) expect(text).toContain(unescape(s));
     }

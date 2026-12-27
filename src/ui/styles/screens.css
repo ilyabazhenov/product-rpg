@@ -3,6 +3,7 @@
 .pr-welcome aside { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 48px 32px 32px; background: color-mix(in srgb, var(--brand) 22%, var(--bg-1)); text-align: center; }
 .pr-welcome h1 { font: 600 24px/32px var(--font-sans); text-wrap: balance; }
 .pr-welcome aside p { max-width: 380px; text-wrap: pretty; } .pr-welcome small { color: var(--fg); }
+.pr-welcome .pr-form > .pr-chips { align-self: flex-end; }
 .pr-welcome .pr-form { padding-top: 48px; -webkit-app-region: no-drag; }
 @media (max-height: 700px) { .pr-welcome aside { padding-top: 32px; } .pr-welcome aside img[width='220'] { width: 160px; height: 160px; } .pr-welcome .pr-form { padding-top: 32px; } }
 

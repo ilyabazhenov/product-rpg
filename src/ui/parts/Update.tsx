@@ -16,7 +16,7 @@ const about = (v: UpdateView): { title: string; text: string; busy?: boolean } =
     case 'place': return { title: U.version(v.version), text: U.place };
     case 'idle': return { title: U.version(v.version), text: U.never };
     case 'checking': return { title: U.version(v.version), text: U.checking, busy: true };
-    case 'current': return { title: U.version(v.version), text: U.current(v.checkedAt ? `${day(v.checkedAt)} в ${time(v.checkedAt)}` : '') };
+    case 'current': return { title: U.version(v.version), text: U.current(v.checkedAt ? T.units.at(day(v.checkedAt), time(v.checkedAt)) : '') };
     case 'found': return { title: U.found(next), text: U.now(v.version) };
     case 'loading': return { title: U.loading(next), text: `${U.now(v.version)}. ${U.goOn}` };
     case 'verifying': return { title: U.loaded(next), text: U.verifying, busy: true };

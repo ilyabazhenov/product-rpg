@@ -12,6 +12,8 @@ import { savedRank } from '../core/rank.ts';
 import { BEASTS, HERO_TYPES, HUES, STAGES, type Answer, type Flaw, type HeroType, type Probe, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
 import { savedRuns } from './runs.ts';
+import { W } from './words/index.ts';
+import { choiceOf, isLang } from '../lang/index.ts';
 
 /** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
 export const FORMAT = 2;
@@ -25,7 +27,7 @@ const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'a
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
-const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, agentsPerDay: 20, apis: [] };
+const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, language: 'system', net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, agentsPerDay: 20, apis: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -71,9 +73,9 @@ const isFlaw = (f: unknown): f is Flaw => isObj(f) && ['what', 'file', 'quote'].
 /** Находка из файла без негодной важности. */
 const flawsIn = (v: unknown): Flaw[] => (Array.isArray(v) ? (v as unknown[]).filter(isFlaw).map(savedRank) : []);
 /** Ответ из файла: важность находок решает и ответ, и ранение, поэтому чужое слово в ней отбрасываем. */
-function savedAnswer({ known, ...own }: Answer): Answer {
+function savedAnswer({ known, lang, ...own }: Answer): Answer {
   const old = flawsIn(known);
-  const a: Answer = { ...own, ...(old.length > 0 ? { known: old } : {}) };
+  const a: Answer = { ...own, ...(isLang(lang) ? { lang } : {}), ...(old.length > 0 ? { known: old } : {}) };
   const p: unknown = a.probe;
   if (!isObj(p)) return a.before ? { ...a, before: savedAnswer(a.before) } : a;
   const { minor, ...rest } = p as unknown as Probe;
@@ -106,8 +108,8 @@ class GoneType extends Error {}
 function readHero(v: unknown, id: string): Hero | null {
   if (!isObj(v) || v.id !== id || !Array.isArray(v.sources) || !isObj(v.answers)) return null;
   const name = typeof v.name === 'string' ? v.name.slice(0, 100) : id;
-  if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(`Герой ${name} сохранён более новой версией ProductRPG`);
-  if (GONE.includes(v.type)) throw new GoneType(`«${name}»: презентации и исследования ProductRPG больше не проверяет`);
+  if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(W.newer(name));
+  if (GONE.includes(v.type)) throw new GoneType(W.gone(name));
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
@@ -139,7 +141,7 @@ export class Store {
   constructor(dir: string) { this.dir = dir; }
 
   private file(id: string): string {
-    if (!ID.test(id)) throw new Error('Неверный номер героя');
+    if (!ID.test(id)) throw new Error(W.badId);
     return join(this.dir, 'heroes', `${id}.json`);
   }
 
@@ -152,7 +154,7 @@ export class Store {
   async heroes(): Promise<Hero[]> {
     const names = await readdir(join(this.dir, 'heroes')).catch((e: unknown) => {
       // Папки ещё нет — это первый запуск. Остальное — беда: без объяснения герои выглядели бы пропавшими.
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.problems.push(explain(e).replace(/ и повторите$/, '. Потом откройте ProductRPG заново'));
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.problems.push(explain(e, 'reopen'));
       return [] as string[];
     });
     // Читаем один раз, при запуске: писать в эту папку ещё некому. Не убрался — не беда, уберём в другой раз.
@@ -165,8 +167,8 @@ export class Store {
         // Основной файл испорчен — берём прежнюю копию.
         const hero = readHero(await readJson(this.file(id)), id) ?? readHero(await readJson(`${this.file(id)}.bak`), id);
         if (hero) out.push(hero);
-        else this.problems.push(`Не прочитан файл ${this.file(id)}`);
-      } catch (e) { this.problems.push(e instanceof GoneType ? `${e.message}. Файл героя можно удалить: ${this.file(id)}` : explain(e)); }
+        else this.problems.push(W.unread(this.file(id)));
+      } catch (e) { this.problems.push(e instanceof GoneType ? W.mayRemove(e.message, this.file(id)) : explain(e)); }
     }
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
@@ -204,7 +206,7 @@ export class Store {
     const s: Settings = isObj(v) ? { ...DEFAULTS, ...(v as Partial<Settings>) } : { ...DEFAULTS };
     const whole = (a: unknown): a is ApiLink => isObj(a) && typeof a.id === 'string' && /^api-[a-z0-9]{4,20}$/.test(a.id) && [a.name, a.url, a.model].every((x) => typeof x === 'string' && x !== '');
     // Доступ открываем только по точному «да»: испорченная запись его не включит и предел не снимет.
-    return { ...s, agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
+    return { ...s, language: choiceOf(v), agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
   }
 
   saveSettings(s: Settings): Promise<void> {

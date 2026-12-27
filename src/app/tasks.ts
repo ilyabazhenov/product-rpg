@@ -1,13 +1,14 @@
+import { STOPPED } from '../contract/api.ts';
 import type { Attack, CheckPhase, Effort, Fault, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
 import { isSpot } from '../core/accepted.ts';
-import { kitFor, kitOf, type Kit } from '../core/checks.ts';
+import { kitFor, kitOf, said, type Kit } from '../core/checks.ts';
 import { focusOf, type FocusRow, type FocusView } from '../core/focus.ts';
 import { isSettled } from '../core/goal.ts';
 import { heldBack, isBlind } from '../core/held.ts';
 import { NOTES, type Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
 import { lessons, type Lesson } from '../core/mentor.ts';
-import { about, inWork, needs, onlyGoals, plain, QUEST_MARK, quests, questFor, questText, planNow, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
+import { about, inWork, needs, onlyGoals, OUR_MARKS, plain, QUEST_MARK, quests, questFor, questText, planNow, takenBy, type Goals, type LessonSource, type QuestPlan } from '../core/quest.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
@@ -29,12 +30,13 @@ import { recount } from './usage.ts';
 import { shoot, type Shot } from './shot.ts';
 import { look, remember } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
+import { W } from './words/index.ts';
 
 const newQuest = (plan: QuestPlan, text: string): Quest => ({ id: `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, plan, text, state: 'open', openedAt: null, base: {} });
 
 /** Сколько просто прочитанных заданий помним у героя: их тексты уходят в окно с каждым обновлением. */
 const LOOKED = 20;
-const GONE = 'Этого задания уже нет';
+const GONE = W.tasks.gone;
 
 const looked = (c: Ctx, h: Hero): Quest[] => c.looked.get(h.id) ?? [];
 const forget = (c: Ctx, h: Hero, q: Quest): void => { c.looked.set(h.id, looked(c, h).filter((x) => x.id !== q.id && about(x) !== about(q))); };
@@ -80,7 +82,7 @@ export function showQuest(c: Ctx, h: Hero, key: string): string {
   // «Научить тесты замечать поломку» — это всегда конкретная пробитая атака.
   if (key === 'К6') {
     const missed = freeAttack(h) ?? openAttacks(h)[0];
-    if (!missed) throw new Error('Все пробитые места уже закрыты тестами. Проведите новое испытание');
+    if (!missed) throw new Error(W.tasks.closed);
     return showAttack(c, h, missed.id);
   }
   // Места запоминаем вместе с текстом: список до начала работы может смениться, а судим по тому, что написано.
@@ -101,8 +103,8 @@ export async function edit(c: Ctx, h: Hero, id: string, text: string): Promise<v
 /** Убрать задание из работы или черновик. */
 export async function drop(c: Ctx, h: Hero, id: string): Promise<void> {
   const q = find(c, h, id);
-  if (c.queue.some((w) => w.q === q)) throw new Error('Сначала снимите работу из очереди');
-  if (q.state === 'checking') throw new Error('Сначала остановите проверку');
+  if (c.queue.some((w) => w.q === q)) throw new Error(W.tasks.unqueue);
+  if (q.state === 'checking') throw new Error(W.tasks.stop);
   if (!h.tasks.includes(q)) { forget(c, h, q); c.changed(); return; }
   if (q.state !== 'done') c.dropped.set(q.id, { hero: h.id, quest: q });
   h.tasks = h.tasks.filter((x) => x !== q);
@@ -113,8 +115,8 @@ export async function drop(c: Ctx, h: Hero, id: string): Promise<void> {
 /** Вернуть именно то задание, которое убрали. */
 export async function bringBack(c: Ctx, h: Hero, id: string): Promise<void> {
   const q = c.dropped.get(id);
-  if (q?.hero !== h.id) throw new Error('Вернуть нечего');
-  if (h.tasks.some((x) => about(x) === about(q.quest))) throw new Error('Такое задание у героя уже есть');
+  if (q?.hero !== h.id) throw new Error(W.tasks.nothingBack);
+  if (h.tasks.some((x) => about(x) === about(q.quest))) throw new Error(W.tasks.twin);
   c.dropped.delete(id);
   h.tasks = [...h.tasks, q.quest];
   forget(c, h, q.quest);
@@ -172,7 +174,7 @@ export function release(q: Quest, why: string, human: boolean, fault: Fault = 'u
 
 /** Проверки, которой мы не ведём, у задания быть не может: программу закрыли или героя удалили посреди неё. */
 export function wake(h: Hero, why: string): void {
-  for (const q of h.tasks) if (q.state === 'checking') { q.state = 'sent'; q.reason = `Проверку прервали: ${why}`; faulted(q, 'closed'); }
+  for (const q of h.tasks) if (q.state === 'checking') { q.state = 'sent'; q.reason = W.tasks.cut(why); faulted(q, 'closed'); }
 }
 
 /** Набор проверок сменился: из заданий уходят те, которых больше нет; других не было — уходит и задание. Ключ новый: по нему список узнаёт взятое. */
@@ -197,7 +199,7 @@ export const freeAttack = (h: Hero): Attack | undefined => openAttacks(h).find((
 /** Задание по пробитой атаке. */
 function attackTask(h: Hero, attack: Attack): { plan: QuestPlan; text: string } {
   const kit = kitOf(h.type);
-  const plan: QuestPlan = { ...questFor(kit, ['К6'], h.answers), title: `Закрыть тестом: ${attack.title}`, why: `Тесты не заметили ошибку в ${attack.file}`, gains: [] };
+  const plan: QuestPlan = { ...questFor(kit, ['К6'], h.answers), title: W.tasks.attack(attack.title), why: W.tasks.attackWhy(attack.file), gains: [] };
   return { plan, text: questText(kit, h.name, plan, {}, { attack }) };
 }
 
@@ -236,7 +238,7 @@ export function openTasks(h: Hero): OpenTask[] {
 
 export function showAttack(c: Ctx, h: Hero, attackId: string): string {
   const attack = lastFight(h)?.attacks.find((a) => a.id === attackId);
-  if (!attack || attack.outcome !== 'missed') throw new Error('Эта атака уже отбита или её нет');
+  if (!attack || attack.outcome !== 'missed') throw new Error(W.tasks.noAttack);
   const { plan, text } = attackTask(h, attack);
   return show(c, h, { ...newQuest(plan, text), attackId });
 }
@@ -247,24 +249,24 @@ export function lessonsOf(c: Ctx, h: Hero): LessonView[] {
   return lessons({ id: h.id, type: h.type, stage: h.stage, answers: h.answers }, others, heldBack(kitFor(h), h)).map((l: Lesson): LessonView => {
     const check = kitOf(h.type).get(l.check)!;
     const t = c.heroes.get(l.teacher)!;
-    return { key: l.key, check: l.check, title: check.title, todo: check.todo, teacher: t.id, teacherName: t.name, why: t.answers[l.check]!.why, wound: l.wound, gain: l.gain, stat: check.stat };
+    return { key: l.key, check: l.check, title: said(check).title, todo: said(check).todo, teacher: t.id, teacherName: t.name, why: t.answers[l.check]!.why, wound: l.wound, gain: l.gain, stat: check.stat };
   });
 }
 
 export function noLessons(c: Ctx, h: Hero): HeroView['noLessons'] {
   const others = [...c.heroes.values()].filter((x) => x.id !== h.id);
-  if (others.length === 0) return 'Учиться пока не у кого: добавьте второго героя';
-  if (!h.assessedAt) return 'Сначала изучите этого героя';
+  if (others.length === 0) return W.tasks.alone;
+  if (!h.assessedAt) return W.tasks.studyFirst;
   const studied = others.filter((x) => x.assessedAt);
-  if (studied.length === 0) return 'Другие герои ещё не изучены';
-  if (!studied.some((x) => x.mayTeach)) return 'Ни одному герою не разрешено учить других. Разрешение — в настройках героя';
-  return 'Всё, что умеют другие ваши герои, этот уже умеет';
+  if (studied.length === 0) return W.tasks.unstudied;
+  if (!studied.some((x) => x.mayTeach)) return W.tasks.noTeachers;
+  return W.tasks.learned;
 }
 
 const EXCERPT = 14;
 export async function showLesson(c: Ctx, h: Hero, key: string): Promise<string> {
   const l = lessonsOf(c, h).find((x) => x.key === key);
-  if (!l) throw new Error('Этого урока уже нет');
+  if (!l) throw new Error(W.tasks.noLesson);
   const t = hero(c, l.teacher);
   const a = t.answers[l.check]!;
   const proof = a.evidence.filter((e) => e.file && e.status === 'verified' && !e.file.includes('productrpg-facts'));
@@ -283,11 +285,11 @@ export async function showLesson(c: Ctx, h: Hero, key: string): Promise<string> 
 }
 
 /** Метку могли стереть вместе с текстом, а по ней чат с заданием не попадает в доказательства. */
-const marked = (h: Hero, text: string): string => (text.includes(QUEST_MARK) ? text : `${QUEST_MARK}: ${h.name}\n\n${text}`.slice(0, 4900));
+const marked = (h: Hero, text: string): string => (OUR_MARKS.quest.some((m) => text.includes(m)) ? text : `${QUEST_MARK}: ${h.name}\n\n${text}`.slice(0, 4900));
 
 /** Места исправлены, а «да» этой проверке без чатов не бывает. */
-const PROVED = 'Места из задания исправлены. Уровень не вырос: остальное видно только в чатах, их чтение не разрешено. Разрешите его или ответьте сами.';
-const DRAFT = 'Текст этого задания сейчас правит человек. Попросите начать задание в ProductRPG: после этого его можно будет сдать';
+const PROVED = W.tasks.proved;
+const DRAFT = W.tasks.draft;
 /** Каким задание было, когда нажали кнопку. */
 interface Asked { q: Quest; openedAt: string | null; state: Quest['state'] }
 const asked = (q: Quest): Asked => ({ q, openedAt: q.openedAt, state: q.state });
@@ -298,7 +300,7 @@ async function handOver(c: Ctx, h: Hero, { q: read, openedAt, state }: Asked, si
   signal.throwIfAborted();
   // Пока ждали, задание могли поправить, убрать, начать ещё раз или отправить на проверку.
   const now = find(c, h, read.id);
-  if (who && !c.settings.agentsSubmit) throw new Error('Человек только что запретил агентам брать задания');
+  if (who && !c.settings.agentsSubmit) throw new Error(W.tasks.forbidden);
   if (who && now.state === 'open' && now.edited) throw new Error(DRAFT);
   if (now.openedAt !== openedAt || now.state !== state) return now;
   // Открытое успели собрать заново, а в работу уходит то, что человек прочитал.
@@ -343,14 +345,14 @@ export async function takeFor(c: Ctx, h: Hero, t: OpenTask, who: string, signal:
 /** Начать задание: отдаём ссылку на чат. */
 export async function start(c: Ctx, h: Hero, id: string, signal: AbortSignal): Promise<string> {
   const q = find(c, h, id);
-  if (q.state === 'checking') throw new Error('Дождитесь конца проверки или остановите её');
-  if (q.state === 'done') throw new Error('Это задание уже засчитано');
+  if (q.state === 'checking') throw new Error(W.tasks.wait);
+  if (q.state === 'done') throw new Error(W.tasks.done);
   const was = asked(q);
   const list = folders(h);
   const near = q.plan.checks.flatMap((x) => h.answers[x]?.evidence ?? []).map((e) => (e.file ? locate(h, e.file)?.source.id : undefined));
   const s = list.find((f) => near.includes(f.id)) ?? list[0];
-  if (!s) throw new Error('Сначала скачайте репозиторий в папку: задание открывается в ней');
-  if (!(await isDirectory(s.path))) throw new Error(`Папки ${s.path} больше нет. Укажите новую`);
+  if (!s) throw new Error(W.tasks.download);
+  if (!(await isDirectory(s.path))) throw new Error(W.tasks.moved(s.path));
   return chatLink(s.path, marked(h, (await handOver(c, h, was, signal)).text));
 }
 
@@ -359,18 +361,18 @@ export const lastJudge = (h: Pick<Hero, 'runs'>): Effort | null => { const done 
 
 /** Изменения видны в нескольких местах, а в работе есть и другие задания: где чьё, знает только человек. Проверка не того места стоит денег. */
 const mustPick = (c: Ctx, h: Hero, q: Quest): boolean => (c.works.get(q.id)?.length ?? 0) > 1 && h.tasks.some((x) => x !== q && inWork(x));
-const PICK = 'Задание не одно, а изменения видны в нескольких местах. Выберите, где сделано это';
+const PICK = W.tasks.pick;
 
 export function check(c: Ctx, h: Hero, id: string, workPath: string | null, chosen: Effort | null, agreed: boolean): void {
   const q = find(c, h, id);
-  if (q.state !== 'sent' && q.state !== 'failed') throw new Error('Сначала начните задание');
+  if (q.state !== 'sent' && q.state !== 'failed') throw new Error(W.tasks.start);
   if (workPath === null && mustPick(c, h, q)) throw new Error(PICK);
   const works = c.works.get(q.id) ?? [];
   const work = works.find((w) => w.path === workPath) ?? (workPath ? null : defaultWork(h));
-  if (workPath && !work) throw new Error('Этой копии проекта уже нет');
+  if (workPath && !work) throw new Error(W.tasks.noCopy);
   const by = chosen ?? lastJudge(h) ?? c.settings.last;
   if (needs(kitOf(h.type), q).judge) {
-    if (!by) throw new Error('Выберите исполнителя');
+    if (!by) throw new Error(W.tasks.judge);
     allow(c, h, by, agreed);
   }
   launch(c, h, q, work, workPath !== null, by);
@@ -430,33 +432,33 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
   let broke: string | null = null;
   try {
     r.view.check = { plan: planOf(kit, q, r.view.by !== null), at: 'look' };
-    r.view.note = 'Смотрю, что изменилось';
+    r.view.note = W.common.looking;
     await c.save(h);
     await look(c, h, r.stop.signal);
-    if (r.stop.signal.aborted) throw new Error('Остановлено');
+    if (r.stop.signal.aborted) throw new Error(STOPPED);
     // Место для агента уже проверено, и изменения в нём есть. Человек выбирает из того, что видно на экране.
     const work = r.view.agent ? chosen : picked ? c.works.get(q.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
     if (!picked && mustPick(c, h, q)) throw new Error(PICK);
-    if (picked && !work) throw new Error('Этой копии проекта уже нет');
+    if (picked && !work) throw new Error(W.tasks.noCopy);
     if (work?.kind === 'branch') {
-      r.view.note = `Загружаю ${work.path.replace('#', ', ветка ')}`;
+      r.view.note = W.tasks.loading(work.path);
       const [repo] = work.path.split('#');
       await c.github.fetch(repo!, repoDir(c.dataDir, h.id, work.sourceId), { signal: r.stop.signal, onProgress: (n) => { r.view.done = n; c.changed(); } });
     } else old = await refreshCopies(c, h, r);
     r.view.note = null;
     r.view.done = null;
-    for (const stat of stats) progress(c, r, stat, { state: 'running', step: 'смотрит сделанное' });
+    for (const stat of stats) progress(c, r, stat, { state: 'running', step: W.tasks.step });
     reach(c, r, h, q, r.view.check.plan[1] ?? 'look');
     if (q.attackId) {
       const attack = h.trials.flatMap((t) => t.attacks).findLast((a: Attack) => a.id === q.attackId && a.outcome === 'missed');
-      if (!attack) throw new Error('Этой атаки уже нет');
+      if (!attack) throw new Error(W.tasks.attackGone);
       const v = await replay(c, h, r, { ...attack, hidden: false }, work);
-      if (r.stop.signal.aborted) throw new Error('Остановлено');
+      if (r.stop.signal.aborted) throw new Error(STOPPED);
       if (v.outcome === 'blocked') {
         attack.defended = true;
         q.state = 'done';
         h.scenes.push({ stat: 'tst', from: null, to: null, healed: [], title: attack.title });
-      } else { q.state = 'failed'; q.reason = v.outcome === 'missed' ? 'Тесты снова не заметили эту ошибку' : v.by ?? 'Проверить не удалось'; if (v.outcome !== 'missed') broke = q.reason; }
+      } else { q.state = 'failed'; q.reason = v.outcome === 'missed' ? W.tasks.missed : v.by ?? W.tasks.failed; if (v.outcome !== 'missed') broke = q.reason; }
       return;
     }
     shot ??= await shoot(c, h, q, work, r.stop.signal);
@@ -492,7 +494,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
       }
       progress(c, r, stat, { state: 'done' });
     }
-    if (r.stop.signal.aborted) throw new Error('Остановлено');
+    if (r.stop.signal.aborted) throw new Error(STOPPED);
     for (const a of got) if (left && a.verdict !== 'unknown') { a.uncommitted = true; a.work = left; }
     // Коммита у ответа нет — помним сам код: по нему увидим, правили ли его потом.
     if (print) for (const a of got) if (a.base === null) a.print = print;
@@ -512,7 +514,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (!q.others) delete q.others;
     q.state = open.length === 0 ? 'done' : 'failed';
     if (open.length === 0) q.run = r.view.id;
-    if (open.length === 0 && partly.length > 0) q.reason = `Опасного больше нет, но уровень пока не вырос. ${partly.map(({ a }) => a!.why).join(' ')}`;
+    if (open.length === 0 && partly.length > 0) q.reason = W.tasks.calm(partly.map(({ a }) => a!.why).join(' '));
     if (open.length === 0 && rest.some(({ a }) => isBlind(a))) q.reason = PROVED;
     if (open.length === 0 && trifling(h, q)) q.reason = TRIFLES;
     const brought = [...judges.values()].map((j) => j?.brought).filter(Boolean).join(' ');
@@ -524,14 +526,14 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (print && !got.some((a) => a.verdict === 'unknown' && a.judge.by === 'program')) q.print = print; else delete q.print;
   } catch (e) {
     q.state = q.openedAt ? 'sent' : 'open';
-    q.reason = r.stop.signal.aborted ? (r.view.stopping ? 'Вы остановили проверку' : 'Проверка прервалась, запустите её снова') : message(e);
+    q.reason = r.stop.signal.aborted ? (r.view.stopping ? W.tasks.stopped : W.tasks.interrupted) : message(e);
     // Программу закрыли — это не решение человека.
     if (r.view.stopping) q.stopped = true;
     else {
       r.failed = { fault: r.stop.signal.aborted ? 'closed' : e instanceof RunnerError ? e.kind : 'other', by };
       const tries = q.agent?.runs;
       faulted(q, r.failed.fault);
-      broke = [q.reason, ...(q.agent && q.agent.runs !== tries ? ['Попытку агенту вернули'] : [])].join('. ');
+      broke = [q.reason, ...(q.agent && q.agent.runs !== tries ? [W.tasks.returned] : [])].join('. ');
     }
   } finally {
     if (old && q.state === 'failed') q.reason = `${q.reason ?? ''} ${old}`.trim();

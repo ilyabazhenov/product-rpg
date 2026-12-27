@@ -62,7 +62,7 @@ export function Callouts({ hero, levels, wounds, stat, onStat }: { hero: HeroVie
       {labels.map((l) => {
         const v = hero.level.stats[l.stat];
         return (
-          <button key={l.stat} type="button" data-stat={l.stat} className={`pr-gear is-${l.side}`} style={{ top: l.low ? `min(${l.top}%, calc(100% - ${l.low}px))` : `${l.top}%` }} aria-pressed={stat === l.stat} aria-label={T.hero.gear(GEAR_NAMES[l.stat], STAT_NAMES[l.stat], v.na ? T.verdicts.na : v.thin ? T.level.words.few.toLowerCase() : v.level === null ? T.verdicts.unknown : `${v.level} из 10`)} onClick={() => onStat(l.stat)}>
+          <button key={l.stat} type="button" data-stat={l.stat} className={`pr-gear is-${l.side}`} style={{ top: l.low ? `min(${l.top}%, calc(100% - ${l.low}px))` : `${l.top}%` }} aria-pressed={stat === l.stat} aria-label={T.hero.gear(GEAR_NAMES[l.stat], STAT_NAMES[l.stat], v.na ? T.verdicts.na : v.thin ? T.level.words.few.toLowerCase() : v.level === null ? T.verdicts.unknown : T.hero.gearLevel(v.level))} onClick={() => onStat(l.stat)}>
             <b>{GEAR_NAMES[l.stat]}</b><small>{STAT_NAMES[l.stat]}</small>
           </button>
         );

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
 import { isPending } from '../../core/accepted.ts';
-import { kitFor, kitOf, needed, titleOf } from '../../core/checks.ts';
+import { kitFor, kitOf, needed, said, titleOf } from '../../core/checks.ts';
 import { STAGE_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { isFresh, unasked, unassessed } from '../../core/levels.ts';
 import { ofProgram } from '../../core/change.ts';
@@ -22,7 +22,7 @@ import { Ready } from '../parts/Ready.tsx';
 import { Aside, FocusList, QuestRow, unpicked } from '../parts/Focus.tsx';
 import { firstEffort } from '../parts/RunnerPicker.tsx';
 import { Goal } from '../parts/Whom.tsx';
-import { T } from '../texts.ts';
+import { noteText, T } from '../texts.ts';
 import { Lessons } from './Lessons.tsx';
 import { StatPanel } from './StatPanel.tsx';
 import { Trials } from './Trials.tsx';
@@ -36,7 +36,7 @@ function News({ scenes, onDone }: { scenes: Scene[]; onDone: () => void }) {
     <div className="pr-news" ref={ref} tabIndex={-1} role="status">
       <Proof mood="proven" action={<Button size="sm" onClick={onDone}>{H.sceneDone}</Button>}>
         {scenes.map((s, i) => (
-          <p key={i}><b>{s.title}.</b> {s.from !== s.to ? `${STAT_NAMES[s.stat]} ${H.changed(String(s.from ?? '?'), String(s.to ?? '?'))}. ` : ''}{s.healed.length > 0 ? `${H.healed(s.healed.map((id) => titleOf(id) ?? id).join('; '))}.` : s.from === null && s.to === null ? H.defended : ''}</p>
+          <p key={i}><b>{noteText(s.title)}.</b> {s.from !== s.to ? `${STAT_NAMES[s.stat]} ${H.changed(String(s.from ?? '?'), String(s.to ?? '?'))}. ` : ''}{s.healed.length > 0 ? `${H.healed(s.healed.map((id) => titleOf(id) ?? id).join('; '))}.` : s.from === null && s.to === null ? H.defended : ''}</p>
         ))}
       </Proof>
     </div>
@@ -164,7 +164,7 @@ function Shipping({ hero, s }: { hero: HeroView; s: Ship }) {
         {!busy && !(can && first) && <Button size="sm" onClick={() => { if (can) void ask('rankFlaws', hero.id); else go({ at: 'assess', id: hero.id, stats }); }}>{can ? R.checkAgain : H.recheck}</Button>}</div>
     );
   }
-  if (s.say === 'ask') return <div className="pr-notice"><Icon name="info" /><p><b>{R.clear}</b> {R.shipEarly(`${s.checks.slice(0, 3).map((c) => `«${c.title}»`).join(', ')}${s.checks.length > 3 ? ` ${T.stat.more(s.checks.length - 3)}` : ''}`)}</p></div>;
+  if (s.say === 'ask') return <div className="pr-notice"><Icon name="info" /><p><b>{R.clear}</b> {R.shipEarly(`${s.checks.slice(0, 3).map((c) => T.quote(said(c).title)).join(', ')}${s.checks.length > 3 ? ` ${T.stat.more(s.checks.length - 3)}` : ''}`)}</p></div>;
   const blank = kit.checks.filter((c) => (hero.answers[c.id]?.verdict ?? 'unknown') === 'unknown' && !hero.waiting.includes(c.id)).length;
   return <div className="pr-notice"><span className="pr-mark is-ok"><Icon name="check" /></span><p>{unborn(hero) ? <><b>{R.first}</b> {R.clear}</> : <b>{R.clear}</b>} {R.ship}{s.polish.length > 0 && ` ${R.shipPolish(plural(s.polish.length, ...R.halfForms))}`}{blank > 0 && ` ${R.shipBlank(plural(blank, ...R.checks))}`}</p></div>;
 }
@@ -198,14 +198,14 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
       {hero.stage !== 'me' && <div className="pr-whom"><Chips label={T.ready.stage} value={stage} options={STAGES.filter((s) => needed({ from: s }, hero.stage)).map((s) => ({ value: s, label: STAGE_NAMES[s] }))} onPick={(s) => go({ at: 'hero', id: hero.id, tab: 'quests', stage: s })} /><small>{T.ready.hints[stage]}</small></div>}
       {s && <Shipping hero={hero} s={s} />}
       {stage === hero.stage && s?.say !== 'recheck' && !unpicked(hero) && <Unranked hero={hero} />}
-      {count === 0 && rows.aside.length === 0 && !s && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none(STAGE_NAMES[stage])}</h3><p>{T.ready.noneText}</p></Proof>}
+      {count === 0 && rows.aside.length === 0 && !s && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none[stage]}</h3><p>{T.ready.noneText}</p></Proof>}
       {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow key={q.id} plan={q.plan} text={workText(hero, q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
       <FocusList hero={hero} rows={rows} own={stage === hero.stage} after={s?.say === 'ship' && unborn(hero)} />
       {drafts.length > 0 && <section><Head title={H.drafts} /><ul className="pr-quests">{drafts.map((q) => <QuestRow key={q.id} plan={q.plan} text={reasonOf(q.plan)} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}</ul></section>}
       {owner.length > 0 && (
         <section>
           <Head title={H.owner} hint={H.ownerHint} />
-          <ul className="pr-quests">{owner.map((x) => <li key={x.id}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: x.stat, check: x.id })}><span className="pr-mark"><Icon name="question" /></span><span className="pr-answer-main"><b>{x.todo}</b><span>{wordOn(hero, x.id) ? `${wordOn(hero, x.id)!.agent}: ${wordOn(hero, x.id)!.why}` : H.needChats(hasFolder(hero))}</span></span><Icon name="chevronRight" className="pr-chevron" /></button></li>)}</ul>
+          <ul className="pr-quests">{owner.map((x) => <li key={x.id}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: x.stat, check: x.id })}><span className="pr-mark"><Icon name="question" /></span><span className="pr-answer-main"><b>{said(x).todo}</b><span>{wordOn(hero, x.id) ? `${wordOn(hero, x.id)!.agent}: ${wordOn(hero, x.id)!.why}` : H.needChats(hasFolder(hero))}</span></span><Icon name="chevronRight" className="pr-chevron" /></button></li>)}</ul>
         </section>
       )}
       <Unknown hero={hero} stage={stage} />

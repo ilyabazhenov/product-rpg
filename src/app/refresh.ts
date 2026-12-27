@@ -1,14 +1,16 @@
 import type { Hero } from '../contract/state.ts';
 import { NOTES } from '../core/cause.ts';
-import { OUTDATED, ofProgram } from '../core/change.ts';
+import { ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
+import { isMark, isMarked } from '../core/marks.ts';
 import type { Answer } from '../core/types.ts';
-import { MODEL_CHECKS, OFFLINE, RECOUNTED, UNREAD } from '../facts/index.ts';
+import { MODEL_CHECKS, OFFLINE, RECOUNTED } from '../facts/index.ts';
 import { apply } from './apply.ts';
 import { factAnswer } from './assess.ts';
 import { busy, type Ctx } from './context.ts';
 import { gather } from './material.ts';
 import { headsOf } from './changes.ts';
+import { reword, speaksOther } from './reword.ts';
 import { recount, trimLeft } from './usage.ts';
 
 /** Сеть не ответила: когда спросить снова. */
@@ -17,7 +19,7 @@ const AGAIN = 10 * 60_000;
 const TRIES = 3;
 
 /** Условия сменились или готовую сборку прошлый раз прочитали не всю. */
-const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && (own.why === OUTDATED || (own.verdict === 'unknown' && own.why.includes(UNREAD))); };
+const outdated = (a: Answer | undefined): boolean => { const own = ofProgram(a); return own?.judge.by === 'program' && (isMark('outdated', own.why) || (own.verdict === 'unknown' && isMarked('unread', own.why))); };
 
 /** Модели в продукте программа не нашла, а потом в «ИИ» добавились или сменились проверки: на них ответит тот же поиск, исполнитель не нужен. */
 const noModelYet = (h: Hero): string[] => {
@@ -39,6 +41,10 @@ export function createRefresher(c: Ctx): Refresher {
   const able = (): readonly string[] => (c.settings.net ? RECOUNTED : OFFLINE);
   const loud = (h: Hero) => (id: string): boolean => !mute.has(`${h.id}:${id}`);
   const waits = (h: Hero): boolean => able().some((id) => outdated(h.answers[id]) && loud(h)(id)) || noModelYet(h).some(loud(h));
+  /** Сколько раз пробовали сменить слова: без сети или на долгой истории проект ради них до бесконечности не перечитываем. */
+  const spelled = new Map<string, number>();
+  /** Ответы на прежнем языке. Спрашиваем раз за запуск: сменился сам ответ — оставляем прежний вместе с его словами. */
+  const other = (h: Hero): string[] => able().filter((id) => speaksOther(h.answers[id]) && !outdated(h.answers[id]) && !mute.has(`${h.id}:${id}:words`) && (spelled.get(`${h.id}:${id}`) ?? 0) < TRIES);
   /** Сколько раз узнать о выпусках не вышло. Сеть включили — счёт заново. */
   const tried = new Map<string, number>();
   const keyOf = (h: Hero): string => `${h.id}:${c.settings.net}`;
@@ -52,7 +58,10 @@ export function createRefresher(c: Ctx): Refresher {
     // Т1 меняется и без новых условий: сроки поддержки идут. Историю ради остальных лишний раз не читаем.
     const net = c.settings.net;
     const extra = noModelYet(h).filter(loud(h));
-    const checks = !waits(h) ? [] : [...able().filter((id) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && loud(h)(id)))), ...extra].flatMap((id) => kitOf(h.type).get(id) ?? []);
+    const words = other(h);
+    for (const id of words) spelled.set(`${h.id}:${id}`, (spelled.get(`${h.id}:${id}`) ?? 0) + 1);
+    const due = !waits(h) ? [] : [...able().filter((id) => h.answers[id] && (id === 'Т1' || (outdated(h.answers[id]) && loud(h)(id)))), ...extra].flatMap((id) => kitOf(h.type).get(id) ?? []);
+    const checks = [...due, ...words.filter((id) => !due.some((k) => k.id === id)).flatMap((id) => kitOf(h.type).get(id) ?? [])];
     const m = await gather(c, h, { net, bare: true, signal });
     try {
       if (unseen(h)) {
@@ -65,9 +74,10 @@ export function createRefresher(c: Ctx): Refresher {
       const facts = await m.facts(checks);
       // Пока считали, героя могли удалить или начать оценку: её ответы свежее.
       if (!allowed(signal) || (net && !c.settings.net) || c.heroes.get(h.id) !== h || busy(c, h.id)) return;
-      for (const { id } of checks) if (!facts.get(id) || facts.get(id)!.why.includes(UNREAD)) mute.add(`${h.id}:${id}`);
-      const got = checks.flatMap((k) => { const f = facts.get(k.id); return f && !f.offline && (outdated(h.answers[k.id]) || k.id === 'Т1' || (extra.includes(k.id) && !h.answers[k.id])) ? [{ ...factAnswer(k, f), base: headsOf(m) }] : []; });
-      if (got.length === 0) return;
+      const spoken = words.flatMap((id) => { const [k, f] = [kitOf(h.type).get(id), facts.get(id)]; if (!f?.offline) mute.add(`${h.id}:${id}:words`); return k && f && !f.offline && !due.includes(k) && reword(h, factAnswer(k, f)) ? [id] : []; });
+      for (const { id } of due) if (!facts.get(id) || isMarked('unread', facts.get(id)!.why)) mute.add(`${h.id}:${id}`);
+      const got = due.flatMap((k) => { const f = facts.get(k.id); return f && !f.offline && (outdated(h.answers[k.id]) || k.id === 'Т1' || (extra.includes(k.id) && !h.answers[k.id])) ? [{ ...factAnswer(k, f), base: headsOf(m) }] : []; });
+      if (got.length === 0) { if (spoken.length > 0) await c.save(h); return; }
       apply(h, got, { scene: false, note: NOTES.again, title: '', rejoin: true });
       recount(h);
       trimLeft(h);
@@ -77,7 +87,7 @@ export function createRefresher(c: Ctx): Refresher {
 
   return {
     run: () => (going ??= (async () => {
-      const due = (h: Hero): boolean => (waits(h) || unseen(h)) && h.sources.length > 0 && (later.get(h.id) ?? 0) <= Date.now();
+      const due = (h: Hero): boolean => (waits(h) || other(h).length > 0 || unseen(h)) && h.sources.length > 0 && (later.get(h.id) ?? 0) <= Date.now();
       const list = [...c.heroes.values()].filter(due);
       if (list.length === 0 || !c.settings.welcomed || c.jobs.size > 0 || closed) return;
       let work: Promise<void> = Promise.resolve();

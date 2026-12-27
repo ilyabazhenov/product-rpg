@@ -1,6 +1,7 @@
 import { STOPPED } from '../contract/api.ts';
 import type { Wait, WaitKind } from '../contract/state.ts';
 import { until } from '../platform/until.ts';
+import { W } from './words/index.ts';
 
 const S = 1000;
 /** Сколько ждём каждую. Внутри у запросов и программ свои сроки короче: этот — на всё вместе. */
@@ -26,7 +27,7 @@ export function createWaits(changed: () => void, limits: Partial<Record<WaitKind
     async run(kind, job) {
       const w = { view: { kind, startedAt: new Date().toISOString() }, stop: new AbortController() };
       const { signal } = w.stop;
-      const timer = setTimeout(() => w.stop.abort(new Error('Ответа не было слишком долго. Попробуйте ещё раз')), limits[kind] ?? LIMIT[kind]);
+      const timer = setTimeout(() => w.stop.abort(new Error(W.waits.late)), limits[kind] ?? LIMIT[kind]);
       now.add(w);
       changed();
       try { return await until(job(signal), signal); } catch (e) { throw signal.aborted ? signal.reason : e; } finally {

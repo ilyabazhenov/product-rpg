@@ -3,7 +3,7 @@ import { covered, joined } from '../core/cover.ts';
 import { FormError, MAP_SCHEMA, readProbes, REFUTE_SCHEMA } from '../core/form.ts';
 import { combine, huntable, MAPPED, PLACES, rowsOf, sameText, union, weigh, type RawProbe, type Weighed } from '../core/refute.ts';
 import type { Answer, Check, Flaw, Probe } from '../core/types.ts';
-import type { Danger } from '../facts/danger.ts';
+import { DANGERS, type Danger } from '../facts/danger.ts';
 import { tidy } from '../facts/locks/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { RunnerError } from '../runners/types.ts';
@@ -11,6 +11,7 @@ import { ASK_MS, isFinal, runId, type AskContext } from './assess.ts';
 import type { Diff } from './changes.ts';
 import { together } from './parts.ts';
 import { REFUTE_SYSTEM, refuteAgain, refuteFix, refutePrompt, type Numbered } from './prompts.ts';
+import { W } from './words/index.ts';
 
 export interface RefuteOptions {
   /** Проверки, на которые отвечали, с условиями этого типа продукта. */
@@ -53,6 +54,11 @@ const AREA_TURNS = 40;
 /** Больше мест за один разговор модель не осмотрит: тогда ищем по всему продукту. */
 export const AREA_MAX = 80;
 
+/** Вид места в запросе к модели. */
+const FILE_KIND = 'изменённый файл';
+/** Тот же вид для человека. */
+const kindOf = (kind: string): string => (kind === FILE_KIND ? W.refute.file : W.refute.dangers[(DANGERS as readonly string[]).indexOf(kind)] ?? kind);
+
 type Hunt = Pick<RefuteOptions, 'checks' | 'named' | 'prior' | 'steady' | 'must' | 'goals' | 'area'>;
 const about = (c: AskContext, o: Hunt, id: string): Parameters<typeof weigh>[8] => ({ still: c.agreed?.(id) ?? [], hide: hideSecrets, steady: (f) => o.steady?.(id, f) ?? false, ...(o.area ? { asked: o.area.asked(id) } : {}) });
 
@@ -68,7 +74,7 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
   const marked = (raw: RawProbe): RawProbe => {
     if (!map) return raw;
     const seen = map.filter((p) => raw.seen?.includes(p.n));
-    return { ...raw, seen: seen.map((p) => p.n), places: [...raw.places, ...seen.map((p) => ({ file: p.file, what: p.kind }))] };
+    return { ...raw, seen: seen.map((p) => p.n), places: [...raw.places, ...seen.map((p) => ({ file: p.file, what: kindOf(p.kind) }))] };
   };
   /** Сверить ответ на оставшиеся проверки. Второй круг дополняет первый и принятого не трогает. */
   const take = async (json: unknown, run: string): Promise<void> => {
@@ -78,7 +84,7 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
       const before = done.get(a.id);
       // Повтор без ответа первого круга не отменяет.
       if (!raw && before) { done.set(a.id, { ...before, problem: undefined }); continue; }
-      const w = await weighOne(a, raw && before?.raw ? combine(before.raw, raw) : raw ?? null, 'модель не ответила на этот вопрос');
+      const w = await weighOne(a, raw && before?.raw ? combine(before.raw, raw) : raw ?? null, W.refute.noAnswer);
       done.set(a.id, raw ? w : { ...w, problem: 'Ответа не было' });
       const missed = raw ? unseen(a.id) : [];
       if (missed.length > 0) done.set(a.id, { ...w, problem: `${w.problem ? `${w.problem}. ` : ''}Нет ответа о местах ${missed.map((p) => `№${p.n}`).join(', ')}: открой их и верни номера в seen, а нарушения — во flaws` });
@@ -98,7 +104,7 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
       return left.length > 0 ? refuteFix(run, left.map((a) => ({ id: a.id, problem: done.get(a.id)!.problem! }))) : null;
     };
     c.onMode?.('hunt');
-    let failure = 'ответ был не по форме';
+    let failure = W.refute.badForm;
     try {
       const reply = await runner.ask({
         kind: attempt === 0 ? 'hunt' : 'hunt-retry',
@@ -113,7 +119,7 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
       const form = e instanceof FormError || (e instanceof RunnerError && e.kind === 'format');
       // С картой «не спросили» значит «неизвестно». Кончился лимит — не повод менять ответ: характеристика ждёт «Продолжить».
       if (!form && (o.must || (map && isFinal(e)))) throw e;
-      failure = form ? failure : e instanceof Error ? e.message.replace(/\.$/, '') : 'сбой';
+      failure = form ? failure : e instanceof Error ? e.message.replace(/\.$/, '') : W.refute.fault;
       for (const a of left) if (!done.has(a.id)) done.set(a.id, { ...await weighOne(a, null, failure), problem: 'Ответ был не по форме' });
       if (!form || isFinal(e)) break;
     }
@@ -127,7 +133,9 @@ async function hunt(c: AskContext, answers: readonly Answer[], o: Hunt, map: rea
 const covers = (f: Flaw, p: Danger): boolean => f.file === p.file && p.total === p.rows.length && p.rows.every((r) => r.line >= f.line! && r.line < f.line! + rowsOf(f.quote).length);
 
 /** Имя файла чужое: перенос строки в нём выглядел бы отдельным абзацем в тексте для агента. */
-const placeText = (p: Pick<Numbered, 'file' | 'kind'>): string => tidy(`${p.file}: ${p.kind}`, 1_000);
+const placeText = (p: Pick<Numbered, 'file' | 'kind'>, name = kindOf): string => tidy(`${p.file}: ${name(p.kind)}`, 1_000);
+/** То же место без перевода: по нему узнаём его после смены языка. */
+const placeCode = (p: Numbered): string => placeText(p, (kind) => kind);
 
 /** Порции одного списка — один ответ. Находки сверяем вместе: предел исключений и прежние находки у проверки общие. */
 async function gathered(c: AskContext, a: Answer, o: Hunt, map: readonly Numbered[], parts: readonly Weighed[]): Promise<Weighed> {
@@ -140,7 +148,8 @@ async function gathered(c: AskContext, a: Answer, o: Hunt, map: readonly Numbere
   const answer = w.answer.probe?.outcome === 'skipped' && note ? { ...w.answer, probe: { ...w.answer.probe, note } } : w.answer;
   // Подтверждённая опасная дыра решает и без остальных порций. У задания — только на его местах: непросмотренное могла сломать правка.
   const places = o.prior(a.id).slice(0, o.goals?.get(a.id) ?? 0);
-  return { ...w, searched: parts.every((p) => p.searched) || (w.raw?.flaws.some((f) => f.harm && (places.length === 0 || places.some((p) => p.file === f.file))) ?? false), answer: covered(answer, map.length, map.filter((p) => !seen.has(p.n)).map(placeText)) };
+  const missed = map.filter((p) => !seen.has(p.n));
+  return { ...w, searched: parts.every((p) => p.searched) || (w.raw?.flaws.some((f) => f.harm && (places.length === 0 || places.some((p) => p.file === f.file))) ?? false), answer: covered(answer, map.length, missed.map((p) => placeText(p)), missed.length, missed.map(placeCode)) };
 }
 
 /** Опасные места, о которых нужен ответ: принятое человеком не спрашиваем. Оба поиска считают их одинаково. */
@@ -166,7 +175,6 @@ async function whole(c: AskContext, suspects: readonly Answer[], { area: _, ...o
   return done;
 }
 
-const FILE_KIND = 'изменённый файл';
 /** Поиск только в изменённом. Чего в ответе нет, то не досмотрено: такие проверки пройдут обычный поиск. */
 async function narrow(c: AskContext, list: readonly Answer[], o: RefuteOptions & { area: Area }): Promise<{ done: Map<string, Weighed>; /** Найденное там, где досмотрели не всё: обычный поиск о нём спросит. */ found: Map<string, Flaw[]> }> {
   const out = new Map<string, Weighed>();
@@ -209,8 +217,8 @@ export async function refute(c: AskContext, answers: readonly Answer[], o: Refut
   const rest = await whole(c, near.filter((a) => !part.done.has(a.id)), { ...o, prior: (id) => [...o.prior(id), ...part.found.get(id) ?? []] });
   const done = new Map([...full!, ...part.done, ...rest]);
   const missed = o.must ? [...done.values()].find((w) => !w.searched) : undefined;
-  if (missed) throw new RunnerError('failed', `Поискать исключения не вышло: ${missed.answer.probe?.note ?? 'модель не ответила'}. Проверьте ещё раз`);
-  if ([...done.values()].some((w) => w.mute?.length)) throw new RunnerError('format', 'Модель не сказала, исправлены ли места из задания. Проверьте ещё раз');
+  if (missed) throw new RunnerError('failed', W.refute.failed(missed.answer.probe?.note ?? W.refute.silent));
+  if ([...done.values()].some((w) => w.mute?.length)) throw new RunnerError('format', W.refute.mute);
   for (const [id, w] of done) if (w.closed) o.closed?.set(id, w.closed);
   // «Нет» и «неизвестно» не опровергаем, но прежнюю находку помним: следующее «да» спросит о ней.
   return answers.map((a) => done.get(a.id)?.answer ?? (o.prior(a.id).length > 0 ? { ...a, known: [...o.prior(a.id)] } : a));

@@ -9,7 +9,7 @@ import type { Cause } from '../src/core/cause.ts';
 import { kitOf } from '../src/core/checks.ts';
 import type { Step } from '../src/core/path.ts';
 import type { Answer, Flaw, Verdict } from '../src/core/types.ts';
-import { TOOLS } from '../src/mcp/tools.ts';
+import { toolsOf } from '../src/mcp/tools.ts';
 import { serveLines } from '../src/platform/socket.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import type { Runner } from '../src/runners/types.ts';
@@ -557,5 +557,5 @@ it('каждый инструмент чтения что-то делает', as
   const d = repo();
   const e = await start([make('Раз', d, { answers: ans('И1', 'no') })]);
   const u = await user(e.sock, d);
-  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) expect((await u.tool(t.name, t.name === 'get_task' ? { task: 'И1' } : {})).bad, t.name).toBe(false);
+  for (const t of toolsOf('ru').filter((x) => x.annotations.readOnlyHint)) expect((await u.tool(t.name, t.name === 'get_task' ? { task: 'И1' } : {})).bad, t.name).toBe(false);
 });

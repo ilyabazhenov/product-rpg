@@ -3,6 +3,12 @@ import bot from '../../checks/bot.json' with { type: 'json' };
 import ext from '../../checks/ext.json' with { type: 'json' };
 import lib from '../../checks/lib.json' with { type: 'json' };
 import web from '../../checks/web.json' with { type: 'json' };
+import appEn from '../../checks/en/app.json' with { type: 'json' };
+import botEn from '../../checks/en/bot.json' with { type: 'json' };
+import extEn from '../../checks/en/ext.json' with { type: 'json' };
+import libEn from '../../checks/en/lib.json' with { type: 'json' };
+import webEn from '../../checks/en/web.json' with { type: 'json' };
+import { lang, type Lang } from '../lang/index.ts';
 import { HERO_TYPES, STAGES, STATS, type Check, type HeroType, type Stage, type Stat } from './types.ts';
 
 /** Набор проверок одного типа продукта, весь или до выбранной ступени. */
@@ -32,6 +38,23 @@ type Fit = Partial<Pick<Check, 'from' | 'proof' | 'na' | 'accepts' | 'hunt' | 's
 /** Общие — проверки приложения и те свои, которые взял ещё один тип. */
 const COMMON = new Map(([...app.checks, ...web.own] as Check[]).map((c) => [c.id, c]));
 
+/** Что в проверке читает человек. Поля самой `Check` всегда русские: по ним отвечает модель, и смена языка не должна менять условия. */
+export type Said = Pick<Check, 'title' | 'proof' | 'na' | 'todo'>;
+interface Words { own: Record<string, Said>; fit: Record<string, Pick<Said, 'na'> & { proof?: string }> }
+/** Переводы проверок. Новый язык — ещё одна строка и папка рядом с `checks/en`. */
+const WORDS: Record<Exclude<Lang, 'ru'>, Record<HeroType, Words>> = { en: { app: appEn, web: webEn, ext: extEn, bot: botEn, lib: libEn } };
+const OWN = Object.fromEntries(Object.entries(WORDS).map(([l, by]) => [l, Object.assign({}, ...HERO_TYPES.map((t) => by[t].own)) as Words['own']])) as Record<Exclude<Lang, 'ru'>, Words['own']>;
+/** Какому типу принадлежит проверка: условие общей у него бывает своё. */
+const TYPED = new WeakMap<Check, HeroType>();
+/** Проверка словами для человека, на языке программы. */
+export function said(c: Check): Said {
+  const l = lang();
+  const words = l === 'ru' ? undefined : OWN[l][c.id];
+  if (l === 'ru' || !words) return c;
+  const type = TYPED.get(c);
+  return { ...words, ...(type ? WORDS[l][type].fit[c.id] : {}) };
+}
+
 /** Файл типа: общие проверки по номерам, свои и правки общих. `soft` проверен только на приложениях, поэтому сам к другим типам не переходит. */
 function listOf(file: { use: string[]; own: unknown; fit: unknown }): Check[] {
   const fit = file.fit as Record<string, Fit>;
@@ -45,6 +68,7 @@ function listOf(file: { use: string[]; own: unknown; fit: unknown }): Check[] {
 }
 
 const LISTS: Record<HeroType, readonly Check[]> = { app: app.checks as Check[], web: listOf(web), ext: listOf(ext), bot: listOf(bot), lib: listOf(lib) };
+for (const t of HERO_TYPES) for (const c of LISTS[t]) TYPED.set(c, t);
 const KITS = Object.fromEntries(HERO_TYPES.map((t) => [t, kit(t, LISTS[t])])) as Record<HeroType, Kit>;
 const STAGED = Object.fromEntries(HERO_TYPES.map((t) => [t, Object.fromEntries(STAGES.map((s) => [s, kit(t, LISTS[t].filter((c) => needed(c, s)))]))])) as Record<HeroType, Record<Stage, Kit>>;
 
@@ -55,7 +79,7 @@ export const kitOf = (type: HeroType): Kit => KITS[type];
 
 /** Название, вес и характеристика у номера одни во всех типах: их можно узнать и без набора. */
 const KNOWN = new Map(HERO_TYPES.flatMap((t) => KITS[t].checks).map((c) => [c.id, c]));
-export const titleOf = (id: string): string | undefined => KNOWN.get(id)?.title;
+export const titleOf = (id: string): string | undefined => { const c = KNOWN.get(id); return c && said(c).title; };
 export const statOf = (id: string): Stat | undefined => KNOWN.get(id)?.stat;
 /** Вес проверки. Убранная из списка весит единицу: её вес мы больше не знаем. */
 export const weightOf = (id: string): number => KNOWN.get(id)?.weight ?? 1;

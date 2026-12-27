@@ -1,6 +1,6 @@
-import { NO_SECOND, SPLIT } from './change.ts';
-import { NO_FORM, UNPROVEN, verifyEvidence, type EvidenceReader, type Freshness } from './evidence.ts';
+import { verifyEvidence, type EvidenceReader, type Freshness } from './evidence.ts';
 import { isBlind } from './held.ts';
+import { isMark, startsMarked } from './marks.ts';
 import { huntable, MAPPED, MASK, stillThere } from './refute.ts';
 import type { Answer, Check, Evidence, Probe, RunnerId } from './types.ts';
 
@@ -25,7 +25,7 @@ export const onRelease = (check: Check): boolean => check.release === true || ch
 export const finished = (p: Probe): boolean => p.outcome !== 'skipped' && !p.note && !p.cut && !p.map?.left;
 
 /** Ответа не вышло по нашей вине: с тем же кодом он может стать другим. */
-const isOurs = (a: Answer): boolean => a.second === NO_SECOND || (a.verdict === 'unknown' && (a.why.startsWith(UNPROVEN) || a.why === NO_FORM || a.second === SPLIT));
+const isOurs = (a: Answer): boolean => isMark('noSecond', a.second) || (a.verdict === 'unknown' && (startsMarked('unproven', a.why) || isMark('noForm', a.why) || isMark('split', a.second)));
 
 /** Годится ли прежний ответ, если код не менялся. `model` — как модель назвали при выборе. */
 export function stands(a: Answer | undefined, check: Check, model: string | null, now: Now): a is Answer {

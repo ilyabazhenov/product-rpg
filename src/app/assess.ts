@@ -7,9 +7,12 @@ import { judge, NO_FORM, UNPROVEN, withExceptions, type Judged, type RawAnswer }
 import { ANSWER_SCHEMA, FormError, readAnswers } from '../core/form.ts';
 import type { Answer, Answers, AskKind, Check, Flaw, Judge, Stat } from '../core/types.ts';
 import type { Fact } from '../facts/index.ts';
+import { tagged } from '../lang/index.ts';
 import { addLooks, addUsage, NO_USAGE, RunnerError, type Ask, type Looks, type Opening, type Runner, type Usage } from '../runners/types.ts';
 import type { Material } from './material.ts';
 import { assessPrompt, retryPrompt, SYSTEM } from './prompts.ts';
+import { W as CORE } from '../core/words/index.ts';
+import { W } from './words/index.ts';
 
 export const runId = (): string => randomBytes(6).toString('hex');
 
@@ -117,22 +120,22 @@ export async function askChecks(c: AskContext, stat: { id: Stat; name: string } 
     }
     left = left.filter((x) => problems.has(x.id) || !got.has(x.id));
   }
-  if (got.size === 0 && checks.length > 0) throw new RunnerError('format', 'Исполнитель дважды ответил не по форме');
+  if (got.size === 0 && checks.length > 0) throw new RunnerError('format', W.assess.twice);
   const at = new Date().toISOString();
   const who: Judge = { by: 'model', runner: by.runner, model, effort: by.effort, ...(model === by.model ? {} : { asked: by.model }) };
   const answers = checks.map((check): Answer => {
     const g = got.get(check.id);
-    const base = { id: check.id, judge: who, at, checkVersion: check.version };
+    const base = { id: check.id, judge: who, at, checkVersion: check.version, ...tagged() };
     if (!g) return { ...base, verdict: 'unknown', why: NO_FORM, evidence: [] };
     const why = g.raw.verdict === 'almost' && g.raw.exceptions.length ? withExceptions(g.raw.why, g.raw.exceptions) : g.raw.why;
-    if (g.judged.problem) return { ...base, verdict: 'unknown', why: `${UNPROVEN}: ${g.judged.problem.toLowerCase()}. Исполнитель утверждал: ${g.raw.why}`, evidence: g.judged.evidence };
+    if (g.judged.problem) return { ...base, verdict: 'unknown', why: CORE.judge.claimed(UNPROVEN, g.judged.said ?? g.judged.problem, g.raw.why), evidence: g.judged.evidence };
     return { ...base, verdict: g.judged.verdict, why: why + (g.judged.note ? ` ${g.judged.note}` : ''), evidence: g.judged.evidence };
   });
   return { answers, named: new Map([...got].map(([id, g]) => [id, g.raw.exceptions])), summary, unreleased };
 }
 
 export function factAnswer({ id, version }: Check, f: Fact): Answer {
-  return { id, verdict: f.verdict, why: f.why, evidence: f.evidence, ...(f.gaps ? { gaps: f.gaps } : {}), judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: version };
+  return { id, verdict: f.verdict, why: f.why, evidence: f.evidence, ...(f.gaps ? { gaps: f.gaps } : {}), judge: { by: 'program' }, at: new Date().toISOString(), checkVersion: version, ...tagged() };
 }
 
 /**

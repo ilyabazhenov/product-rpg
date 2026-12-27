@@ -6,7 +6,7 @@ import { unasked } from '../../core/levels.ts';
 import { STAGE_NAMES } from '../../core/names.ts';
 import { STAGES, type HeroType, type Stage } from '../../core/types.ts';
 import { useApp } from '../app.ts';
-import { jobOf, plural } from '../format.ts';
+import { big, jobOf, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { T } from '../texts.ts';
@@ -31,11 +31,11 @@ export function Goal({ hero }: { hero: HeroView }) {
   const { state, ask, toast } = useApp();
   const next = STAGES[STAGES.indexOf(hero.stage) + 1];
   if (!next) return null;
-  const at = (s: Stage): string => { const r = hero.ready.find((x) => x.stage === s); return r && r.level !== null ? R.next(STAGE_NAMES[s], r.checked < ENOUGH ? null : r.level, r.checked) : ''; };
+  const at = (s: Stage): string => { const r = hero.ready.find((x) => x.stage === s); return r && r.level !== null ? R.next(big(T.level.goal[s]), r.checked < ENOUGH ? null : r.level, r.checked) : ''; };
   const open = hero.keptStage !== hero.stage && hero.sourceViews.some((s) => s.open) && !jobOf(state.jobs, hero.id);
   if (!open) return at(next) ? <p className="pr-goal">{at(next)}</p> : null;
   return (
-    <div className="pr-notice"><Icon name="info" /><p><b>{R.open}</b> {R.openText(STAGE_NAMES[hero.stage].toLowerCase())} {at('all')}</p>
+    <div className="pr-notice"><Icon name="info" /><p><b>{R.open}</b> {R.openText(T.level.goal[hero.stage])} {at('all')}</p>
       <Button size="sm" onClick={() => void ask('updateHero', hero.id, { stage: 'all' })}>{R.toAll}</Button>
       <Button size="sm" variant="ghost" onClick={() => void (async () => { if (await ask('updateHero', hero.id, { keepStage: true })) toast({ text: R.kept, tone: 'info' }); })()}>{R.keep}</Button></div>
   );

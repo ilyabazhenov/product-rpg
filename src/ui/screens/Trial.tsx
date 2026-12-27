@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Result } from '../../contract/api.ts';
 import type { Attack, HeroView, Trial, TrialProgress } from '../../contract/state.ts';
 import { useApp, useHero, useShow } from '../app.ts';
-import { about, duration, jobOf, plural } from '../format.ts';
+import { about, duration, jobOf, plural, small } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -86,7 +86,7 @@ function Outcome({ hero, trial, onReplay, onAgain }: { hero: HeroView; trial: Tr
       <p className="pr-muted">{[R.tests(String(trial.tests)), duration(trial.ms), trial.flaky.length ? R.flaky(trial.flaky.join(', ')) : null].filter(Boolean).join('. ')}</p>
       {trial.unread && <div className="pr-notice is-bad"><Icon name="alert" /><p><b>{R.unread}.</b> {trial.unread}. {R.unreadText}</p></div>}
       {missed.length === 0 ? <Proof mood="proven"><p>{R.clear}</p></Proof> : (
-        <section><Head title={R.broke} hint={plural(missed.length, 'место', 'места', 'мест')} />
+        <section><Head title={R.broke} hint={plural(missed.length, ...R.places)} />
           <ul className="pr-quests">{missed.map((a) => <li key={a.id}><div><span className={`pr-mark is-${a.defended ? 'ok' : 'bad'}`}><Icon name={a.defended ? 'check' : 'alert'} /></span><span className="pr-answer-main"><b>{a.title}</b><code>{a.file}</code>{hero.tasks.some((q) => inWork(q) && q.attackId === a.id) && <span className="pr-notes"><em className="pr-tag">{T.hero.working}</em></span>}</span>
             {a.defended ? <small>{R.defended}</small> : last && <><Button variant="ghost" size="sm" tip={R.disputeTip} tipAlign="end" onClick={() => void ask('disputeAttack', hero.id, a.id)}>{R.dispute}</Button><Button size="sm" onClick={() => void show(hero, 'showAttack', a.id)}>{T.hero.openQuest}</Button></>}</div></li>)}</ul></section>
       )}
@@ -122,7 +122,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   return (
     <>
       {note && <div className="pr-notice" role="status"><Icon name="info" /><p>{note}</p></div>}
-      <div><h2 className="pr-title">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(R.result(scoreOf(last).blocked, scoreOf(last).of).toLowerCase())}`}</p></div>
+      <div><h2 className="pr-title">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(small(R.result(scoreOf(last).blocked, scoreOf(last).of)))}`}</p></div>
       <div className="pr-bets" role="group" aria-label={R.bet}>{Array.from({ length: FIGHT + 1 }, (_, n) => <button key={n} type="button" aria-pressed={bet === n} onClick={() => setBet(n)}>{n}</button>)}</div>
       <Field label={R.command} hint={guess === null ? undefined : guess.command === null && !hero.testCommand ? guess.why ?? R.commandNone : R.commandHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} className="is-mono" value={command} maxLength={500} onChange={(e) => { setCommand(e.target.value); setRun(false); }} />}</Field>
       {guess === null && <WaitLine kind="tests" />}

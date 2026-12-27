@@ -11,6 +11,7 @@ import { createApi } from '../runners/api.ts';
 import { listModels, type ApiModel } from '../runners/apiWire.ts';
 import { OWN_EFFORT, RunnerError, type Runner } from '../runners/types.ts';
 import type { Ctx } from './context.ts';
+import { W } from './words/index.ts';
 
 /** Где лежат ключи: шифрует их главный процесс, сценарии хранилища не видят. */
 export interface Keys { get(id: string): Promise<string | null>; set(id: string, value: string): Promise<void>; remove(id: string): Promise<void> }
@@ -32,7 +33,7 @@ const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.tri
 function cleanKey(v: unknown): string {
   const key = text(v, 1000).replace(/^Bearer\s+/i, '');
   // Лишний знак в заголовке — и запрос упал бы с непонятной ошибкой.
-  if (!/^[\x21-\x7e]*$/.test(key)) throw new Error('В ключе лишние знаки: скопируйте его ещё раз');
+  if (!/^[\x21-\x7e]*$/.test(key)) throw new Error(W.api.badKey);
   return key;
 }
 
@@ -59,11 +60,11 @@ export function createApis(c: Ctx, keys: Keys): Apis {
   const runner = (l: ApiLink, key = (): Promise<string | null> => keyOf(l)): Runner => createApi({ id: l.id, name: l.name, url: l.url, model: l.model, needsKey: l.key, key, late: () => { if (c.runners.has(l.id)) void show(l.id).catch(() => undefined); } });
   const linkOf = (id: ApiId): ApiLink => {
     const l = c.settings.apis.find((x) => x.id === id && !x.removed);
-    if (!l) throw new Error('Такого подключения уже нет');
+    if (!l) throw new Error(W.api.gone);
     return l;
   };
   const view = async (id: ApiId, signal?: AbortSignal): Promise<RunnerView> => { const l = linkOf(id); return { ...(await c.runners.get(id)!.status(signal)), name: l.name, vendor: l.name }; };
-  const free = (id: ApiId): void => { if ([...c.jobs.values()].some((j) => j.view.by?.runner === id)) throw new Error('Эта модель сейчас работает: дождитесь конца или остановите'); };
+  const free = (id: ApiId): void => { if ([...c.jobs.values()].some((j) => j.view.by?.runner === id)) throw new Error(W.api.busy); };
 
   /** Настоящий вопрос на пробном файле: ключ, модель и её умение читать файлы проверяются разом. Кода пользователя здесь нет. */
   async function probe(l: ApiLink, key: string, signal: AbortSignal): Promise<void> {
@@ -79,8 +80,8 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       });
       if (!String((r.json as { word: string }).word).includes(word)) throw new RunnerError('format', '');
     } catch (e) {
-      if (e instanceof RunnerError && e.kind === 'format') throw new Error(`${l.model} отвечает, но прочитать пробный файл не смогла. Для оценки она не подойдёт, выберите другую`);
-      if (e instanceof RunnerError && e.kind === 'timeout') throw new Error(`${l.model} не ответила за три минуты`);
+      if (e instanceof RunnerError && e.kind === 'format') throw new Error(W.api.blind(l.model));
+      if (e instanceof RunnerError && e.kind === 'timeout') throw new Error(W.api.late(l.model));
       throw e;
     } finally {
       await removeDir(dir);
@@ -101,7 +102,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
     } catch (e) {
       await Promise.race([undo?.().catch(() => undefined), new Promise((ok) => setTimeout(ok, CLEAN_MS))]);
       alive(signal);
-      throw limit.aborted ? new Error('Связка ключей Mac не ответила. Разрешите доступ и попробуйте снова') : e;
+      throw limit.aborted ? new Error(W.api.keychain) : e;
     }
   }
   /** Отменить можно до самого сохранения. */
@@ -150,7 +151,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       const key = cleanKey(d.key);
       const model = text(d.model, 200);
       const wanted = text(d.name, 40) || new URL(url).host;
-      if (!model) throw new Error('Выберите модель');
+      if (!model) throw new Error(W.api.model);
       const names = new Set([...c.runnerViews.map((v) => v.name), ...c.settings.apis.filter((a) => !a.removed).map((a) => a.name)]);
       let name = wanted;
       for (let i = 2; names.has(name); i += 1) name = `${wanted} ${i}`;
@@ -169,7 +170,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
     async setKey(id, raw) {
       const l = linkOf(id);
       const key = cleanKey(raw);
-      if (!key) throw new Error('Вставьте ключ');
+      if (!key) throw new Error(W.api.key);
       await trying('probe', async (signal) => {
         await probe({ ...l, key: true }, key, signal);
         await keep(id, JSON.stringify({ url: l.url, key }), signal);

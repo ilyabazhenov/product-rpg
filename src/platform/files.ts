@@ -3,6 +3,7 @@ import { constants, type Dirent } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { tryRun } from './process.ts';
+import { words } from './words/index.ts';
 
 export const exists = (p: string): Promise<boolean> => lstat(p).then(() => true, () => false);
 
@@ -78,15 +79,15 @@ export async function cloneDir(from: string, to: string, signal?: AbortSignal): 
   await mkdir(dirname(to), { recursive: true });
   if (process.platform === 'darwin') {
     const r = await tryRun('/bin/cp', ['-cRp', from, to], { timeoutMs: COPY_MS, ...(signal ? { signal } : {}) });
-    if (r.stopped) throw new Error(r.stopped === 'timeout' ? 'Проект копировался слишком долго' : 'Копирование остановлено');
+    if (r.stopped) throw new Error(r.stopped === 'timeout' ? words().files.slow : words().files.stopped);
     if (r.code === 0) return;
     // Часть файлов могла не скопироваться (сокеты, права) — проверяем, что папка есть.
     if (await exists(to)) return;
   }
   const late = Date.now() + COPY_MS;
   const go = (): boolean => {
-    if (signal?.aborted) throw new Error('Копирование остановлено');
-    if (Date.now() > late) throw new Error('Проект копировался слишком долго');
+    if (signal?.aborted) throw new Error(words().files.stopped);
+    if (Date.now() > late) throw new Error(words().files.slow);
     return true;
   };
   await cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE, filter: go });

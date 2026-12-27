@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { words } from './words/index.ts';
 
 /** Сколько ждём чужой сервер. */
 const WAIT = 20_000;
@@ -14,10 +15,10 @@ export async function getJson(url: string, init: { body?: unknown; signal?: Abor
       signal: AbortSignal.any(signals),
       ...(init.body === undefined ? {} : { method: 'POST', body: JSON.stringify(init.body), headers: { 'Content-Type': 'application/json' } }),
     });
-  } catch { throw new NetError('Нет связи'); }
+  } catch { throw new NetError(words().net.offline); }
   if (r.status === 404) return null;
-  if (!r.ok) throw new NetError(`Сервер ответил ${r.status}`);
-  try { return await r.json() as unknown; } catch { throw new NetError('Сервер прислал не то'); }
+  if (!r.ok) throw new NetError(words().net.status(r.status));
+  try { return await r.json() as unknown; } catch { throw new NetError(words().net.odd); }
 }
 
 export const PRIVATE = /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|::$|f[cd]|fe80|::ffff:)/i;

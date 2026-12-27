@@ -1,4 +1,8 @@
+import { mark } from './marks.ts';
 import type { Check, Evidence, Verdict } from './types.ts';
+import { said as told } from './checks.ts';
+import { reason, W, type Reason, type Words } from './words/index.ts';
+import { ru } from './words/ru.ts';
 
 /** Что программа умеет сверить сама. Реализация живёт снаружи ядра. */
 export interface EvidenceReader {
@@ -73,106 +77,114 @@ function chatTime(day: string, lines: readonly string[], line: number): string |
   return null;
 }
 
-const failed = (e: Evidence, note: string): Evidence => ({ ...e, status: 'failed', note });
+/** Доказательство после сверки. `why` — почему не принято или с какой оговоркой: модели и человеку одно и то же на своём языке. */
+export interface Checked { e: Evidence; why?: Reason }
+const failed = (e: Evidence, f: (w: Words['proof']) => string): Checked => { const why = reason(f); return { e: { ...e, status: 'failed', note: why.say }, why }; };
 
-export async function verifyEvidence(e: Evidence, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Evidence> {
+export async function checkEvidence(e: Evidence, check: Check, reader: EvidenceReader, fresh: Freshness): Promise<Checked> {
   let out: Evidence = { ...e, status: 'claimed' };
   if (e.kind === 'quote' || e.kind === 'record') {
-    if (!e.file || !e.quote) return failed(e, 'Не названы файл и строка');
-    if (meaning(e.quote) < MIN_QUOTE) return failed(e, 'Цитата слишком короткая: по ней ничего не видно');
-    if (isHint(e.file)) return failed(e, 'Это подсказка программы: покажи строку самого описания');
+    if (!e.file || !e.quote) return failed(e, (w) => w.noPlace);
+    if (meaning(e.quote) < MIN_QUOTE) return failed(e, (w) => w.shortQuote);
+    if (isHint(e.file)) return failed(e, (w) => w.hint);
     const lines = await reader.lines(e.file);
-    if (!lines) return failed(e, 'Такого файла в проекте нет');
+    if (!lines) return failed(e, (w) => w.noFile);
     const line = findQuote(lines, e.quote, e.line ?? 1);
-    if (line === null) return failed(e, 'В файле нет такой строки');
+    if (line === null) return failed(e, (w) => w.noLine);
     out = { ...out, line, status: 'verified' };
-    if (e.kind === 'record' && e.date && !chatDate(e.file) && !datedNear(e.date, e.file, lines, line)) out = { ...out, status: 'claimed', note: 'Дата со слов исполнителя' };
+    if (e.kind === 'record' && e.date && !chatDate(e.file) && !datedNear(e.date, e.file, lines, line)) out = { ...out, status: 'claimed', note: W.proof.dateSaid };
   } else if (e.kind === 'commit') {
     const date = e.commit && /^[0-9a-f]{7,40}$/i.test(e.commit) ? await reader.commitDate(e.commit) : null;
-    if (!date) return failed(e, 'Такого коммита в истории нет');
+    if (!date) return failed(e, (w) => w.noCommit);
     out = { ...out, date, status: 'verified' };
   } else if (e.kind === 'url') {
-    if (!e.url || !(await reader.urlAnswers(e.url))) return failed(e, 'Адрес не отвечает');
+    if (!e.url || !(await reader.urlAnswers(e.url))) return failed(e, (w) => w.noUrl);
     out = { ...out, status: 'verified' };
   } else if (e.kind === 'measure') {
-    if (!e.command || !e.output) return failed(e, 'Нет команды или её вывода');
-  } else if (!e.where || e.where.length === 0) return failed(e, 'Не сказано, где искали');
+    if (!e.command || !e.output) return failed(e, (w) => w.noOutput);
+  } else if (!e.where || e.where.length === 0) return failed(e, (w) => w.noWhere);
 
   const need = check.after ? fresh[check.after] : undefined;
-  const old = check.after === 'version' ? (fresh.guessed ? 'Меток версий нет, а запись старше 30 дней до последней правки кода' : 'Запись сделана до нынешней основной версии') : 'Запись старше последней правки';
-  if (!need && check.after === 'ai' && (e.kind === 'record' || e.kind === 'measure')) return failed(out, 'Когда последний раз меняли запросы к модели, узнать не удалось');
+  const old = (when: string) => (w: Words['proof']): string => (check.after === 'version' ? (fresh.guessed ? w.beforeGuess(when) : w.beforeVersion(when)) : w.beforeEdit(when));
+  if (!need && check.after === 'ai' && (e.kind === 'record' || e.kind === 'measure')) return failed(out, (w) => w.noAsks);
   if (need && (e.kind === 'record' || e.kind === 'measure')) {
     const chat = e.file ? chatDate(e.file) : undefined;
     const date = chat ?? out.date;
-    if (!date || Number.isNaN(Date.parse(date))) return failed(out, 'У записи нет даты');
+    if (!date || Number.isNaN(Date.parse(date))) return failed(out, (w) => w.noDate);
     out = { ...out, date };
     // День чата считается по UTC, день в файле — по часам автора: с тем же днём и сравниваем правку.
     const day = chat ? new Date(need).toISOString().slice(0, 10) : need.slice(0, 10);
-    if (date.slice(0, 10) < day) return failed(out, `${old} (${need.slice(0, 10)})`);
+    if (date.slice(0, 10) < day) return failed(out, old(need.slice(0, 10)));
     if (date.slice(0, 10) === day && e.file && out.line) {
       const at = chat ? chatTime(chat, (await reader.lines(e.file)) ?? [], out.line) : await reader.writtenAt(e.file, out.line, (e.quote ?? '').split('\n').filter((l) => l.trim() !== '').length);
       if (at && Date.parse(at) < Date.parse(need)) {
         // Правку часто проверяют до коммита, поэтому разговор раньше него ещё не устарел. А запись, попавшая в историю раньше правки, — уже да.
-        if (chat) return { ...out, status: 'claimed', note: check.after === 'version' ? 'Разговор был в день, с которого считается нынешняя версия, но раньше' : 'Разговор был до коммита последней правки' };
-        return failed(out, `${old} (${need.slice(0, 16).replace('T', ' ')})`);
+        if (chat) return { e: { ...out, status: 'claimed', note: check.after === 'version' ? W.proof.chatVersion : W.proof.chatEdit } };
+        return failed(out, old(need.slice(0, 16).replace('T', ' ')));
       }
     }
     // Прогон на этой версии годится и после правок, но человек должен видеть, что код с тех пор другой.
-    if (check.after === 'version' && fresh.code && date.slice(0, 10) < fresh.code.slice(0, 10)) return { ...out, note: [out.note, 'После прогона код меняли'].filter(Boolean).join('. ') };
+    if (check.after === 'version' && fresh.code && date.slice(0, 10) < fresh.code.slice(0, 10)) return { e: { ...out, note: [out.note, W.proof.edited].filter(Boolean).join('. ') } };
   }
-  return out;
+  return { e: out };
 }
+export const verifyEvidence = async (...x: Parameters<typeof checkEvidence>): Promise<Evidence> => (await checkEvidence(...x)).e;
 
 /** Фраза без точки в конце: исполнитель ставит её через раз, а мы склеиваем фразы своими знаками. */
 export const bare = (s: string): string => s.replace(/[.;\s]+$/, '');
 /** Объяснение «почти» вместе с названными исключениями. */
-export const withExceptions = (why: string, list: readonly string[]): string => `${bare(why) ? `${bare(why)}. ` : ''}Кроме: ${list.map(bare).join('; ')}.`;
+export const withExceptions = (why: string, list: readonly string[]): string => `${bare(why) ? `${bare(why)}. ` : ''}${mark('except')} ${list.map(bare).join('; ')}.`;
 /** Прежние версии оставляли в списке исключений «.;» и «..»: правим уже сохранённое. */
 export const mended = (why: string): string => why.replace(/ Кроме: .*$/s, (t) => t.replace(/\.+(?=;)/g, '').replace(/(?<!\.)\.\.(?=\s|$)/g, '.'));
 
 /** Ответ исполнителя до сверки. */
 export interface RawAnswer { id: string; verdict: Verdict; why: string; exceptions: string[]; evidence: Evidence[] }
 
-export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят; такой ответ переспрашивают. */ problem?: string; /** Почему программа поправила ответ: дописывается к объяснению. */ note?: string }
+export interface Judged { verdict: Verdict; evidence: Evidence[]; /** Почему ответ не принят: этими словами переспрашивают модель. */ problem?: string; /** То же для человека. */ said?: string; /** Почему программа поправила ответ: дописывается к объяснению. */ note?: string }
+const refused = (verdict: Verdict, evidence: Evidence[], why: Reason): Judged => ({ verdict, evidence, problem: why.ask, said: why.say });
 
 /** Место в выписке из чата: значит, чаты читали. */
 export const inChats = (file: string | undefined): boolean => file !== undefined && chatDate(file) !== undefined;
 
 /** Без чатов «да» не бывает, кто бы ни сказал «неизвестно», модель или программа. */
-export const NO_CHATS = 'Чаты о продукте приложение не читало, поэтому «неизвестно».';
+export const NO_CHATS = mark('blind');
 
 /** Ответ был, а доказательство не сошлось: с этих слов начинается причина. */
-export const UNPROVEN = 'Доказательство не подтвердилось';
+export const UNPROVEN = mark('unproven');
 /** Модель ответила, но об этой проверке не сказала. */
-export const NO_FORM = 'Исполнитель не дал ответа по форме';
+export const NO_FORM = mark('noForm');
 
 /** Можно ли принять ответ: «да» без принятого доказательства не считается. */
 export async function judge(raw: RawAnswer, check: Check, reader: EvidenceReader, fresh: Freshness, chats = true, /** Потом исключения ищут отдельно. */ hunted = false): Promise<Judged> {
-  const evidence = await Promise.all(raw.evidence.slice(0, 8).map((e) => verifyEvidence(e, check, reader, fresh)));
+  const checked = await Promise.all(raw.evidence.slice(0, 8).map((e) => checkEvidence(e, check, reader, fresh)));
+  const evidence = checked.map((x) => x.e);
+  const no = (f: (w: Words['proof']) => string): Judged => refused(raw.verdict, evidence, reason(f));
+  /** Почему не принято первое же доказательство. */
+  const first = (f: (w: Words['proof']) => string): Judged => refused(raw.verdict, evidence, checked[0]?.why ?? (evidence[0]?.note ? { ask: evidence[0].note, say: evidence[0].note } : reason(f)));
   const blind = check.chats && !chats ? NO_CHATS : null;
-  if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence, ...(blind ? { note: blind } : {}) } : { verdict: 'unknown', evidence, problem: 'Не сказано, почему неизвестно' };
+  if (raw.verdict === 'unknown') return raw.why.trim() ? { verdict: 'unknown', evidence, ...(blind ? { note: blind } : {}) } : no((w) => w.noReason);
   const good = evidence.filter((e) => e.status !== 'failed');
   if (raw.verdict === 'na') {
-    if (!check.na) return { verdict: 'na', evidence, problem: 'Эта проверка подходит всем' };
-    if (!raw.why.trim()) return { verdict: 'na', evidence, problem: 'Не сказано, почему проверка не подходит' };
-    if (check.naQuote && !evidence.some((e) => e.kind === 'quote' && e.status === 'verified')) return { verdict: 'na', evidence, problem: 'Покажи строкой кода, что условие «не подходит» выполнено: слов «искал и не нашёл» здесь мало' };
+    if (!check.na) return no((w) => w.fitsAll);
+    if (!raw.why.trim()) return no((w) => w.noFitReason);
+    if (check.naQuote && !evidence.some((e) => e.kind === 'quote' && e.status === 'verified')) return no((w) => w.showFit);
     if (good.length > 0 && blind) return { verdict: 'unknown', evidence, note: blind };
-    return good.length > 0 ? { verdict: 'na', evidence } : { verdict: 'na', evidence, problem: evidence[0]?.note ?? 'Не показано, что условие «не подходит» выполнено' };
+    return good.length > 0 ? { verdict: 'na', evidence } : first((w) => w.noFit);
   }
-  if (good.length === 0) return { verdict: raw.verdict, evidence, problem: evidence[0]?.note ?? 'Нет доказательства' };
+  if (good.length === 0) return first((w) => w.none);
   if (raw.verdict === 'no') {
     if (!check.measured || good.some((e) => e.kind === 'record' || e.kind === 'measure')) return { verdict: 'no', evidence };
-    if (good.every((e) => e.kind === 'searched')) return { verdict: 'unknown', evidence, note: 'Замера или записи о прогоне нет, поэтому «неизвестно», а не «нет».' };
-    return { verdict: 'no', evidence, problem: 'Для «нет» нужен замер или запись с плохим итогом; не проверяли или запись устарела — «неизвестно»' };
+    if (good.every((e) => e.kind === 'searched')) return { verdict: 'unknown', evidence, note: W.judge.noMeasure };
+    return no((w) => w.needBad);
   }
   // «Нет» только из-за названных исключений решает поиск: среди них бывают одни мелочи. Не подтвердит он их — ответ будет тем же «нет».
   const later = hunted && check.hunt !== undefined && !blind && (!check.accepts?.length || good.some((e) => check.accepts!.includes(e.kind)));
-  if (!later && raw.verdict === 'almost' && check.strict && raw.exceptions.length > 0) return { verdict: 'no', evidence, note: 'В этой проверке хватает одного исключения, поэтому «нет», а не «почти».' };
+  if (!later && raw.verdict === 'almost' && check.strict && raw.exceptions.length > 0) return { verdict: 'no', evidence, note: W.judge.strict };
   const accepts = check.accepts ?? [];
-  if (accepts.length > 0 && !good.some((e) => accepts.includes(e.kind))) return { verdict: raw.verdict, evidence, problem: `Для «да» нужно другое доказательство: ${check.proof}` };
+  if (accepts.length > 0 && !good.some((e) => accepts.includes(e.kind))) return refused(raw.verdict, evidence, { ask: ru.proof.needOther(check.proof), say: W.proof.needOther(told(check).proof) });
   if (raw.verdict === 'almost') {
     const n = raw.exceptions.length;
-    if (n === 0) return { verdict: 'almost', evidence, problem: 'Не названы исключения' };
+    if (n === 0) return no((w) => w.noExceptions);
     if (n > 3 && !later) return { verdict: 'no', evidence };
   }
   if (blind) return { verdict: 'unknown', evidence, note: blind };

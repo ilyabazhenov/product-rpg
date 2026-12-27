@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HeroView } from '../../contract/state.ts';
 import { isPending, objectionTo } from '../../core/accepted.ts';
 import { ofProgram } from '../../core/change.ts';
-import { kitFor } from '../../core/checks.ts';
+import { kitFor, said as saidOf } from '../../core/checks.ts';
 import { GEAR_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { hasGear } from '../parts/Figure.tsx';
 import type { Answer, Check, Probe, Stat, Verdict } from '../../core/types.ts';
@@ -20,6 +20,8 @@ import { Back } from '../parts/HeroFrame.tsx';
 import { Proofs } from '../parts/Proofs.tsx';
 import { flawsOf, foundText, restOfProofs } from '../proofs.ts';
 import { T } from '../texts.ts';
+import { LANGUAGE } from '../texts/language.ts';
+import { isForeign } from '../../lang/index.ts';
 import { Usage } from './Usage.tsx';
 
 const S = T.stat;
@@ -62,6 +64,7 @@ function Row({ hero, check, answer, wound, main, onData, shown }: { hero: HeroVi
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => { if (shown) ref.current?.scrollIntoView({ block: 'start' }); }, [shown]);
   const [arguing, setArguing] = useState(false);
+  const words = saidOf(check);
   const v = answer?.verdict ?? 'unknown';
   const own = answer?.judge.by === 'owner';
   const mark = wound ? WOUND_MARK : MARK[v];
@@ -84,12 +87,12 @@ function Row({ hero, check, answer, wound, main, onData, shown }: { hero: HeroVi
     <li ref={ref} className={open ? 'is-open' : ''}>
       <button type="button" className="pr-answer" aria-expanded={open} disabled={!answer} onClick={() => setOpen(!open)}>
         <span className={`pr-mark is-${mark.tone}`}><Icon name={mark.icon} label={T.verdicts[v]} /></span>
-        <span className="pr-answer-main"><b>{check.title}{wound && <> <em className="pr-tag is-bad">{S.wound}</em></>}</b><span className={open ? undefined : 'pr-answer-why'}>{(open && listed && answer?.judge.by !== 'user' ? foundText(program!.probe!) : answer?.why) || (byTrial ? S.byTrial : check.by === 'owner' ? T.usage.byForm : S.none)}</span>{notes.length > 0 && <span className="pr-notes">{notes.map((n) => <em key={n} className="pr-tag">{n}</em>)}</span>}</span>
+        <span className="pr-answer-main"><b>{words.title}{wound && <> <em className="pr-tag is-bad">{S.wound}</em></>}</b><span className={open ? undefined : 'pr-answer-why'}>{(open && listed && answer?.judge.by !== 'user' ? foundText(program!.probe!) : answer?.why) || (byTrial ? S.byTrial : check.by === 'owner' ? T.usage.byForm : S.none)}</span>{notes.length > 0 && <span className="pr-notes">{notes.map((n) => <em key={n} className="pr-tag">{n}</em>)}</span>}</span>
         {answer && <Icon name={open ? 'chevronDown' : 'chevronRight'} className="pr-chevron" />}
       </button>
       {open && answer && (
         <div className="pr-answer-more">
-          <div className="pr-facts"><small>{S.judged}: {waiting ? `${T.hero.notYetFit}. ${T.hero.notYetFitTip}` : T.verdicts[v]} · {judgeName(answer.judge)} · {answer.kept ? T.reading.kept(dated(answer.at)) : S.at(day(answer.at))}</small><p><b>{S.need}.</b> {check.proof}.</p></div>
+          <div className="pr-facts"><small>{S.judged}: {waiting ? `${T.hero.notYetFit}. ${T.hero.notYetFitTip}` : T.verdicts[v]} · {judgeName(answer.judge)} · {answer.kept ? T.reading.kept(dated(answer.at)) : S.at(day(answer.at))}</small><p><b>{S.need}.</b> {words.proof}.</p></div>
           {answer.before && !own && <p>{S.was(T.verdicts[answer.before.verdict], answer.before.why)}</p>}
           {answer.second && <p>{S.second}: {answer.second}</p>}
           {program && flaws.length > 0 && <Findings hero={hero} answer={program} list={flaws} />}
@@ -128,6 +131,8 @@ export function StatPanel({ hero, stat, check, notices }: { hero: HeroView; stat
   const asks = tests || kit.assessed.includes(stat);
   const again = (): void => go(tests ? { at: 'trial', id: hero.id, fresh: true } : { at: 'assess', id: hero.id, stats: [stat] });
   const checks = kit.of(stat);
+  // Слово человека написано им самим, а форму владельца программа пересчитывает сама.
+  const old = checks.map((c) => hero.answers[c.id]).filter((a) => a !== undefined && a.judge.by !== 'user' && a.judge.by !== 'owner' && isForeign(a)).length;
   const models = checks.map((c) => hero.answers[c.id]?.judge).filter((j) => j?.by === 'model').map((j) => (j as { model: string }).model);
   const main = models.sort((a, b) => models.filter((m) => m === b).length - models.filter((m) => m === a).length)[0] ?? null;
   const rank = (c: Check): number => (level.wounds.includes(c.id) ? 0 : RANK[hero.answers[c.id]?.verdict ?? 'unknown']);
@@ -145,9 +150,10 @@ export function StatPanel({ hero, stat, check, notices }: { hero: HeroView; stat
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
       {checks.some((c) => c.by === 'owner') && <Usage hero={hero} open={data} onOpen={openData} />}
       {fresh
-        ? <Proof mood="unknown" action={!busy && asks && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{tests ? S.noneTestsText : S.noneText(plural(kit.of(stat).length, 'проверка', 'проверки', 'проверок'))}</p></Proof>
+        ? <Proof mood="unknown" action={!busy && asks && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{tests ? S.noneTestsText : S.noneText(plural(kit.of(stat).length, ...T.hero.checkForms))}</p></Proof>
         : <>
-            {level.wounds.length > 0 && <Proof mood="wound"><p>{S.broken(kit.get(level.wounds[0]!)!.title)}</p></Proof>}
+            {level.wounds.length > 0 && <Proof mood="wound"><p>{S.broken(saidOf(kit.get(level.wounds[0]!)!).title)}</p></Proof>}
+            {old > 0 && <div className="pr-notice"><p><b>{LANGUAGE.old(old)}</b> {LANGUAGE.oldText(tests)}</p></div>}
             <ul className="pr-answers">{[...checks].sort((a, b) => rank(a) - rank(b)).map((c) => <Row key={c.id} hero={hero} check={c} answer={hero.answers[c.id]} wound={level.wounds.includes(c.id)} main={main} onData={() => openData(true)} shown={c.id === check} />)}</ul>
           </>}
     </div>

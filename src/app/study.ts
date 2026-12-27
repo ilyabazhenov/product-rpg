@@ -1,3 +1,4 @@
+import { STOPPED } from '../contract/api.ts';
 import type { Effort, Hero, Only, Quest, RunEnd, RunRecord, Trial } from '../contract/state.ts';
 import { placeNow } from '../core/accepted.ts';
 import { kitFor, kitOf, withModel } from '../core/checks.ts';
@@ -7,7 +8,7 @@ import { ofProgram } from '../core/change.ts';
 import { firstOf, onRelease } from '../core/keep.ts';
 import { same, sameText, stillThere, unfinished, union, untouched } from '../core/refute.ts';
 import type { Answer, Check, Flaw, Stat } from '../core/types.ts';
-import { STAT_NAMES } from '../core/names.ts';
+import { STAT_ASKED } from '../core/names.ts';
 import { ownerOnly } from '../core/usage.ts';
 import { LOOK, MODEL_CHECKS, NEED_RULES } from '../facts/index.ts';
 import { hideSecrets } from '../facts/secrets.ts';
@@ -26,6 +27,7 @@ import { recheck, reopened } from './recheck.ts';
 import { refute, type Area } from './refute.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { recount } from './usage.ts';
+import { W } from './words/index.ts';
 
 /** Что приложение узнало испытанием: исполнителю, чтобы он не гадал о тестах. */
 export function trialNotes(h: Hero, now?: Trial): Record<string, string> {
@@ -70,12 +72,12 @@ async function agreedNow(h: Hero, { id, version }: Check, m: Material): Promise<
 const FIRST: readonly string[] = [...NEED_RULES, ...MODEL_CHECKS, LOOK];
 
 /** Пересчёт обещал обойтись без исполнителя, а код тем временем изменился. */
-const NOT_FREE = 'Без исполнителя ответить не получилось: код изменился';
+const NOT_FREE = W.study.notFree;
 /** Код тот же, но ответ держался не только на нём. */
-const NOT_SAME = 'Без исполнителя ответить не получилось: вышел новый выпуск или пропали прежние доказательства';
+const NOT_SAME = W.study.notSame;
 
 /** Характеристику не спрашивали, потому что меняться ей было не от чего. */
-const SAME = 'Код не менялся';
+const SAME = W.study.same;
 
 export interface Studied { answers: Answer[]; summary: string; unreleased: boolean | null; asked: boolean; /** Чем код отличается от того, по которому даны прежние ответы. */ seen: Map<string, Compared>; /** Места задания по нынешним путям и какие из них исправлены. */ goals?: Map<string, Goal>; /** На что ответа не вышло: прежний ответ остаётся, а характеристика ждёт «Продолжить». `why` — почему. */ undone?: { ids: string[]; why: string }; /** Сколько ответов спросили и сколько оставили прежними, когда читают только изменения. */ again: number; kept: number }
 /** Места одной проверки, за которые отвечает задание. `closed` — номера исправленных; нет — о них не спрашивали. */
@@ -97,7 +99,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const quest = places !== null;
   // Единственный фильтр: на что отвечает форма владельца, исполнитель не узнаёт ни вопросом, ни числом.
   const kit = kitOf(h.type);
-  const named = { id: stat, name: STAT_NAMES[stat] };
+  const named = { id: stat, name: STAT_ASKED[stat] };
   const checks = ids.filter((id) => !ownerOnly(id, h.usage)).map((id) => kit.get(id)!).map((k) => (m.models.length > 0 ? withModel(k) : k));
   const facts = await m.facts(checks.filter((k) => k.by === 'program' || FIRST.includes(k.id)));
   const own = checks.flatMap((k) => { const f = facts.get(k.id); return f ? [factAnswer(k, f)] : []; });
@@ -111,7 +113,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
   const tally = { again: asker ? ask.length : 0, kept: kept0.length };
   if (ask.length === 0) return { ...tally, answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen };
   if (!asker && plan) return { ...tally, answers: [...stamped(own), ...kept0], summary: '', unreleased: null, asked: false, seen, undone: { ids: ask.map((k) => k.id), why: ask.some((k) => plan.since.get(k.id)?.changed.length) ? NOT_FREE : NOT_SAME } };
-  if (!asker) throw new Error('Расчёт на это ответить не смог, а исполнителю читать продукт ещё не разрешали. Изучите характеристику заново');
+  if (!asker) throw new Error(W.study.noConsent);
   const still = new Map(await Promise.all(ask.map(async (k) => [k.id, await agreedNow(h, k, m)] as const)));
   const x: AskContext = { ...asker, agreed: (id) => still.get(id) ?? [] };
   /** Без того, что человек принял: спрашивать об этом незачем. */
@@ -175,7 +177,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     try {
       const second = (await askChecks(x, named, ask.filter((k) => doubt.includes(k.id)), 'second')).answers;
       // Ответило, но без верного доказательства — для задания это тот же сбой: работу так никто и не рассудил.
-      if (quest && second.some((s) => s.verdict === 'unknown' && [...own, ...tried].find((a) => a.id === s.id)?.verdict !== 'unknown')) throw new RunnerError('failed', 'Второе мнение не подтвердило свой ответ. Проверьте ещё раз');
+      if (quest && second.some((s) => s.verdict === 'unknown' && [...own, ...tried].find((a) => a.id === s.id)?.verdict !== 'unknown')) throw new RunnerError('failed', W.study.noSecond);
       return second;
     } catch (e) {
       // Сбой второго мнения не отменяет остальных ответов: спорные останутся прежними. Задание без него не решить: это наш сбой, а не работа агента.
@@ -208,7 +210,7 @@ export async function answer(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero
     // Второе мнение оставило прежний ответ: вместе с ним остались и его места, что бы ни сказал новый.
     if (said && a && a.verdict !== said.verdict && a.verdict !== 'unknown') Object.assign(g, { closed: [], ...(a.second ? { held: a.second } : {}) });
   }
-  return { ...tally, answers: [...stamped(kept), ...kept0], summary: r.summary, unreleased: r.unreleased, asked: true, seen, goals, ...(blind.length > 0 ? { undone: { ids: blind.map((a) => a.id), why: hideSecrets(`Поиск исключений не закончен: ${blind[0]!.probe!.note!}`) } } : {}) };
+  return { ...tally, answers: [...stamped(kept), ...kept0], summary: r.summary, unreleased: r.unreleased, asked: true, seen, goals, ...(blind.length > 0 ? { undone: { ids: blind.map((a) => a.id), why: hideSecrets(W.study.unfinished(blind[0]!.probe!.note!)) } } : {}) };
 }
 
 /** Чем запуск отличается от полного: так его помнят герой и история. */
@@ -220,8 +222,8 @@ export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort,
   const kit = kitFor(h);
   const open = new Set(unasked(kit, h.answers).map((k) => k.stat));
   const list = kit.assessed.filter((s) => stats.includes(s) && (only !== 'missing' || open.has(s)));
-  if (list.length === 0) throw new Error(only === 'missing' ? 'Ответы есть на все проверки' : 'Выберите хотя бы одну характеристику');
-  if (h.sources.length === 0) throw new Error('У героя нет ни одного источника');
+  if (list.length === 0) throw new Error(only === 'missing' ? W.study.answered : W.study.choose);
+  if (h.sources.length === 0) throw new Error(W.common.noSources);
   // Пересчёт никого не спрашивает: ни готовности исполнителя, ни согласия на чтение кода ему не нужно.
   if (only !== 'free') allow(c, h, by, agreed);
   startJob(c, 'assess', h.id, only === 'free' ? null : by, list, (r) => run(c, h, list, by, r, only));
@@ -236,7 +238,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   const again = { files: new Set<string>(), again: 0, kept: 0 };
   // Записано до начала: если приложение закроют, останется «Продолжить».
   const full = kitFor(h).assessed.every((s) => stats.includes(s)) || (h.left?.full === true && h.left.stats.every((s) => stats.includes(s))) ? { full: true as const } : {};
-  h.left = { stats: [...stats], by, why: 'Приложение закрыли', until: null, ...mark, ...full };
+  h.left = { stats: [...stats], by, why: W.study.closed, until: null, ...mark, ...full };
   if (!free) c.settings.last = by;
   await Promise.all([c.save(h), ...(free ? [] : [keepChoice(c)])]);
   let m: Material | null = null;
@@ -246,7 +248,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   // Всё уже прочитано — остановка опоздала: оценка закончена.
   const close = (): void => finish(h, log, end.how === 'done' ? end : cutOf(r) ?? end, { stats: done, ...(mark.changes && done.length > 0 ? { reread: { files: again.files.size, again: again.again, kept: again.kept } } : {}), ...spent.total(), ...spent.kinds() });
   try {
-    r.view.note = 'Готовлю снимок проекта';
+    r.view.note = W.common.snapshot;
     c.changed();
     const old = await refreshCopies(c, h, r);
     m = await gather(c, h, { net: c.settings.net, notes: trialNotes(h), signal: r.stop.signal });
@@ -256,7 +258,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     const runner = free ? null : gated(spent.of(runnerOf(c, by.runner)), width);
     let plan: Reread | null = null;
     if (mark.changes) {
-      r.view.note = 'Смотрю, что изменилось';
+      r.view.note = W.common.looking;
       c.changed();
       plan = await reread(c, h, stats, by, m, runner && { runner, by, material, signal: r.stop.signal });
     }
@@ -265,9 +267,9 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     for (const s of plan?.since.values() ?? []) for (const f of s.changed) again.files.add(f);
     const same = plan !== null && plan.since.size > 0 && [...plan.since.values()].every((s) => s.changed.length === 0);
     const { left, error } = await pool(stats, width, async (stat) => {
-      if (r.stop.signal.aborted) throw new Error('Остановлено');
+      if (r.stop.signal.aborted) throw new Error(STOPPED);
       const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (only !== 'missing' || !h.answers[k.id])).map((k) => k.id);
-      progress(c, r, stat, { state: 'running', step: free ? 'считает заново' : 'читает проект' });
+      progress(c, r, stat, { state: 'running', step: free ? W.study.counting : W.study.reading });
       const x: AskContext | null = runner && { runner, by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
       try {
         const a = await answer(c, h, stat, ids, x, material, null, plan);
@@ -291,7 +293,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         if (only !== 'missing' || h.assessedAt === null) h.assessedAt = at;
         h.left = { ...h.left!, stats: h.left!.stats.filter((s) => s !== stat) };
         done.push(stat);
-        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? (same ? SAME : 'Изменения не задели') : null });
+        progress(c, r, stat, { state: 'done', note: plan && !a.asked ? (same ? SAME : W.study.untouched) : null });
         await c.save(h);
       } catch (e) {
         // Остановка — не сбой: недочитанное снова ждёт.
@@ -299,8 +301,8 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         throw e;
       }
     });
-    const why = error?.message ?? r.view.stats.find((s) => s.state === 'failed')?.note ?? 'Оценка не закончена';
-    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? 'Вы остановили оценку' : why, until: error?.until ?? null, ...mark, ...full, ...(undone.length > 0 ? { ask: undone } : {}) } : null;
+    const why = error?.message ?? r.view.stats.find((s) => s.state === 'failed')?.note ?? W.study.partly;
+    h.left = left.length > 0 ? { stats: left, by, why: r.stop.signal.aborted ? W.study.stopped : why, until: error?.until ?? null, ...mark, ...full, ...(undone.length > 0 ? { ask: undone } : {}) } : null;
     if (left.length > 0) end = { how: 'failed', why };
     // Ответы уже записаны: сорвётся выбор — оценка всё равно закончена.
     if (runner && !r.stop.signal.aborted && isDue(h, m.tags, full.full === true)) {
@@ -313,7 +315,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
   } catch (e) {
     const { changes, ...rest } = h.left!;
     // Только изменения прочитать нельзя: «Продолжить» значит прочитать всё, и причина об этом говорит.
-    h.left = { ...rest, ...(changes && !(e instanceof Blocked) ? { changes } : {}), why: r.stop.signal.aborted ? 'Вы остановили оценку' : message(e) };
+    h.left = { ...rest, ...(changes && !(e instanceof Blocked) ? { changes } : {}), why: r.stop.signal.aborted ? W.study.stopped : message(e) };
     end = { how: 'failed', why: message(e) };
   } finally {
     close();

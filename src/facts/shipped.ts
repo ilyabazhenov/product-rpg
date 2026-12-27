@@ -1,12 +1,14 @@
 import { open, readdir, type FileHandle } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { mark } from '../core/marks.ts';
 import { inside } from '../platform/files.ts';
 import { buildsIn, sitesIn } from './builds.ts';
-import { shippedKeys } from './secrets.ts';
-import { looked, measured, plural, type Fact, type FactInput } from './types.ts';
+import { kindName, shippedKeys, type SecretKind } from './secrets.ts';
+import { looked, measured, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
 
 /** Так в ответе названа непрочитанная сборка: её могли собирать как раз в это время, и расчёт попробует ещё раз. */
-export const UNREAD = 'готовую сборку прочитать целиком не вышло';
+export const UNREAD = mark('unread');
 /** Больше не читаем: столько своего кода в сборке не бывает, это уже модели и картинки. */
 const LIMIT = 600e6;
 const CHUNK = 1 << 20;
@@ -21,10 +23,10 @@ const TEXT = /\.(m?js|cjs|html?|json|map|css|txt|plist|ya?ml|toml|ini|cfg|conf|x
 /** Чужое внутри сборки: примеры и проверочные ключи библиотек владельцу не принадлежат. */
 const ALIEN = /(^|\/)(node_modules|Frameworks|site-packages|_CodeSignature)(\/|$)/;
 
-export interface Shipped { /** Что смотрели; null — готовой сборки рядом нет. */ name: string | null; hits: { kind: string; place: string }[]; /** Часть сборки прочитать не вышло. */ partial: boolean }
+export interface Shipped { /** Что смотрели; null — готовой сборки рядом нет. */ name: string | null; hits: { kind: SecretKind; place: string }[]; /** Часть сборки прочитать не вышло. */ partial: boolean }
 
 /** Ключи в отрезке файла. Читаем кусками: в сборке строки бывают на мегабайты. Отрезок кончился раньше обещанного — ошибка: прочитано не всё. */
-async function scan(h: FileHandle, buf: Buffer, name: string, from: number, size: number, add: (kind: string) => void, signal?: AbortSignal): Promise<void> {
+async function scan(h: FileHandle, buf: Buffer, name: string, from: number, size: number, add: (kind: SecretKind) => void, signal?: AbortSignal): Promise<void> {
   for (let at = 0; at < size; at += CHUNK) {
     if (signal?.aborted) throw new Error('Остановлено');
     const want = Math.min(buf.length, size - at);
@@ -69,7 +71,7 @@ export async function keysInBuild(x: Pick<FactInput, 'builds' | 'signal'>): Prom
     const app = found.find((b) => b.app)?.path;
     const roots = [...(app ? [app] : []), ...await sitesIn(project)];
     if (roots.length === 0) continue;
-    const hits = new Map<string, { kind: string; place: string }>();
+    const hits = new Map<string, { kind: SecretKind; place: string }>();
     const buf = Buffer.alloc(CHUNK + OVERLAP);
     let left = LIMIT;
     let partial = false;
@@ -77,7 +79,7 @@ export async function keysInBuild(x: Pick<FactInput, 'builds' | 'signal'>): Prom
       const h = await open(path, 'r');
       try {
         const size = (await h.stat()).size;
-        const add = (at: string) => (kind: string): void => { if (hits.size < HITS) hits.set(`${kind} ${at}`, { kind, place: at }); };
+        const add = (at: string) => (kind: SecretKind): void => { if (hits.size < HITS) hits.set(`${kind} ${at}`, { kind, place: at }); };
         const inner = path.endsWith('.asar') ? await asarFiles(h) : null;
         if (path.endsWith('.asar') && !inner) partial = true;
         for (const f of inner ?? (bin || TEXT.test(path) ? [{ file: '', at: 0, size }] : [])) {
@@ -109,13 +111,13 @@ export function withBuild(git: Fact | null, b: Shipped): Fact | null {
   if (b.hits.length > 0) {
     const bad = git?.verdict === 'no' ? git : null;
     return {
-      verdict: 'no', why: `${bad ? `${bad.why}. ` : ''}В готовой сборке ${plural(b.hits.length, 'место, похожее', 'места, похожих', 'мест, похожих')} на ключ владельца: ${[...new Set(b.hits.map((h) => h.kind))].join(', ')}. Его достанет любой, кто скачает программу`,
-      evidence: [measured('поиск ключей в готовой сборке', b.hits.slice(0, 8).map((h) => `${h.kind}: ${h.place}`).join('\n')), ...(bad?.evidence ?? [])],
+      verdict: 'no', why: `${bad ? `${bad.why}. ` : ''}${W.shipped.bad(b.hits.length, [...new Set(b.hits.map((h) => kindName(h.kind)))].join(', '))}`,
+      evidence: [measured(W.shipped.how, b.hits.slice(0, 8).map((h) => `${kindName(h.kind)}: ${h.place}`).join('\n')), ...(bad?.evidence ?? [])],
     };
   }
   if (!git || git.verdict !== 'yes') return git;
   // Прочитали не всё — «да» сказать нельзя.
-  if (b.partial) return { verdict: 'unknown', why: `${git.why}. Но ${UNREAD}: ${b.name}`, evidence: git.evidence };
-  const about = b.name === null ? 'Готовой сборки рядом с проектом нет, её не смотрели' : `В готовой сборке их тоже нет: ${b.name}`;
+  if (b.partial) return { verdict: 'unknown', why: `${git.why}. ${W.shipped.unread(UNREAD, b.name ?? '')}`, evidence: git.evidence };
+  const about = b.name === null ? W.shipped.none : W.shipped.clean(b.name);
   return { ...git, why: `${git.why}. ${about}`, evidence: [...git.evidence, ...(b.name ? [looked(b.name)] : [])] };
 }

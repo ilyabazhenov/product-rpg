@@ -7,6 +7,7 @@ import { withOwnDir } from '../platform/programs.ts';
 import { run, tryRun, type RunOptions } from '../platform/process.ts';
 import { failure, LATE, UNFIT } from './failure.ts';
 import { count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, type Ask, type ModelOption, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
+import { W } from './words/index.ts';
 
 const NAME = 'Codex';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -65,7 +66,7 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
     async status(signal): Promise<RunnerStatus> {
       const base: RunnerStatus = {
         id: 'codex', state: 'missing', version: null, pays: null, until: null, models: [], freeModel: false,
-        note: 'Установите Codex и войдите в него командой codex login',
+        note: W.codex.install,
       };
       const file = await programs.find('codex');
       if (!file) return base;
@@ -78,19 +79,19 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
         tryRun(file, ['exec', '--help'], o),
       ]);
       const version = /\d+\.\d+\.\d+/.exec(v.stdout)?.[0] ?? null;
-      if (!version) return { ...base, note: 'Программа codex найдена, но не запускается' };
+      if (!version) return { ...base, note: W.codex.dead };
       const lock = ['--ignore-user-config', '--ignore-rules', '--strict-config', '--output-schema', '--ephemeral'].find((f) => !help.stdout.includes(f));
       const found = { ...base, version, models: list, freeModel: list.length === 0 };
-      if (lock) return { ...found, state: 'old', note: `Codex ${version} не знает нужного запрета (${lock}). Обновите его` };
+      if (lock) return { ...found, state: 'old', note: W.codex.old(version, lock) };
       const said = auth.stdout + auth.stderr;
-      if (auth.code !== 0 || !/logged in/i.test(said) || /not logged in/i.test(said)) return { ...found, state: 'login', note: 'Откройте терминал и выполните codex login' };
+      if (auth.code !== 0 || !/logged in/i.test(said) || /not logged in/i.test(said)) return { ...found, state: 'login', note: W.codex.login };
       const pays = /api key/i.test(said) ? 'key' as const : 'subscription' as const;
-      if (lastLimit && Date.now() - lastLimit.at < LIMIT_MEMORY) return { ...found, state: 'limit', pays, until: lastLimit.until, note: 'Лимит Codex исчерпан' };
+      if (lastLimit && Date.now() - lastLimit.at < LIMIT_MEMORY) return { ...found, state: 'limit', pays, until: lastLimit.until, note: W.failure.limit(NAME) };
       return { ...found, state: 'ready', pays, note: null };
     },
     async ask(a): Promise<Reply> {
       const file = await programs.find('codex');
-      if (!file) throw new RunnerError('missing', 'Codex не найден');
+      if (!file) throw new RunnerError('missing', W.codex.missing);
       const tmp = await mkdtemp(join(tmpdir(), 'prpg-form-'));
       try {
         const schema = join(tmp, 'form.json');
@@ -110,7 +111,7 @@ export function createCodex(programs: Programs, extraArgs: readonly string[] = [
             if (item?.type === 'agent_message' && typeof item.text === 'string') last = item.text;
             // У команды два события, начало и конец: шаг один.
             else if (ev.type === 'item.started' && item?.type === 'command_execution' && typeof item.command === 'string') a.onStep?.(STEP_SEARCH);
-            if (ev.type === 'turn.failed') error = reason(ev.error) ?? 'ход не завершён';
+            if (ev.type === 'turn.failed') error = reason(ev.error) ?? W.codex.unfinished;
             else if (ev.type === 'error') error = reason(ev.message);
             if (ev.type === 'turn.completed' && isObj(ev.usage)) {
               error = null;

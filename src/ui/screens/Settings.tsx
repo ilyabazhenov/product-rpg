@@ -13,7 +13,9 @@ import { stateText } from '../parts/RunnerPicker.tsx';
 import { UpdateRow } from '../parts/Update.tsx';
 import { WaitLine } from '../parts/Waits.tsx';
 import { T } from '../texts.ts';
+import { LANG_NAMES, LANG_PART, LANGUAGE } from '../texts/language.ts';
 import { Agents } from './Agents.tsx';
+import { LanguagePart } from './Language.tsx';
 import { Lockup } from './Welcome.tsx';
 
 const S = T.settings;
@@ -47,7 +49,7 @@ function RunnerRow({ r }: { r: RunnerView }) {
 
 type Part = NonNullable<Extract<Place, { at: 'settings' }>['part']> | 'runners';
 const PARTS: readonly { id: Part; icon: IconName; note: (s: AppState, u: UpdateView | null, c: AgentCommand | undefined) => PartNote | null }[] = [
-  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'agents', icon: 'plug', note: (s, _, c) => agentsNote(s, c) }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
+  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'agents', icon: 'plug', note: (s, _, c) => agentsNote(s, c) }, { id: 'language', icon: 'chat', note: (s) => ({ text: s.settings.language === 'system' ? LANGUAGE.system : LANG_NAMES[s.settings.language] }) }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
 ];
 
 function Runners({ again }: { again: ReactNode }) {
@@ -127,13 +129,13 @@ export function SettingsScreen({ place }: { place: Extract<Place, { at: 'setting
             return (
               <button key={id} type="button" className={`pr-item ${id === part ? 'is-on' : ''}`} aria-current={id === part ? 'page' : undefined} onClick={() => { if (id !== part) go(id === 'runners' ? { at: 'settings' } : { at: 'settings', part: id }); }}>
                 <Icon name={icon} size={16} />
-                <span className="pr-item-main"><b>{S[id]}</b>{n && <small className={n.tone ? `is-${n.tone}` : undefined}>{n.text}</small>}</span>
+                <span className="pr-item-main"><b>{id === 'language' ? LANG_PART : S[id]}</b>{n && <small className={n.tone ? `is-${n.tone}` : undefined}>{n.text}</small>}</span>
               </button>
             );
           })}
         </nav>
         {/* Другой раздел начинается сверху и без чужих открытых форм. */}
-        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'data' ? <Data again={again} /> : part === 'agents' ? <Agents command={command} /> : <About />}</div>
+        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'data' ? <Data again={again} /> : part === 'agents' ? <Agents command={command} /> : part === 'language' ? <LanguagePart /> : <About />}</div>
       </main>
     </>
   );

@@ -1,12 +1,14 @@
+import { mark } from './marks.ts';
 import type { Answer, Verdict } from './types.ts';
+import { W } from './words/index.ts';
 
 const DAY = 86_400_000;
 export const STALE_DAYS = 30;
 
 /** Причина у ответа по прежним условиям проверки. По ней же узнаём, что ответ пора пересчитать. */
-export const OUTDATED = 'Условия этой проверки изменились: нужна новая оценка';
+export const OUTDATED = mark('outdated');
 /** Пометка второго мнения, когда три запуска ответили по-разному. */
-export const SPLIT = 'Связанные места не менялись, а ответы разошлись';
+export const SPLIT = mark('split');
 
 /** Герой тускнеет, если оценке больше 30 дней и после неё были коммиты. */
 export function isStale(assessedAt: string | undefined, lastCommitAt: string | undefined, now: number): boolean {
@@ -52,16 +54,16 @@ export function accept(was: Answer | undefined, now: Answer, quest = false): Ans
 }
 
 /** Спор не решён: ответ остался прежним только потому, что судить было некому. */
-export const NO_SECOND = 'Новый ответ был другим, хотя связанные места не менялись. Второго мнения получить не вышло, поэтому остался прежний';
+export const NO_SECOND = mark('noSecond');
 
 /**
  * Второе мнение решает спор: побеждает ответ, который оно подтвердило. Нет мнения — остаётся прежний.
  * Три разных ответа — не знает никто: «неизвестно», а не молчаливое «да».
  */
 export function settle(before: Answer, next: Answer, second: Verdict | null): Answer {
-  if (second === next.verdict) return { ...next, second: 'Связанные места не менялись, но второе мнение подтвердило новый ответ' };
+  if (second === next.verdict) return { ...next, second: W.second.confirmed };
   if (second === null || second === 'unknown') return { ...before, second: NO_SECOND };
-  if (second !== before.verdict) return { ...next, verdict: 'unknown', why: `Три проверки дали три разных ответа. Последняя сказала: ${next.why}`, second: SPLIT };
+  if (second !== before.verdict) return { ...next, verdict: 'unknown', why: W.second.three(next.why), second: SPLIT };
   // Подтвердила его нынешняя модель: теперь это и её ответ. Иначе он числился бы за прежней, и его спрашивали бы при каждом пересчёте.
-  return { ...before, at: next.at, judge: next.judge, second: 'Связанные места не менялись, поэтому остался прежний ответ: второе мнение новый не подтвердило' };
+  return { ...before, at: next.at, judge: next.judge, second: W.second.kept };
 }

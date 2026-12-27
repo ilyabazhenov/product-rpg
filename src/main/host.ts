@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppState } from '../contract/state.ts';
+import type { Lang, LangChoice } from '../lang/index.ts';
 import { explain } from '../platform/trouble.ts';
 import { KeyStore } from './keys.ts';
+import { words } from './words/index.ts';
 
 interface KeyRequest { id: number; op: 'get' | 'set' | 'remove'; name: string; value?: string }
 
@@ -21,11 +23,11 @@ export class Host {
   private fatal: string | null = null;
   private readonly waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private readonly keys: KeyStore;
-  private readonly args: string[];
+  private args: string[];
   private readonly onState: (s: AppState) => void;
   private readonly note: (text: string) => void;
 
-  constructor(dataDir: string, fakeBin: string, version: string, onState: (s: AppState) => void, note: (text: string) => void) { this.note = note; this.args = [dataDir, fakeBin, version]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
+  constructor(dataDir: string, fakeBin: string, version: string, lang: Lang, onState: (s: AppState) => void, note: (text: string) => void) { this.note = note; this.args = [dataDir, fakeBin, version, lang]; this.keys = new KeyStore(dataDir); this.onState = onState; this.start(); }
 
   /** Идёт ли работа. Спрашиваем сами: о только что начатой присланное состояние ещё не знает. Погибшие сценарии ничем не заняты. */
   busy(): Promise<boolean> {
@@ -54,7 +56,7 @@ export class Host {
       }
       else if (m.type === 'key') void key(m as unknown as KeyRequest);
       else if (m.type === 'closed') this.closed?.(m.unsaved ?? null);
-      else if (m.type === 'fatal') { this.fatal = m.message ?? 'Не удалось открыть данные героев'; this.fail(this.fatal); }
+      else if (m.type === 'fatal') { this.fatal = m.message ?? words().host.fatal; this.fail(this.fatal); }
       else if (m.type === 'reply') {
         const w = this.waiting.get(m.id!);
         this.waiting.delete(m.id!);
@@ -65,7 +67,7 @@ export class Host {
       if (this.child !== child) return;
       if (!this.closing) this.note(`процесс закрылся сам, код ${code}`);
       this.child = null;
-      this.fail('Работа прервалась и запущена заново. Повторите действие');
+      this.fail(words().host.broke);
       if (this.closing) { this.closed?.(null); return; }
       if (this.starts.length < 5) this.start();
     });
@@ -76,14 +78,20 @@ export class Host {
     this.waiting.clear();
   }
 
-  call(method: string, args: unknown[]): Promise<unknown> {
+  call(method: string, args: unknown[]): Promise<unknown> { return this.ask({ type: 'call', method, args }); }
+  /** Записать выбор языка. `over` — закончить после этого: проверку и конец сценарии делают одним действием. */
+  language(choice: LangChoice, over: boolean): Promise<{ over: boolean; why: string | null }> { return this.ask({ type: 'language', choice, over }) as Promise<{ over: boolean; why: string | null }>; }
+  /** На каком языке поднять сценарии в следующий раз. */
+  speak(lang: Lang): void { this.args = [...this.args.slice(0, 3), lang]; }
+
+  private ask(m: object): Promise<unknown> {
     const child = this.child;
     if (this.fatal) return Promise.reject(new Error(this.fatal));
-    if (!child) return Promise.reject(new Error('Приложение не может продолжить работу. Перезапустите его'));
+    if (!child) return Promise.reject(new Error(words().host.dead));
     const id = this.next++;
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { resolve, reject });
-      child.postMessage({ type: 'call', id, method, args });
+      child.postMessage({ ...m, id });
     });
   }
 
@@ -96,7 +104,7 @@ export class Host {
     this.child = null;
     this.fatal = null;
     this.starts = [];
-    this.fail('Открываю данные заново');
+    this.fail(words().host.reopen);
     old?.kill();
     this.start();
   }

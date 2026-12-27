@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { exists, readJson } from '../platform/files.ts';
+import { W } from './words/index.ts';
 
 export interface Package {
   /** Папка внутри проекта; '' — корень. */
@@ -36,7 +37,7 @@ export function extraCommands(s: Setup): { always: string[]; own: string[] } {
 
 /** Как в проекте запускают тесты. Берём только объявленное самим проектом. */
 export async function guessTests(root: string, files: readonly string[]): Promise<Setup> {
-  const none: Setup = { command: null, install: null, why: 'Не нашли, чем запускаются тесты. Впишите команду сами', packages: [], swift: false };
+  const none: Setup = { command: null, install: null, why: W.tests.unknown, packages: [], swift: false };
   const own = files.filter((f) => !/(^|\/)(node_modules|fixtures?|examples?|bench|vendor|docs?|\.build)\//.test(f));
   const packs = own.filter((f) => /(^|\/)package\.json$/.test(f)).sort((a, b) => depth(a) - depth(b)).slice(0, 30);
   const found: Package[] = [];
@@ -74,5 +75,5 @@ export async function guessTests(root: string, files: readonly string[]): Promis
   }
   if (own.some((f) => /(^|\/)test_[^/]+\.py$/.test(f))) return { ...none, command: 'python3 -m pytest', why: null };
   const hasTests = own.some((f) => /[._-](test|spec)\.|(^|\/)tests?\//.test(f));
-  return hasTests ? none : { ...none, why: 'Тестов в проекте не нашли' };
+  return hasTests ? none : { ...none, why: W.tests.absent };
 }

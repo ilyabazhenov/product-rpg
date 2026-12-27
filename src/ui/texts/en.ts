@@ -1,0 +1,398 @@
+import { NOTES } from '../../core/cause.ts';
+import { inPhrase as inside } from '../../core/names.ts';
+import { START } from '../../core/path.ts';
+import type { Same } from '../../lang/index.ts';
+import type { ru } from './ru.ts';
+
+/** «3 places» — там, где число внутри фразы. */
+const n1 = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+/** Чужая фраза после двоеточия. Сокращения и «I» остаются как есть: «AI is missing», «API has no limits». */
+const low = (s: string): string => (/^(I\b|[A-Z][a-z]*[A-Z])/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+/** «on November 16», но «today». */
+const on = (day: string): string => (/^[A-Z]/.test(day) ? `on ${day}` : day);
+
+/** Английские слова интерфейса. Одно понятие — одно слово: hero, stat, check, wound, quest, trial, lesson. */
+export const en: Same<typeof ru> = {
+  app: 'ProductRPG',
+  motto: 'Levels are proven, not given',
+  units: {
+    today: 'today', yesterday: 'yesterday', at: (day, time) => `${day} at ${time}`, ago: (span) => `${span} ago`,
+    days: ['day', 'days'], weeks: ['week', 'weeks'], months: ['month', 'months'],
+    minutes: ['minute', 'minutes'], minutesAgo: ['minute', 'minutes'], hoursAgo: ['hour', 'hours'], about: (n) => `about ${n}`, aboutMinutes: ['minute', 'minutes'],
+    seconds: (s) => `${s} s`, short: (m, s) => `${m} min${s > 0 ? ` ${s} s` : ''}`, long: (h, m) => `${h} h ${m} min`,
+    kb: (n) => `${n} KB`, mb: (n) => `${n} MB`, gb: (n) => `${n} GB`,
+    millions: (n) => `${n}M`, thousands: (n) => `${n}K`, tokens: (n) => `${n} tokens`, tokenForms: ['token', 'tokens'],
+  },
+  quote: (s) => `“${s}”`,
+  commandWords: ['run', 'Run', 'with', 'command'],
+  notes: {
+    [NOTES.assess]: 'Assessment', [NOTES.trial]: 'Trial', [NOTES.recheck]: 'Quest', [NOTES.again]: 'Recalculation', [NOTES.rank]: 'Severity of findings', [NOTES.form]: 'On your word', [NOTES.scale]: 'New way of counting', [NOTES.rules]: 'New conditions',
+    [START]: 'Start', Перепроверка: 'Double-check', 'Атаку оспорили': 'Attack disputed', 'Ваш ответ': 'Your answer',
+  },
+  staged: { me: 'Now just for me', circle: 'Now for my circle', all: 'Now for everyone' },
+  places: { stats: 'All stats', quests: 'All quests', lessons: 'All lessons', trials: 'All trials', history: 'Check history', armory: 'Armory', add: 'New hero', settings: 'Settings', assess: 'New assessment', run: 'Assessment progress', quest: 'Quest', trial: 'Trial', tune: 'Hero settings' },
+  stop: 'Stop', stopping: 'Stopping',
+  close: 'Close', cancel: 'Cancel', save: 'Save', undo: 'Undo', open: 'Open', more: 'More', copied: 'Copied', copy: 'Copy',
+  failed: 'That didn’t work', copyFailed: 'Couldn’t copy. Select the text and copy it yourself',
+  loading: 'Opening the Armory',
+  broken: 'The window couldn’t show this screen', reload: 'Open again', fatal: 'Your heroes’ data didn’t open', fatalText: 'The data itself is still there, we haven’t touched it.', restarting: 'Opening',
+  unsaved: 'The latest changes weren’t saved', unsavedText: 'Don’t close the app: it tries to save them again every half a minute.', saveAgain: 'Save now',
+
+  proof: {
+    name: 'Proof',
+    checking: 'Let me take a look', proven: 'I see it. That counts', wound: 'There’s a crack here. Start with it', unknown: 'I haven’t checked. I won’t lie',
+  },
+  efforts: { default: 'Model default', none: 'No thinking', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' },
+  judge: { program: 'calculated by the app', trial: 'shown by a trial', user: 'your answer', owner: 'on your word' },
+  verdicts: { yes: 'yes', almost: 'almost', no: 'no', unknown: 'unknown', na: 'n/a' },
+  beasts: { owl: 'Owl', hare: 'Hare', fox: 'Fox', bear: 'Bear', deer: 'Deer', raccoon: 'Raccoon', imp: 'Imp' },
+  hues: { blue: 'Blue', teal: 'Teal', green: 'Green', violet: 'Violet', pink: 'Pink', red: 'Red', orange: 'Orange', yellow: 'Mustard' },
+
+  welcome: {
+    title: 'I’m Proof. I’ll find out what your products can really do',
+    text: 'Each product becomes a hero. Its levels grow only from proven work, and I’ll tell you what to fix first.',
+    reads: 'The app will read a snapshot of the project. Your files won’t change.',
+    net: 'Check against the internet',
+    netHint: 'The names and versions of libraries are sent to osv.dev and npm. We also open endoflife.date, GitHub and addresses from the project. You can turn this off: vulnerabilities will then stay “not checked”.',
+    start: 'Enter the Armory',
+    later: 'Without a judge you can add heroes, but not study them.',
+  },
+
+  rail: { keys: { armory: '⇧⌘H', add: '⌘N', settings: '⌘,', hero: (n) => `⌘${n}` }, title: 'Squad', fresh: 'Not studied', update: (v) => `Version ${v} is ready`, waits: 'Running in the background', waitForms: ['job', 'jobs'] },
+
+  level: {
+    words: { top: 'Excellent', good: 'Good', fair: 'Average', weak: 'Weak', few: 'Not enough data' },
+    of: (n) => `${n} of 100`, checked: (n) => (n === 100 ? 'all checked' : `${n}% checked`), wounds: ['wound', 'wounds'],
+    tip: (n, checked) => (n === null ? 'None of the checks has an answer yet.' : `Of what has been checked, ${n}% is met, and important checks weigh more.${checked === 100 ? '' : ` Another ${100 - checked}% hasn’t been checked and doesn’t affect the level.`}`),
+    waits: (n) => `Waiting for a trial: ${n}.`,
+    goal: { me: 'for just me', circle: 'for my circle', all: 'for everyone' },
+  },
+
+  armory: {
+    title: 'Armory', add: 'Add a product', settings: 'Settings', heroes: 'Heroes',
+    fresh: 'not studied', stale: 'tarnished',
+    unchecked: (n, of) => `Not checked: ${n} of ${of}`,
+    allChecked: 'Everything checked',
+    study: 'Study to learn its strengths',
+    changed: (n) => `Check changed heroes: ${n}`, changedTitle: 'The code changed after the assessment. Which one to check?', edits: (edited, studied) => `Edited ${edited}, assessed ${studied}`,
+    quests: 'Where to put your effort', order: 'Critical first', orderStarted: 'Started first, then critical',
+    emptyTitle: 'Nobody here yet', emptyText: 'Add your first product: a folder on this Mac or a GitHub repository.',
+    unread: 'Some heroes couldn’t be read', unreadText: 'The files are still there, we haven’t changed them.',
+    noQuestsText: 'Study a hero, and what to fix first will show up here.', allDone: 'Nothing urgent. New quests will appear after the next assessment.',
+    check: 'Check the work', continue: 'Continue', watch: 'View', toQuests: 'To quests', working: (s) => `In progress: ${s}`, taskForms: ['quest', 'quests'], allQuests: (n) => `All quests: ${n}`, allQuestsOf: (n, critical) => `All quests: ${n}${critical > 0 ? `, ${critical} critical` : ''}`,
+    showAll: (n) => `Show all: ${n}`, fold: 'Collapse',
+    leftovers: (n) => `Left over from interrupted trials: ${n}`, removeLeftovers: 'Delete copies', copyForms: ['copy', 'copies'], sureForms: ['copy', 'copies'],
+    sureLeftovers: (n) => `Delete ${n}? This can’t be undone. We won’t touch the projects themselves.`, sureRemove: 'Delete',
+  },
+
+  add: {
+    title: 'New hero', mac: 'On this Mac', github: 'GitHub', from: 'Where from', pick: 'Choose a folder',
+    fromClaude: 'Claude Code projects that aren’t heroes yet', noClaude: 'No new projects found in Claude Code. Choose a folder.', claudeFailed: 'Couldn’t read the list of Claude Code projects. Choose a folder.',
+    showAll: (n) => `Show all: ${n}`, find: 'Search or paste a link',
+    repos: 'Repositories that aren’t heroes yet', noRepos: 'Nothing found. Paste a link to a repository.',
+    linkOnly: 'You can add a public repository by its link without signing in.', login: (n) => `Signed in with gh: ${n}`, retry: 'Check again',
+    name: 'Name', about: 'What it does', aboutHint: 'One sentence, for the card', type: 'Type', typeBy: (f) => `Detected from ${f}`,
+    sources: 'What the product includes', folder: 'Folder', repo: 'Repository', code: 'code', remove: 'Remove', linkLabel: 'Repository link', addLink: 'Add',
+    grows: 'What we’ll level up', growsHint: 'Each stat has its own checks',
+    addStudy: 'Add and study', addOnly: 'Add without checking', add: 'Add',
+    note: 'We only read the project files and change nothing in them', noteRepo: 'We only download from GitHub and send nothing there',
+    look: 'What the hero will look like', strength: 'We’ll learn its strengths after the first check', beast: 'Another animal', color: 'Color',
+    choose: 'Pick a project on the left or choose a folder', chooseText: 'The project itself won’t change. We’ll read the files later, and only with your consent.',
+    taken: (n) => `Already part of the hero “${n}”`, joinTo: (n) => `Connect to “${n}”`, joinText: 'The folder will replace the copy from GitHub: we’ll read the code from disk.', joined: (n) => `Connected to “${n}”`, openHero: 'Open the hero',
+    closed: 'private', public: 'public',
+  },
+
+  assess: {
+    title: 'New assessment', who: 'Who will judge', reads: 'Reads a snapshot of the project in the background',
+    subscription: 'Subscription sign-in', key: 'API key sign-in', ready: 'Ready', missing: 'Not installed', login: 'Not signed in', old: 'Needs an update', stopped: 'Not checked', limit: 'Limit reached', offline: 'Not responding', limitTill: (d) => `Limit until ${d}`,
+    model: 'Model', modelHint: 'Another model may judge differently', other: 'Other', otherLabel: 'Exact model name', effort: 'Effort', findModels: 'Looking for models', noModels: 'Couldn’t get the list of models. Type the model name',
+    what: 'What we check', only: (n) => `We’ll ask only about what has no answer yet: ${n}. The previous answers will stay.`, tests: 'Tests are checked by a trial, which has its own tab.', start: 'Start assessment',
+    consent: (hero, vendor) => `${vendor} will read the code of “${hero}”. I agree`,
+    agreed: (vendor, key) => `${vendor} will read the code, through your ${key ? 'key' : 'sign-in'}. The files won’t change`, removed: 'This connection has been deleted. Choose who will judge now', gone: 'Deleted connection',
+    chats: 'Also show this project’s Claude Code chats', chatsHint: 'They often record checks done by hand. Without the chats, more answers will stay “unknown”.',
+    last: (m, d) => `Last assessment: ${m}, ${d}`, first: 'First assessment', needStat: 'Choose at least one stat', needConsent: 'Tick the consent box to start', needModel: 'Type the model name', refresh: 'Check again',
+  },
+
+  reading: {
+    title: 'What to read', changes: 'Changes only', all: 'Whole product', cheaper: 'Cheaper', free: 'Free', looking: 'Looking at what has changed', fileForms: ['file', 'files'],
+    some: (d, n) => `${n} changed since ${d}. We’ll ask only about what the edits touched, the other answers will stay`,
+    same: (d) => `The code hasn’t changed since ${d}. No model is needed: the app will only recalculate its own answers`,
+    lacking: (d) => `The code hasn’t changed since ${d}. We’ll ask only what needs clarifying`,
+    big: (d, n) => `${n} changed since ${d}. That’s too much: reading everything is more reliable`,
+    block: { none: 'There are no previous answers yet', model: 'Another model answered last time. To keep the answers comparable, we’ll read everything', base: 'We don’t know what to compare with, so we’ll read everything' },
+    every: 'We get every answer again', last: (d) => `We get every answer again. Last read on ${d}`, old: (d) => `We get every answer again. Not read in full since ${d}: it’s time`,
+    start: 'Check the changes', recount: 'Recalculate', stays: 'The code isn’t sent anywhere. The files won’t change',
+    peak: (n) => `${n} usually charges double at this hour.`, peakEnd: (t) => `The usual price is back at ${t}.`, kept: (d) => `Answer from ${d}, not affected by the changes`,
+  },
+
+  api: {
+    add: 'Connect a model via API', title: 'Model via API', service: 'Service', other: 'Other', name: 'Name', nameHint: 'What the app will call this service', address: 'Address', addressHint: 'Any service compatible with OpenAI will do',
+    key: 'API key', keyHint: 'Stored encrypted on this Mac. The answers are paid for from your account with the service', keyMaybe: 'If the service works without a key, leave this empty', getKey: 'Where to get a key', local: (n) => `${n} runs on this Mac: no key is needed, and the code isn’t sent anywhere. In the ${n} settings, give the model a larger context length: whatever doesn’t fit is lost without a warning.`,
+    next: 'Next', looking: 'Asking for the list of models', model: 'Model', many: (n) => `The service has ${n1(n, 'model')}. Start typing a name`, noList: 'The service doesn’t share its list of models. Type the exact name',
+    connected: 'Model connected', connect: 'Check and connect', probeHint: 'The model will read a test file. It has none of your code', probing: 'Checking whether the model can read files',
+    newKey: (n) => `New key for ${n}`, changeKey: 'Change key', remove: 'Delete', sure: 'Delete the connection along with its key?', removed: (n) => `${n} connection deleted`,
+  },
+
+  run: {
+    assess: 'Assessing', recheck: 'Checking the work', rank: 'Sorting the findings', download: 'Downloading', trial: 'Trial in progress',
+    states: { waiting: 'waiting in line', running: 'reading the project', done: 'done', failed: 'failed' },
+    preparing: 'Preparing a snapshot of the project', reading: (n, free = false) => `Now ${free ? 'calculating' : 'reading'}: ${n}`, file: (f) => `reading ${f}`,
+    modes: { hunt: 'exceptions', second: 'second opinion' }, starting: { hunt: 'looking for exceptions', second: 'asking for a second opinion' }, usual: (s) => `usually ${s}`, longer: (s) => `longer than usual: mostly ${s}`, lastOne: (s) => `last similar assessment: ${s}`,
+    leave: 'You can leave this screen: the work will go on, and what’s done will be saved.', passed: 'Elapsed:', reads: ['file read', 'file reads'], progress: (a, b) => `${a} of ${b} done`, part: (a, b) => `${a} of ${b}`,
+  },
+
+  checking: {
+    steps: 'Steps of the check', leave: 'You can leave this screen: the check will go on.',
+    names: { look: 'Changes', read: 'Code', count: 'Count', test: 'Tests', hunt: 'Exceptions', second: 'Second opinion' },
+    now: {
+      look: 'Looking at what has changed', read: 'Reading the code and comparing it with the condition', count: 'Working out the answer from the project files', test: 'Running the tests in a copy of the project',
+      hunt: 'Looking for places where the condition still isn’t met', second: 'The answer is open to question: asking for a second opinion',
+    },
+  },
+
+  waits: {
+    runners: 'Looking for programs on this Mac', heroes: 'Looking at what has changed in the folders and on GitHub', recount: 'Recalculating answers under the new conditions', claude: 'Looking for projects', repos: 'Asking GitHub for the list', repo: 'Reading the repository', folder: 'Reading the folder',
+    type: 'Finding out the type', tests: 'Finding out how the tests are run', start: 'Noting where everything is', cleanup: 'Deleting copies',
+  },
+  waitsShort: { heroes: 'Syncing', recount: 'Counting', runners: 'Search', start: 'Preparing', cleanup: 'Deleting' },
+  stopped: 'Search stopped',
+
+  hero: {
+    owner: 'Only you can confirm', ownerHint: 'We don’t give these to an agent: the code doesn’t show them', needChats: (folder) => `The code and documents weren’t enough to confirm this. ${folder ? 'Claude Code chats are needed: allow reading them or answer yourself' : 'Answer yourself'}`,
+    objected: (flaws, answers) => `The agent disagrees with ${[flaws, answers].filter((x) => !x.startsWith('0')).join(' and ')}.`, objectedText: (one) => `Until you answer, ${one ? 'everything stays' : 'they stay'} in force.`, look: 'Take a look', flawForms: ['finding', 'findings'], answerForms: ['answer', 'answers'],
+    waiting: (n) => `The product isn’t released yet: ${n === 1 ? 'one check is' : `${n} checks are`} waiting for the first release.`, waitingText: (top, one) => `${one ? 'It counts' : 'They count'} as not met, so for now the level can’t go above ${top}. There are no quests for ${one ? 'it' : 'them'}.`, notYetFit: 'not applicable yet', notYetFitTip: 'Waiting for the first release. Counts as not met in the level',
+    stats: 'Stats', quests: 'Quests', lessons: 'Lessons', trials: 'Trials', sections: 'Card sections',
+    proven: 'proven', wound: 'wound', unmet: 'not met', unchecked: 'not checked', fresh: 'not studied', known: (n, of) => `${n} of ${of}`, knownTip: 'How many checks have an answer', thin: 'Fewer than half the checks have an answer: we’ll show the level once there are more.',
+    checkedAt: (d) => `Checked ${on(d)}`, recheck: 'Check again', study: 'Study', tune: 'Hero settings',
+    notTried: 'Not tried yet', toTrial: 'Run trial',
+    next: 'Next quest', current: 'Quest in progress', take: (s) => `Level up: ${inside(s)}`, openQuest: 'Open the quest',
+    statForms: ['stat', 'stats'], checkForms: ['check', 'checks'],
+    freshTitle: 'This hero hasn’t been studied yet', freshText: 'We’ll read the code and its history and mark what can be proven.', freshPlan: (n, time) => `We’ll check ${n}. ${time}. It runs in the background.`, freshStats: 'What we’ll check', freshTrial: 'separately, in a trial', freshOwner: 'you’ll answer',
+    staleTitle: 'The hero has tarnished', staleText: (d) => `It’s been ${n1(d, 'day')} since the last check, and there have been edits. The levels may be out of date.`,
+    left: (why) => `Assessment not finished: ${why}`, leftStats: (names) => `Remaining: ${names}`, resume: 'Continue', resumeOther: 'With another model', forget: 'Don’t continue', forgotten: (n) => `We won’t continue the assessment of “${n}”. The answers it already has will stay.`, back: (d) => `The limit resets on ${d}`,
+    unranked: (n) => `Severity still unknown: ${n}.`, unrankedText: 'Until we know, they count as important, and the dangerous ones as critical.', askLimit: (asks) => `This takes no more than ${asks} to the model, and the product itself isn’t assessed again.`, unrankedForms: ['finding', 'findings'], askForms: ['request', 'requests'], rank: 'Find out severity', rankLast: (why) => `Last time: ${why}`, rankGone: (n) => `The code has changed since then: ${n}.`, rankGoneText: 'A new assessment will find out their severity.',
+    behind: 'GitHub has newer code than the folder. Update the folder with git pull, and the next assessment will see it', working: 'In progress', draft: 'Has your edits', drafts: 'Drafts', lessonAt: (n) => `Lesson from “${n}”`, load: 'Download again',
+    notYet: (s) => `Not assessed: ${s}.`, notYetText: 'Once they are, the level may go either way.', assess: 'Assess', lacks: (n) => `Still no answer: ${n}.`, lacksText: 'The previous answers stay, we’ll ask only about these.',
+    noStat: 'Not assessed yet', notFit: (why) => (why ? `Doesn’t apply: ${low(why)}` : 'Doesn’t apply to this product'), history: 'History', changed: (a, b) => `${a} → ${b}`,
+    sceneDone: 'Got it', healed: (n) => `Healed: ${n}`, defended: 'This place is protected: the tests now notice this bug. The next trial will change the level.',
+    gear: (gear, stat, level) => `${gear}: ${stat}, level ${level}`, gearLevel: (n) => `${n} of 10`,
+  },
+
+  ready: {
+    whom: 'Who it’s for', need: 'Choose who the product is for', checks: ['check', 'checks'],
+    about: { me: 'Only you use it. If it breaks, only you are affected.', circle: 'Friends, your team, invited clients. You can message each of them yourself.', all: 'Anyone can get it: a website, a store, open source. You don’t know these people.' },
+    unset: 'This decides what we check.', move: (a, b) => (b === null ? 'There will be no level yet: there are no answers.' : a === null ? `The level will be ${b}.` : a === b ? `The level will stay the same: ${a}.` : `The level will change: ${a} → ${b}.`),
+    moveText: (now, was) => `There will be ${now} instead of ${was}. The previous answers will stay.`, moveMore: (n) => `Still no answer: ${n}.`, change: 'Change',
+    stage: 'Who the quests are for',
+    next: (s, n, checked) => (n === null ? `${s} there isn’t enough data yet: ${checked}% checked.` : `${s} it would be ${n} of 100, ${checked}% checked.`), few: (checked) => `Only ${checked}% will be checked: not enough data.`,
+    open: 'Anyone can get this product.', openText: (s) => `The repository is public and has a release, but we’re assessing it ${s}.`, toAll: 'Change to “Everyone”', keep: 'Keep', kept: 'The goal stays the same. You can change it in the hero settings',
+    say: {
+      me: { early: 'Too early to rely on it', unknown: 'Not clear yet if you can rely on it', ok: 'You can rely on it' },
+      circle: { early: 'Too early for your circle', unknown: 'Not clear yet if it’s ready for your circle', ok: 'Ready for your circle' },
+      all: { early: 'Too early for everyone', unknown: 'Not clear yet if it’s ready for everyone', ok: 'Ready for everyone' },
+    },
+    why: 'See why', noAnswer: 'no answer', silent: (n) => `${n} without an answer`, calm: (s) => `Nothing critical found. Still open: ${s}`, raw: (n) => `Not double-checked: ${n}`, polish: (n) => `Nothing critical. Could be better: ${n}.`, later: 'What to improve',
+    wounds: ['wound', 'wounds'], criticalForms: ['critical place', 'critical places'], mustForms: ['required check', 'required checks'],
+    halfForms: ['required check', 'required checks'],
+    proven: (n) => `All required checks are proven: ${n}.`, when: (d) => `Checked ${on(d)}.`, more: 'The remaining quests will raise the level.', noStrangers: 'There are no separate checks for strangers among them yet.',
+    nothing: 'There are no required checks here', byLevel: 'Go by the level.',
+    hints: { me: 'Only you use it', circle: 'People you can message yourself', all: 'Anyone you don’t know' },
+    clear: 'Nothing critical left.', fix: (n) => `Fix ${n} before the release.`, fixText: 'The rest doesn’t stand in the way of the release.', unborn: 'The first version isn’t out yet.', first: 'Release the first version.',
+    check: (n) => `Not double-checked: ${n}.`, checkText: 'A separate run of the model will show whether this needs fixing before the release.', checkAgain: 'Double-check', checkStudy: 'To find out, assess the stat again.',
+    ship: 'You can release: the rest is better fixed later.', shipPolish: (n) => `Could be better: ${n}.`, shipBlank: (n) => `${n} without an answer, none of them required.`,
+    shipEarly: (names) => `But it’s too early to release. Required checks without an answer: ${names}.`,
+    none: { me: 'Nothing to fix for just me', circle: 'Nothing to fix for my circle', all: 'Nothing to fix for everyone' }, noneText: 'None of these checks came back “no” or “almost”.', unknown: (n) => `Not checked yet: ${n}`, unknownText: 'There are no quests for these: they need an answer first.',
+  },
+
+  focus: {
+    title: 'Fix this first', after: 'After the release', places: ['place', 'places'],
+    picked: (n, of, model) => `${n} of ${of}, picked by ${model ? 'the model' : 'severity'}`, left: (n, of) => `${n} of ${of} left`,
+    critical: 'Also critical', criticalHint: 'Data, money or access could be lost', marks: { fresh: 'New', unsure: 'Not double-checked', blank: 'No answer' },
+    blank: 'The last check gave no answer on this: we don’t know if the place has been fixed.',
+    aside: (n) => `While you’re there: ${n}`, asideText: 'Not worth a separate job: fix these if you’re editing the place anyway.', done: 'What matters most is done.', doneText: 'The rest is under “While you’re there”, no need to rush.', calm: 'The model found nothing urgent.',
+    never: 'The model hasn’t picked what matters most yet.', neverText: (n) => `It will compare ${n} and keep what people will notice in everyday use.`, spots: ['place', 'places'], asks: (n) => `No more than ${n} to the model.`,
+    pick: 'Pick what matters', next: 'Pick the next ones', failed: (why) => `It didn’t work last time: ${why}.`,
+  },
+
+  path: {
+    title: 'The hero’s path', task: (t) => `Quest “${t}”`, work: 'Your work', apart: 'Not counted as progress', staged: (note) => `${note}: the set of checks changed`, first: 'Some of it was assessed for the first time', scaled: 'The way of counting changed: what isn’t checked no longer pulls the level down',
+    from: (d, n) => `${d}: the path began at ${n}`, move: (d, a, b) => `${d}: ${a} → ${b}`, same: (d, n) => `${d}: the level is unchanged, ${n}`,
+    begun: (d, n) => `The path began ${on(d)} at ${n}`, since: (d, n) => `Level ${n} since ${d}`, begunText: 'A new point will appear when the level changes',
+    sum: (n, span) => `${n > 0 ? '+' : '−'}${Math.abs(n)} in ${span}`, month: 'a month', oneDay: 'a day',
+    unchecked: (t) => `not checked for ${t}`, still: (t) => `no growth for ${t}`,
+  },
+
+  why: {
+    move: (a, b) => (a === null ? `There was no number before, now it’s ${b}` : b === null ? `It was ${a}, now there’s no number` : `It was ${a}, now it’s ${b}`),
+    main: {
+      said: 'it was your decision', form: 'your data about users changed', proved: 'the check proved the previous answer', rules: 'the conditions of the check changed', cut: 'some checks were removed', strict: 'the check became stricter', search: 'the check became stricter', trial: 'shown by a trial',
+      rank: 'the severity of findings became known', code: 'files changed', split: 'the model answered in different ways', missed: 'something missed earlier was found', judge: 'another model answered', again: 'the model answered differently', lost: 'there wasn’t enough data', learned: 'new data appeared', data: 'new data appeared', unsure: 'there’s no way to know the exact reason',
+    },
+    wait: 'the conditions of the check changed, a new assessment is needed', weight: 'the list of checks or their weight changed', staged: 'the set of checks changed', scaled: 'the way of counting changed', and: ' and ',
+    item: {
+      said: 'It was your decision', form: 'Follows from your data about users', proved: 'The check proved the previous answer', rules: 'The conditions of the check changed', cut: 'The check was removed from the list', strict: 'The conditions of the check became stricter', search: 'We looked for exceptions for the first time and found some', trial: 'Shown by a trial',
+      rank: 'The severity of findings became known', code: 'Related files changed', split: 'Three runs of the model gave different answers', missed: 'Found what the last search had missed', judge: 'Another model answered', again: 'The model answered differently, the place itself didn’t change', lost: 'There wasn’t enough data this time', learned: 'There wasn’t enough data before', data: 'Recalculated from new data', unsure: 'There’s no way to know the exact reason',
+    },
+    code: { same: 'The files haven’t changed since the last check', apart: 'The files changed, but not in these places', touched: 'The related files changed' },
+    files: { same: 'the files didn’t change', apart: 'the files changed in other places', touched: 'the related files changed' },
+    unknown: 'The reason wasn’t recorded back then', gone: 'This check no longer exists', answers: ['answer', 'answers'], of: (n, all) => `${n} out of ${all}`,
+  },
+
+  log: {
+    title: 'Check history', week: (n, agents) => `last 7 days: ${n}${agents > 0 ? `, ${agents} started by agents` : ''}`, runForms: ['run', 'runs'],
+    filter: 'What to show', filters: { all: 'All', assess: 'Assessments', task: 'Quests', trial: 'Trials' },
+    none: { all: 'No checks yet.', assess: 'No assessments yet.', task: 'No quest checks yet.', trial: 'No trials yet.' },
+    first: 'First assessment', picked: 'Picking what matters most', assess: (what) => `Assessment: ${what}`, whole: 'whole product', onlyChanges: 'changes only', onlyMissing: 'missing answers',
+    newly: 'Assessed for the first time', begun: (n) => `Started at ${n}`, level: (n) => `Level ${n}`, same: (n) => `Unchanged, ${n}`, moved: (move) => `Level ${move}`, stayed: (n) => `Level unchanged, ${n}`,
+    accepted: 'Accepted', refused: 'Not accepted', stopped: 'Stopped', failed: 'Failed', score: (hit, of) => `${hit} of ${of}`, unknown: 'The result wasn’t recorded back then', unmoved: 'The answers didn’t change',
+    stats: ['stat', 'stats'], part: (n, of) => `${n} of ${of}`, ofForms: ['stat', 'stats'],
+    up: (n) => `${n} up`, down: (n) => `${n} down`, fresh: (n) => `${n} assessed for the first time`, lost: (n) => `${n} left without a level`,
+    still: 'The files didn’t change', free: 'no model was needed', untouched: 'There was no need to ask the model again', files: (_n, text) => `${text} changed`, fileForms: ['file', 'files'],
+    again: (n) => `Asked again for ${n}`, answerForms: ['answer', 'answers'], keptForms: ['stayed the same', 'stayed the same'],
+    held: 'The tests noticed every bug', missed: (n) => `The tests didn’t notice ${n}`, errorForms: ['bug', 'bugs'],
+    small: 'No stat moved by a whole level', more: 'Show earlier ones', undated: 'No date recorded',
+    you: 'You', program: 'The app', agent: 'agent', now: 'now', running: (t) => `Running, ${t}`,
+    model: (n) => `Answered by ${n}`, effort: (e) => `${e} effort`, tokens: (n) => `Read ${n}`, cached: (n) => `${n} of them from cache`, usd: (n, by) => `${n} by ${by}’s count`, cent: 'Less than $0.01', service: 'the service',
+    toTask: 'Open the quest', toTrial: 'Open the trial',
+    parts: { code: 'code edits', model: 'a different model answer to the same code', rules: 'new conditions', you: 'your answer', rest: 'the rest' },
+  },
+
+  usage: {
+    title: 'What’s known about users', about: 'The code doesn’t show this, so we ask you. The numbers stay on this Mac, we don’t send them to models. No names or addresses are needed. If you don’t know, leave it blank.',
+    invite: (pays) => (pays ? 'The code doesn’t show this. Three checks can only be answered by your form: how many people use the product, come back and pay.' : 'The code doesn’t show this. One check can only be answered by your form: how many people use the product.'), fill: 'Fill in', edit: 'Edit', editData: 'Edit data', waits: 'They will count toward the level once “Value” is checked.', byForm: 'Your data about users will answer this',
+    inviteOwn: 'The code doesn’t show this. One check can only be answered by your form: whether you use the product yourself.', weeks: 'How many of the last four weeks you used it in', weeksHint: 'From 0 to 4', weeksOf: (n) => `used in ${n} of 4 weeks`,
+    active: 'Used it in the last 30 days', activeHint: 'People other than you who did the main action', people: (n) => `${n} in 30 days`, peopleForms: ['person', 'people'], paid: 'Payments in 90 days', paidHint: 'Without refunds. From people you don’t know', payments: (n) => `${n} in 90 days`, payForms: ['payment', 'payments'],
+    started: 'Started 30–60 days ago', returned: 'Of these, active last week', freeLabel: 'Free by design', free: 'free', at: 'Numbers as of', from: 'Source', fromHint: 'For example: a store, a server log, a survey',
+    little: 'no numbers', said: 'On your word', saidAt: (d) => `On your word, as of ${d}`,
+  },
+  stat: {
+    none: 'This stat hasn’t been checked yet', check: (s) => `Check: ${inside(s)}`, byTrial: 'A trial will answer this', noneText: (n) => `${n}, and every answer comes with evidence.`,
+    noneTests: 'The tests haven’t been tried yet', noneTestsText: 'We’ll put 12 bugs into a copy of the project and see how many of them the tests notice.',
+    noEvidence: 'No evidence', need: 'What proves it', judged: 'Answer', hide: 'Collapse',
+    claimed: 'on the model’s word', failedEvidence: 'not confirmed', uncommitted: 'done, not committed', otherJudge: 'judged by another model', wound: 'wound', second: 'Second opinion', searched: 'Where we looked',
+    flaws: (n) => (n === 1 ? 'Exception found' : `Exceptions found: ${n}`), rest: (n) => `Other evidence: ${n}`, broken: (s) => `Not met: ${low(s)}.`,
+    huntKept: (why) => `The search isn’t finished: ${why}. The confirmed places remain in force`, huntPlaces: 'What was looked through', huntSkipped: (why) => `We didn’t look for exceptions: ${why}`,
+    huntClean: (n) => `We looked for exceptions and found none, the model named ${n}`, huntNone: 'We looked for exceptions and found none', huntCut: (why) => `The search for exceptions isn’t finished: ${why}`, huntMissed: 'What the model didn’t answer', placeForms: ['place', 'places'], leftForms: ['place', 'places'],
+    huntMap: (n, left, one) => `The app found ${n} where someone else’s data could do harm. The model ${left === null ? (one ? 'answered about it' : 'answered about all of them') : `didn’t answer about ${left}`}`, more: (n) => `and ${n} more`,
+    ranks: { critical: 'critical', important: 'important', minor: 'minor' }, rankless: 'severity unknown',
+    ways: { work: 'Everyday use', fault: 'Common failure', rare: 'Rare coincidence' }, costs: { loss: 'a loss you can’t undo', trouble: 'a nuisance', cosmetic: 'cosmetic' },
+    rankRaw: 'Not double-checked separately.', rankLoss: 'This place used to be called a loss.', rankFloor: 'The lower severity isn’t confirmed yet.', rankSoft: 'Nothing gets lost, so for this check it’s minor.',
+    found: (critical, important, blank, minor) => `Found: ${[critical > 0 && `${critical} critical`, important > 0 && `${important} important`, blank > 0 && `${blank} of unknown severity`, minor > 0 && `${minor} minor`].filter(Boolean).join(', ')}`,
+    minor: (n) => `Fine to leave as is: ${n}`, minorText: 'These are minor: they don’t change the answer or the level and don’t become quests.', allMinor: (n) => `Show all: ${n}`, huntMinor: (n) => `We looked for exceptions and found only minor ones, ${n}`,
+    harm: (why) => `Dangerous: ${why}`, harmless: (why) => `Not dangerous: ${why}`, harmRaw: 'Dangerous, not double-checked separately',
+    danger: { yes: (n) => `${n} confirmed`, no: (n) => `${n} not confirmed`, raw: (n) => `${n} not double-checked`, title: (s) => `Dangerous places: ${s}` },
+    dispute: 'Disagree', disputeAs: 'Correct answer', disputeWhy: 'Why', disputeWhyHint: 'The answer stays yours until you undo it or complete the quest', disputeQuestHint: 'We’ll count the quest on your word. You can restore the check’s answer in the stats', disputeSave: 'Save my answer', undispute: 'Restore the check’s answer',
+    kinds: { meant: 'It’s intended', wrong: 'The finding is wrong', checked: 'Checked by me' }, said: { meant: 'it’s intended', wrong: 'the finding is wrong', checked: 'only a person can close this' }, wrongCheck: 'the check is wrong',
+    accept: 'It’s intended', acceptAs: 'Why this isn’t a violation', acceptHint: 'This finding won’t lower the answer until the place in the code changes', acceptSave: 'Accept the finding',
+    agree: 'Agree', agreeChecked: 'Checked by me', refuse: 'No, fix it', refused: 'You decided: fix it', answerOwn: 'Answer differently', objected: 'the agent disagrees',
+    taken: (n) => `${n1(n, 'finding')} accepted by you`, takenList: (n) => `You accepted: ${n}`, giveBack: 'Restore finding', whySo: 'Why:', byWord: (d) => `on your word, ${d}`, byAgent: (w) => `suggested by ${w}`,
+    doubted: (n) => `Not confirmed: ${n}`, doubtedText: 'The code hasn’t changed since the last assessment, but the model named a violation here. The double-check didn’t find it, so the answer is the same. We’ll ask again in the next assessment.',
+    placeGone: 'The place has changed, not in force now', rulesMoved: 'The conditions changed', confirm: 'Confirm', was: (v, why) => `The check answered “${v}”: ${why}`,
+    showFile: 'Show the place', reveal: 'Show in Finder', site: 'Open the address', at: (d) => `checked ${on(d)}`,
+  },
+
+  quest: {
+    title: 'Quest', now: (s) => `${s} now`, after: 'after the quest', gain: 'if it counts', what: 'What we’re checking', waits: 'being checked', before: (n) => (n ? `${n} from the last check` : 'the answer from the last check'), flaws: ['exception', 'exceptions'], allFlaws: (n) => `Show all exceptions: ${n}`, same: 'The next trial will change the level',
+    text: 'Task for Claude Code', textHint: 'you can edit it', start: 'Start in Claude Code', copy: 'Copy the task', again: 'Continue in Claude Code',
+    note: 'When the chat is done, we’ll check everything ourselves, and only then give the level', noFolder: 'The task opens in the project folder, and this hero has only a repository.', download: 'Download to a folder',
+    noClaude: 'The link to Claude Code didn’t open. Copy the task and paste it into a new chat in the project.', opened: 'The chat is open in Claude Code: press “Send” there.',
+    sent: 'Quest in progress', sentText: 'Do it in Claude Code and come back.', seen: 'I see changes', seenIn: (at) => `I see changes: ${at}`, seenMany: (n) => `I see changes in ${n1(n, 'place')}`, noWork: 'No changes to see yet', where: 'Where it was done', committed: 'committed', dirty: 'not committed',
+    check: 'Check the work', checkAnyway: 'Check anyway', who: 'Judge:', other: 'With another model',
+    accepted: (n) => `The work is accepted: everything in the quest is fixed, ${n}.`, places: ['place', 'places'],
+    rest: (n, many, harm, own) => `The check isn’t “yes” yet: we also found ${n}${harm ? `, ${many ? 'some of them critical' : 'and it’s critical'}` : ''}. ${own ? `There’s a separate quest for ${many ? 'them' : 'it'}.` : `You don’t need to fix ${many ? 'them' : 'it'} now.`}`,
+    fixed: 'Fixed', openNext: 'Open the new one',
+    checkingBy: (n, at) => `Checking the work of ${n}. The snapshot was taken at ${at}, you can keep changing the code`, sentAt: (n, at, next) => `${n} submitted it at ${at}. ${next ? 'We’ll check it after the current one' : 'We’ll check it in turn'}`, nextUp: 'Next in line', queued: (n) => `Number ${n} in line`,
+    waitingText: (at) => `The code was captured at ${at}, and that’s exactly what we’ll check. You can change the project.`, unqueue: 'Remove from line', unqueueTip: 'The agent gets its attempt back, but only you will be able to check the work',
+    asked: 'We need your answer', answer: 'Answer yourself', allowChats: 'Allow chats', chatsTip: 'The chosen model will read them when it assesses and checks work. You can turn this off in the hero settings', placesNew: 'The last check didn’t look at whether the places from the quest were fixed. Check the work again.', chatsNew: 'The chats are allowed, but the model hasn’t read them yet. Check the work again.',
+    failed: 'Doesn’t count yet', doneText: 'The check found evidence.', byYou: 'Counted on your word.', level: (a, b) => `Hero level: ${a} → ${b}.`, healed: 'The wound is healed.', judge: 'Another model was the judge: that could have changed the level too.', drop: 'Remove the quest', dropTip: 'The code and the level won’t change', dropped: (t) => `Quest removed: ${t}`, undraft: 'Discard edits', dropShort: 'Remove', undraftTip: 'We’ll write the text again when you open it', undrafted: (t) => `Edits discarded: ${t}`,
+    apart: (n) => `Other places in this check: ${n}. You don’t need to fix them now.`,
+    others: (s, one, pick) => `Also in progress: ${s}. The changes could have been made for ${one ? 'it' : 'them'} too.${pick ? ' Choose where this one was done.' : ''}`,
+    pick: 'Choose where it was done', busy: 'The hero is busy: you can check the work when it’s free', busyLook: 'While the hero is busy, we don’t look for new changes.', toHero: 'To hero', missed: 'The tests didn’t notice this bug', caught: 'The tests now notice this bug',
+    agentSent: (n) => `Submitted by an agent: ${n}`, agentTook: (n) => `An agent is working on it: ${n}`, agentWill: 'When the agent is done, it will submit the work itself.', agentCant: 'When the agent is done, check the work here.',
+  },
+
+  trial: {
+    title: 'Trial', betTitle: 'We’ll put 12 bugs into a copy of the project. How many will the tests notice?', lastTime: (r) => `Last fight: ${r}.`, betText: 'Your bet first, then the fight. The bet doesn’t affect the level.', bet: 'Bet',
+    command: 'Test command', commandHint: 'It will run in a copy of the project. Your folder won’t change, but the tests can access the network, the Keychain and your home folder.', commandNone: 'Couldn’t find the command. Type it yourself',
+    who: 'Who attacks', extra: (c) => `We’ll also run: ${c}`,
+    stopped: 'You stopped the trial', cut: 'The trial was interrupted. Start it again', empty: 'The fight didn’t work out', emptyText: 'Not a single strike counted, so there’s nothing to judge the tests by.', short: (n) => `Only ${n} of 12 strikes could be made, so the bet doesn’t count.`,
+    consent: 'I allow this command to run', install: (cmd) => `I allow libraries to be installed in the copy: ${cmd}`,
+    time: (one, all) => `One test run takes ${one}, the whole fight ${all}`, timeUnknown: 'The tests will run at least fifteen times. The fight goes on in the background.',
+    start: 'Start the trial', needBet: 'Place your bet', needConsent: 'Tick the consent box for the run', needCommand: 'Type the test command',
+    phases: { copy: 'Making a copy of the project', install: 'Installing libraries in the copy', clean: 'Running the tests without bugs', plan: 'Choosing where to strike', fight: 'Fight', extras: 'Checking types' },
+    clean: (n) => `clean run ${n} of 3`, attack: (n) => `Strike ${n} of 12`, blocked: 'Blocked', missed: 'Got through', invalid: 'Doesn’t count', disputed: 'Disputed', defended: 'Now protected',
+    by: 'Noticed by the test', nobody: 'No test noticed it', score: (a, b) => `Blocked ${a}, bet ${b}`,
+    result: (a, b) => `Blocked ${a} of ${b}`, exact: 'You guessed exactly right.', miss: (bet, d) => `You bet ${bet}: off by ${d}.`,
+    broke: 'What got through', places: ['place', 'places'], clear: 'Not a single strike got through. The next trial will pick other places.', dispute: 'This changes nothing', disputeTip: 'The bug doesn’t change behavior: replace it with another one',
+    unread: 'The tests weren’t read to the end', unreadText: 'The fight counts. The checks we didn’t reach stay as they were, a new trial will update them.',
+    refused: 'There was no fight', flaky: (n) => `These fail now and then and stay out of the fight: ${n}`, tests: (n) => `Tests: ${n}`,
+    replay: 'Replay the fight', pause: 'Pause', go: 'Resume', skip: 'Skip to result', again: 'New trial', past: 'Past trials', skipped: 'Strikes that don’t count', bets: 'Past bets', betLine: (b, r) => `bet ${b}, blocked ${r}`,
+    none: 'This hero hasn’t been tried yet', noneText: 'Proof will strike twelve times: he’ll put 12 bugs into a copy of the project and see how many of them the tests notice.',
+  },
+
+  lessons: {
+    title: 'What to learn from your own', text: 'Your other products have already proven these skills.', by: (n) => `Taught by ${n}`, learn: 'Open the lesson', all: (n) => `Show all: ${n}`, proof: 'How it’s done there', gain: (n) => `+${n}`,
+    heal: 'will heal a wound',
+  },
+
+  tune: {
+    title: 'Hero settings', name: 'Name', type: 'Product type', typeHint: 'You can’t change the type after the first check: each type has its own checks', about: 'What it does', sources: 'Sources', addFolder: 'Folder', addRepo: 'Repository', branch: 'Branch', branchMain: 'default', setBranch: 'Change branch', move: 'Choose the new folder', download: 'Download to a folder',
+    size: (n) => `copy ${n}`, fetched: (d) => `updated ${on(d)}`, remove: 'Remove the source', teach: 'Can teach other heroes', teachHint: 'A description and a short piece of code will go into the tasks for your other products. Don’t turn this on for someone else’s code.',
+    chats: 'The judge can see this project’s Claude Code chats', chatsHint: 'Read-only, when assessing and checking work. The chosen model will see the chats.', readers: 'Who has read the code', nobody: 'Nobody', tests: 'Test command', testsHint: 'Runs only in a trial and only with your consent',
+    drop: 'Delete the hero', dropText: 'The folders and repositories will stay where they are.', dropped: (n) => `“${n}” deleted`, saves: 'Changes are saved automatically', removed: (n) => `Source ${n} removed`,
+  },
+
+  agents: {
+    access: 'Access for agents', accessHint: 'Claude Code, Codex and other agents on this Mac will be able to ask what to fix first.',
+    all: 'See all heroes', allOff: 'Right now an agent sees only the hero whose folder it works in. Claude Desktop and other agents without a folder need all of them.', allOn: 'Every agent sees all heroes, private projects included.',
+    submit: 'Submit work for checking', submitHint: 'And object to findings: you decide. Each check uses up your subscription or, with a model via API, your money. If tests need to be run, you submit the work yourself.',
+    perDay: 'Checks per day', perDayHint: 'For all heroes and agents together. Your own checks don’t count.', perDayNone: 'Agents can use up your whole subscription or, with a model via API, all the money in your account.', noLimit: 'No limit',
+    took: (t, h) => `took “${t}” from the hero “${h}”`, sent: (t, h) => `submitted “${t}” for the hero “${h}”`,
+    objected: (t, h) => `objected to “${t}” of the hero “${h}”`,
+    last: 'Last request', nobody: 'No requests yet', justNow: 'just now', ago: (n) => `${n} ago`,
+    connect: 'How to connect',
+    moved: 'Connected it earlier from another folder? Remove the old entry first: claude mcp remove --scope user productrpg',
+    clients: {
+      any: { name: 'Common format', hint: 'Works with Claude Desktop, Cursor, Gemini CLI and most others. Add it to your agent’s MCP settings file.', copy: 'Copy' },
+      claude: { name: 'Claude Code', hint: 'Run this in the terminal once. Claude Code will see your heroes in a new chat.', copy: 'Copy the command' },
+      codex: { name: 'Codex', hint: 'Run this in the terminal once. Codex will see your heroes in a new chat.', copy: 'Copy the command' },
+      vscode: { name: 'VS Code', hint: 'Add this to the file that opens with the command “MCP: Open User Configuration”.', copy: 'Copy' },
+    },
+    failed: (why) => `Access didn’t open: ${why}.`, again: 'Try again',
+    place: 'ProductRPG was opened from a disk image or a temporary folder, and an agent won’t find it later. Move the app to Applications and open it again: the config will appear here.',
+    gets: 'What the agent gets', getsText: 'The hero’s level, the answers to the checks with places in the code, the texts of the tasks, and which findings you accepted, without your reasons. The service the agent runs on will see all of this too. Code goes there as short quotes, and chats are retold in other words, if you allowed reading them. Keys and the answers from your form about users are not included.',
+  },
+  settings: {
+    title: 'Settings', parts: 'Settings sections', runners: 'Judges', data: 'Data and network', agents: 'Agents', about: 'About', facts: 'Where we get the facts', stored: 'Where data is stored', refresh: 'Check again', github: 'GitHub', githubReady: (n) => `Signed in with gh: ${n}`, githubText: 'We only read: the list, code, releases and alerts.', githubStates: { unknown: 'Checking', ready: 'Signed in', login: 'Not signed in', missing: 'Not installed', offline: 'Offline', stopped: 'Not checked' },
+    keys: (n) => `There are keys in your environment: ${n}. We don’t use them: we only take what you connected yourself.`, version: (v) => `version ${v}`,
+    storedText: 'Heroes and answers are stored on this Mac. The code is read by the judge you choose, and short quotes are also seen by agents, if you gave them access.',
+    trouble: 'If something broke', troubleText: 'Describe the problem on GitHub and attach the log. It contains project names and file paths: read it before you send it, everyone on GitHub will see it.', report: 'Report a problem', journal: 'Show the log',
+    licenses: 'Library licenses', noLicenses: 'This build has no list of licenses',
+    note: {
+      looking: 'Searching', empty: 'Nobody connected', none: 'Nobody is ready', stopped: 'Not checked', limit: 'Limit reached', ready: (n, all) => `${n} of ${all} ready`,
+      github: { unknown: 'Checking GitHub', ready: 'GitHub connected', login: 'Not signed in to GitHub', missing: 'gh is not installed', offline: 'GitHub is not responding', stopped: 'GitHub not checked' }, noNet: 'No internet checks',
+      agents: { off: 'Off', on: 'On', failed: 'Didn’t open', place: 'Needs attention' },
+      out: (v) => `${v} is out`, got: (v) => `${v} is ready`, failed: 'Not updated',
+    },
+  },
+
+  updates: {
+    title: 'Updates', auto: 'Update automatically', autoHint: 'Every few hours we ask GitHub about a new version and download it. We install it when you quit ProductRPG.',
+    version: (v) => `Version ${v}`, now: (v) => `Current: ${v}`, found: (v) => `Version ${v} is out`, loading: (v) => `Downloading ${v}`, loaded: (v) => `Downloaded ${v}`,
+    ready: (v) => `Version ${v} is ready`, installing: (v) => `Updating to ${v}`, to: (v) => `Update to ${v}`,
+    never: 'Not checked yet', checking: 'Checking', current: (when) => `Up to date. Checked ${on(when)}`, goOn: 'You can keep working', verifying: 'Checking the download',
+    onQuit: 'The new one will be installed when you quit ProductRPG (⌘Q)', saving: 'Saving your data and restarting', after: (job) => `${job}. You can update when it’s finished`,
+    place: 'The app was opened from a disk image or a temporary folder. To keep it updated, drag ProductRPG to Applications', source: 'Built from source, doesn’t update itself',
+    check: 'Check for updates', news: 'What’s new', download: 'Download', install: 'Restart and update', retry: 'Try again', site: 'Get it from the site',
+    failed: { check: () => 'Couldn’t check', load: (v) => `Couldn’t download ${v}`, install: (v) => `Couldn’t install ${v}` },
+    why: {
+      offline: 'no connection to GitHub', stuck: 'no answer for too long', signature: 'the signature didn’t match. The previous version keeps working', broken: 'the file arrived damaged',
+      space: 'there’s no room on the disk. Free some up and try again', system: 'it needs a newer macOS', other: 'something went wrong. Try again or download it from the site',
+    },
+  },
+
+  problems: {
+    moved: 'The folder is no longer there', noAccess: 'No access', sso: 'The organization asks for a separate sign-in', gone: 'Repository not found', empty: 'Nothing to study yet', offline: 'GitHub is not responding', disk: 'A disk problem got in the way', failed: 'The source wasn’t read', noGh: 'The gh program is needed', noLogin: 'You need to sign in to gh', notLoaded: 'Not downloaded yet',
+  },
+  sourceStays: 'The previous assessment stays.',
+};

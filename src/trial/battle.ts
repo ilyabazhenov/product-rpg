@@ -6,6 +6,7 @@ import { exists, inside } from '../platform/files.ts';
 import { tryRun } from '../platform/process.ts';
 import { parseTests, type Parsed } from './parse.ts';
 import type { Package, Setup } from './setup.ts';
+import { W } from './words/index.ts';
 
 export interface TestRun extends Parsed { code: number; ms: number; stopped: 'signal' | 'timeout' | null; tail: string }
 
@@ -60,9 +61,9 @@ export function summarize(runs: readonly TestRun[]): Clean {
   const total = Math.max(0, ...runs.map((r) => r.total ?? 0));
   const slow = runs.find((r) => r.stopped === 'timeout');
   const dead = runs.find((r) => r.failed.length === 0 && r.code !== 0);
-  const refused = slow ? 'Тесты не закончились за 20 минут'
-    : dead ? `Тесты не запустились: ${dead.broken ?? dead.tail.split('\n').filter((l) => l.trim()).slice(-3).join(' ').slice(0, 300)}`
-      : total === 0 && count.size === 0 ? 'Команда прошла, но ни одного теста не видно' : null;
+  const refused = slow ? W.tests.slow
+    : dead ? W.tests.dead(dead.broken ?? dead.tail.split('\n').filter((l) => l.trim()).slice(-3).join(' ').slice(0, 300))
+      : total === 0 && count.size === 0 ? W.tests.none : null;
   return {
     total, ms, refused, empty: total === 0 && count.size === 0 && runs.length > 0 && runs.every((r) => r.code === 0 || /\bno tests?( files?)?( were)? found\b|\bcollected 0 items\b/i.test(r.tail)),
     broken: [...count].filter(([, n]) => n === runs.length).map(([f]) => f),
@@ -74,13 +75,13 @@ export type Verdict = { outcome: 'blocked' | 'missed' | 'invalid'; by: string | 
 
 /** Почему атаку нельзя провести; null — можно. */
 export async function objection(dir: string, idea: AttackIdea, used: ReadonlySet<string>): Promise<string | null> {
-  if (!isCode(idea.file) || isTest(idea.file)) return 'Это не код программы';
+  if (!isCode(idea.file) || isTest(idea.file)) return W.attack.notCode;
   const path = await inside(dir, idea.file);
-  if (!path) return 'Такого файла в проекте нет';
-  if (used.has(`${idea.file}\n${idea.before.trim()}`)) return 'Это место уже проверяли';
+  if (!path) return W.attack.noFile;
+  if (used.has(`${idea.file}\n${idea.before.trim()}`)) return W.attack.used;
   const text = await readFile(path, 'utf8').catch(() => '');
   const n = text.split(idea.before).length - 1;
-  return n === 1 ? null : n === 0 ? 'Такого места в файле нет' : 'Место в файле не одно';
+  return n === 1 ? null : n === 0 ? W.attack.noPlace : W.attack.twice;
 }
 
 /** Тесты рядом с местом атаки: у vitest это отдельная команда, остальные запускаются целиком. */
@@ -100,19 +101,19 @@ export class Battle {
   constructor(a: Arena, clean: Clean) { this.a = a; this.clean = clean; }
 
   private judge(r: TestRun): Verdict | null {
-    if (r.stopped === 'timeout') return { outcome: 'invalid', by: 'Вышло время', ms: r.ms };
+    if (r.stopped === 'timeout') return { outcome: 'invalid', by: W.attack.late, ms: r.ms };
     const hit = r.failed.filter((f) => !this.clean.flaky.includes(f) && !/^[^>›]*\[\s*\S+\s*\]$/.test(f));
-    if (r.broken && (hit.length === 0 || /SyntaxError|Transform failed|Parse failure|PARSE_ERROR|\.swift:\d+:\d+: error|build failed|could not compile|error TS/.test(r.broken))) return { outcome: 'invalid', by: 'Программа не собралась', ms: r.ms };
+    if (r.broken && (hit.length === 0 || /SyntaxError|Transform failed|Parse failure|PARSE_ERROR|\.swift:\d+:\d+: error|build failed|could not compile|error TS/.test(r.broken))) return { outcome: 'invalid', by: W.attack.broken, ms: r.ms };
     if (hit[0]) return { outcome: 'blocked', by: hit[0].slice(0, 200), ms: r.ms };
     // Файл теста не загрузился, а ошибки сборки нет: поломка сработала при запуске.
     if (r.failed.some((f) => !this.clean.flaky.includes(f))) return { outcome: 'blocked', by: r.failed.find((f) => !this.clean.flaky.includes(f))!.slice(0, 200), ms: r.ms };
-    if (r.code !== 0 && r.failed.length === 0) return { outcome: 'blocked', by: 'Команда тестов закончилась ошибкой', ms: r.ms };
+    if (r.code !== 0 && r.failed.length === 0) return { outcome: 'blocked', by: W.attack.failed, ms: r.ms };
     return null;
   }
 
   async attack(idea: AttackIdea): Promise<Verdict> {
     const path = await inside(this.a.dir, idea.file);
-    if (!path) return { outcome: 'invalid', by: 'Такого файла в проекте нет', ms: 0 };
+    if (!path) return { outcome: 'invalid', by: W.attack.noFile, ms: 0 };
     const before = await readFile(path, 'utf8');
     const close = near(this.a, idea.file);
     const limit = Math.max(120_000, this.clean.ms * 4);
@@ -126,10 +127,10 @@ export class Battle {
       if (close && this.fast) {
         const r = await shell(this.a, close.command, close.dir, limit);
         const v = this.judge(r);
-        if (v || r.stopped) return v ?? { outcome: 'invalid', by: 'Остановлено', ms: r.ms };
+        if (v || r.stopped) return v ?? { outcome: 'invalid', by: W.attack.stopped, ms: r.ms };
       }
       const r = await runTests(this.a, limit);
-      return this.judge(r) ?? { outcome: r.stopped ? 'invalid' : 'missed', by: r.stopped ? 'Остановлено' : null, ms: r.ms };
+      return this.judge(r) ?? { outcome: r.stopped ? 'invalid' : 'missed', by: r.stopped ? W.attack.stopped : null, ms: r.ms };
     } finally { await writeFile(path, before); }
   }
 }
@@ -137,7 +138,7 @@ export class Battle {
 export interface Typed { /** null — проверить не вышло. */ ok: boolean | null; command: string; output: string }
 /** Проверка типов: команда проекта или компилятор. null — языка с проверкой типов в проекте нет. */
 export async function types(a: Arena, files: readonly string[]): Promise<Typed | null> {
-  if (a.setup.swift) return { ok: true, command: a.command, output: 'Сборка Swift прошла: типы проверяет компилятор' };
+  if (a.setup.swift) return { ok: true, command: a.command, output: W.types.built('Swift') };
   const packs = a.setup.packages.length ? a.setup.packages : [];
   const todo: { dir: string; command: string }[] = [];
   for (const p of packs) {
@@ -148,14 +149,14 @@ export async function types(a: Arena, files: readonly string[]): Promise<Typed |
   }
   if (todo.length === 0) {
     const built = /\bgo test\b/.test(a.command) ? 'Go' : /\bcargo test\b/.test(a.command) ? 'Rust' : null;
-    if (built) return { ok: true, command: a.command, output: `Сборка ${built} прошла: типы проверяет компилятор` };
-    return files.some((f) => /\.(tsx?|mts|cts|go|rs|swift|java|kt|cs|dart|scala|cpp|cc|c)$/.test(f) && !f.endsWith('.d.ts')) ? { ok: null, command: '', output: 'В проекте не названа команда проверки типов' } : null;
+    if (built) return { ok: true, command: a.command, output: W.types.built(built) };
+    return files.some((f) => /\.(tsx?|mts|cts|go|rs|swift|java|kt|cs|dart|scala|cpp|cc|c)$/.test(f) && !f.endsWith('.d.ts')) ? { ok: null, command: '', output: W.types.unnamed } : null;
   }
   for (const t of todo) {
     const r = await shell(a, t.command, join(a.dir, t.dir), LONG);
-    if (r.stopped) return { ok: null, command: t.command, output: 'Проверка типов не закончилась' };
+    if (r.stopped) return { ok: null, command: t.command, output: W.types.slow };
     // Ошибка типа названа местом или номером; остальное — программа не запустилась.
     if (r.code !== 0) return { ok: /error TS\d+|:\d+:\d+\b.*error|\berror\[E\d+\]|Found \d+ errors?/i.test(r.tail) ? false : null, command: t.command, output: r.tail.slice(-800) };
   }
-  return { ok: true, command: todo.map((t) => (t.dir ? `${t.dir}: ${t.command}` : t.command)).join('; '), output: 'ошибок нет' };
+  return { ok: true, command: todo.map((t) => (t.dir ? `${t.dir}: ${t.command}` : t.command)).join('; '), output: W.types.clean };
 }

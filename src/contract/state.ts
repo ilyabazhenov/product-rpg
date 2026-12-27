@@ -8,6 +8,7 @@ import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
 import type { Usage } from '../core/usage.ts';
 import type { Answers, ApiId, AskKind, Beast, FailKind, Flaw, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
+import type { LangChoice } from '../lang/index.ts';
 
 export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
 export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null }
@@ -340,6 +341,8 @@ export interface Settings {
   version: 1;
   welcomed: boolean;
   last: Effort | null;
+  /** Язык программы. Меняет его главный процесс: вместе с окном и меню. */
+  language: LangChoice;
   /** Ходить в сеть при оценке: osv.dev, npm, endoflife.date, адреса из файлов проекта, данные GitHub. */
   net: boolean;
   /** Самим искать, скачивать и ставить новые версии программы. Читает и главный процесс, прямо из файла. */

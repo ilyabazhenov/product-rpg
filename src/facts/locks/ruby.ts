@@ -1,4 +1,4 @@
-import { above, baseOf, closedGap, dirOf, hostIn, named, NO_LOCK, nothing, UNREAD, type Files, type Found } from './types.ts';
+import { above, baseOf, closedGap, dirOf, gap, hostIn, named, NO_LOCK, nothing, UNREAD, type Files, type Found } from './types.ts';
 
 const OPEN = ['rubygems.org', 'www.rubygems.org', 'index.rubygems.org'];
 const LOCKS = ['Gemfile.lock', 'gems.locked'];
@@ -38,11 +38,11 @@ export async function ruby(x: Files): Promise<Found> {
   for (const f of named(x, ...LOCKS)) {
     out.locks.push(f);
     const text = await x.text(f);
-    if (text === null) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (text === null) { out.gaps.push(gap(f, UNREAD)); continue; }
     const listed = await x.text(dirOf(f) + (baseOf(f) === 'gems.locked' ? 'gems.rb' : 'Gemfile'));
     const groups = listed === null ? null : gemfile(listed);
     const runs = hasCode(x, dirOf(f));
-    if (!/^(GEM|GIT|PATH)\s*$/m.test(text) && text.trim() !== '') out.gaps.push({ from: f, why: UNREAD });
+    if (!/^(GEM|GIT|PATH)\s*$/m.test(text) && text.trim() !== '') out.gaps.push(gap(f, UNREAD));
     let part = '';
     let open: boolean | null = null;
     let closed = 0;
@@ -67,7 +67,7 @@ export async function ruby(x: Files): Promise<Found> {
   for (const f of x.list.filter((n) => /(^|\/)(Gemfile|gems\.rb|[\w.-]+\.gemspec)$/.test(n))) {
     if (above(x, dirOf(f), LOCKS) !== undefined || (!f.endsWith('.gemspec') && !hasCode(x, dirOf(f)))) continue;
     const t = await x.text(f);
-    if (t === null || /^\s*(gem[\s(]+["']|\w+\.add_(runtime_)?dependency)/m.test(t)) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
+    if (t === null || /^\s*(gem[\s(]+["']|\w+\.add_(runtime_)?dependency)/m.test(t)) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
   }
   return out;
 }

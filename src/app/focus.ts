@@ -15,6 +15,7 @@ import { RunnerError, type Runner } from '../runners/types.ts';
 import { ASK_MS, runId } from './assess.ts';
 import { message, type Ctx } from './context.ts';
 import { openAttacks } from './fight.ts';
+import { W } from './words/index.ts';
 
 /** Одно место и так первое: выбирать не из чего. */
 const FEW = 2;
@@ -24,7 +25,7 @@ const MANY = 100;
 export const PICK_ASKS = 2;
 /** Читать модели нечего: отвечает она сразу. */
 const TURNS = 3;
-export const PICKING = 'Выбираю, что исправить первым';
+export const PICKING = W.focus.picking;
 
 const WHO: Record<Stage, string> = { me: 'только владелец', circle: 'знакомые владельца и команда', all: 'любые люди, которых владелец не знает' };
 
@@ -111,7 +112,7 @@ export async function choose(c: Ctx, h: Hero, tags: Record<string, string> | nul
     const list = choicesOf(h);
     if (list.length < FEW) return false;
     // Согласие дают на исполнителя: описания находок — тоже слова о коде.
-    if (!h.readers.includes(x.by.runner)) throw new Error('Нет согласия на чтение кода этим исполнителем');
+    if (!h.readers.includes(x.by.runner)) throw new Error(W.focus.noConsent);
     const nums = await askPicks(c, h, list.slice(0, MANY), x);
     const focus = chosen(list, nums, new Date().toISOString(), tags ?? h.focus?.tags);
     // Пока спрашивали, находку могли принять или исправить.

@@ -1,3 +1,4 @@
+import './lang.ts';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { STOPPED, type MenuPlace } from '../contract/api.ts';
@@ -7,7 +8,7 @@ import { Button } from './kit/Button.tsx';
 import { Icon } from './kit/Icon.tsx';
 import { HeroFrame } from './parts/HeroFrame.tsx';
 import { Rail } from './parts/Rail.tsx';
-import { back as before, enter, inOrder, valid, visit } from './places.ts';
+import { back as before, enter, inOrder, returnTo, valid, visit } from './places.ts';
 import { Toasts, type Shown } from './parts/Toasts.tsx';
 import { UpdateAlone, UpdateRow, useUpdate } from './parts/Update.tsx';
 import { AddHero } from './screens/AddHero.tsx';
@@ -69,7 +70,7 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 
 function Root() {
   const [state, setState] = useState<AppState | null>(null);
-  const [raw, setPlace] = useState<Place>({ at: 'armory' });
+  const [raw, setPlace] = useState<Place>(() => (returnTo.take() === 'language' ? { at: 'settings', part: 'language' } : { at: 'armory' }));
   const unfolded = useState(false);
   const [toasts, setToasts] = useState<Shown[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);

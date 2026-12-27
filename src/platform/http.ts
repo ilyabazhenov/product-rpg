@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { PRIVATE } from './net.ts';
+import { words } from './words/index.ts';
 
 function ownHost(u: URL): boolean {
   const host = u.hostname.replace(/^\[|\]$/g, '');
@@ -12,9 +13,9 @@ export const isOwn = (url: string): boolean => { try { return ownHost(new URL(ur
 export function serviceUrl(raw: string): string {
   const text = raw.trim();
   let u: URL;
-  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { throw new Error('Это не похоже на адрес сервиса'); }
-  if (u.username || u.password) throw new Error('Уберите из адреса логин и пароль: ключ вводится отдельно');
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ownHost(u))) throw new Error('Нужен адрес https: иначе ключ и код уйдут открытым текстом');
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { throw new Error(words().http.address); }
+  if (u.username || u.password) throw new Error(words().http.login);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ownHost(u))) throw new Error(words().http.open);
   const path = u.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|completions|models|responses)$/, '').replace(/\/+$/, '');
   return u.origin + path;
 }

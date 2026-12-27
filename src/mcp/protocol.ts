@@ -1,4 +1,6 @@
-import { INSTRUCTIONS, readArgs, TOOLS, type Args } from './tools.ts';
+import { LANGS, type Lang } from '../lang/index.ts';
+import { readArgs, toolsOf, type Args } from './tools.ts';
+import { WORDS } from './words/index.ts';
 
 /**
  * MCP поверх строк JSON. Версий две: новая несёт свой номер в каждом запросе, прежние здороваются через `initialize`.
@@ -27,22 +29,22 @@ const info = (version: string): Obj => ({ name: 'productrpg', title: 'ProductRPG
 const modern = (result: Obj, version: string): Obj => ({ resultType: 'complete', ...result, _meta: { [`${META}serverInfo`]: info(version) } });
 
 /** Ответы, которым данные героев не нужны. Их же `productrpg-mcp` даёт сам, когда приложение закрыто. */
-export function fixed(version: string): { legacy: Record<string, Obj>; modern: Record<string, Obj> } {
+export function fixed(version: string, l: Lang): { legacy: Record<string, Obj>; modern: Record<string, Obj> } {
+  const { instructions } = WORDS[l];
+  const tools = toolsOf(l);
   return {
-    legacy: { initialize: { protocolVersion: LEGACY[0], capabilities, serverInfo: info(version), instructions: INSTRUCTIONS }, ping: {}, 'tools/list': { tools: TOOLS } },
+    legacy: { initialize: { protocolVersion: LEGACY[0], capabilities, serverInfo: info(version), instructions }, ping: {}, 'tools/list': { tools } },
     modern: {
-      'server/discover': modern({ supportedVersions: VERSIONS, capabilities, instructions: INSTRUCTIONS, ...CACHE }, version),
-      'tools/list': modern({ tools: TOOLS, ...CACHE }, version),
+      'server/discover': modern({ supportedVersions: VERSIONS, capabilities, instructions, ...CACHE }, version),
+      'tools/list': modern({ tools, ...CACHE }, version),
     },
   };
 }
 
-/** Файл рядом с `productrpg-mcp`: что отвечать без приложения. */
-export const offline = (version: string): Obj => ({ versions: VERSIONS, ...fixed(version), closed: alone(CLOSED, version), acts: TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), cut: alone(CUT, version) });
+/** Файл рядом с `productrpg-mcp`: что отвечать без приложения. Какой язык выбран, там не узнать: список английский, а просьба к человеку — на всех языках сразу. */
+export const offline = (version: string): Obj => ({ versions: VERSIONS, ...fixed(version, 'en'), closed: alone(inAll('closed'), version), acts: toolsOf('en').filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), cut: alone(inAll('cut'), version) });
+const inAll = (key: 'closed' | 'cut'): string => LANGS.map((l) => WORDS[l][key]).join(' ');
 const alone = (text: string, version: string): Obj => ({ legacy: said(text, true), modern: modern(said(text, true), version) });
-export const CLOSED = 'ProductRPG закрыта или доступ для агентов выключен. Попросите человека открыть ProductRPG и включить «Настройки → Агенты → Доступ для агентов», потом повторите.';
-/** Связь оборвалась посреди действия: выполнилось ли оно, неизвестно. */
-const CUT = 'Связь с ProductRPG прервалась, и задание могло уже начаться или уйти на проверку. Когда программа снова откроется, проверьте через get_task, прежде чем повторять.';
 
 /** Имя агент называет сам: показываем его, но ничего по нему не решаем. */
 export function clientName(v: unknown): string | null {
@@ -53,6 +55,8 @@ export function clientName(v: unknown): string | null {
 
 export interface Link {
   version: string;
+  /** Язык описаний и отказов. */
+  lang: Lang;
   /** Выполнить инструмент; ошибка — текстом для агента. */
   call(tool: string, args: Args, signal: AbortSignal): Promise<string>;
   /** Агент назвал себя. */
@@ -67,14 +71,15 @@ export interface Session {
 
 export function session(link: Link): Session {
   const now = new Map<Id, AbortController>();
-  const ready = fixed(link.version);
+  const ready = fixed(link.version, link.lang);
+  const tools = toolsOf(link.lang);
 
   async function call(id: Id, params: Obj, wrap: (r: Obj) => Obj): Promise<Obj | null> {
-    const tool = TOOLS.find((t) => t.name === params.name);
+    const tool = tools.find((t) => t.name === params.name);
     if (!tool) return refuse(id, -32602, `Unknown tool: ${String(params.name).slice(0, 100)}`);
-    const read = readArgs(tool, params.arguments);
+    const read = readArgs(tool, params.arguments, link.lang);
     if ('error' in read) return answer(id, wrap(said(read.error, true)));
-    if (now.size >= CALLS) return answer(id, wrap(said(`Слишком много запросов сразу: не больше ${CALLS}. Дождитесь ответов`, true)));
+    if (now.size >= CALLS) return answer(id, wrap(said(WORDS[link.lang].wrong.many(CALLS), true)));
     const stop = new AbortController();
     now.set(id, stop);
     try {

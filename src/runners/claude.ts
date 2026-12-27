@@ -3,6 +3,7 @@ import { withOwnDir } from '../platform/programs.ts';
 import { run, tryRun } from '../platform/process.ts';
 import { failure, LATE, UNFIT } from './failure.ts';
 import { addUsage, count, EFFORTS, NO_USAGE, RunnerError, STEP_SEARCH, stepFile, type Ask, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
+import { W } from './words/index.ts';
 
 const NAME = 'Claude Code';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -69,7 +70,7 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
     let p = known.get(key);
     if (!p) {
       p = env(file).then((e) => tryRun(file, ['--help'], { env: e, timeoutMs: 20_000 })).then((r) => {
-        if (r.code !== 0) { known.delete(key); return 'справка'; }
+        if (r.code !== 0) { known.delete(key); return W.claude.help; }
         return FLAGS.find((f) => !r.stdout.includes(f)) ?? null;
       });
       known.set(key, p);
@@ -80,7 +81,7 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
   const status = async (signal?: AbortSignal): Promise<RunnerStatus> => {
     const base: RunnerStatus = {
       id: 'claude', state: 'missing', version: null, pays: null, until: null, freeModel: true,
-      note: 'Установите Claude Code и войдите в него командой claude в терминале',
+      note: W.claude.install,
       models: ['Opus', 'Sonnet', 'Haiku', 'Fable'].map((n) => ({ id: n.toLowerCase(), name: n, efforts: [...EFFORTS] })),
     };
     const file = await programs.find('claude');
@@ -92,11 +93,11 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
       tryRun(file, ['auth', 'status'], o),
     ]);
     const version = /\d+\.\d+\.\d+/.exec(v.stdout)?.[0] ?? null;
-    if (!version) return { ...base, note: 'Программа claude найдена, но не запускается' };
+    if (!version) return { ...base, note: W.claude.dead };
     const lock = await missingLock(file, version);
-    if (lock) return { ...base, state: 'old', version, note: `Claude Code ${version} не знает нужного запрета (${lock}). Обновите его: claude update` };
+    if (lock) return { ...base, state: 'old', version, note: W.claude.old(version, lock) };
     const a = parse(auth.stdout);
-    if (!isObj(a) || a.loggedIn !== true) return { ...base, state: 'login', version, note: 'Откройте терминал, запустите claude и войдите командой /login' };
+    if (!isObj(a) || a.loggedIn !== true) return { ...base, state: 'login', version, note: W.claude.login };
     return { ...base, state: 'ready', version, note: null, pays: /claude\.ai|oauth|subscription/i.test(String(a.authMethod)) ? 'subscription' : 'key' };
   };
 
@@ -105,11 +106,11 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
     status,
     async ask(a): Promise<Reply> {
       const file = await programs.find('claude');
-      if (!file) throw new RunnerError('missing', 'Claude Code не найден');
+      if (!file) throw new RunnerError('missing', W.claude.missing);
       const e = await env(file);
       const version = /\d+\.\d+\.\d+/.exec((await tryRun(file, ['--version'], { env: e, timeoutMs: 20_000 })).stdout)?.[0] ?? '?';
       const lock = await missingLock(file, version);
-      if (lock) throw new RunnerError('old', `Claude Code ${version} не знает нужного запрета (${lock}). Обновите его: claude update`);
+      if (lock) throw new RunnerError('old', W.claude.old(version, lock));
       let init = a.model;
       let result: Record<string, unknown> | null = null;
       /**

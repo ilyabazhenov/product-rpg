@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CALLS, clientName, MODERN, offline, session, type Link } from '../src/mcp/protocol.ts';
-import { TOOLS } from '../src/mcp/tools.ts';
+import { toolsOf } from '../src/mcp/tools.ts';
+
+const TOOLS = toolsOf('ru');
 
 type Reply = { id: unknown; result?: Record<string, unknown> & { content?: { text: string }[]; isError?: boolean }; error?: { code: number; message: string; data?: Record<string, unknown> } } | null;
 const META = 'io.modelcontextprotocol/';
@@ -8,7 +10,7 @@ const meta = (more: object = {}): object => ({ _meta: { [`${META}protocolVersion
 
 function open(call: Link['call'] = async (tool, args) => `${tool} ${JSON.stringify(args)}`): { ask: (method: string, params?: object, id?: unknown) => Promise<Reply>; line: (l: string) => Promise<Reply>; met: string[]; close: () => void } {
   const met: string[] = [];
-  const s = session({ version: '9.9.9', call, met: (n) => { met.push(n); } });
+  const s = session({ version: '9.9.9', lang: 'ru', call, met: (n) => { met.push(n); } });
   const line = (l: string): Promise<Reply> => s.take(l) as Promise<Reply>;
   return { met, line, close: () => s.close(), ask: (method, params, id = 1) => line(JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) })) };
 }
@@ -96,13 +98,13 @@ describe('MCP: инструменты', () => {
     expect(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => [t.name, t.annotations.destructiveHint])).toEqual([['take_task', false], ['submit_task', false], ['dispute_finding', false]]);
     for (const t of TOOLS) { expect(t.inputSchema.additionalProperties).toBe(false); expect(t.description.length).toBeGreaterThan(40); }
   });
-  it('без приложения списки те же, а вызов объясняет, что сделать', () => {
+  it('без приложения список английский, а вызов объясняет, что сделать, сразу на двух языках', () => {
     const o = offline('1.2.3') as { legacy: Record<string, unknown>; closed: { legacy: unknown; modern: unknown } };
-    expect(o.legacy['tools/list']).toEqual({ tools: TOOLS });
-    expect(o.closed.legacy).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('открыть ProductRPG') as string }] });
+    expect(o.legacy['tools/list']).toEqual({ tools: toolsOf('en') });
+    expect(o.closed.legacy).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/открыть ProductRPG.+open ProductRPG/) as string }] });
     expect(o.closed.modern).toMatchObject({ isError: true, resultType: 'complete' });
     // Связь оборвалась посреди сдачи: «закрыта, повторите» было бы неправдой.
-    expect(o).toMatchObject({ acts: ['take_task', 'submit_task', 'dispute_finding'], cut: { legacy: { isError: true, content: [{ text: expect.stringContaining('get_task') as string }] }, modern: { resultType: 'complete' } } });
+    expect(o).toMatchObject({ acts: ['take_task', 'submit_task', 'dispute_finding'], cut: { legacy: { isError: true, content: [{ text: expect.stringMatching(/через get_task.+with get_task/) as string }] }, modern: { resultType: 'complete' } } });
   });
   it('имя агента очищено', () => {
     expect(clientName({ name: ' a\u001b[31m\nb\u202E ', title: '' })).toBe('a [31m b');

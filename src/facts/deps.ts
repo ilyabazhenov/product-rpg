@@ -1,8 +1,11 @@
 import { join } from 'node:path';
 import { readText } from '../platform/files.ts';
-import { isName, isVersion, tidy } from './locks/types.ts';
+import { fromOf, isName, isVersion, tidy } from './locks/types.ts';
 import { isAside, type Packages } from './packages.ts';
 import { looked, measured, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
+
+const D = W.deps;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const major = (v: string): number => { const m = /(\d+)(?:\.(\d+))?/.exec(v); return m ? (m[1] === '0' ? Number(m[2] ?? 0) / 1000 : Number(m[1])) : NaN; };
@@ -140,26 +143,26 @@ export async function readDeps(x: FactInput): Promise<Deps> {
   return { npm: [...uniq.values()], swift, all: [...all.values()], manifests, locks, unlocked, loose, blind: [...blind], unread: [...unread, ...[...resolved, ...exact].filter(([, v]) => v === null).map(([f]) => f)] };
 }
 
-export const none = (): Fact => ({ verdict: 'na', why: 'Сторонних зависимостей нет', evidence: [looked('package.json', 'Package.swift')] });
-export const offline = (): Fact => ({ verdict: 'unknown', why: 'Нет связи: сверить версии не с чем', evidence: [], offline: true });
+export const none = (): Fact => ({ verdict: 'na', why: D.none, evidence: [looked('package.json', 'Package.swift')] });
+export const offline = (): Fact => ({ verdict: 'unknown', why: D.offline, evidence: [], offline: true });
 export const hasAny = (d: Deps): boolean => d.npm.length + d.swift.length + d.unlocked.length + d.blind.length + d.unread.length > 0;
 
-const shortList = (l: readonly string[]): string => `${l.slice(0, 5).map((s) => tidy(s)).join(', ')}${l.length > 5 ? ` и ещё ${l.length - 5}` : ''}`;
+const shortList = (l: readonly string[]): string => `${l.slice(0, 5).map((s) => tidy(s)).join(', ')}${l.length > 5 ? W.more(l.length - 5) : ''}`;
 
 export function pinned(d: Deps, more: Packages): Fact {
   if (!hasAny(d) && !more.any) return none();
   const open = [...d.unlocked, ...more.unlocked];
   const locks = [...d.locks, ...more.locks];
-  if (open.length > 0) return { verdict: 'no', why: `Версии не закреплены в ${shortList(open)}`, evidence: [looked(...open)] };
-  if (more.unsure.length > 0 || locks.length === 0) return { verdict: 'unknown', why: more.unsure.length > 0 ? `Не видно, закреплены ли все библиотеки: ${shortList(more.unsure)}` : 'Не видно, чем закреплены версии', evidence: [] };
-  return { verdict: 'yes', why: `Версии закреплены: ${shortList(locks)}`, evidence: [measured('файлы блокировки в git', locks.join('\n'))] };
+  if (open.length > 0) return { verdict: 'no', why: D.open(shortList(open)), evidence: [looked(...open)] };
+  if (more.unsure.length > 0 || locks.length === 0) return { verdict: 'unknown', why: more.unsure.length > 0 ? D.unsure(shortList(more.unsure)) : D.noLock, evidence: [] };
+  return { verdict: 'yes', why: D.pinned(shortList(locks)), evidence: [measured(D.pinnedHow, locks.join('\n'))] };
 }
 
 /** «Да» по npm и Swift ничего не говорит о библиотеках на других языках: их реестры не спрашиваем. */
 const onlyPart = (f: Fact, more: Packages): Fact => {
   if (!more.any || f.verdict === 'no') return f;
-  const from = [...new Set([...more.locks, ...more.unlocked, ...more.unsure, ...more.gaps.map((g) => g.from)])];
-  return { verdict: 'unknown', why: `Сверяем только npm и Swift, остальные реестры не спрашиваем: ${shortList(from)}`, evidence: [] };
+  const from = [...new Set([...more.locks, ...more.unlocked, ...more.unsure, ...more.gaps.map(fromOf)])];
+  return { verdict: 'unknown', why: D.part(shortList(from)), evidence: [] };
 };
 
 const num = (v: string): number[] => v.replace(/^v/, '').split(/[.+-]/).map(Number).filter((n) => !Number.isNaN(n));
@@ -215,8 +218,8 @@ export async function freshness(x: FactInput, d: Deps): Promise<Fresh[] | null> 
 
 /** Сверять нечего: либо библиотек нет, либо мы их не прочитали. */
 const nobody = (d: Deps): Fact => (d.blind.length + d.unread.length > 0
-  ? { verdict: 'unknown', why: `Не удалось прочитать версии: ${shortList([...d.unread, ...d.blind])}`, evidence: [] }
-  : { verdict: 'na', why: 'Пользователю не едет ни одной сторонней библиотеки', evidence: [looked('прямые зависимости')] });
+  ? { verdict: 'unknown', why: D.unread(shortList([...d.unread, ...d.blind])), evidence: [] }
+  : { verdict: 'na', why: D.nobody, evidence: [looked(D.direct)] });
 
 export const behind = (d: Deps, fresh: Fresh[] | null, more: Packages): Fact => onlyPart(gapOf(d, fresh), more);
 function gapOf(d: Deps, fresh: Fresh[] | null): Fact {
@@ -225,6 +228,6 @@ function gapOf(d: Deps, fresh: Fresh[] | null): Fact {
   if (fresh.length === 0) return nobody(d);
   const gap = (f: Fresh): number => { const [a, b] = [major(f.dep.version), major(f.latest)]; return a < 1 || b < 1 ? (Math.floor(a) === Math.floor(b) ? 0 : b - a) : b - a; };
   const old = fresh.filter((f) => gap(f) > 1);
-  if (old.length === 0) return { verdict: 'yes', why: `Все прямые библиотеки отстают не больше чем на одну большую версию: сверено ${fresh.length}`, evidence: [measured('сверка с реестром', fresh.slice(0, 12).map((f) => `${f.dep.name} ${f.dep.version} → ${f.latest}`).join('\n'))] };
-  return { verdict: 'no', why: `Отстают больше чем на одну большую версию: ${old.map((f) => `${f.dep.name} ${f.dep.version} при нынешней ${f.latest}`).slice(0, 4).join(', ')}`, evidence: [measured('сверка с реестром', old.map((f) => `${f.dep.name} ${f.dep.version} → ${f.latest}`).join('\n'))] };
+  if (old.length === 0) return { verdict: 'yes', why: D.fresh(fresh.length), evidence: [measured(D.how, fresh.slice(0, 12).map((f) => `${f.dep.name} ${f.dep.version} → ${f.latest}`).join('\n'))] };
+  return { verdict: 'no', why: D.old(old.map((f) => D.oldOne(f.dep.name, f.dep.version, f.latest)).slice(0, 4).join(', ')), evidence: [measured(D.how, old.map((f) => `${f.dep.name} ${f.dep.version} → ${f.latest}`).join('\n'))] };
 }

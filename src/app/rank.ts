@@ -17,6 +17,7 @@ import { gated } from './parts.ts';
 import { askRanks, inPortions, PORTION, settleRanks, type Suspect } from './recheck.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { lastJudge } from './tasks.ts';
+import { W } from './words/index.ts';
 
 /** Чем кончился прошлый раз. Живёт в памяти: после перезапуска о том же можно спросить снова. */
 export interface Ranking { /** Находки, чьих строк в коде уже нет: спрашивать не о чем. */ gone: ReadonlySet<string>; note: string | null }
@@ -43,13 +44,13 @@ export function choiceNow(c: Ctx, h: Hero): Choice | null {
 
 /** `pick` — потом выбрать, что исправить первым. Спросить о важности старых находок. Продукт заново не оцениваем: судья, дата и код ответов остаются прежними. */
 export function startRank(c: Ctx, h: Hero, pick = false): void {
-  if (c.queue.some((w) => w.h === h)) throw new Error('Сначала проверим работу, которую сдал агент: от неё список находок изменится');
+  if (c.queue.some((w) => w.h === h)) throw new Error(W.rank.queued);
   const list = waiting(c, h);
-  if (pick && choiceOf(c, h) === null) throw new Error('Выбирать не из чего');
-  if (list.length === 0 && !pick) throw new Error('Важность всех находок уже известна');
-  if (h.sources.length === 0) throw new Error('У героя нет ни одного источника');
+  if (pick && choiceOf(c, h) === null) throw new Error(W.rank.nothing);
+  if (list.length === 0 && !pick) throw new Error(W.rank.known);
+  if (h.sources.length === 0) throw new Error(W.common.noSources);
   const by = lastJudge(h) ?? c.settings.last;
-  if (!by) throw new Error('Не выбрано, кто проверяет героя: нажмите «Проверить заново»');
+  if (!by) throw new Error(W.rank.noJudge);
   // Согласие берём прежнее: без него код никто не читает.
   allow(c, h, by, false);
   startJob(c, 'rank', h.id, by, [], (r) => run(c, h, list, by, r, pick));
@@ -65,7 +66,7 @@ function limited(r: Runner, max: number, failed: (e: unknown) => void): Runner {
     ...r,
     async ask(a) {
       if (over) throw over;
-      if (left === 0) throw new RunnerError('failed', 'Обещанные запросы закончились');
+      if (left === 0) throw new RunnerError('failed', W.rank.spent);
       left -= 1;
       try { return await r.ask(a); } catch (e) {
         if (isFinal(e)) over = e;
@@ -118,7 +119,7 @@ async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Ru
     // Запуск в истории с самого начала: программу могут закрыть, пока модель отвечает.
     await c.save(h);
     if (list.length === 0) return;
-    r.view.note = 'Готовлю снимок проекта';
+    r.view.note = W.common.snapshot;
     await refreshCopies(c, h, r);
     // Расчёт и сеть не нужны: спрашиваем только о местах.
     m = await gather(c, h, { net: false, bare: true, signal: r.stop.signal });
@@ -144,7 +145,7 @@ async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Ru
       r.view.done = ready / here.length;
       c.changed();
     });
-    if (known.size < here.length) note ??= 'Модель ответила не обо всех находках';
+    if (known.size < here.length) note ??= W.rank.partly;
   } catch (e) {
     note = message(e);
   } finally {

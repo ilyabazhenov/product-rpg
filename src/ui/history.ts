@@ -3,8 +3,9 @@ import { join, NOTES, SOON, type Change } from '../core/cause.ts';
 import { kitFor } from '../core/checks.ts';
 import { SOURCES, split, START, type Step } from '../core/path.ts';
 import { big, day, duration, modelName, OLD_FULL, plural, signed, time, tokensText } from './format.ts';
-import { STAT_NAMES } from '../core/names.ts';
-import { T } from './texts.ts';
+import { inPhrase, STAT_NAMES } from '../core/names.ts';
+import { decimal } from '../lang/index.ts';
+import { noteText, T } from './texts.ts';
 import { whyHead } from './why.ts';
 
 const L = T.log;
@@ -160,7 +161,7 @@ export function assessName(r: Pick<RunRecord, 'stats' | 'asked' | 'missing' | 'c
   if (n >= kit.assessed.length || (r.asked === undefined && n >= OLD_FULL)) return L.assess(L.whole);
   const one = n === 1 && r.stats[0] ? STAT_NAMES[r.stats[0]] : null;
   // «ИИ» остаётся «ИИ».
-  return n === 0 ? NOTES.assess : L.assess(one ? (one === one.toUpperCase() ? one : one[0]!.toLowerCase() + one.slice(1)) : plural(n, ...L.stats));
+  return n === 0 ? noteText(NOTES.assess) : L.assess(one ? inPhrase(one) : plural(n, ...L.stats));
 }
 
 const PROGRAM: readonly string[] = [NOTES.rules, NOTES.again, NOTES.scale];
@@ -192,11 +193,11 @@ function tell(d: Draft, rows: readonly Change[], first: boolean, book: Book): Pi
   const moved = movedText(rows) || (shifted(level) && level!.from !== null ? L.small : '');
   const move = { result: level ? levelText(level, first) : '', tone: (level && shifted(level) && level.from !== null ? (level.to > level.from ? 'up' : 'down') : 'flat') as Tone };
   const step = d.steps.at(-1);
-  if (!r) return { name: first ? L.first : step?.note === NOTES.recheck && step.title ? T.path.task(step.title) : step?.note ?? d.note, line: first ? plural(rows.length, ...L.stats) : moved, ...move };
+  if (!r) return { name: first ? L.first : step?.note === NOTES.recheck && step.title ? T.path.task(step.title) : step ? noteText(step.note, step.stage) : noteText(d.note, d.rows.at(-1)?.stage), line: first ? plural(rows.length, ...L.stats) : moved, ...move };
   // Засчитанное задание помнит запуск, на котором его приняли.
   const task = book.tasks.find((q) => q.state === 'done' && q.run === r.id)?.plan.title;
   const title = r.quest?.title ?? r.accepted ?? task ?? (step?.note === NOTES.recheck ? step.title : '');
-  const name = first ? L.first : r.reason === 'assess' ? assessName(r, book) : r.reason === 'recheck' && title ? T.path.task(title) : r.reason === 'rank' && r.kinds?.pick && !r.kinds.danger ? L.picked : NOTES[r.reason];
+  const name = first ? L.first : r.reason === 'assess' ? assessName(r, book) : r.reason === 'recheck' && title ? T.path.task(title) : r.reason === 'rank' && r.kinds?.pick && !r.kinds.danger ? L.picked : noteText(NOTES[r.reason]);
   const { score, refused } = fightOf(r, book);
   const end = endOf(r, task, refused);
   switch (end?.how) {
@@ -246,7 +247,7 @@ export function liveOf(job: Job, hero: HeroView): Pick<Happening, 'kind' | 'name
   if (job.kind === 'download' || job.kind === 'rank') return null;
   const title = hero.tasks.find((q) => q.id === job.quest)?.plan.title;
   const { missing, changes } = hero.left ?? {};
-  const name = job.kind === 'assess' ? assessName({ stats: job.stats.map((s) => s.stat), asked: job.stats.length, ...(missing ? { missing } : {}), ...(changes ? { changes } : {}) }, hero) : job.kind === 'recheck' && title ? T.path.task(title) : NOTES[job.kind];
+  const name = job.kind === 'assess' ? assessName({ stats: job.stats.map((s) => s.stat), asked: job.stats.length, ...(missing ? { missing } : {}), ...(changes ? { changes } : {}) }, hero) : job.kind === 'recheck' && title ? T.path.task(title) : noteText(NOTES[job.kind]);
   return { kind: KINDS[job.kind], name, who: job.agent ? { agent: job.agent } : 'you' };
 }
 
@@ -255,7 +256,7 @@ export function costText(r: RunRecord, runners: AppState['runners']): string {
   if (!r.by || r.input + r.output === 0) return '';
   const { effort, runner } = r.by;
   const how = effort === 'default' ? '' : `, ${effort === 'none' ? T.efforts.none!.toLowerCase() : L.effort((T.efforts[effort] ?? effort).toLowerCase())}`;
-  const usd = r.usd === null || r.usd <= 0 ? '' : L.usd(r.usd < 0.01 ? L.cent : `$${r.usd.toFixed(2).replace('.', ',')}`, runner.startsWith('api-') ? L.service : 'Claude Code');
+  const usd = r.usd === null || r.usd <= 0 ? '' : L.usd(r.usd < 0.01 ? L.cent : `$${decimal(r.usd.toFixed(2))}`, runner.startsWith('api-') ? L.service : 'Claude Code');
   return sentence(L.model(modelName(r.by, runners)) + how, L.tokens(tokensText(r.input)) + (r.cached ? `, ${L.cached(tokensText(r.cached, false))}` : ''), usd);
 }
 

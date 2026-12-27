@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { secretIn } from '../src/facts/secrets.ts';
+import { kindName, secretIn } from '../src/facts/secrets.ts';
 
 /** Метка в строке с заведомо выдуманным значением. */
 const OK = 'leak-ok';
@@ -64,7 +64,8 @@ export function parsePrivate(text: string, user = ''): Private {
 
 /** Токены с однозначным видом. */
 function tokensIn(text: string): string[] {
-  const known = secretIn(text);
+  const kind = secretIn(text);
+  const known = kind && kindName(kind);
   return [...(known ? [known] : []), ...TOKENS.filter(([, re]) => re.test(text)).map(([name]) => name)];
 }
 /** Что утекает в строке. */

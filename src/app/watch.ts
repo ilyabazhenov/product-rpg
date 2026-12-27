@@ -6,6 +6,7 @@ import { commitPrint, contains, contentPrint, dirtyHashes, hasCommit, headOf, is
 import { bound, folders, message, type Ctx } from './context.ts';
 import { problemOf } from './download.ts';
 import { repoOf } from './material.ts';
+import { W } from './words/index.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const name = (p: string): string => p.split('/').filter(Boolean).at(-1) ?? p;
@@ -85,13 +86,13 @@ async function sourceView(c: Ctx, h: Hero, id: string, web: Web, signal?: AbortS
     const was = c.sourceViews.get(id);
     const repo = await repoOf(c, h.id, s);
     const head = (await exists(repo.dir)) ? await headOf(c.git, repo) : null;
-    if (!head) return was?.problem ? was : { ...base, problem: 'notLoaded', note: 'Загрузим перед оценкой' };
+    if (!head) return was?.problem ? was : { ...base, problem: 'notLoaded', note: W.watch.before };
     return { ...base, lastCommitAt: head.at, problem: was?.problem ?? null, note: was?.note ?? null, ...await openOf(c, h, s.repo, web, signal) };
   }
-  if (!(await exists(s.path))) return { ...base, problem: 'moved', note: `Была здесь: ${s.path}` };
+  if (!(await exists(s.path))) return { ...base, problem: 'moved', note: W.watch.was(s.path) };
   if (!(await isGit(c.git, s.path))) return { ...base, git: false };
   const head = await headOf(c.git, { dir: s.path, git: true, ref: 'HEAD' });
-  if (!head) return { ...base, problem: 'empty', note: 'В проекте ещё нет коммитов' };
+  if (!head) return { ...base, problem: 'empty', note: W.watch.empty };
   return { ...base, lastCommitAt: head.at, behind: !s.remote || web === 'no' ? 0 : web === 'later' ? c.sourceViews.get(id)?.behind ?? 0 : await behind(c, s.remote, s.path, signal), ...await openOf(c, h, s.remote, web, signal) };
 }
 
@@ -164,7 +165,7 @@ export async function placesOf(c: Ctx, h: Hero): Promise<Work[]> {
     out.push({ label: name(s.path), path: s.path, sourceId: s.id, kind: 'folder', committed: false });
     const own = await realPath(s.path);
     for (const { path, copy } of await sameIn(c.git, s.path)) {
-      if (await realPath(path) !== own && await exists(path)) out.push({ label: `копия ${copy.branch ?? name(copy.path)}`, path, sourceId: s.id, kind: 'worktree', committed: false });
+      if (await realPath(path) !== own && await exists(path)) out.push({ label: W.watch.copy(copy.branch ?? name(copy.path)), path, sourceId: s.id, kind: 'worktree', committed: false });
     }
   }
   return out;
@@ -186,7 +187,7 @@ async function findWorks(c: Ctx, h: Hero, web: Web): Promise<Hunted[]> {
       if (!(await exists(w.path))) continue;
       const now = await place(c, w.path);
       const at = (await headOf(c.git, { dir: w.path, git: true, ref: 'HEAD' }))?.at;
-      const work: Work = { label: w.path === s.path ? name(s.path) : `копия ${w.branch ?? name(w.path)}`, path: w.path, sourceId: s.id, kind: w.path === s.path ? 'folder' : 'worktree', committed: (now.print ?? '') === '' };
+      const work: Work = { label: w.path === s.path ? name(s.path) : W.watch.copy(w.branch ?? name(w.path)), path: w.path, sourceId: s.id, kind: w.path === s.path ? 'folder' : 'worktree', committed: (now.print ?? '') === '' };
       for (const t of all) {
         const was = t.base[w.path];
         if (was ? now.head !== was.head || now.print !== was.print : (at !== undefined && Date.parse(at) > Date.parse(t.since)) || (now.print ?? '') !== '') t.works.push({ ...work });
@@ -202,7 +203,7 @@ async function findWorks(c: Ctx, h: Hero, web: Web): Promise<Hunted[]> {
     for (const p of (Array.isArray(list) ? list : []).filter(isObj)) {
       const ref = isObj(p.head) && isObj(p.head.repo) && p.head.repo.full_name === repo ? String(p.head.ref) : null;
       if (!ref) continue;
-      for (const t of all) if (Date.parse(String(p.updated_at)) > Date.parse(t.since)) t.works.push({ label: `запрос №${String(p.number)} на GitHub: ${ref}`, path: `${repo}#${ref}`, sourceId: s.id, kind: 'branch', committed: true });
+      for (const t of all) if (Date.parse(String(p.updated_at)) > Date.parse(t.since)) t.works.push({ label: W.watch.pull(String(p.number), ref), path: `${repo}#${ref}`, sourceId: s.id, kind: 'branch', committed: true });
     }
   }
   return all;

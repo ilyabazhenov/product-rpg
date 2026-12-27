@@ -5,6 +5,7 @@ import { exists, inside, readText } from '../platform/files.ts';
 import { isSecretFile, showFile } from '../sources/repo.ts';
 import type { Ctx } from './context.ts';
 import { repoOf, subdirs } from './material.ts';
+import { W } from './words/index.ts';
 
 /** Источник и путь внутри него по пути из доказательства. */
 export function locate(h: Hero, file: string): { source: Source; file: string } | null {
@@ -27,9 +28,9 @@ export async function linesOf(c: Ctx, h: Hero, file: string): Promise<{ lines: s
 }
 
 export async function preview(c: Ctx, h: Hero, file: string, line: number): Promise<FilePreview> {
-  if (file.split('/').includes(FACTS_DIR)) throw new Error('Это сведения, которые программа собрала на время оценки. Нужная строка — в ответе');
+  if (file.split('/').includes(FACTS_DIR)) throw new Error(W.where.facts);
   const t = await linesOf(c, h, file);
-  if (!t) throw new Error(`Файла ${file} в проекте уже нет`);
+  if (!t) throw new Error(W.where.gone(file));
   const from = Math.max(1, line - 12);
   return { file, line, from, lines: t.lines.slice(from - 1, line + 20).map((l) => l.slice(0, 400)), path: t.path && (await exists(t.path)) ? t.path : null };
 }

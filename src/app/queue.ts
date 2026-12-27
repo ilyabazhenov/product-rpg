@@ -5,13 +5,13 @@ import { isApi } from '../core/types.ts';
 import { allow, busy, message, type Ctx, type Running } from './context.ts';
 import type { Shot } from './shot.ts';
 import { enroll, lastJudge, launch, release } from './tasks.ts';
+import { W } from './words/index.ts';
 
 /** Сколько сданного агентами ждёт вместе с тем, что проверяют: каждая сдача — копия проекта на диске. */
 export const QUEUE = 5;
 /** Сданная работа, до которой ещё не дошли. Живёт в памяти: закрыли программу — задание вернётся в работу. */
 export interface Waiting { h: Hero; q: Quest; who: string; shot: Shot }
 
-export const HUMAN = 'Попросите человека нажать «Проверить работу» в ProductRPG';
 /** Сбои, которые от проекта не зависят. Настройку сервис отклоняет и за размер проекта: там ждущих не трогаем. */
 const DRY: readonly Fault[] = ['limit', 'login', 'missing', 'old'];
 /** По API лимит и доступ бывают у каждой модели свои. */
@@ -24,12 +24,12 @@ export const placeOf = (c: Ctx, q: Pick<Quest, 'id'>): number => c.queue.findInd
 /** Исполнителя агент не выбирает: судит прежний. Согласие на чтение кода даёт только человек. */
 export function judge(c: Ctx, h: Hero): Effort {
   const by = lastJudge(h) ?? c.settings.last;
-  if (!by) throw new Error(`Человек ещё не выбрал, кто проверяет «${h.name}». ${HUMAN}: там он выберет исполнителя`);
+  if (!by) throw new Error(W.queue.noJudge(h.name));
   // Подключение без своего названия зовут по адресу сервиса, а адрес агенту не отдаём.
-  const name = isApi(by.runner) ? 'по API' : c.runnerViews.find((r) => r.id === by.runner)?.name ?? by.runner;
-  if (!h.readers.includes(by.runner)) throw new Error(`Человек ещё не разрешил исполнителю ${name} читать «${h.name}». ${HUMAN}: там он даст согласие`);
+  const name = isApi(by.runner) ? W.queue.byApi : c.runnerViews.find((r) => r.id === by.runner)?.name ?? by.runner;
+  if (!h.readers.includes(by.runner)) throw new Error(W.queue.noConsent(name, h.name));
   // Почему не готов, пишет сам сервис, а в его словах бывает адрес подключения: подробности остаются в окне.
-  try { allow(c, h, by, false); } catch { throw new Error(`Исполнитель ${name} сейчас не готов. ${HUMAN}: там видно почему`); }
+  try { allow(c, h, by, false); } catch { throw new Error(W.queue.notReady(name)); }
   return by;
 }
 export const judgeFor = (c: Ctx, h: Hero, q: Quest): Effort | null => (needs(kitOf(h.type), q).judge ? judge(c, h) : lastJudge(h) ?? c.settings.last);
@@ -45,9 +45,9 @@ export async function enqueue(c: Ctx, w: Waiting): Promise<void> {
 
 /** Пока работа ждала, человек мог всё поменять: убрать задание, забрать разрешение или согласие, сменить папку. null — можно проверять. */
 function refusal(c: Ctx, { h, q, shot }: Waiting): string | null {
-  if (c.heroes.get(h.id) !== h || !h.tasks.includes(q) || q.state !== 'checking') return 'Задание изменилось';
-  if (!c.settings.agentsSubmit) return 'Сдавать работу агентам больше не разрешено';
-  if (shot.work && !h.sources.some((s) => s.id === shot.work!.sourceId)) return 'Папку героя сменили';
+  if (c.heroes.get(h.id) !== h || !h.tasks.includes(q) || q.state !== 'checking') return W.queue.changed;
+  if (!c.settings.agentsSubmit) return W.queue.forbidden;
+  if (shot.work && !h.sources.some((s) => s.id === shot.work!.sourceId)) return W.queue.moved;
   try { judgeFor(c, h, q); return null; } catch (e) { return message(e); }
 }
 
@@ -55,7 +55,7 @@ function refusal(c: Ctx, { h, q, shot }: Waiting): string | null {
 export function pump(c: Ctx, ended?: Running): void {
   // Исполнитель сейчас не отвечает никому: каждая следующая проверка сорвалась бы так же, а запуск за сутки заняла бы.
   const { fault, by } = ended?.failed ?? {};
-  if (fault && by && DRY.includes(fault)) unqueue(c, (w) => { try { return sameJudge(judgeFor(c, w.h, w.q), by); } catch { return true; } }, 'Исполнитель сейчас не отвечает: на нём сорвалась проверка перед этой', false, fault);
+  if (fault && by && DRY.includes(fault)) unqueue(c, (w) => { try { return sameJudge(judgeFor(c, w.h, w.q), by); } catch { return true; } }, W.queue.silent, false, fault);
   while (!running(c)) {
     const w = c.queue.find((x) => !busy(c, x.h.id));
     if (!w) return;

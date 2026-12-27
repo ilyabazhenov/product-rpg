@@ -12,6 +12,7 @@ import type { Ctx } from './context.ts';
 import type { Material } from './material.ts';
 import type { Goal } from './study.ts';
 import type { Place } from './watch.ts';
+import { W } from './words/index.ts';
 
 /** Места, за которые отвечает задание: находки проверок, как их знали, когда его взяли. */
 export function placesAt(h: Hero, checks: readonly string[]): Record<string, Flaw[]> {
@@ -50,7 +51,7 @@ async function oldOnes(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: Hero, q: Q
 }
 
 const placeOf = (f: Flaw): string => `${flat(f.what).replace(/\.$/, '')} — ${f.file}${f.line ? `:${f.line}` : ''}`;
-const some = (list: readonly Flaw[]): string => `${list.slice(0, 5).map(placeOf).join('; ')}${list.length > 5 ? ` и ещё ${list.length - 5}` : ''}`;
+const some = (list: readonly Flaw[]): string => `${list.slice(0, 5).map(placeOf).join('; ')}${list.length > 5 ? W.goal.more(list.length - 5) : ''}`;
 
 /** Что проверка сказала о местах задания. */
 export interface Judged { /** Засчитать мешают эти места. */ left: Flaw[]; /** Сколько других нарушений нашлось. */ others: number; /** Из них принесла сама правка: назвать их нужно и в принятой работе. */ brought: string; why: string }
@@ -60,18 +61,18 @@ export async function judgeGoal(c: Pick<Ctx, 'git' | 'dataDir' | 'github'>, h: H
   const flaws = a.probe?.outcome === 'found' ? a.probe.flaws : [];
   if (!goal?.closed || (!isBlind(a) && (flaws.length === 0 || (a.verdict !== 'no' && a.verdict !== 'almost')))) return null;
   const { left, broke, brought, others, small } = divide(goal.places, goal.closed, flaws, await oldOnes(c, h, q, work, m, flaws), a.probe?.minor);
-  const came = brought.length > 0 ? `Появилось вместе с правкой, но заданию не мешает: ${some(brought)}.` : '';
+  const came = brought.length > 0 ? W.goal.aside(some(brought)) : '';
   const done = goal.places.length - left.length - small.length;
   return {
     left: [...left, ...broke], others: others.length + brought.length, brought: came,
     why: [
       ...(goal.held ? [`${goal.held}.`] : []),
-      ...(goal.places.length > 0 ? [`Исправлено мест из задания: ${done} из ${goal.places.length}.`] : []),
-      ...(small.length > 0 ? [`Оказались мелочами, исправлять не нужно: ${small.length}.`] : []),
-      ...(left.length > 0 ? [`Осталось: ${some(left)}.`] : []),
-      ...(broke.length > 0 ? [`Появилось вместе с правкой: ${some(broke)}.`] : []),
+      ...(goal.places.length > 0 ? [W.goal.fixed(done, goal.places.length)] : []),
+      ...(small.length > 0 ? [W.goal.small(small.length)] : []),
+      ...(left.length > 0 ? [W.goal.left(some(left))] : []),
+      ...(broke.length > 0 ? [W.goal.came(some(broke))] : []),
       ...(came ? [came] : []),
-      ...(others.length > 0 ? [`Другие нарушения, которые были и раньше, заданию не мешают: ${others.length}.`] : []),
+      ...(others.length > 0 ? [W.goal.others(others.length)] : []),
     ].join(' '),
   };
 }

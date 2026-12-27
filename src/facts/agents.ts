@@ -2,11 +2,14 @@ import { join, normalize } from 'node:path';
 import { readText } from '../platform/files.ts';
 import { commandsOf } from './commands.ts';
 import { NOT_PATH, PATH, projectPaths } from './docs.ts';
-import { secretIn } from './secrets.ts';
-import { found, looked, measured, plural, type Fact, type FactInput } from './types.ts';
+import { kindName, secretIn } from './secrets.ts';
+import { found, looked, measured, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
+
+const A = W.agents;
 
 const ROOT = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.github/copilot-instructions.md'];
-export const NO_RULES: Fact = { verdict: 'no', why: 'Файла правил для агента нет', evidence: [looked(...ROOT)] };
+export const NO_RULES: Fact = { verdict: 'no', why: A.none, evidence: [looked(...ROOT)] };
 
 export interface Rule { file: string; lines: string[] }
 
@@ -50,8 +53,8 @@ function short(x: FactInput, list: readonly Rule[]): Fact | null {
   const n = (r: Rule): number => r.lines.filter((l) => l.trim() !== '').length;
   const total = list.reduce((a, r) => a + n(r), 0);
   return {
-    verdict: total <= 200 ? 'yes' : 'no', why: `В каждый чат грузится ${plural(total, 'строка', 'строки', 'строк')} правил, предел 200`,
-    evidence: [measured('непустых строк в правилах', list.map((r) => `${n(r)} ${r.file}`).join('\n'))],
+    verdict: total <= 200 ? 'yes' : 'no', why: A.size(total),
+    evidence: [measured(A.sizeHow, list.map((r) => `${n(r)} ${r.file}`).join('\n'))],
   };
 }
 
@@ -79,10 +82,10 @@ async function realRules(x: FactInput, list: readonly Rule[]): Promise<Fact | nu
     }
   }
   const uniq = [...new Map(bad.map((b) => [b.what, b])).values()];
-  if (checked === 0) return { verdict: 'na', why: 'В правилах нет путей и команд', evidence: [looked(...list.map((r) => r.file))] };
-  if (uniq.length === 0) return { verdict: 'yes', why: `Все пути и команды в правилах настоящие: сверено ${checked}`, evidence: [measured('сверка путей и команд', `${checked} из ${checked}`)] };
+  if (checked === 0) return { verdict: 'na', why: A.empty, evidence: [looked(...list.map((r) => r.file))] };
+  if (uniq.length === 0) return { verdict: 'yes', why: A.real(checked), evidence: [measured(A.realHow, A.realOf(checked))] };
   return {
-    verdict: uniq.length <= 3 ? 'almost' : 'no', why: `В правилах ${plural(uniq.length, 'устаревший путь или команда', 'устаревших пути или команды', 'устаревших путей и команд')}: ${uniq.slice(0, 4).map((b) => b.what).join(', ')}`,
+    verdict: uniq.length <= 3 ? 'almost' : 'no', why: A.stale(uniq.length, uniq.slice(0, 4).map((b) => b.what).join(', ')),
     evidence: uniq.slice(0, 6).map((b) => found(b.file, b.text, b.line)),
   };
 }
@@ -102,8 +105,8 @@ function wired(list: readonly Rule[]): Fact {
     return seen.has(b.file);
   };
   const apart = roots.filter((r) => r !== main && !same(r) && !linked(r, main) && !linked(main, r));
-  if (apart.length > 0) return { verdict: 'no', why: `Правила лежат в ${main.file}, а ${apart.map((r) => r.file).join(', ')} его не подключает: нужна строка @${main.file} или символическая ссылка`, evidence: apart.map((r) => found(r.file, r.lines.find((l) => l.trim() !== '') ?? '', r.lines.findIndex((l) => l.trim() !== '') + 1)) };
-  return { verdict: 'yes', why: `Агент получает правила сам: ${main.file}`, evidence: [measured('файлы правил в корне', roots.map((r) => r.file).join('\n'))] };
+  if (apart.length > 0) return { verdict: 'no', why: A.apart(main.file, apart.map((r) => r.file)), evidence: apart.map((r) => found(r.file, r.lines.find((l) => l.trim() !== '') ?? '', r.lines.findIndex((l) => l.trim() !== '') + 1)) };
+  return { verdict: 'yes', why: A.wired(main.file), evidence: [measured(A.wiredHow, roots.map((r) => r.file).join('\n'))] };
 }
 
 const WORST: Record<string, number> = { no: 0, almost: 1, yes: 2 };
@@ -122,12 +125,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /** Общие настройки агента в git: ключи и разрешение на любые команды. */
 export async function safeSettings(x: FactInput): Promise<Fact> {
   const files = x.files.filter((f) => /(^|\/)(\.claude\/(settings[\w.]*\.json|commands\/.*|skills\/.*|agents\/.*|hooks\/.*)|\.mcp\.json|\.codex\/.*|\.cursor\/.*|CLAUDE\.md|AGENTS\.md)$/.test(f));
-  if (files.length === 0) return { verdict: 'yes', why: 'Настроек агента в git нет, значит, и лишнего они не дают', evidence: [looked('.claude', '.mcp.json', '.codex', '.cursor')] };
+  if (files.length === 0) return { verdict: 'yes', why: A.noSettings, evidence: [looked('.claude', '.mcp.json', '.codex', '.cursor')] };
   for (const f of files) {
     const t = (await readText(join(x.dir, f))) ?? '';
     const lines = t.split('\n');
     const key = lines.findIndex((l) => secretIn(l) !== null);
-    if (key >= 0) return { verdict: 'no', why: `В ${f} лежит ${secretIn(lines[key]!)}`, evidence: [measured(`поиск ключей в ${f}`, `строка ${key + 1}: ${secretIn(lines[key]!)}`)] };
+    if (key >= 0) { const kind = kindName(secretIn(lines[key]!)!); return { verdict: 'no', why: A.key(f, kind), evidence: [measured(A.keyHow(f), A.keyLine(key + 1, kind))] }; }
     if (/settings[\w.]*\.json$/.test(f)) {
       let j: unknown;
       try { j = JSON.parse(t); } catch { continue; }
@@ -135,10 +138,10 @@ export async function safeSettings(x: FactInput): Promise<Fact> {
       const any = (Array.isArray(p.allow) ? p.allow : []).find((a) => typeof a === 'string' && /^(\*|Bash|Bash\(\*?(:\*)?\))$/.test(a)) as string | undefined;
       const mode = p.defaultMode === 'bypassPermissions' ? 'bypassPermissions' : undefined;
       const what = any ?? mode;
-      if (what) { const n = lines.findIndex((l) => l.includes(what)); return { verdict: 'no', why: `${f} разрешает любые команды без вопроса: ${what}`, evidence: [found(f, lines[n]!, n + 1)] }; }
+      if (what) { const n = lines.findIndex((l) => l.includes(what)); return { verdict: 'no', why: A.any(f, what), evidence: [found(f, lines[n]!, n + 1)] }; }
     }
     const open = lines.findIndex((l) => /^\s*(sandbox_mode\s*=\s*"danger-full-access"|approval_policy\s*=\s*"never")/.test(l));
-    if (f.includes('.codex/') && open >= 0) return { verdict: 'no', why: `${f} снимает ограничения: ${lines[open]!.trim()}`, evidence: [found(f, lines[open]!, open + 1)] };
+    if (f.includes('.codex/') && open >= 0) return { verdict: 'no', why: A.open(f, lines[open]!.trim()), evidence: [found(f, lines[open]!, open + 1)] };
   }
-  return { verdict: 'yes', why: `Ключей и разрешения на любые команды нет: просмотрено ${plural(files.length, 'файл', 'файла', 'файлов')}`, evidence: [looked(...files.slice(0, 8))] };
+  return { verdict: 'yes', why: A.clean(files.length), evidence: [looked(...files.slice(0, 8))] };
 }

@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { isCode, isOwnCode, isTest } from '../core/files.ts';
-import { NO_MODEL } from '../core/checks.ts';
 import { readText } from '../platform/files.ts';
-import { measured, plural, type Fact, type FactInput } from './types.ts';
+import { measured, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
 
 /** Проверки «ИИ»: у продукта без модели на все отвечает расчёт. */
 export const MODEL_CHECKS = ['М1', 'М3', 'М4', 'М5', 'М6', 'М7', 'М8', 'М11', 'М12', 'М13'] as const;
@@ -98,8 +98,8 @@ export async function modelUse(x: FactInput): Promise<ModelUse> {
 export function noModel(u: ModelUse): Fact | null {
   if (u.places.length > 0 || u.blind.length > 0) return null;
   return {
-    verdict: 'na', why: NO_MODEL,
-    evidence: [measured('поиск библиотек, адресов и запуска моделей', `прочитано: ${plural(u.read, 'файл', 'файла', 'файлов')}, найдено: 0`)],
+    verdict: 'na', why: W.models.none,
+    evidence: [measured(W.models.how, W.models.read(u.read))],
   };
 }
 

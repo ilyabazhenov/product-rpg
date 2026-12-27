@@ -1,19 +1,25 @@
-import { committed, looked, plural, type Fact, type FactInput } from './types.ts';
+import { committed, looked, type Fact, type FactInput } from './types.ts';
 import { isTest } from '../core/files.ts';
+import { ru, W } from './words/index.ts';
 
-const KINDS: [string, RegExp][] = [
-  ['ключ OpenAI или Anthropic', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/g],
-  ['токен GitHub', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,})/g],
-  ['ключ AWS', /\bAKIA[0-9A-Z]{16}\b/g],
-  ['ключ Google', /\b(?:AIza[0-9A-Za-z_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})/g],
-  ['токен Slack', /\bxox[abprs]-[A-Za-z0-9-]{20,}/g],
-  ['ключ Supabase', /\bsb_secret_[A-Za-z0-9_-]{20,}/g],
-  ['ключ Stripe', /\b[sr]k_live_[A-Za-z0-9]{20,}/g],
-  ['токен Telegram', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g],
-  ['закрытый ключ', /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----(?!['"`]?\s*[,);]|.{0,3}\$)/g],
-  ['пароль в строке подключения', /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@"'`]{0,80}:[^\s@/"'`${}<>]{4,120}@[\w.-]+/gi],
+const S = W.secrets;
+/** Вид секрета: код, одинаковый на всех языках. Имя для человека даёт `kindName`. */
+export type SecretKind = keyof typeof ru.secrets.kinds;
+export const kindName = (k: SecretKind): string => S.kinds[k];
+
+const KINDS: [SecretKind, RegExp][] = [
+  ['openai', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/g],
+  ['github', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,})/g],
+  ['aws', /\bAKIA[0-9A-Z]{16}\b/g],
+  ['google', /\b(?:AIza[0-9A-Za-z_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})/g],
+  ['slack', /\bxox[abprs]-[A-Za-z0-9-]{20,}/g],
+  ['supabase', /\bsb_secret_[A-Za-z0-9_-]{20,}/g],
+  ['stripe', /\b[sr]k_live_[A-Za-z0-9]{20,}/g],
+  ['telegram', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g],
+  ['key', /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----(?!['"`]?\s*[,);]|.{0,3}\$)/g],
+  ['link', /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@"'`]{0,80}:[^\s@/"'`${}<>]{4,120}@[\w.-]+/gi],
 ];
-const KEY = 'закрытый ключ';
+const KEY = 'key';
 /** Ключ одной строкой: так его хранят в JSON и `.env`. */
 const INLINE = /PRIVATE KEY-----(?:\\+[nr]|\s)*[A-Za-z0-9+/=]{40,}/;
 /** Закрытый ключ целиком, вместе с телом; в разнице коммитов строки начинаются с «+» или «-». Разделители ограничены: иначе на длинном мусоре перебор растёт квадратом. */
@@ -51,40 +57,42 @@ function looksReal(v: string): boolean {
 }
 
 /** Ключ Supabase, который обходит правила доступа и открывает всю базу. Обычный ключ `anon` выглядит так же, но он открыт по замыслу. */
-const SERVICE = 'ключ Supabase service_role';
+const SERVICE = 'service';
 const JWT = /\beyJ[A-Za-z0-9_-]{10,200}\.(eyJ[A-Za-z0-9_-]{10,2000})\.[A-Za-z0-9_-]{20,}/g;
 /** Ключ из набора для разработки (`supabase-demo`) у всех один и тот же: он ничего не открывает. */
 const isService = (payload: string): boolean => { const t = Buffer.from(payload, 'base64url').toString('utf8'); return /"role"\s*:\s*"service_role"/.test(t) && !/"iss"\s*:\s*"supabase-demo"/.test(t); };
 
 /** Вид найденного секрета в строке; сам секрет наружу не отдаём. */
-export function secretIn(line: string): string | null {
+export function secretIn(line: string): SecretKind | null {
   for (const [name, re] of KINDS) for (const m of line.matchAll(re)) if (looksReal(m[0])) return name;
   for (const m of line.matchAll(JWT)) if (isService(m[1]!)) return SERVICE;
   return null;
 }
 /** Виды ключей в тексте готовой сборки. Ключи Google в программах открыты по замыслу, а закрытый ключ бывает и словом в коде: считаем только целый. */
-export function shippedKeys(text: string, file: string): string[] {
-  const out = KINDS.flatMap(([name, re]) => (name === 'ключ Google' || name === KEY ? [] : [...text.matchAll(re)].some((m) => looksReal(m[0])) ? [name] : []));
+export function shippedKeys(text: string, file: string): SecretKind[] {
+  const out = KINDS.flatMap(([name, re]): SecretKind[] => (name === 'google' || name === KEY ? [] : [...text.matchAll(re)].some((m) => looksReal(m[0])) ? [name] : []));
   if ([...text.matchAll(BLOCK)].some((m) => /[A-Za-z0-9+/=]{40,}/.test(m[0]))) out.push(KEY);
   if ([...text.matchAll(JWT)].some((m) => isService(m[1]!))) out.push(SERVICE);
-  if (ENV.test(file) && text.split('\n').some((l) => envSecret(`+${l}`) === 'sure')) out.push('пароль в файле .env');
+  if (ENV.test(file) && text.split('\n').some((l) => envSecret(`+${l}`) === 'sure')) out.push('env');
   return out;
 }
+/** Метка на месте секрета. Одна на все языки: по ней `MASK` из `core/refute.ts` узнаёт спрятанное и в старых ответах. */
+const hidden = (k: SecretKind): string => `[${ru.secrets.kinds[k]} скрыт]`;
 /** Текст без секретов: вместо значения — его вид. Закрытый ключ убираем целиком, а не только заголовок. */
 export const hideSecrets = (t: string): string =>
-  KINDS.reduce((s, [name, re]) => s.replace(re, `[${name} скрыт]`), t.replace(JWT, (m, p: string) => (isService(p) ? `[${SERVICE} скрыт]` : m)).replace(BLOCK, (m) => (/[A-Za-z0-9+/=]{40,}/.test(m) ? `[${KEY} скрыт]` : m))).replace(NAMED, '$1[скрыто]');
+  KINDS.reduce((s, [name, re]) => s.replace(re, hidden(name)), t.replace(JWT, (m, p: string) => (isService(p) ? hidden(SERVICE) : m)).replace(BLOCK, (m) => (/[A-Za-z0-9+/=]{40,}/.test(m) ? hidden(KEY) : m))).replace(NAMED, '$1[скрыто]');
 
 const CALM = /(^|\/)(docs?|examples?|mocks?|samples?|fixtures?|testdata)\//i;
 
 /** Секреты во всей истории. Запоминаем вид, файл и коммит, но не значение. */
 export async function secrets(x: FactInput): Promise<Fact | null> {
-  if (!x.repo) return { verdict: 'unknown', why: 'У проекта нет истории git', evidence: [] };
-  const hits = new Map<string, { kind: string; file: string; commit: string; calm: boolean }>();
+  if (!x.repo) return { verdict: 'unknown', why: W.noHistory, evidence: [] };
+  const hits = new Map<string, { kind: SecretKind; file: string; commit: string; calm: boolean }>();
   let file = '';
   let commit = '';
   let inKey = false;
   const doubts = new Set<string>();
-  const hit = (kind: string): void => { hits.set(`${kind} ${file}`, { kind, file, commit, calm: isTest(file) || CALM.test(file) }); };
+  const hit = (kind: SecretKind): void => { hits.set(`${kind} ${file}`, { kind, file, commit, calm: isTest(file) || CALM.test(file) }); };
   const r = await x.git(x.repo.dir, ['log', '--all', '-p', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', '--format=@@C %H'], {
     keep: 0, timeoutMs: 15 * 60_000, ...(x.signal ? { signal: x.signal } : {}),
     onLine: (l) => {
@@ -100,19 +108,19 @@ export async function secrets(x: FactInput): Promise<Fact | null> {
       }
       if (kind) { hit(kind); return; }
       const env = ENV.test(file) ? envSecret(l) : null;
-      if (env === 'sure') hit('пароль в файле .env');
+      if (env === 'sure') hit('env');
       else if (env === 'maybe' && !CALM.test(file) && !isTest(file)) doubts.add(file);
     },
   });
-  if (r.code !== 0) return { verdict: 'unknown', why: 'Не удалось прочитать всю историю', evidence: [] };
+  if (r.code !== 0) return { verdict: 'unknown', why: S.unread, evidence: [] };
   const list = [...hits.values()];
   const bad = list.filter((h) => !h.calm);
-  if (bad.length === 0 && doubts.size > 0) return { verdict: 'unknown', why: `В истории git есть пароль или ключ, но настоящий он или заглушка, по виду не решить. Посмотрите сами: ${[...doubts].slice(0, 3).join(', ')}`, evidence: [looked('вся история git, все ветки')] };
+  if (bad.length === 0 && doubts.size > 0) return { verdict: 'unknown', why: S.doubt([...doubts].slice(0, 3).join(', ')), evidence: [looked(S.where)] };
   if (bad.length === 0) {
-    return { verdict: 'yes', why: list.length ? `Похожие на ключи строки есть только в тестах и примерах: ${list.length}` : 'Во всей истории не нашлось ни ключей известных видов, ни паролей в строках подключения и файлах .env', evidence: [looked('вся история git, все ветки')] };
+    return { verdict: 'yes', why: list.length ? S.calm(list.length) : S.clean, evidence: [looked(S.where)] };
   }
   return {
-    verdict: 'no', why: `В истории git ${plural(bad.length, 'похожее на настоящий секрет место', 'похожих на настоящие секреты места', 'похожих на настоящие секреты мест')}: ${[...new Set(bad.map((b) => b.kind))].join(', ')}`,
-    evidence: bad.slice(0, 5).map((b) => committed(b.commit.slice(0, 10), `${b.kind} в ${b.file}`)),
+    verdict: 'no', why: S.bad(bad.length, [...new Set(bad.map((b) => kindName(b.kind)))].join(', ')),
+    evidence: bad.slice(0, 5).map((b) => committed(b.commit.slice(0, 10), S.at(kindName(b.kind), b.file))),
   };
 }

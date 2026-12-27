@@ -1,10 +1,13 @@
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
+import type { Lang } from '../lang/index.ts';
 
 /** Свой адрес окна вместо `file://`: у страницы своё происхождение, а файлы диска ей не видны. */
 export const SCHEME = 'app';
 export const HOST = 'productrpg';
 export const INDEX = `${SCHEME}://${HOST}/index.html`;
+/** Язык окна — в его адресе: страница выбирает словарь раньше, чем спросит о состоянии. */
+export const indexIn = (l: Lang): string => `${INDEX}?lang=${l}`;
 
 export const CSP = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:", "connect-src 'none'", "object-src 'none'",

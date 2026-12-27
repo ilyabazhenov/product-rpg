@@ -1,5 +1,5 @@
 import { json } from './toml.ts';
-import { baseOf, closedGap, dirOf, hostIn, isObj, named, NO_LOCK, nothing, str, UNREAD, type Files, type Found } from './types.ts';
+import { baseOf, closedGap, dirOf, gap, hostIn, isObj, named, NO_LOCK, nothing, str, UNREAD, type Files, type Found } from './types.ts';
 import { every, value, xml } from './xml.ts';
 
 const OPEN = ['api.nuget.org', 'www.nuget.org', 'nuget.org'];
@@ -20,7 +20,7 @@ export async function dotnet(x: Files): Promise<Found> {
   const asks: string[] = [];
   for (const f of projects) {
     const t = xml(await x.text(f));
-    if (!t) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (!t) { out.gaps.push(gap(f, UNREAD)); continue; }
     const refs = every(t, 'PackageReference');
     const name = (r: (typeof refs)[number]): string => (r.attrs.Include ?? r.attrs.Update ?? '').toLowerCase();
     if (refs.some((r) => name(r) === 'microsoft.net.test.sdk') || every(t, 'IsTestProject').some((v) => v.text.trim().toLowerCase() === 'true')) { tests.add(dirOf(f)); continue; }
@@ -32,7 +32,7 @@ export async function dotnet(x: Files): Promise<Found> {
     if (tests.has(dirOf(f))) continue;
     out.locks.push(f);
     const j = json(await x.text(f));
-    if (!j || !isObj(j.dependencies)) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (!j || !isObj(j.dependencies)) { out.gaps.push(gap(f, UNREAD)); continue; }
     const closed = new Set<string>();
     const seen = new Set<string>();
     for (const list of Object.values(j.dependencies)) for (const [name, p] of Object.entries(isObj(list) ? list : {})) {
@@ -46,7 +46,7 @@ export async function dotnet(x: Files): Promise<Found> {
     }
     out.gaps.push(...closedGap(f, closed.size));
   }
-  for (const f of asks) if (!locks.includes(`${dirOf(f)}packages.lock.json`)) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
-  for (const f of x.list.filter((n) => baseOf(n).toLowerCase() === 'packages.config')) if (!tests.has(dirOf(f))) { out.locks.push(f); out.gaps.push({ from: f, why: 'этот формат не читаем' }); }
+  for (const f of asks) if (!locks.includes(`${dirOf(f)}packages.lock.json`)) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
+  for (const f of x.list.filter((n) => baseOf(n).toLowerCase() === 'packages.config')) if (!tests.has(dirOf(f))) { out.locks.push(f); out.gaps.push(gap(f, (w) => w.locks.format)); }
   return out;
 }

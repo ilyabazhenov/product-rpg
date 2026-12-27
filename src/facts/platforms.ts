@@ -6,6 +6,9 @@ import { baseOf, calm, isObj, isVersion, tidy, type Ecosystem } from './locks/ty
 import { every, value, xml } from './locks/xml.ts';
 import { isAside, type Packages } from './packages.ts';
 import { measured, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
+
+const P = W.platforms;
 
 /** Платформа с точной веткой: `key` — имя в endoflife.date. */
 interface Platform { key: string; title: string; version: string; from: string }
@@ -65,8 +68,6 @@ async function runtimes(x: FactInput): Promise<Platform[]> {
   return out;
 }
 
-const day = (s: string): string => s.split('-').reverse().join('.');
-
 async function check(x: FactInput, p: Platform): Promise<Fact> {
   let v: unknown;
   try { v = await x.net!.json(`https://endoflife.date/api/${p.key}.json`); } catch { return offline(); }
@@ -77,15 +78,15 @@ async function check(x: FactInput, p: Platform): Promise<Fact> {
   const eol = mine?.eol;
   const until = (c: Record<string, unknown>): boolean => c.eol === false || (typeof c.eol === 'string' && Date.parse(c.eol) > x.now);
   const alive = cycles.filter(until).map((c) => String(c.cycle));
-  const ev = measured(`endoflife.date, ${p.title}`, `в проекте ${p.version} (${tidy(p.from)}); поддерживаются ${alive.join(', ')}`);
+  const ev = measured(`endoflife.date, ${p.title}`, P.seen(p.version, tidy(p.from), alive.join(', ')));
   const name = `${p.title} ${p.version}`;
   // Список бывает старше новой версии: незнакомая ветка новее всех — поддерживается.
-  if (!mine && alive.length > 0 && alive.every((c) => compareVersions(p.version, c) > 0)) return { verdict: 'yes', why: `${name} новее списка поддерживаемых`, evidence: [ev] };
+  if (!mine && alive.length > 0 && alive.every((c) => compareVersions(p.version, c) > 0)) return { verdict: 'yes', why: P.newer(name), evidence: [ev] };
   // Electron ведёт список с первой версии, у остальных старые ветки могли не записать.
-  if (!mine && p.key !== 'electron') return { verdict: 'unknown', why: `${name}: такой ветки в списке нет`, evidence: [ev] };
+  if (!mine && p.key !== 'electron') return { verdict: 'unknown', why: P.noBranch(name), evidence: [ev] };
   return mine && until(mine)
-    ? { verdict: 'yes', why: `${name} поддерживается${typeof eol === 'string' ? ` до ${day(eol)}` : ''}`, evidence: [ev] }
-    : { verdict: 'no', why: `${name} снят с поддержки`, evidence: [ev] };
+    ? { verdict: 'yes', why: P.alive(name, typeof eol === 'string' ? eol : ''), evidence: [ev] }
+    : { verdict: 'no', why: P.dead(name), evidence: [ev] };
 }
 
 const ORDER = { no: 0, unknown: 1, almost: 2, yes: 3, na: 4 } as const;
@@ -100,7 +101,7 @@ export async function platformSupported(x: FactInput, d: Deps, more: Packages): 
   if (list.length === 0) list = await runtimes(x);
   if (list.length === 0) return null;
   const odd = list.find((p) => !isVersion(p.version));
-  if (odd) return { verdict: 'unknown', why: `${odd.title}: версию в ${tidy(odd.from)} не разобрать`, evidence: [] };
+  if (odd) return { verdict: 'unknown', why: P.odd(odd.title, tidy(odd.from)), evidence: [] };
   if (!x.net) return offline();
   const all = await Promise.all(list.map((p) => check(x, p)));
   return all.sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])[0]!;

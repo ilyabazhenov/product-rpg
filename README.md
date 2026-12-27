@@ -20,7 +20,7 @@ ProductRPG is a Mac app that shows each of your products as a hero, measures it 
 
 **[Download for Mac](https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg)** · Apple silicon, macOS 13 or later
 
-This is an early version: the interface is in Russian only.
+This is an early version. The interface is in English and Russian; version 0.1.0 has only Russian.
 
 ## Twelve areas, twelve pieces of gear
 

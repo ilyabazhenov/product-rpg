@@ -14,6 +14,7 @@ import { repoOf, subdirs, type Material } from './material.ts';
 import { headOf } from '../sources/repo.ts';
 import { AREA_MAX } from './refute.ts';
 import { sift, type Sifted } from './sift.ts';
+import { W } from './words/index.ts';
 
 /** Как поступить с каждым прежним ответом и что изменилось. */
 export interface Reread { fates: ReadonlyMap<string, Fate>; /** С каждого ответа — свои файлы. */ since: ReadonlyMap<string, Since>; diff: Diff }
@@ -23,10 +24,10 @@ export class Blocked extends Error {}
 
 type Block = NonNullable<Changes['block']>;
 const WHY: Record<Block, string> = {
-  none: 'Прежних ответов нет, поэтому читать нужно весь продукт',
-  model: 'Прошлый раз отвечала другая модель, поэтому читать нужно весь продукт',
-  base: 'С чем сравнивать код, неизвестно, поэтому читать нужно весь продукт',
-  big: 'Изменилось слишком много, поэтому читать нужно весь продукт',
+  none: W.reread.none,
+  model: W.reread.model,
+  base: W.reread.base,
+  big: W.reread.big,
 };
 
 /** Как назвали модель, когда выбирали. В старых ответах есть только настоящее имя: выбор помнит запись о запуске. */

@@ -1,8 +1,9 @@
 import { RunnerError } from './types.ts';
+import { W } from './words/index.ts';
 
 /** Общее для всех исполнителей. */
-export const LATE = 'Исполнитель не ответил вовремя. Повторите или выберите модель побыстрее';
-export const UNFIT = 'Исполнитель ответил не по форме. Повторите или выберите другую модель';
+export const LATE = W.late;
+export const UNFIT = W.unfit;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const UNITS: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000 };
@@ -40,13 +41,13 @@ export function untilOf(text: string, now = Date.now()): string | null {
 export function failure(program: string, raw: string): RunnerError {
   const text = raw.replace(/\s+/g, ' ').trim();
   if (/(usage|session|weekly|rate|opus|sonnet|your|request) limit|hit your|limit reached|quota|too many requests|\b429\b/i.test(text)) {
-    return new RunnerError('limit', `Лимит ${program} исчерпан`, untilOf(text));
+    return new RunnerError('limit', W.failure.limit(program), untilOf(text));
   }
   if (/not logged in|\/login|please (?:log|sign) in|invalid api key|authentication|unauthori[sz]ed|\b401\b|expired/i.test(text)) {
-    return new RunnerError('login', `В ${program} не выполнен вход. Запустите ${program} в терминале, войдите и повторите`);
+    return new RunnerError('login', W.failure.login(program));
   }
   if (/unknown option|unexpected argument|unrecognized|unknown (?:configuration|field|feature)/i.test(text)) {
-    return new RunnerError('old', `Эта версия ${program} не знает нужного запрета. Обновите её`);
+    return new RunnerError('old', W.failure.old(program));
   }
-  return new RunnerError('failed', `${program} прервал работу. Повторите, а если не поможет, запустите ${program} в терминале: там видно, что ему мешает${text ? `. Он ответил: ${text.slice(0, 300)}` : ''}`);
+  return new RunnerError('failed', W.failure.failed(program, text.slice(0, 300)));
 }

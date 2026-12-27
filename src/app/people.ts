@@ -9,6 +9,7 @@ import type { RepoInfo } from '../sources/github.ts';
 import { githubName, headOf, isGit, remoteOf, topLevel } from '../sources/repo.ts';
 import { loadCopies } from './download.ts';
 import type { Ctx } from './context.ts';
+import { W } from './words/index.ts';
 
 const id = (): string => randomUUID().slice(0, 18);
 
@@ -23,8 +24,8 @@ export function ownerOf(c: Ctx, s: Source, except?: string): Hero | null {
 }
 
 async function ofFolder(c: Ctx, raw: string, at: string | null): Promise<Candidate> {
-  if (!(await isDirectory(raw))) throw new Error('Такой папки нет');
-  if (isTemporary(raw)) throw new Error('Это временная или общая папка, а не проект');
+  if (!(await isDirectory(raw))) throw new Error(W.people.noFolder);
+  if (isTemporary(raw)) throw new Error(W.people.temporary);
   const git = await isGit(c.git, raw);
   const path = git ? (await topLevel(c.git, raw)) ?? raw : raw;
   const listed = git ? (await c.git.text(path, ['ls-files', '-z']))?.split('\0').filter(Boolean) ?? [] : await walk(path, (n, d) => d && /^(node_modules|\.git|\.build|build|dist|DerivedData|Pods|venv|\.venv)$/.test(n), 5000);
@@ -68,10 +69,10 @@ export async function fromGithub(c: Ctx): Promise<Candidate[]> {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export async function fromLink(c: Ctx, link: string): Promise<Candidate> {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(link.trim()) && !githubName(link)) throw new Error('Это не ссылка на репозиторий GitHub. Пример: github.com/owner/name');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(link.trim()) && !githubName(link)) throw new Error(W.people.notLink);
   const info = await c.github.repo(link);
   const base = ofRepo(c, info);
-  if (!info.branch) return { ...base, detail: 'Репозиторий пуст: изучать пока нечего' };
+  if (!info.branch) return { ...base, detail: W.people.empty };
   try {
     const tree = await c.github.read(`repos/${info.name}/git/trees/${info.branch}?recursive=1`);
     const files = isObj(tree) && Array.isArray(tree.tree) ? tree.tree.filter(isObj).filter((t) => t.type === 'blob').map((t) => String(t.path)) : [];
@@ -86,21 +87,21 @@ export async function fromLink(c: Ctx, link: string): Promise<Candidate> {
 function cleanSource(s: Source): Source {
   if (s.kind === 'folder' && typeof s.path === 'string' && s.path.startsWith('/')) return { id: id(), kind: 'folder', path: s.path, remote: typeof s.remote === 'string' ? githubName(`github.com/${s.remote}`) : null };
   if (s.kind === 'repo' && /^[\w.-]+\/[\w.-]+$/.test(s.repo)) return { id: id(), kind: 'repo', repo: s.repo, branch: typeof s.branch === 'string' && /^\w[\w./-]{0,199}$/.test(s.branch) ? s.branch : null, closed: s.closed === true, sizeKb: Number(s.sizeKb) || 0, fetchedAt: null };
-  throw new Error('Неверный источник');
+  throw new Error(W.people.badSource);
 }
 
 function claim(c: Ctx, s: Source, except?: string): void {
   const h = ownerOf(c, s, except);
-  if (h) throw new Error(`${s.kind === 'repo' ? `Репозиторий ${s.repo}` : `Папка ${basename(s.path)}`} уже входит в героя «${h.name}». Один продукт — один герой`);
+  if (h) throw new Error(s.kind === 'repo' ? W.people.takenRepo(s.repo, h.name) : W.people.takenFolder(basename(s.path), h.name));
 }
 
 const cut = (s: unknown, max: number): string => (typeof s === 'string' ? s.trim().slice(0, max) : '');
 
 export async function add(c: Ctx, d: Draft): Promise<string> {
   const name = cut(d.name, 60);
-  if (!name) throw new Error('Дайте герою имя');
-  if (!HERO_TYPES.includes(d.type) || !STAGES.includes(d.stage) || !BEASTS.includes(d.beast) || !HUES.includes(d.hue)) throw new Error('Неверный облик героя');
-  if (!Array.isArray(d.sources) || d.sources.length === 0) throw new Error('Выберите папку или репозиторий');
+  if (!name) throw new Error(W.people.name);
+  if (!HERO_TYPES.includes(d.type) || !STAGES.includes(d.stage) || !BEASTS.includes(d.beast) || !HUES.includes(d.hue)) throw new Error(W.people.badLook);
+  if (!Array.isArray(d.sources) || d.sources.length === 0) throw new Error(W.people.choose);
   const sources = d.sources.map((s) => cleanSource(s));
   for (const s of sources) claim(c, s);
   const h: Hero = {
@@ -119,7 +120,7 @@ export async function addSource(c: Ctx, h: Hero, raw: Source): Promise<void> {
   const repo = s.kind === 'repo' ? s.repo : s.remote;
   const twin = h.sources.find((x) => (x.kind === 'folder' && s.kind === 'folder' && x.path === s.path) || (repo !== null && (x.kind === 'repo' ? x.repo : x.remote) === repo));
   // Папка того же репозитория заменяет его копию: код берём с диска.
-  if (twin && !(twin.kind === 'repo' && s.kind === 'folder')) throw new Error('Этот источник у героя уже есть');
+  if (twin && !(twin.kind === 'repo' && s.kind === 'folder')) throw new Error(W.people.twice);
   h.sources = twin ? h.sources.map((x) => (x === twin ? s : x)) : [...h.sources, s];
   // Читать разрешали прежний набор: о новом источнике спросим заново.
   if (!twin) h.readers = [];

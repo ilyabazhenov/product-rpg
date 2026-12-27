@@ -1,5 +1,6 @@
 import { tryRun, type RunOptions, type RunResult } from './process.ts';
 import type { Programs } from './programs.ts';
+import { words } from './words/index.ts';
 
 /** Пустое дерево: атрибуты из проекта не читаются, значит, и его фильтры не запускаются. */
 const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -11,7 +12,7 @@ const QUIET = [
 /** Команды, которые прогоняют файлы через фильтры из настроек. */
 const FILTERED = new Set(['status', 'diff', 'checkout-index', 'blame']);
 
-/** Ответ вместо git, когда самой программы нет. */
+/** Ответ вместо git, когда самой программы нет. Это код, а не текст: по нему отказ узнаёт `sources`, поэтому слово одно на всех языках. */
 export const NO_GIT = 'git не найден';
 
 export interface Git {
@@ -38,7 +39,7 @@ export function createGit(programs: Programs): Git {
     const at = args.slice(0, args.findIndex((a) => !a.startsWith('--')));
     const r = await raw(dir, [...at, 'config', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\.'], {});
     // 1 — фильтров нет; любой другой отказ значит, что прочитать настройки не вышло.
-    if (r.code !== 0 && r.code !== 1) throw new Error('Не удалось прочитать настройки git');
+    if (r.code !== 0 && r.code !== 1) throw new Error(words().git.config);
     const names = [...new Set(r.stdout.split('\0').flatMap((k) => /^filter\.(.+)\.[^.]+$/s.exec(k)?.[1] ?? []))];
     const pairs = names.flatMap((n) => [['clean', ''], ['smudge', ''], ['process', ''], ['required', 'false']].map(([k, v]) => [`filter.${n}.${k!}`, v!] as const));
     return Object.fromEntries([['GIT_CONFIG_COUNT', String(pairs.length)], ...pairs.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])]) as Record<string, string>;

@@ -1,5 +1,5 @@
 import type { HeroView } from '../../contract/state.ts';
-import { kitFor } from '../../core/checks.ts';
+import { kitFor, said } from '../../core/checks.ts';
 import { STAT_NAMES } from '../../core/names.ts';
 import { gate } from '../../core/levels.ts';
 import type { Check, Verdict } from '../../core/types.ts';
@@ -27,7 +27,7 @@ export function Ready({ hero, open, onOpen }: { hero: HeroView; open: boolean; o
     return (
       <li key={c.id}><button type="button" onClick={() => go({ at: 'hero', id: hero.id, stat: c.stat })}>
         <span className={`pr-mark is-${m.tone}`}><Icon name={m.icon} label={hurt ? T.hero.wound : T.verdicts[v]} /></span>
-        <b>{v === 'unknown' ? c.title : c.todo}</b>{v === 'unknown' && <em className="pr-tag">{R.noAnswer}</em>}<small>{STAT_NAMES[c.stat]}</small><Icon name="chevronRight" className="pr-chevron" />
+        <b>{v === 'unknown' ? said(c).title : said(c).todo}</b>{v === 'unknown' && <em className="pr-tag">{R.noAnswer}</em>}<small>{STAT_NAMES[c.stat]}</small><Icon name="chevronRight" className="pr-chevron" />
       </button></li>
     );
   };

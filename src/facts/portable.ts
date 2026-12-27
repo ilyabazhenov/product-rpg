@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { isOwnCode, isTest } from '../core/files.ts';
 import { readText } from '../platform/files.ts';
-import { found, looked, plural, type Fact, type FactInput } from './types.ts';
+import { found, looked, type Fact, type FactInput } from './types.ts';
+import { W } from './words/index.ts';
 
 /** Домашняя папка в трёх системах: имя и что идёт за ним. */
 const HOME = /(?:(?<![\w.~}@#-])(\/(?:Users|home)\/)|\b[A-Z]:\\{1,2}Users\\{1,2})([\p{L}\p{N}_][\p{L}\p{N}_.-]*)(?:\/([\p{L}\p{N}_.-]+))?/gu;
@@ -55,10 +56,10 @@ export async function homePaths(x: FactInput): Promise<Fact | null> {
   }
   // Путь это или страница сайта, по одной строке не решить: пусть посмотрит исполнитель.
   if (hits.length === 0 && maybe) return null;
-  if (hits.length === 0) return { verdict: 'yes', why: `В коде и настройках нет путей с чужого компьютера: просмотрено ${plural(files.length, 'файл', 'файла', 'файлов')}`, evidence: [looked('код и настройки сборки: /Users/…, /home/…, C:\\Users\\…')] };
+  if (hits.length === 0) return { verdict: 'yes', why: W.portable.clean(files.length), evidence: [looked(W.portable.where)] };
   const where = [...new Set(hits.map((h) => h.file))];
   return {
-    verdict: 'no', why: `На другом компьютере не сработает: ${plural(hits.length, 'путь', 'пути', 'путей')} с компьютера автора, например в ${where.slice(0, 2).join(' и ')}`,
+    verdict: 'no', why: W.portable.bad(hits.length, where.slice(0, 2)),
     evidence: hits.slice(0, 6).map((h) => found(h.file, h.text, h.line)),
   };
 }

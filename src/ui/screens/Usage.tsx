@@ -28,7 +28,7 @@ function toData(f: Form): Data {
 
 function line(u: Data): string {
   const n = [
-    u.weeks === null ? null : U.weeksOf(u.weeks), u.active === null ? null : U.people(plural(u.active, 'человек', 'человека', 'человек')), u.paid === null ? null : U.payments(plural(u.paid, 'оплата', 'оплаты', 'оплат')),
+    u.weeks === null ? null : U.weeksOf(u.weeks), u.active === null ? null : U.people(plural(u.active, ...U.peopleForms)), u.paid === null ? null : U.payments(plural(u.paid, ...U.payForms)),
     u.free ? U.free : null,
   ].filter((x): x is string => x !== null);
   const text = n.length > 0 ? n.join(', ') : U.little;
@@ -49,7 +49,7 @@ export function Usage({ hero, open, onOpen }: { hero: HeroView; /** 0 — свё
   return (
     <section ref={box} className={`pr-known ${open ? '' : 'is-closed'}`} aria-label={U.title}>
       {open ? <Edit hero={hero} onDone={() => onOpen(false)} /> : (
-        <><div><h3>{U.title}</h3><p className="pr-muted">{hero.usage ? line(hero.usage) : hero.stage === 'me' ? U.inviteOwn : U.invite(kitFor(hero).get('Ц9') !== undefined)}{hero.usage && fresh ? ` ${U.waits}` : ''}</p></div><Button size="sm" onClick={() => onOpen(true)}>{hero.usage ? U.edit : U.fill}</Button></>
+        <><div><h3>{U.title}</h3><p className="pr-muted">{hero.usage ? line(hero.usage) : hero.stage === 'me' ? U.inviteOwn : U.invite(kitFor(hero).get('Ц9') !== undefined)}{hero.usage && fresh ? `. ${U.waits}` : ''}</p></div><Button size="sm" onClick={() => onOpen(true)}>{hero.usage ? U.edit : U.fill}</Button></>
       )}
     </section>
   );

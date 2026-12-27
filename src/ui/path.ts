@@ -4,8 +4,8 @@ import { statOf } from '../core/checks.ts';
 import { STAT_NAMES } from '../core/names.ts';
 import { DAY, pull, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
 import { STATS } from '../core/types.ts';
-import { big, day, plural, sinceText } from './format.ts';
-import { T } from './texts.ts';
+import { big, day, plural, sinceText, small } from './format.ts';
+import { noteText, T } from './texts.ts';
 
 const P = T.path;
 
@@ -116,9 +116,9 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
   if (d.steps.some((s) => s.note === NOTES.scale)) lines.push(`${P.scaled}. ${P.apart}`);
   // Другой набор проверок двигает линию сам по себе: называем его отдельно и первым.
   const staged = d.steps.findLast((s) => s.stage);
-  if (staged) lines.push(`${P.staged(staged.note)}. ${P.apart}`);
+  if (staged) lines.push(`${P.staged(noteText(staged.note, staged.stage))}. ${P.apart}`);
   if (own.length > 0) {
-    const names = [...new Set(d.steps.filter((s) => s.items.some((x) => x.own)).map((s) => (s.title === '' ? P.work : s.title === s.note ? s.title : P.task(s.title))))];
+    const names = [...new Set(d.steps.filter((s) => s.items.some((x) => x.own)).map((s) => (s.title === '' ? P.work : s.title === s.note ? noteText(s.title) : P.task(s.title))))];
     lines.push(said(names.join(', '), own));
   }
   if (rest.length > 0) {
@@ -127,7 +127,7 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
     lines.push(`${said(big(wait ? T.why.wait : [...new Set(causes.map((c) => T.why.main[c]))].join(T.why.and)), rest)}. ${P.apart}`);
   }
   else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every((s) => s.stage !== undefined || s.note === NOTES.scale || whole(s))) lines.push(`${P.first}. ${P.apart}`);
-  if (lines.length === 0) lines.push([...new Set(d.steps.map((s) => s.note))].join(', '));
+  if (lines.length === 0) lines.push([...new Set(d.steps.map((s) => noteText(s.note, s.stage)))].join(', '));
   return { title: d.from === d.to ? P.same(when, d.to) : P.move(when, d.from, d.to), lines };
 }
 
@@ -143,10 +143,10 @@ export function growthText(h: Pick<HeroView, 'growth' | 'path' | 'assessedAt' | 
   const seen = checkedAt(h);
   if (seen === null) return null;
   const { sum, days, grewAt } = h.growth;
-  if (sum !== 0) return { text: P.sum(sum, days >= NEARLY ? P.month : days === 1 ? P.oneDay : plural(days, 'день', 'дня', 'дней')), kind: sum > 0 ? 'up' : 'down' };
+  if (sum !== 0) return { text: P.sum(sum, days >= NEARLY ? P.month : days === 1 ? P.oneDay : plural(days, ...T.units.days)), kind: sum > 0 ? 'up' : 'down' };
   const checked = now - Date.parse(seen);
   if (checked > LONG) return { text: P.unchecked(sinceText(checked)), kind: 'still' };
   const since = grewAt ?? h.path[0]?.at;
   if (since !== undefined && now - Date.parse(since) >= WEEK) return { text: P.still(sinceText(now - Date.parse(since))), kind: 'still' };
-  return { text: T.hero.checkedAt(day(seen, now)).toLowerCase(), kind: 'date' };
+  return { text: small(T.hero.checkedAt(day(seen, now))), kind: 'date' };
 }

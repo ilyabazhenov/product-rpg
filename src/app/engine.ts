@@ -12,6 +12,8 @@ import { growth, recent } from '../core/path.ts';
 import { gainsOf, isAgentDay, planNow, quests } from '../core/quest.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
+import { tagged, type LangChoice } from '../lang/index.ts';
+import { explain } from '../platform/trouble.ts';
 import { removeDir } from '../platform/files.ts';
 import { createGit } from '../platform/git.ts';
 import { closeLeft } from '../platform/image.ts';
@@ -38,10 +40,13 @@ import { placeOf, pump, unqueue } from './queue.ts';
 import { createRefresher } from './refresh.ts';
 import { alignStage, readyOf, canRetype, recount, restage, retype, setUsage } from './usage.ts';
 import { choiceNow, startRank, unrankedOf } from './rank.ts';
+import { respoken } from './reword.ts';
 import { createSaving } from './saving.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
 import { preview } from './where.ts';
+import { LANGUAGE } from './words/language.ts';
+import { W } from './words/index.ts';
 
 /** Опрос GitHub прервали: сами его столько не повторяем, только смотрим папки. */
 const HUSH = 5 * 60_000;
@@ -63,7 +68,7 @@ export interface EngineOptions {
   version?: string;
 }
 
-export interface Engine { api: AsyncApi; /** Остановить всё и записать. Ответ — почему последнее не записалось; позвать можно снова. */ close(): Promise<string | null>; idle(): Promise<void> }
+export interface Engine { api: AsyncApi; /** Остановить всё и записать. Ответ — почему последнее не записалось; позвать можно снова. */ close(): Promise<string | null>; idle(): Promise<void>; /** Записать язык. `over` — программу поднимут на другом: заканчиваем, если свободны. `why` — почему язык остаётся прежним; `over` в ответе — сценарии уже закончились. */ language(choice: LangChoice, over: boolean): Promise<{ over: boolean; why: string | null }> }
 
 function renew(h: Hero): void {
   const kit = kitOf(h.type);
@@ -71,7 +76,7 @@ function renew(h: Hero): void {
     const now = kit.get(id);
     // В прежних файлах под оспоренным ответом лежал неполный ответ программы.
     if (a.before && !Array.isArray(a.before.evidence)) a.before = { ...a.before, id, why: a.before.why ?? '', evidence: [], judge: a.before.judge ?? { by: 'program' }, at: a.before.at ?? a.at, checkVersion: a.checkVersion };
-    for (const x of [a, a.before]) if (x?.judge.by === 'model') x.why = mended(x.why);
+    for (const x of [a, a.before]) { if (x?.judge.by === 'model') x.why = mended(x.why); if (x) respoken(x); }
     if (!now) delete h.answers[id];
     // Ответ формы посчитаем заново при обходе героев.
     else if (a.judge.by === 'owner') {
@@ -86,13 +91,13 @@ function renew(h: Hero): void {
 /** Ответ по прежним условиям проверки устарел. */
 function current(a: Answer, version: number): Answer {
   if (a.checkVersion === version) return a;
-  const stale: Answer = { ...(a.base === undefined ? {} : { base: a.base }), id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version };
+  const stale: Answer = { ...(a.base === undefined ? {} : { base: a.base }), id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version, ...tagged() };
   // Слово пользователя остаётся за ним: устарел только ответ программы под ним.
   return a.judge.by === 'user' ? { ...a, checkVersion: version, before: stale } : stale;
 }
 
-const MOVED = 'Источники героя сменились';
-const ASSESSED = 'Началась оценка: её ответы новее сданного';
+const MOVED = W.engine.moved;
+const ASSESSED = W.engine.assessed;
 const ONLY: readonly Only[] = ['missing', 'changes', 'free'];
 const VERDICTS: readonly Verdict[] = ['yes', 'almost', 'no', 'unknown', 'na'];
 
@@ -127,7 +132,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   // Смысл проверки сменился: старый ответ отвечал на другой вопрос, в уровень он не идёт.
   const renewed = list.filter((h) => [rescale(h), trackRules(h, () => renew(h)), markBlind(h), alignStage(h)].some(Boolean));
   // Прошлый запуск закрыли посреди проверки: её нет, а задание осталось.
-  for (const h of list) wake(h, 'приложение закрыли');
+  for (const h of list) wake(h, W.engine.appClosed);
   await removeDir(join(o.dataDir, 'snapshots'));
   void closeLeft().catch(() => undefined);
 
@@ -178,7 +183,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     });
     const [g] = await Promise.all([github.status(signal).catch(() => ({ state: 'offline' as const, login: null })), programs, ...services]);
     if (signal.aborted) return;
-    gh = { ...g, note: g.state === 'missing' ? 'Установите gh (brew install gh) и войдите: gh auth login' : g.state === 'login' ? 'Выполните в терминале: gh auth login' : g.state === 'offline' ? 'Нет связи с GitHub' : null };
+    gh = { ...g, note: g.state === 'missing' ? W.engine.noGh : g.state === 'login' ? W.engine.ghLogin : g.state === 'offline' ? W.engine.offline : null };
     runnersAt = new Date().toISOString();
     c.changed();
   }
@@ -227,7 +232,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const forgotten = new Map<string, NonNullable<Hero['left']>>();
   /** Удалённые герои, чьи работы и копии ещё убираются. */
   const leaving = new Map<string, Promise<void>>();
-  const free = (h: Hero): void => { if (busy(c, h.id)) throw new Error('Этот герой сейчас занят: дождитесь конца или остановите'); };
+  const free = (h: Hero): void => { if (busy(c, h.id)) throw new Error(W.common.busy); };
   /** Увидеть изменённые источники сразу, а не при следующем обходе. */
   const seeNow = (h: Hero): void => { void watch(() => [h], true); };
 
@@ -244,7 +249,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
         ...(isAgentDay(p.agentsPerDay) ? { agentsPerDay: p.agentsPerDay } : {}),
         ...(p.last && c.runners.has(p.last.runner) ? { last: { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) } } : {}),
       });
-      if (!c.settings.agentsSubmit) unqueue(c, () => true, 'Сдавать работу агентам больше не разрешено');
+      if (!c.settings.agentsSubmit) unqueue(c, () => true, W.engine.forbidden);
       if (typeof p.agents === 'boolean') await agents.sync();
       c.changed();
     },
@@ -262,8 +267,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async updateHero(id, p) {
       const h = hero(c, id);
       // Набор проверок другой: прежний остаток оценки к нему не подходит.
-      if (p.type !== undefined && p.type !== h.type) { free(h); clear(h, 'У героя сменили тип'); retype(h, p.type); forgotten.delete(id); }
-      if (p.stage !== undefined && p.stage !== h.stage) { free(h); clear(h, 'У героя сменили, для кого он'); restage(h, p.stage); forgotten.delete(id); }
+      if (p.type !== undefined && p.type !== h.type) { free(h); clear(h, W.engine.retyped); retype(h, p.type); forgotten.delete(id); }
+      if (p.stage !== undefined && p.stage !== h.stage) { free(h); clear(h, W.engine.restaged); restage(h, p.stage); forgotten.delete(id); }
       if (p.keepStage === true) h.keptStage = h.stage;
       if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
       if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
@@ -276,8 +281,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async removeSource(id, sourceId) {
       const h = hero(c, id);
       free(h);
-      if (!h.sources.some((s) => s.id === sourceId)) throw new Error('Такого источника у героя нет');
-      if (h.sources.length < 2) throw new Error('У героя должен остаться хотя бы один источник');
+      if (!h.sources.some((s) => s.id === sourceId)) throw new Error(W.engine.noSource);
+      if (h.sources.length < 2) throw new Error(W.engine.lastSource);
       clear(h, MOVED);
       h.sources = h.sources.filter((s) => s.id !== sourceId);
       await removeDir(repoDir(o.dataDir, h.id, sourceId));
@@ -301,9 +306,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const h = hero(c, id);
       free(h);
       const s = h.sources.find((x) => x.id === sourceId);
-      if (s?.kind !== 'repo') throw new Error('Ветку можно выбрать только у репозитория GitHub');
+      if (s?.kind !== 'repo') throw new Error(W.engine.onlyRepo);
       const name = branch.trim();
-      if (name && (await git.text(repoDir(o.dataDir, h.id, s.id), ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) === null) throw new Error(`Ветки «${name}» в репозитории нет`);
+      if (name && (await git.text(repoDir(o.dataDir, h.id, s.id), ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) === null) throw new Error(W.engine.noBranch(name));
       clear(h, MOVED);
       s.branch = name || null;
       await c.save(h);
@@ -312,12 +317,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async removeHero(id) {
       const h = hero(c, id);
       const job = busy(c, id);
-      clear(h, 'Героя удалили');
+      clear(h, W.engine.removed);
       job?.stop.abort();
       c.heroes.delete(id);
       c.looked.delete(id);
       // Не удалился — остаётся в отряде: иначе он вернулся бы сам после перезапуска.
-      try { await store.removeHero(h); } catch (e) { c.heroes.set(id, h); await c.save(h); throw new Error(`Герой не удалён. ${message(e)}`, { cause: e }); } finally { c.changed(); }
+      try { await store.removeHero(h); } catch (e) { c.heroes.set(id, h); await c.save(h); throw new Error(W.engine.notRemoved(message(e)), { cause: e }); } finally { c.changed(); }
       // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
       const clean = (async () => { await job?.over; for (const s of h.sources) await removeDir(repoDir(o.dataDir, id, s.id)); })();
       leaving.set(id, clean);
@@ -327,11 +332,11 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       await leaving.get(id);
       leaving.delete(id);
       const h = await store.restoreHero(id);
-      if (!h) throw new Error('Вернуть героя не получилось: его файла нет');
+      if (!h) throw new Error(W.engine.noFile);
       // Пока герой лежал в удалённых, проверки могли смениться.
       rescale(h);
       trackRules(h, () => renew(h));
-      wake(h, 'героя удалили');
+      wake(h, W.engine.heroRemoved);
       for (const s of h.sources) if (s.kind === 'repo') s.fetchedAt = null;
       c.heroes.set(id, h);
       await c.save(h);
@@ -346,7 +351,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async pickFocus(id) { startRank(c, hero(c, id), true); },
     async resume(id, by) {
       const h = hero(c, id);
-      if (!h.left) throw new Error('Продолжать нечего');
+      if (!h.left) throw new Error(W.engine.nothingLeft);
       startAssess(c, h, h.left.stats, by ?? h.left.by, false, onlyOf(h.left));
       clear(h, ASSESSED);
     },
@@ -355,7 +360,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const h = hero(c, id);
       free(h);
       const left = forgotten.get(id);
-      if (!left) throw new Error('Вернуть нечего: с тех пор героя уже оценивали или сменили ему набор проверок');
+      if (!left) throw new Error(W.engine.nothingBack);
       forgotten.delete(id);
       h.left = left;
       await c.save(h);
@@ -364,9 +369,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async dispute(id, check, verdict, why) {
       const h = hero(c, id);
       const a = h.answers[check];
-      if (a?.judge.by === 'owner') throw new Error('Этот ответ следует из ваших данных: измените их');
-      if (!a || !VERDICTS.includes(verdict)) throw new Error('Этот ответ оспорить нельзя');
-      if (!why.trim()) throw new Error('Напишите, почему ответ другой');
+      if (a?.judge.by === 'owner') throw new Error(W.engine.byForm);
+      if (!a || !VERDICTS.includes(verdict)) throw new Error(W.engine.cannot);
+      if (!why.trim()) throw new Error(W.engine.why);
       const { before: own, ...rest } = a;
       const before = own ?? rest;
       say(h, check, () => { h.answers[check] = { ...before, verdict, why: reasonOf(why), judge: { by: 'user' }, at: new Date().toISOString(), before }; });
@@ -392,7 +397,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     startQuest: (id, quest) => c.waits.run('start', async (signal) => start(c, hero(c, id), quest, signal)),
     copyQuest: (id, quest) => c.waits.run('start', async (signal) => copyOut(c, hero(c, id), quest, signal)),
     dropQuest: async (id, quest) => drop(c, hero(c, id), quest),
-    unqueueQuest: async (id, quest) => { unqueue(c, (w) => w.h.id === id && w.q.id === quest, 'Вы сняли работу из очереди', true); },
+    unqueueQuest: async (id, quest) => { unqueue(c, (w) => w.h.id === id && w.q.id === quest, W.engine.unqueued, true); },
     bringBackQuest: async (id, quest) => bringBack(c, hero(c, id), quest),
     async checkQuest(id, quest, workPath, by, agreed) { check(c, hero(c, id), quest, workPath, by, agreed); },
     async trial(id, bet, tests, by, agreed) { startTrial(c, hero(c, id), bet, tests, by, agreed); },
@@ -400,7 +405,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       const h = hero(c, id);
       const t = await c.waits.run('tests', (signal) => testsOf(bound(c, signal), h));
       const ms = h.trials.filter((x) => x.oneRunMs > 0).at(-1)?.oneRunMs;
-      return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : 'У героя нет папки с кодом') };
+      return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : W.engine.noFolder) };
     },
     async disputeAttack(id, attackId) { dispute(c, hero(c, id), attackId); },
     saveAgain: () => saving.again(),
@@ -420,7 +425,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const end = async (): Promise<void> => {
     // Сначала перестаём отвечать агентам: иначе они спрашивали бы у того, что уже закрывается.
     await agents.close();
-    unqueue(c, () => true, 'Проверку прервали: приложение закрыли');
+    unqueue(c, () => true, W.engine.closed);
     for (const j of c.jobs.values()) j.stop.abort();
     apis.cancel();
     c.waits.close();
@@ -430,11 +435,23 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     killAll();
     await Promise.race([Promise.all([idle(), quiet]), new Promise((r) => setTimeout(r, 3_000))]);
   };
+  const close = (): Promise<void> => (ended ??= end().catch((e: unknown) => console.error('Остановка не удалась:', e)));
   return {
     api, idle,
+    async language(language, over) {
+      const unsaved = saving.why();
+      if (over) {
+        if (c.jobs.size > 0) return { over: false, why: LANGUAGE.busy };
+        if (c.queue.length > 0) return { over: false, why: LANGUAGE.queued };
+        if (unsaved !== null) return { over: false, why: LANGUAGE.unsaved(unsaved) };
+        // Проверили и сразу заканчиваем: между ответом и закрытием агент мог бы сдать работу, и она пропала бы.
+        await close();
+      }
+      try { await store.changeSettings(c.settings, { language }); c.changed(); return { over, why: null }; } catch (e) { return { over, why: explain(e) }; }
+    },
     async close() {
       // Сбой при остановке не отменяет последнюю запись.
-      await (ended ??= end().catch((e: unknown) => console.error('Остановка не удалась:', e)));
+      await close();
       // Место могли освободить только что: последняя попытка до выхода.
       await saving.again();
       await store.flush();

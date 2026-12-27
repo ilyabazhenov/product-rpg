@@ -1,3 +1,4 @@
+import { STOPPED } from '../contract/api.ts';
 import type { Check, Stat, Verdict } from '../core/types.ts';
 import { AT_ONCE, RunnerError, type Runner } from '../runners/types.ts';
 import { askChecks, type AskContext, type StatResult } from './assess.ts';
@@ -28,7 +29,7 @@ export function gated(r: Runner, width: number): Runner {
     async ask(a) {
       if (free > 0) free -= 1; else await new Promise<void>((go) => { queue.push(go); });
       try {
-        if (a.signal?.aborted) throw new RunnerError('stopped', 'Остановлено');
+        if (a.signal?.aborted) throw new RunnerError('stopped', STOPPED);
         return await r.ask(a);
       } finally {
         const next = queue.shift();

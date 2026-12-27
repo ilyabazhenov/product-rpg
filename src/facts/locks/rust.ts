@@ -1,5 +1,5 @@
 import { toml } from './toml.ts';
-import { above, closedGap, dirOf, isObj, named, NO_LOCK, nothing, objects, str, UNREAD, type Files, type Found } from './types.ts';
+import { above, closedGap, dirOf, gap, isObj, named, NO_LOCK, nothing, objects, str, UNREAD, type Files, type Found } from './types.ts';
 
 const OPEN = /^(registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index|sparse\+https:\/\/index\.crates\.io\/)/;
 /** «^1.2», «0.7», «=1.0.3» → часть, в которой версии совместимы. */
@@ -16,7 +16,7 @@ export async function rust(x: Files): Promise<Found> {
   const direct = new Map<string, Set<string>>();
   const some = new Set<string>();
   for (const [f, j] of files) {
-    if (!j) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (!j) { out.gaps.push(gap(f, UNREAD)); continue; }
     for (const [n, d] of Object.entries(isObj(j.dependencies) ? j.dependencies : {})) {
       const from = isObj(d) && d.workspace === true ? shared.get(n) : d;
       const all = { ...(isObj(from) ? from : { version: from }), ...(isObj(d) && d.optional === true ? { optional: true } : {}) } as Record<string, unknown>;
@@ -31,7 +31,7 @@ export async function rust(x: Files): Promise<Found> {
   for (const f of named(x, 'Cargo.lock')) {
     out.locks.push(f);
     const j = toml(await x.text(f));
-    if (!j || !Array.isArray(j.package)) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (!j || !Array.isArray(j.package)) { out.gaps.push(gap(f, UNREAD)); continue; }
     let closed = 0;
     const list = objects(j.package);
     const count = new Map<string, number>();
@@ -46,6 +46,6 @@ export async function rust(x: Files): Promise<Found> {
     }
     out.gaps.push(...closedGap(f, closed));
   }
-  for (const f of some) if (above(x, dirOf(f), ['Cargo.lock']) === undefined) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
+  for (const f of some) if (above(x, dirOf(f), ['Cargo.lock']) === undefined) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
   return out;
 }

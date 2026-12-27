@@ -68,3 +68,10 @@ export const inOrder = (heroes: readonly HeroView[]): HeroView[] => [...heroes].
 
 /** Герой из полосы: там, где его оставили. Нажали на открытого — «Характеристики». */
 export const visit = (now: Place, id: string, left: ReadonlyMap<string, Place>): Place => ('id' in now && now.id === id ? undefined : left.get(id)) ?? { at: 'hero', id };
+
+/** Куда вернуться, когда окно откроется заново на другом языке. */
+const RETURN = 'prpg-return';
+export const returnTo = {
+  set: (to: 'language'): void => window.sessionStorage.setItem(RETURN, to),
+  take: (): string | null => { const to = window.sessionStorage.getItem(RETURN); window.sessionStorage.removeItem(RETURN); return to; },
+};

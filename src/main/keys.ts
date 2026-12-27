@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { safeStorage } from 'electron';
 import { readJson, removeDir, writeSafely } from '../platform/files.ts';
+import { words } from './words/index.ts';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -35,9 +36,9 @@ export class KeyStore {
   }
   set(id: string, value: string): Promise<void> {
     return this.inLine(async () => {
-      if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Связка ключей Mac недоступна, поэтому сохранить ключ негде');
+      if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error(words().keys.none);
       let secret: string;
-      try { secret = (await safeStorage.encryptStringAsync(value)).toString('base64'); } catch { throw new Error('Связка ключей Mac не открылась. Разрешите доступ и попробуйте снова'); }
+      try { secret = (await safeStorage.encryptStringAsync(value)).toString('base64'); } catch { throw new Error(words().keys.closed); }
       await this.write({ ...(await this.all()), [id]: secret });
     });
   }

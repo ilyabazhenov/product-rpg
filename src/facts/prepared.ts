@@ -43,13 +43,16 @@ export interface Prepared {
   tag?: string;
 }
 
+/** Чьи чаты читать. Метки — на всех языках сразу: язык программы могли сменить после того, как задание ушло в чат. */
+export interface ChatsOf { dirs: string[]; /** Метки нашего задания: чат с любой из них доказательством не бывает. */ exclude: string | readonly string[]; /** Метки в ответах наших инструментов. */ marks?: readonly string[] }
+
 export interface PrepareOptions {
   /** Папка продукта на этом Mac: рядом бывают готовые сборки. */
   folder: string | null;
   github: string[];
   /** Все репозитории продукта: по ним узнаём его адреса в каждом источнике. */
   repos?: string[];
-  chats: { dirs: string[]; exclude: string; /** Метки в ответах наших инструментов. */ marks?: string[] } | null;
+  chats: ChatsOf | null;
   /** Что приложение узнало само раньше, например итоги испытания. */
   notes?: Record<string, string>;
 }
@@ -309,7 +312,7 @@ const SAID_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
  * Выписки из чатов Claude Code этих папок: только слова пользователя и ответы, без вывода команд и ключей.
  * Один файл — один день одного чата: по имени файла видно дату записи.
  */
-async function chats(dir: string, o: { dirs: string[]; exclude: string; marks?: string[] }, now: number): Promise<string[]> {
+async function chats(dir: string, o: ChatsOf, now: number): Promise<string[]> {
   const root = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
   const files: { p: string; at: number }[] = [];
   for (const d of o.dirs) {
@@ -319,9 +322,10 @@ async function chats(dir: string, o: { dirs: string[]; exclude: string; marks?: 
   files.sort((a, b) => b.at - a.at);
   const out: string[] = [];
   let total = 0;
+  const quests = [o.exclude].flat();
+  const marks = [...quests, ...(o.marks ?? [])];
   for (const { p } of files.slice(0, 60)) {
     const days = new Map<string, string[]>();
-    const marks = [o.exclude, ...(o.marks ?? [])];
     const ours = askedUs(marks);
     let quest = await helperAsked(p, marks);
     if (quest) continue;
@@ -335,7 +339,7 @@ async function chats(dir: string, o: { dirs: string[]; exclude: string; marks?: 
       if (ours(c)) { quest = true; break; }
       if (v.isMeta === true || v.isSidechain === true || typeof v.timestamp !== 'string' || !SAID_AT.test(v.timestamp)) continue;
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(isObj).filter((b) => b.type === 'text').map((b) => String(b.text)).join('\n') : '';
-      if (text.includes(o.exclude)) { quest = true; break; }
+      if (quests.some((m) => text.includes(m))) { quest = true; break; }
       const clean = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
       if (!clean) continue;
       const day = v.timestamp.slice(0, 10);

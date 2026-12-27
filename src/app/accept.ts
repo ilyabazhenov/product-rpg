@@ -8,6 +8,7 @@ import type { Answer, Flaw } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { prune, track } from './apply.ts';
 import { closeBy, closedBy, reopen } from './tasks.ts';
+import { W } from './words/index.ts';
 
 const NOTE = 'Ваш ответ';
 const WHY = 400;
@@ -59,12 +60,12 @@ export function acceptFlaw(h: Hero, check: string, asked: Flaw, kind: Kind, why:
   const a = ofProgram(h.answers[check]);
   const flaw = flawIn(a, asked);
   const said = reasonOf(why);
-  if (!a || !flaw) throw new Error('Этой находки уже нет');
-  if (!KINDS.includes(kind) || !said) throw new Error('Напишите, почему эту находку не нужно исправлять');
-  if (isSealed(flaw)) throw new Error('В этой строке секрет: принять такую находку нельзя. Можно не согласиться с ответом целиком');
+  if (!a || !flaw) throw new Error(W.accept.gone);
+  if (!KINDS.includes(kind) || !said) throw new Error(W.accept.why);
+  if (isSealed(flaw)) throw new Error(W.accept.sealed);
   const mine = acceptedFor(a, h.accepted);
   if (mine.some((x) => isSpot(x.flaw, flaw))) return;
-  if ((h.accepted?.length ?? 0) >= ACCEPTED) throw new Error(`Принятых находок уже ${ACCEPTED}: верните ненужные`);
+  if ((h.accepted?.length ?? 0) >= ACCEPTED) throw new Error(W.accept.full(ACCEPTED));
   say(h, check, () => {
     // Приняли заново после смены условий: прежняя запись больше ни на что не влияет.
     const old = (h.accepted ?? []).filter((x) => x.check !== check || x.version === a.checkVersion || !isSpot(x.flaw, flaw));
@@ -98,21 +99,21 @@ export function objectTo(h: Hero, o: { key: string; kind: Kind; why: string; who
   const id = key.replace(/-[0-9a-f]{8}$/, '');
   const c = kitFor(h).get(id);
   const a = h.answers[id];
-  const gone = 'Такой находки уже нет, возьмите свежий текст задания: get_task';
+  const gone = W.accept.stale;
   if (!c || c.by === 'owner' || !a || a.judge.by === 'owner') throw new Error(gone);
-  if (a.judge.by === 'user') throw new Error('На эту проверку человек ответил сам, его слово последнее');
-  if (a.judge.by !== 'model') throw new Error('Этот ответ программа посчитала сама, по фактам: возразить можно только на слова проверяющей модели');
+  if (a.judge.by === 'user') throw new Error(W.accept.byUser);
+  if (a.judge.by !== 'model') throw new Error(W.accept.byProgram);
   const flaws = a.probe?.flaws ?? [];
   const flaw = key === id ? null : flaws.find((f) => keyOf(id, f, flaws) === key);
-  if (flaw === undefined && a.probe?.minor?.some((f) => [[], [...a.probe!.flaws, ...a.probe!.minor!]].some((all) => keyOf(id, f, all) === key))) throw new Error('Это мелочь: исправлять её не нужно, и возражать не на что');
+  if (flaw === undefined && a.probe?.minor?.some((f) => [[], [...a.probe!.flaws, ...a.probe!.minor!]].some((all) => keyOf(id, f, all) === key))) throw new Error(W.accept.minor);
   if (!isArguable(a) || flaw === undefined) throw new Error(gone);
-  if (flaw === null && flaws.length > 0) throw new Error(`Возражайте на отдельные находки, их ключи есть в get_task: ${flaws.slice(0, 5).map((f) => keyOf(id, f, flaws)).join(', ')}`);
-  if (flaw && isSealed(flaw)) throw new Error('В этой строке секрет: принять такую находку нельзя, уберите его из кода');
+  if (flaw === null && flaws.length > 0) throw new Error(W.accept.keys(flaws.slice(0, 5).map((f) => keyOf(id, f, flaws)).join(', ')));
+  if (flaw && isSealed(flaw)) throw new Error(W.accept.sealedAgent);
   const was = objectionTo(h, a, flaw);
-  if (was) throw new Error(isPending(was) ? 'На это уже возразили, человек ещё не ответил' : 'Человек решил: исправить. Повторно возразить на это нельзя');
+  if (was) throw new Error(isPending(was) ? W.accept.pending : W.accept.decided);
   const why = reasonOf(o.why);
-  if (!why) throw new Error('Напишите в why, почему это не нужно исправлять');
-  if ((h.objections ?? []).filter(isPending).length >= WAITING) throw new Error(`Без ответа человека уже ${WAITING} возражений, больше не принимаем`);
+  if (!why) throw new Error(W.accept.whyAgent);
+  if ((h.objections ?? []).filter(isPending).length >= WAITING) throw new Error(W.accept.many(WAITING));
   const said: Objection = { check: id, version: a.checkVersion, flaw: flaw && structuredClone(flaw), kind: o.kind, why, at: stamp(h.objections), agent: o.who };
   h.objections = [...(h.objections ?? []), said];
   return said;
@@ -121,10 +122,10 @@ export function objectTo(h: Hero, o: { key: string; kind: Kind; why: string; who
 /** Ответ человека на возражение. Согласился — находка принята с его слов. На весь ответ «да» здесь нет: правильный ответ человек выбирает сам. */
 export function decide(h: Hero, check: string, at: string, agree: boolean): void {
   const o = h.objections?.find((x) => x.check === check && x.at === at && isPending(x));
-  if (!o) throw new Error('Этого возражения уже нет');
+  if (!o) throw new Error(W.accept.noObjection);
   if (!agree) { o.decided = 'no'; if (o.flaw) settle(h, check, o.flaw, 'no'); return; }
   const flaw = o.flaw && inForce(ofProgram(h.answers[check]), o.flaw);
-  if (!flaw) throw new Error('Выберите свой ответ в «Не согласен»');
+  if (!flaw) throw new Error(W.accept.own);
   acceptFlaw(h, check, flaw, o.kind, o.why, o.agent);
   o.decided = 'yes';
 }

@@ -26,7 +26,7 @@ const MIN = 60_000;
 export function lastText(last: AppState['agents']['last'], now = Date.now()): string {
   if (!last) return T.agents.nobody;
   const min = Math.max(0, Math.floor((now - Date.parse(last.at)) / MIN));
-  const when = min < 1 ? T.agents.justNow : min < 60 ? T.agents.ago(plural(min, 'минуту', 'минуты', 'минут')) : min < 24 * 60 ? T.agents.ago(plural(Math.floor(min / 60), 'час', 'часа', 'часов')) : day(last.at, now);
+  const when = min < 1 ? T.agents.justNow : min < 60 ? T.agents.ago(plural(min, ...T.units.minutesAgo)) : min < 24 * 60 ? T.agents.ago(plural(Math.floor(min / 60), ...T.units.hoursAgo)) : day(last.at, now);
   const { did } = last;
   return `${last.who}, ${when}${did ? `: ${{ take: T.agents.took, submit: T.agents.sent, object: T.agents.objected }[did.what](did.title, did.hero)}` : ''}`;
 }

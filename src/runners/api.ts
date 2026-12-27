@@ -3,9 +3,10 @@ import { isOwn, serviceUrl } from '../platform/http.ts';
 import { until } from '../platform/until.ts';
 import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS, weightOf, type Lines } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
-import { LATE, UNFIT } from './failure.ts';
+import { LATE } from './failure.ts';
 import { brokenKind, namesIn, objectIn, whereBroken } from './mend.ts';
 import { addUsage, AT_ONCE, NO_USAGE, OWN_EFFORT, RunnerError, type Ask, type Fix, type ModelOption, type Opening, type Reply, type Runner, type RunnerStatus, type Usage } from './types.ts';
+import { W } from './words/index.ts';
 
 export interface ApiOptions {
   id: ApiId;
@@ -66,14 +67,14 @@ export function createApi(o: ApiOptions): Runner {
   /** Ключ может ждать, пока человек разрешит доступ к Связке ключей: дольше `signal` не ждём. */
   const link = async (signal: AbortSignal, late?: () => void): Promise<Link> => {
     // Файл настроек могли поправить руками: без шифрования наружу не ходим и тогда.
-    try { serviceUrl(o.url); } catch { throw new RunnerError('setup', `Адрес ${o.name} испорчен. Удалите подключение и добавьте снова`); }
+    try { serviceUrl(o.url); } catch { throw new RunnerError('setup', W.api.badUrl(o.name)); }
     const asked = o.needsKey ? o.key() : Promise.resolve(null);
     const key = await until(asked, signal).catch((e: unknown) => {
       // Отказали — не переспрашиваем: Mac показал бы то же окно ещё раз.
       if (signal.aborted) asked.then((k) => { if (k) late?.(); }, () => undefined);
       throw e;
     });
-    if (o.needsKey && !key) throw new RunnerError('login', `Ключ ${o.name} не прочитался. Введите его снова в настройках`);
+    if (o.needsKey && !key) throw new RunnerError('login', W.api.noKey(o.name));
     return { name: o.name, url: o.url, key };
   };
 
@@ -93,8 +94,8 @@ export function createApi(o: ApiOptions): Runner {
       const ended = (ms: number): AbortSignal => AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
       const locked = ended(o.patience ?? 8_000);
       try { known = await listModels(await link(locked, () => o.late?.()), ended(8_000)) ?? known; } catch (e) {
-        if (e === locked.reason) return { ...base(), state: 'offline', note: 'Mac ждёт разрешения на доступ к ключу. Введите пароль от Mac и нажмите «Всегда разрешать»' };
-        return { ...base(), state: e instanceof RunnerError && e.kind === 'login' ? 'login' : 'offline', note: e instanceof Error ? e.message : `${o.name} не отвечает` };
+        if (e === locked.reason) return { ...base(), state: 'offline', note: W.api.locked };
+        return { ...base(), state: e instanceof RunnerError && e.kind === 'login' ? 'login' : 'offline', note: e instanceof Error ? e.message : W.api.silent(o.name) };
       }
       return base();
     },
@@ -138,20 +139,21 @@ export function createApi(o: ApiOptions): Runner {
             if (e instanceof NoStreamOptions && !bare) { plain = true; continue; }
             if (!(e instanceof Overflow)) throw e;
             // Старое прочитанное уступает место; когда уступать нечему, вопрос не помещается сам.
-            if (!free(6) && !free(1) && !halve(messages)) throw new RunnerError('setup', `Проект не помещается в память модели ${a.model}. Выберите модель с большим окном`);
+            if (!free(6) && !free(1) && !halve(messages)) throw new RunnerError('setup', W.api.tooBig(a.model));
           }
         }
       };
-      /** `tell` — для человека, когда модели нужны подробности: в них куски её ответа. */
-      const slip = (why: string, tell = why): string => {
+      /** `why` — модели, всегда по-русски, `tell` — человеку: на его языке и без кусков её ответа. */
+      const slip = (why: string, tell: string): string => {
         slips += 1;
-        if (slips > SLIPS) throw new RunnerError('format', `${UNFIT}. Что не так: ${tell.slice(0, 200)}`);
+        if (slips > SLIPS) throw new RunnerError('format', W.api.unfit(tell.slice(0, 200)));
         return why;
       };
-      const accept = (v: unknown): { json: unknown } | { bad: string } => {
+      const accept = (v: unknown): { json: unknown } | { bad: string; fields: string[] } => {
         const bad: string[] = [];
         const json = fit(v, a.schema, bad);
-        return bad.length ? { bad: bad.slice(0, 8).join('; ') } : { json };
+        const fields = bad.slice(0, 8);
+        return bad.length ? { bad: fields.join('; '), fields } : { json };
       };
       const bill = (): Fix & { fix?: Fix } => { const now = { usage: spent, ms: Date.now() - part.at, looks: reader.looks() }; return first ? { ...first, fix: now } : now; };
       const done = (json: unknown): Reply => ({ json, model, ...bill(), ...(opening ? { opening } : {}) });
@@ -174,7 +176,7 @@ export function createApi(o: ApiOptions): Runner {
         to = await link(signal);
         for (let n = 1; ; n += 1) {
           if (closing === 0 && (n - part.turn > part.turns || Date.now() - part.at > part.ms * 0.75)) { closing = n; messages.push({ role: 'user', content: CLOSE }); }
-          if (closing > 0 && n - closing > SLIPS) throw new RunnerError('format', 'Модель читала проект, но ответа так и не сдала. Повторите или выберите другую модель');
+          if (closing > 0 && n - closing > SLIPS) throw new RunnerError('format', W.api.noAnswer);
           const t = await step(n);
           if (t.model) model = t.model;
 
@@ -186,7 +188,8 @@ export function createApi(o: ApiOptions): Runner {
             // Пустое сообщение часть сервисов в истории не примет.
             if (t.text) messages.push(t.message);
             if (note !== null) { messages.push({ role: 'user', content: note }); continue; }
-            messages.push({ role: 'user', content: slip(t.finish === 'length' ? `Ответ оборвался на середине. Пиши короче и сдай его вызовом ${ANSWER}.` : `Ответ нужен одним вызовом инструмента ${ANSWER}${got && 'bad' in got ? `. Исправь: ${got.bad}` : ''}.`) });
+            const cut = t.finish === 'length';
+            messages.push({ role: 'user', content: slip(cut ? `Ответ оборвался на середине. Пиши короче и сдай его вызовом ${ANSWER}.` : `Ответ нужен одним вызовом инструмента ${ANSWER}${got && 'bad' in got ? `. Исправь: ${got.bad}` : ''}.`, cut ? W.api.cutText(ANSWER) : W.api.noCall(ANSWER, got && 'bad' in got ? got.fields : [])) });
             continue;
           }
           messages.push(t.message);
@@ -205,7 +208,7 @@ export function createApi(o: ApiOptions): Runner {
               const got = args ? accept(args) : { bad: cut ? 'ответ оборвался на середине, пиши короче' : whereBroken(c.args) };
               if ('json' in got) { final ??= got; return 'Принято'; }
               if (!args) console.error('Ответ модели — не JSON:', cut ? 'оборван пределом длины' : brokenKind(c.args));
-              return `Ответ не принят. Исправь и сдай снова целиком: ${slip(got.bad, args || cut ? got.bad : 'в ответе испорчен JSON')}`;
+              return `Ответ не принят. Исправь и сдай снова целиком: ${slip(got.bad, 'fields' in got ? W.api.fields(got.fields) : cut ? W.api.cut : W.api.broken)}`;
             }
             if (closing > 0) return CLOSE;
             return args ? reader.run(c.name, args, max * weights[i]!) : `Ошибка: аргументы не разобрать, ${whereBroken(c.args)}`;

@@ -22,6 +22,7 @@ const bridge: Bridge = {
   licenses: () => ipcRenderer.invoke('prpg:licenses') as Promise<boolean>,
   agent: () => ipcRenderer.invoke('prpg:agent') as Promise<{ command: string; args: string[] } | null>,
   restart: () => ipcRenderer.invoke('prpg:restart') as Promise<void>,
+  language: (choice) => ipcRenderer.invoke('prpg:language', choice) as Promise<string | null>,
   update: () => ipcRenderer.invoke('prpg:update') as Promise<UpdateView>,
   checkUpdate: () => ipcRenderer.invoke('prpg:checkUpdate') as Promise<void>,
   downloadUpdate: () => ipcRenderer.invoke('prpg:downloadUpdate') as Promise<void>,

@@ -1,6 +1,7 @@
 import type { AppState, HeroView } from '../contract/state.ts';
 import { kitFor } from '../core/checks.ts';
 import { day, jobOf, sinceText } from './format.ts';
+import { T } from './texts.ts';
 
 const DAY = 86_400_000;
 const dayStart = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
@@ -30,5 +31,5 @@ export function changedHeroes({ heroes, jobs }: Pick<AppState, 'heroes' | 'jobs'
 /** «сегодня», «вчера», «3 дня назад», «2 недели назад». */
 export function ago(iso: string, now = Date.now()): string {
   const days = Math.round((dayStart(now) - dayStart(Date.parse(iso))) / DAY);
-  return days < 2 ? day(iso, now) : `${sinceText(days * DAY)} назад`;
+  return days < 2 ? day(iso, now) : T.units.ago(sinceText(days * DAY));
 }

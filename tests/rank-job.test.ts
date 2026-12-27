@@ -11,7 +11,7 @@ import { kitOf } from '../src/core/checks.ts';
 import { gradeOf, rankOf } from '../src/core/rank.ts';
 import type { Answer, Answers, Flaw, Verdict } from '../src/core/types.ts';
 import { RunnerError } from '../src/runners/types.ts';
-import { TOOLS } from '../src/mcp/tools.ts';
+import { toolsOf } from '../src/mcp/tools.ts';
 import { BY, closeAll, engine, fake, until, yes, type Fake } from './appWorld.ts';
 import { commit, put, repo, tmp } from './helpers.ts';
 
@@ -195,7 +195,7 @@ describe('когда не начинаем', () => {
     expect(JSON.parse(readFileSync(join(w.dir, 'heroes/hero-one.json'), 'utf8'))).toMatchObject({ answers: { [FREE]: { verdict: 'almost' } } });
   });
   it('у агента такого инструмента нет', () => {
-    expect(TOOLS.map((t) => t.name).sort()).toEqual(['dispute_finding', 'get_hero', 'get_task', 'list_heroes', 'list_tasks', 'submit_task', 'take_task']);
+    expect(toolsOf('ru').map((t) => t.name).sort()).toEqual(['dispute_finding', 'get_hero', 'get_task', 'list_heroes', 'list_tasks', 'submit_task', 'take_task']);
   });
 });
 

@@ -1,5 +1,6 @@
 import { images, isDockerfile } from './docker.ts';
-import { closedGap, dirOf, named, nothing, UNREAD, type Files, type Found, type Pack } from './types.ts';
+import { closedGap, dirOf, gap, named, nothing, UNREAD, type Files, type Found, type Pack } from './types.ts';
+import { W } from '../words/index.ts';
 
 /** Узлы, где модули открыты всем. У файла Go источника нет, поэтому незнакомый узел считаем закрытым. */
 const OPEN = new Set([
@@ -82,16 +83,16 @@ export async function go(x: Files): Promise<Found> {
   for (const p of pinned) out.packs.push({ ecosystem: 'Go', name: 'stdlib', version: p.version, ships: true, from: p.from });
   for (const f of mods) {
     const text = await x.text(f);
-    if (text === null || !/^\s*module\s/m.test(text)) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (text === null || !/^\s*module\s/m.test(text)) { out.gaps.push(gap(f, UNREAD)); continue; }
     const m = goMod(text);
     out.locks.push(f);
     if (pinned.length === 0) {
       const v = bare(m.toolchain || m.go);
-      if (/^\d+\.\d+(\.\d+)?$/.test(v)) out.packs.push({ ecosystem: 'Go', name: 'stdlib', version: v, ships: null, from: f, note: 'версия Go в go.mod — нижняя граница, чем собирают, не видно' });
-      else out.gaps.push({ from: f, why: 'версия Go не названа' });
+      if (/^\d+\.\d+(\.\d+)?$/.test(v)) out.packs.push({ ecosystem: 'Go', name: 'stdlib', version: v, ships: null, from: f, note: W.locks.goLow });
+      else out.gaps.push(gap(f, (w) => w.locks.goNone));
     }
     const [big = 0, small = 0] = m.go.split('.').map(Number);
-    if (m.need.length > 0 && (big < 1 || (big === 1 && small < 17))) out.gaps.push({ from: f, why: 'до Go 1.17 вложенных библиотек в файле нет' });
+    if (m.need.length > 0 && (big < 1 || (big === 1 && small < 17))) out.gaps.push(gap(f, (w) => w.locks.goOld));
     const u = used.get(dirOf(f));
     const names = m.need.map((d) => d.path).sort((a, b) => b.length - a.length);
     const hit = (s: Set<string> | undefined): Set<string> => new Set([...(s ?? [])].flatMap((i) => names.find((n) => under(i, n)) ?? []));

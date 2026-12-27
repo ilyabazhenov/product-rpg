@@ -4,7 +4,7 @@ import { createServer, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MODERN, offline } from '../../src/mcp/protocol.ts';
-import { TOOLS } from '../../src/mcp/tools.ts';
+import { toolsOf } from '../../src/mcp/tools.ts';
 import { agentUser, type AgentUser } from '../agentUser.ts';
 import { commit } from '../helpers.ts';
 import { hero, launch, plan, project, sample, seed, world, type Running } from './world.ts';
@@ -25,7 +25,7 @@ describe('productrpg-mcp без приложения', () => {
     expect((await a.ask('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'x' } })).result).toEqual({ ...ready.legacy.initialize, protocolVersion: '2025-06-18' });
     expect((await a.ask('initialize', { protocolVersion: '2024-11-05' })).result).toEqual(ready.legacy.initialize);
     a.send({ method: 'notifications/initialized' });
-    expect((await a.ask('tools/list')).result).toEqual({ tools: TOOLS });
+    expect((await a.ask('tools/list')).result).toEqual({ tools: toolsOf('en') });
     expect((await a.ask('ping')).result).toEqual({});
     expect((await a.ask('tools/call', { name: 'list_heroes' })).result).toEqual(ready.closed.legacy);
     expect((await a.ask('server/discover', NEW)).result).toEqual(ready.modern['server/discover']);

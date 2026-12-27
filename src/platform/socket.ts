@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmod, lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
+import { words } from './words/index.ts';
 
 /** Длиннее macOS путь сокета не примет: `sun_path` — 104 байта вместе с нулём на конце. */
 const PATH_MAX = 103;
@@ -24,7 +25,7 @@ export interface Lines {
 export async function serveLines(path: string, o: Lines): Promise<{ close(): Promise<void> }> {
   const dir = dirname(path);
   const own = join(dir, `n-${randomBytes(2).toString('hex')}`);
-  if (Buffer.byteLength(path) > PATH_MAX || Buffer.byteLength(own) > PATH_MAX) throw new Error('путь к папке данных слишком длинный');
+  if (Buffer.byteLength(path) > PATH_MAX || Buffer.byteLength(own) > PATH_MAX) throw new Error(words().socket.long);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
   // Остались от запуска, который оборвали между открытием и переименованием.

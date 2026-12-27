@@ -7,10 +7,10 @@ import { readPackages } from './packages.ts';
 import { platformSupported } from './platforms.ts';
 import { homePaths } from './portable.ts';
 import { keysInBuild, withBuild } from './shipped.ts';
-export { UNREAD } from './shipped.ts';
 import { secrets } from './secrets.ts';
 import type { Fact, FactInput } from './types.ts';
 import { vulnerable } from './vulns.ts';
+import { W } from './words/index.ts';
 
 export { NO_RULES } from './agents.ts';
 export { NO_LOOK } from './look.ts';
@@ -56,7 +56,7 @@ export async function compute(ids: readonly string[], x: FactInput): Promise<Map
   const out = new Map<string, Fact | null>();
   await Promise.all(COMPUTED.filter((id) => want.has(id)).map(async (id) => {
     // Не вышло поискать модель — это не «неизвестно»: пусть посмотрит исполнитель.
-    try { out.set(id, await all[id]()); } catch (e) { x.signal?.throwIfAborted(); out.set(id, (MODEL_CHECKS as readonly string[]).includes(id) ? null : { verdict: 'unknown', why: `Не удалось посчитать: ${e instanceof Error ? e.message : 'ошибка'}`, evidence: [] }); }
+    try { out.set(id, await all[id]()); } catch (e) { x.signal?.throwIfAborted(); out.set(id, (MODEL_CHECKS as readonly string[]).includes(id) ? null : { verdict: 'unknown', why: W.failed(e instanceof Error ? e.message : W.error), evidence: [] }); }
   }));
   return out;
 }

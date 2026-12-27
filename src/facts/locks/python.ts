@@ -1,6 +1,6 @@
 import { isDockerfile } from './docker.ts';
 import { json, toml } from './toml.ts';
-import { baseOf, calm, closedGap, dirOf, hostIn, isObj, listed, named, NO_LOCK, nothing, objects, pathFrom, reach, several, str, UNREAD, type Files, type Found, type Pack } from './types.ts';
+import { baseOf, calm, closedGap, dirOf, gap, hostIn, isObj, listed, named, NO_LOCK, nothing, objects, pathFrom, reach, several, str, UNREAD, type Files, type Found, type Pack } from './types.ts';
 
 /** Реестры, открытые всем. */
 const PYPI = ['pypi.org', 'pypi.python.org', 'files.pythonhosted.org', 'download.pytorch.org'];
@@ -197,7 +197,7 @@ export async function python(x: Files): Promise<Found> {
     const j = f.endsWith('Pipfile.lock') ? json(text) : toml(text);
     out.locks.push(f);
     locked.add(dirOf(f));
-    if (!j || !(f.endsWith('Pipfile.lock') ? isObj(j.default) : Array.isArray(j.package))) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (!j || !(f.endsWith('Pipfile.lock') ? isObj(j.default) : Array.isArray(j.package))) { out.gaps.push(gap(f, UNREAD)); continue; }
     if (f.endsWith('uv.lock')) for (const d of uv(f, j, out)) locked.add(d);
     else if (f.endsWith('Pipfile.lock')) pipfile(f, j, out);
     else for (const d of poetry(f, j, projects.get(`${dirOf(f)}pyproject.toml`) ?? null, out)) locked.add(d);
@@ -221,14 +221,14 @@ export async function python(x: Files): Promise<Found> {
     // Рядом есть настоящая блокировка: этот файл обычно выписан из неё.
     const extra = homes(f).some((d) => locked.has(d));
     if (r.pins.size + r.loose.length + r.closed > 0) for (const d of homes(f)) told.set(d, shut.has(f) || r.closed > 0 || told.get(d) === null ? null : new Set([...(told.get(d) ?? []), ...r.pins.keys(), ...r.loose]));
-    out.gaps.push(...several(f, 'строк не разобрать', r.odd));
-    if (r.unread) out.gaps.push({ from: f, why: UNREAD });
+    out.gaps.push(...several(f, (w) => w.locks.odd, r.odd));
+    if (r.unread) out.gaps.push(gap(f, UNREAD));
     if (shut.has(f)) { out.gaps.push(...closedGap(f, r.pins.size + r.closed)); if (!extra) out.unsure.push(f); continue; }
     for (const [n, list] of r.pins) for (const v of list) out.packs.push(pack(n, v, true, f));
     out.gaps.push(...closedGap(f, r.closed));
     if (extra) continue;
-    if (r.loose.length > 0) { out.unlocked.push(f); out.gaps.push(listed(f, 'версии не закреплены', r.loose)); }
-    else if (r.pins.size > 0 && !r.full) { out.unsure.push(f); out.gaps.push({ from: f, why: 'не видно, перечислены ли вложенные библиотеки' }); }
+    if (r.loose.length > 0) { out.unlocked.push(f); out.gaps.push(listed(f, (w) => w.locks.loose, r.loose)); }
+    else if (r.pins.size > 0 && !r.full) { out.unsure.push(f); out.gaps.push(gap(f, (w) => w.locks.nested)); }
     else if (r.pins.size > 0) out.locks.push(f);
   }
   /** Список покрывает проект, только если в нём есть всё, что проект называет сам. */
@@ -236,16 +236,16 @@ export async function python(x: Files): Promise<Found> {
   for (const [f, j] of projects) {
     if (covered(f, declared(j, false))) {
       // Наборы по желанию в рабочий список не попадают: это не ошибка проекта, но их версий мы не знаем.
-      if (!covered(f, declared(j))) out.gaps.push({ from: f, why: 'версии необязательных наборов не закреплены' });
+      if (!covered(f, declared(j))) out.gaps.push(gap(f, (w) => w.locks.extras));
       continue;
     }
-    if (!j) out.gaps.push({ from: f, why: UNREAD });
-    else if (declared(j).size > 0 || (Array.isArray(isObj(j.project) ? j.project.dynamic : null) && (j.project as { dynamic: unknown[] }).dynamic.includes('dependencies'))) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
+    if (!j) out.gaps.push(gap(f, UNREAD));
+    else if (declared(j).size > 0 || (Array.isArray(isObj(j.project) ? j.project.dynamic : null) && (j.project as { dynamic: unknown[] }).dynamic.includes('dependencies'))) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
   }
   for (const f of named(x, 'setup.py', 'setup.cfg', 'Pipfile')) {
     const t = await x.text(f);
     if (covered(f, f.endsWith('.py') ? setupNames(t ?? '') : [])) continue;
-    if (t === null || (f.endsWith('Pipfile') ? /^\[packages\]\s*\n\s*[\w"]/m.test(t) : /install_requires/.test(t))) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
+    if (t === null || (f.endsWith('Pipfile') ? /^\[packages\]\s*\n\s*[\w"]/m.test(t) : /install_requires/.test(t))) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
   }
   return out;
 }

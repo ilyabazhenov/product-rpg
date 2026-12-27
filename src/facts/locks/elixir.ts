@@ -1,4 +1,4 @@
-import { above, closedGap, dirOf, named, NO_LOCK, nothing, reach, UNREAD, type Files, type Found, type Pack } from './types.ts';
+import { above, closedGap, dirOf, gap, named, NO_LOCK, nothing, reach, UNREAD, type Files, type Found, type Pack } from './types.ts';
 
 /** Зависимости из `mix.exs`: true — едет, false — только для разработки. */
 export function mixDeps(text: string): Map<string, boolean> {
@@ -17,7 +17,7 @@ export async function elixir(x: Files): Promise<Found> {
   for (const f of named(x, 'mix.lock')) {
     out.locks.push(f);
     const text = await x.text(f);
-    if (text === null) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (text === null) { out.gaps.push(gap(f, UNREAD)); continue; }
     interface Row { name: string; version: string; open: boolean; needs: string[]; may: string[] }
     const rows = new Map<string, Row>();
     let bad = 0;
@@ -31,7 +31,7 @@ export async function elixir(x: Files): Promise<Found> {
       const repo = /\], "([^"]+)"(?:, "[^"]*")?\},?\s*$/.exec(l)?.[1];
       rows.set(key[1]!, { name: m[1]!, version: m[2]!, open: repo === 'hexpm', needs: deps.filter((d) => !/optional: true/.test(d[2]!)).map((d) => d[1]!), may: deps.filter((d) => /optional: true/.test(d[2]!)).map((d) => d[1]!) });
     }
-    if (bad > 0 || (rows.size === 0 && /"/.test(text))) out.gaps.push({ from: f, why: UNREAD });
+    if (bad > 0 || (rows.size === 0 && /"/.test(text))) out.gaps.push(gap(f, UNREAD));
     // У зонтичного проекта блокировка одна, а зависимости записаны и в `apps/*/mix.exs`.
     const roots = new Map<string, boolean>();
     let whole = true;
@@ -60,7 +60,7 @@ export async function elixir(x: Files): Promise<Found> {
   for (const f of named(x, 'mix.exs')) {
     if (above(x, dirOf(f), ['mix.lock']) !== undefined) continue;
     const t = await x.text(f);
-    if (t === null || mixDeps(t).size > 0) { out.unlocked.push(f); out.gaps.push({ from: f, why: NO_LOCK }); }
+    if (t === null || mixDeps(t).size > 0) { out.unlocked.push(f); out.gaps.push(gap(f, NO_LOCK)); }
   }
   return out;
 }

@@ -4,15 +4,18 @@ import { format } from 'node:util';
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { METHODS, NEW_ISSUE, type MenuPlace, type Method } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
+import { lang } from '../lang/index.ts';
 import { isChatLink } from '../link/link.ts';
 import { exists, readJson } from '../platform/files.ts';
 import { Journal } from '../platform/journal.ts';
 import { explain } from '../platform/trouble.ts';
 import { placeOf, rememberPlace, savedPlace, SMALLEST } from './bounds.ts';
 import { Host } from './host.ts';
-import { INDEX, isOwnPage, SCHEME, serve } from './scheme.ts';
+import { Language } from './language.ts';
+import { indexIn, isOwnPage, SCHEME, serve } from './scheme.ts';
 import { createUpdater } from './updater.ts';
 import { Updates, type Updater } from './updates.ts';
+import { words } from './words/index.ts';
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
 // Имя даёт `package.json`: у пробной сборки обновления оно своё, а с ним своя папка данных и свой ключ в Связке.
@@ -77,18 +80,19 @@ function open(): void {
     last = Date.now();
     w.webContents.reload();
   });
-  void w.loadURL(INDEX);
+  void w.loadURL(indexIn(lang()));
 }
 
 function menu(): void {
+  const m = words().menu;
   const items: MenuItemConstructorOptions[] = [
-    { label: 'ProductRPG', submenu: [{ role: 'about', label: 'О ProductRPG' }, { label: 'Проверить обновления…', enabled: updates !== null && updates.view().phase !== 'source', click: askUpdate }, { type: 'separator' }, { label: 'Настройки…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => fromMenu('settings') }, { type: 'separator' }, { role: 'hide', label: 'Скрыть ProductRPG' }, { role: 'hideOthers', label: 'Скрыть остальные' }, { role: 'unhide', label: 'Показать все' }, { type: 'separator' }, { role: 'quit', label: 'Завершить ProductRPG' }] },
+    { label: 'ProductRPG', submenu: [{ role: 'about', label: m.about }, { label: m.update, enabled: updates !== null && updates.view().phase !== 'source', click: askUpdate }, { type: 'separator' }, { label: m.settings, accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => fromMenu('settings') }, { type: 'separator' }, { role: 'hide', label: m.hide }, { role: 'hideOthers', label: m.hideOthers }, { role: 'unhide', label: m.unhide }, { type: 'separator' }, { role: 'quit', label: m.quit }] },
     // ⌘N, ⌘, и ⇧⌘H ловит само окно и гасит: тогда меню не срабатывает второй раз. Без окна или до него сочетание доходит до меню.
-    { label: 'Файл', submenu: [{ label: 'Новый герой…', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => fromMenu('add') }] },
-    { label: 'Правка', submenu: [{ role: 'undo', label: 'Отменить' }, { role: 'redo', label: 'Повторить' }, { type: 'separator' }, { role: 'cut', label: 'Вырезать' }, { role: 'copy', label: 'Скопировать' }, { role: 'paste', label: 'Вставить' }, { role: 'selectAll', label: 'Выбрать всё' }] },
-    { label: 'Вид', submenu: [{ label: 'Оружейная', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, click: () => fromMenu('armory') }, { type: 'separator' }, { role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
-    { label: 'Окно', submenu: [{ role: 'minimize', label: 'Свернуть' }, { role: 'zoom', label: 'Увеличить' }, { role: 'close', label: 'Закрыть' }] },
-    { role: 'help', label: 'Справка', submenu: [{ label: 'Сообщить о сбое…', click: () => { void shell.openExternal(NEW_ISSUE); } }, { label: 'Показать журнал сбоев', click: showJournal }] },
+    { label: m.file, submenu: [{ label: m.add, accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => fromMenu('add') }] },
+    { label: m.edit, submenu: [{ role: 'undo', label: m.undo }, { role: 'redo', label: m.redo }, { type: 'separator' }, { role: 'cut', label: m.cut }, { role: 'copy', label: m.copy }, { role: 'paste', label: m.paste }, { role: 'selectAll', label: m.selectAll }] },
+    { label: m.view, submenu: [{ label: m.armory, accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, click: () => fromMenu('armory') }, { type: 'separator' }, { role: 'resetZoom', label: m.resetZoom }, { role: 'zoomIn', label: m.zoomIn }, { role: 'zoomOut', label: m.zoomOut }, { type: 'separator' }, { role: 'togglefullscreen', label: m.fullscreen }, ...(testing ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])] },
+    { label: m.window, submenu: [{ role: 'minimize', label: m.minimize }, { role: 'zoom', label: m.zoom }, { role: 'close', label: m.close }] },
+    { role: 'help', label: m.help, submenu: [{ label: m.issue, click: () => { void shell.openExternal(NEW_ISSUE); } }, { label: m.journal, click: showJournal }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(items));
 }
@@ -97,18 +101,18 @@ function menu(): void {
 const own = (e: IpcMainInvokeEvent): boolean => e.senderFrame !== null && e.senderFrame === e.sender.mainFrame && isOwnPage(e.senderFrame.url);
 function handle(channel: string, job: (...a: unknown[]) => unknown): void {
   ipcMain.handle(channel, (e, ...args: unknown[]) => {
-    if (!own(e)) throw new Error('Чужая страница');
+    if (!own(e)) throw new Error(words().request.foreign);
     return job(...args);
   });
 }
 
 function serveWindow(): void {
   handle('prpg:call', async (method, args) => {
-    if (!METHODS.includes(method as Method) || !Array.isArray(args)) return { ok: false, error: 'Неизвестный запрос' };
+    if (!METHODS.includes(method as Method) || !Array.isArray(args)) return { ok: false, error: words().request.unknown };
     try { return { ok: true, value: await host!.call(method as string, args) }; } catch (e) { return { ok: false, error: explain(e) }; }
   });
   handle('prpg:pickFolder', async () => {
-    const o = { properties: ['openDirectory' as const, 'createDirectory' as const], buttonLabel: 'Выбрать' };
+    const o = { properties: ['openDirectory' as const, 'createDirectory' as const], buttonLabel: words().choose };
     const r = window ? await dialog.showOpenDialog(window, o) : await dialog.showOpenDialog(o);
     return r.canceled ? null : r.filePaths[0] ?? null;
   });
@@ -121,6 +125,7 @@ function serveWindow(): void {
   // Только показать в Finder: открыть файл значило бы запустить его.
   handle('prpg:reveal', (path) => { if (typeof path === 'string' && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path); });
   handle('prpg:restart', () => { host!.restart(); });
+  handle('prpg:language', async (choice) => { try { await language.change(choice); return null; } catch (e) { return explain(e); } });
   handle('prpg:update', () => {
     listening = true;
     if (showUpdate) { showUpdate = false; window?.webContents.send('prpg:showUpdate'); }
@@ -153,11 +158,22 @@ function fromMenu(to: MenuPlace): void {
 }
 function askUpdate(): void { showSettings(); void updates!.check(); }
 
+async function savedSettings(): Promise<unknown> { const path = join(dataDir, 'settings.json'); return await readJson(path) ?? await readJson(`${path}.bak`); }
+/** Первый язык Mac. Проверкам свой: иначе они зависели бы от настроек того, кто их запускает. */
+const firstLanguage = (): string | undefined => (testing && process.env.PRPG_LANG) || app.getPreferredSystemLanguages()[0];
+const aboutPanel = (): void => app.setAboutPanelOptions({ applicationName: 'ProductRPG', applicationVersion: app.getVersion(), copyright: words().about });
+const language = new Language({
+  first: firstLanguage, updating: () => updates?.view().phase === 'installing', quitting: () => quitting,
+  save: (choice, over) => host!.language(choice, over),
+  saved: savedSettings,
+  close: async () => { await host?.close(tryAgain); },
+  // Окно грузим заново целиком: словарь страница выбирает один раз, при загрузке.
+  reopen: (changed) => { host!.speak(lang()); host!.restart(); if (!changed) return; menu(); aboutPanel(); if (window && !window.isDestroyed()) void window.loadURL(indexIn(lang())); },
+});
 /** Читаем файл сами: сценарии могли не запуститься, а чинит такую версию только обновление. Испорченный файл обновлению не помеха, а нет файла — первый запуск ещё не пройден. */
 async function autoUpdates(): Promise<boolean> {
-  const path = join(dataDir, 'settings.json');
-  const v = await readJson(path) ?? await readJson(`${path}.bak`) as unknown;
-  if (typeof v !== 'object' || v === null) return exists(path);
+  const v = await savedSettings();
+  if (typeof v !== 'object' || v === null) return exists(join(dataDir, 'settings.json'));
   const s = v as { welcomed?: unknown; updates?: unknown };
   return s.welcomed === true && s.updates !== false;
 }
@@ -179,13 +195,14 @@ async function loadUpdater(): Promise<Updater | null> {
 }
 /** Выходим, а последнее не записалось: молча терять оценку нельзя. */
 async function tryAgain(why: string): Promise<boolean> {
-  const o = { type: 'warning' as const, message: 'Последние изменения не записались', detail: `${why}. Если закрыть программу сейчас, они пропадут.`, buttons: ['Записать ещё раз', 'Закрыть без записи'], defaultId: 0, cancelId: 0 };
+  const w = words().unsaved;
+  const o = { type: 'warning' as const, message: w.title, detail: w.text(why), buttons: [w.again, w.leave], defaultId: 0, cancelId: 0 };
   const r = window ? await dialog.showMessageBox(window, o) : await dialog.showMessageBox(o);
   return r.response === 0;
 }
 async function startUpdates(): Promise<void> {
   updates = new Updates({
-    current: app.getVersion(), updater: await loadUpdater().catch((e: unknown) => { console.error('Обновлятор не загрузился:', e); return null; }), readOnly: readOnly(), auto: autoUpdates, busy: async () => (await host?.busy()) ?? false,
+    current: app.getVersion(), updater: await loadUpdater().catch((e: unknown) => { console.error('Обновлятор не загрузился:', e); return null; }), readOnly: readOnly(), auto: autoUpdates, busy: async () => language.changing || ((await host?.busy()) ?? false),
     close: async () => { await host?.close(tryAgain); },
     leaving: () => { quitting = true; mayLeave = true; },
     revive: () => { quitting = false; mayLeave = false; host?.restart(); showSettings(); },
@@ -212,12 +229,13 @@ else {
     protocol.handle(SCHEME, (req) => serve(join(__dirname, '../ui'), req));
     session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    app.setAboutPanelOptions({ applicationName: 'ProductRPG', applicationVersion: app.getVersion(), copyright: 'Уровень нельзя получить. Его можно доказать' });
+    Language.start(await savedSettings(), firstLanguage());
+    aboutPanel();
     place = await savedPlace(dataDir);
     await startUpdates();
     menu();
     serveWindow();
-    host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', app.getVersion(), send, (text) => journal.write('работа', text));
+    host = new Host(dataDir, (testing && process.env.PRPG_FAKE_BIN) || '', app.getVersion(), lang(), send, (text) => journal.write('работа', text));
     open();
   });
 }

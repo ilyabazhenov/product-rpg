@@ -3,6 +3,7 @@ import { kitFor } from '../core/checks.ts';
 import { heroLevel } from '../core/levels.ts';
 import { AGENT_DAY } from '../core/quest.ts';
 import { safeText, type Running } from './context.ts';
+import { W } from './words/index.ts';
 
 /** Проверок от агентов храним не меньше самого большого суточного предела: он считает их по этой истории. */
 const BY_AGENTS = Math.max(...AGENT_DAY.map((n) => n ?? 0));
@@ -18,9 +19,9 @@ const TITLE_MAX = 200;
 const levelOf = (h: Hero): number | null => heroLevel(kitFor(h), h.answers).level;
 
 /** Работу прервал не человек: с этим же запись остаётся и после падения программы. */
-const CUT: RunEnd = { how: 'stopped', why: 'Проверка прервалась: программу закрыли или героя убрали' };
+const CUT: RunEnd = { how: 'stopped', why: W.runs.cut };
 /** Чем кончилась прерванная работа. null — её не прерывали. */
-export const cutOf = (r: Running): RunEnd | null => (!r.stop.signal.aborted ? null : r.view.stopping ? { how: 'stopped', why: 'Вы остановили проверку' } : CUT);
+export const cutOf = (r: Running): RunEnd | null => (!r.stop.signal.aborted ? null : r.view.stopping ? { how: 'stopped', why: W.runs.stopped } : CUT);
 
 /** Записать запуск до его начала: программу могут закрыть, а история и суточный предел агентов о нём уже знают. Сохраняет вызвавший. */
 export function begin(h: Hero, r: Running, reason: RunRecord['reason'], more: Pick<Partial<RunRecord>, 'by' | 'agent' | 'quest' | 'asked' | 'missing' | 'changes'> = {}): RunRecord {

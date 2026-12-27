@@ -1,12 +1,12 @@
 import { json } from './toml.ts';
-import { closedGap, dirOf, hostIn, isObj, named, NO_LOCK, nothing, objects, str, UNREAD, type Files, type Found } from './types.ts';
+import { closedGap, dirOf, gap, hostIn, isObj, named, NO_LOCK, nothing, objects, str, UNREAD, type Files, type Found } from './types.ts';
 
 export async function php(x: Files): Promise<Found> {
   const out = nothing();
   for (const f of named(x, 'composer.lock')) {
     out.locks.push(f);
     const j = json(await x.text(f));
-    if (!j || !Array.isArray(j.packages)) { out.gaps.push({ from: f, why: UNREAD }); continue; }
+    if (!j || !Array.isArray(j.packages)) { out.gaps.push(gap(f, UNREAD)); continue; }
     let closed = 0;
     for (const p of objects(j.packages)) {
       if (isObj(p.dist) && p.dist.type === 'path') continue;
@@ -19,7 +19,7 @@ export async function php(x: Files): Promise<Found> {
   for (const f of named(x, 'composer.json')) {
     if (x.list.includes(`${dirOf(f)}composer.lock`)) continue;
     const j = json(await x.text(f));
-    if (!j || Object.keys(isObj(j.require) ? j.require : {}).some((n) => n.includes('/'))) { out.unlocked.push(f); out.gaps.push({ from: f, why: j ? NO_LOCK : UNREAD }); }
+    if (!j || Object.keys(isObj(j.require) ? j.require : {}).some((n) => n.includes('/'))) { out.unlocked.push(f); out.gaps.push(gap(f, j ? NO_LOCK : UNREAD)); }
   }
   return out;
 }

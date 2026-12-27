@@ -1,6 +1,8 @@
 /** Процесс сценариев: оценки и тесты идут здесь, окно не зависает, а сбой не закрывает приложение. */
+import './lang.ts';
 import { createEngine, type AsyncApi, type Engine } from '../app/engine.ts';
 import type { Keys } from '../app/api.ts';
+import { pick, type LangChoice } from '../lang/index.ts';
 import { killAll } from '../platform/process.ts';
 import { createPrograms } from '../platform/programs.ts';
 import { explain } from '../platform/trouble.ts';
@@ -30,17 +32,18 @@ const starting: Promise<Engine> = createEngine({ dataDir: dataDir!, programs: cr
 starting.catch((e: unknown) => { console.error('Данные не открылись:', e); port.postMessage({ type: 'fatal', message: explain(e) }); });
 
 port.on('message', (m) => {
-  const v = m.data as { type: 'call'; id: number; method: keyof AsyncApi; args: unknown[] } | { type: 'close' } | { type: 'key'; id: number; ok: boolean; value: string | null };
+  const v = m.data as { type: 'call'; id: number; method: keyof AsyncApi; args: unknown[] } | { type: 'language'; id: number; choice: LangChoice; over: boolean } | { type: 'close' } | { type: 'key'; id: number; ok: boolean; value: string | null };
   if (v.type === 'key') {
     const w = waiting.get(v.id);
     waiting.delete(v.id);
-    if (v.ok) w?.ok(v.value); else w?.no(new Error(v.value ?? 'Ключ не сохранился'));
+    if (v.ok) w?.ok(v.value); else w?.no(new Error(v.value ?? pick({ ru: 'Ключ не сохранился', en: 'The key was not saved' })));
     return;
   }
   void (async () => {
     if (v.type === 'close') { const unsaved = await (await starting.catch(() => null))?.close() ?? null; port.postMessage({ type: 'closed', unsaved }); return; }
     try {
       const engine = await starting;
+      if (v.type === 'language') { port.postMessage({ type: 'reply', id: v.id, ok: true, value: await engine.language(v.choice, v.over) }); return; }
       const fn = engine.api[v.method] as (...a: unknown[]) => Promise<unknown>;
       port.postMessage({ type: 'reply', id: v.id, ok: true, value: await fn(...v.args) });
     } catch (e) { port.postMessage({ type: 'reply', id: v.id, ok: false, value: explain(e) }); }

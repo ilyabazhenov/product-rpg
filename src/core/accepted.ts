@@ -1,10 +1,12 @@
 import type { Kit } from './checks.ts';
-import { ofProgram, SPLIT, under } from './change.ts';
-import { covered } from './cover.ts';
+import { ofProgram, under } from './change.ts';
+import { isMark } from './marks.ts';
+import { coveredStill } from './cover.ts';
 import { countOf } from './quest.ts';
 import { concluded, isFlawList, isSealed, isSpot, listed, nearOf, PARTIAL, sorted, spots, tally, unfinished, union, type Sorted } from './refute.ts';
 import { gradeOf, isMinor, rankOf, softened } from './rank.ts';
 import type { Answer, Answers, Check, Evidence, Flaw } from './types.ts';
+import { W } from './words/index.ts';
 
 export { isSealed, isSpot };
 
@@ -37,7 +39,7 @@ export const acceptedFor = (a: Pick<Answer, 'id' | 'checkVersion'>, list: readon
 
 const cites = (list: readonly Sorted[]) => (e: Evidence): boolean => list.some(({ flaw: f }) => f.what === e.note && f.file === e.file && f.quote === e.quote);
 
-const SMALL = 'Показанные находки оказались мелочами, но доказательств, что остальное в порядке, в старом ответе нет: проверьте заново';
+const SMALL = W.hunt.small;
 /** В старом ответе не сохранено, каким он был до поиска. Где основания не видно, лучше «неизвестно». */
 function byOld(a: Answer, full: NonNullable<Answer['probe']>['full'] & object, list: readonly Sorted[], check: Check): Pick<Answer, 'verdict' | 'why' | 'evidence'> {
   const was = a.probe!.was;
@@ -52,7 +54,7 @@ function byOld(a: Answer, full: NonNullable<Answer['probe']>['full'] & object, l
   if (was === 'no' || (was === 'almost' && full.verdict === 'almost' && cut === 0 && !isFlawList(full.why))) return { verdict: was, why: full.why, evidence };
   // Ничего не принимали: остались одни мелочи. «Да» держится на доказательствах первого ответа, а нет их — не знаем.
   const calm = !list.some((x) => x.taken) && cut === 0;
-  if (calm && was === 'yes' && evidence.some((e) => e.status !== 'failed')) return { verdict: 'yes', why: 'Выполнено, остались только мелочи.', evidence };
+  if (calm && was === 'yes' && evidence.some((e) => e.status !== 'failed')) return { verdict: 'yes', why: W.hunt.onlyMinor, evidence };
   return { verdict: 'unknown', why: calm ? SMALL : PARTIAL, evidence };
 }
 
@@ -76,7 +78,7 @@ export function regraded(a: Answer, next: (f: Flaw) => Flaw | undefined, check: 
   }
   const { why, evidence, named } = p.first;
   const t = tally({ ...a, verdict: p.was, why, evidence }, named, list, check, bare);
-  return unfinished(a.verdict, was.map((x) => x.flaw), p.map ? covered(t, p.map.total, p.map.missed, p.map.left) : t, check);
+  return unfinished(a.verdict, was.map((x) => x.flaw), coveredStill(t, p.map), check);
 }
 
 /** Пометить в памяти ответа места, которые человек принял. Решает только список принятого: вернули находку — пометки нет. */
@@ -104,11 +106,11 @@ export function judged(raw: Answer, accepted: readonly Accepted[] | undefined, c
   const outcome = own.some((x) => !x.taken) ? 'found' as const : p.note ? 'skipped' as const : 'clean' as const;
   const probe = { ...bare, outcome, ...sorted(own), ...split, full };
   // Три запуска ответили по-разному: принятая находка этого не решает.
-  if (a.second === SPLIT) return { ...a, probe };
+  if (isMark('split', a.second)) return { ...a, probe };
   if (!p.first) return { ...a, ...byOld(a, full, list, check), probe };
   const { why, evidence, named } = p.first;
   const t = tally({ ...a, verdict: p.was, why, evidence }, named, list, check, { ...bare, outcome });
-  const { verdict, why: said, evidence: shown } = p.map ? covered(t, p.map.total, p.map.missed, p.map.left) : t;
+  const { verdict, why: said, evidence: shown } = coveredStill(t, p.map);
   return { ...a, verdict, why: said, evidence: shown, probe };
 }
 
@@ -128,7 +130,7 @@ export function eased(a: Answer, accepted: readonly Accepted[] | undefined, chec
   const out: Answer = known === a.known && own === p ? a : { ...a, ...(known ? { known } : {}), ...(own ? { probe: own } : {}) };
   // Мест в испорченном ответе может не быть: новая оценка его заменит.
   if (!Array.isArray(own?.flaws) || union(own).every((x) => mark(x.flaw) === x.flaw)) return out;
-  if (a.judge.by === 'model' && a.second !== SPLIT && (isArguable(a) || own.taken)) return judged(regraded(out, mark, check), accepted, check);
+  if (a.judge.by === 'model' && !isMark('split', a.second) && (isArguable(a) || own.taken)) return judged(regraded(out, mark, check), accepted, check);
   const [flaws, minor] = [own.flaws.map(mark), (own.minor ?? []).map(mark)];
   const small = [...minor, ...flaws.filter(isMinor)];
   const left = flaws.filter((f) => !isMinor(f));

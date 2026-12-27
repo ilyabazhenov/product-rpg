@@ -1,6 +1,7 @@
 import type { Kind } from '../core/accepted.ts';
 import type { ApiId, Flaw, HeroType, Stage, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
+import type { LangChoice } from '../lang/index.ts';
 import type { AppState, Candidate, Changes, Draft, Effort, FilePreview, Only, Settings, Source, UpdateView, WaitKind } from './state.ts';
 
 /** Ответ на запрос, который человек отменил сам: ошибкой его не показываем. */
@@ -130,6 +131,8 @@ export interface Shell {
   agent(): Promise<{ command: string; args: string[] } | null>;
   /** Поднять сценарии заново, когда данные не открылись. */
   restart(): Promise<void>;
+  /** Сменить язык. Ответ — почему не вышло; вышло — окно откроется заново. */
+  language(choice: LangChoice): Promise<string | null>;
   /** Обновление программы. Работает и когда данные не открылись. */
   update(): Promise<UpdateView>;
   checkUpdate(): Promise<void>;

@@ -6,6 +6,7 @@ import { inFacts } from '../core/evidence.ts';
 import { isLockFile, LOCK_LIMIT } from '../core/locks.ts';
 import { cloneDir, exists, inside, realPath, removeDir, walk } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
+import { W } from './words/index.ts';
 
 /** Откуда берём историю: рабочая папка или своя копия без рабочих файлов. */
 export interface Repo { dir: string; git: boolean; ref: string }
@@ -72,7 +73,7 @@ const wanted = (e: Entry): boolean => e.mode.startsWith('100') && safePath(e.pat
 /** Снимок коммита: файлы из истории, а не из рабочей папки. Ничего из проекта не запускается. */
 export async function snapshotCommit(git: Git, r: Repo, dest: string): Promise<Snapshot> {
   const head = await headOf(git, r);
-  if (!head) throw new Error('В проекте ещё нет коммитов');
+  if (!head) throw new Error(W.repo.noCommits);
   const all = await tree(git, r);
   const take = all.filter(wanted).map((e) => e.path);
   await mkdir(dest, { recursive: true });
@@ -115,14 +116,14 @@ async function checkout(git: Git, repoDir: string, hash: string, dest: string, o
     const b = a.code !== 0 ? a : only
       ? await git(dest, [...at, 'checkout-index', '-f', '-z', '--stdin'], { env, stdin: only.map((p) => `${p}\0`).join('') })
       : await git(dest, [...at, 'checkout-index', '-f', '-a'], { env });
-    if (!gitDir || b.code !== 0) throw new Error('Не удалось сделать копию проекта');
+    if (!gitDir || b.code !== 0) throw new Error(W.repo.noCopy);
   } finally { await removeDir(index); }
 }
 
 /** Копия проекта. Папку по ссылке раскрываем: иначе «копией» стала бы та же ссылка, и работа шла бы в настоящем проекте. */
 async function cloneProject(git: Git, dir: string, dest: string, signal?: AbortSignal): Promise<void> {
   const real = await realPath(dir);
-  if (!real) throw new Error('Папки проекта больше нет');
+  if (!real) throw new Error(W.repo.noFolder);
   await cloneDir(real, dest, signal);
   // Рабочие копии внутри проекта пишут в настоящее хранилище: в нашей копии их не держим.
   for (const w of await worktrees(git, real)) if (w.path.startsWith(real + sep)) await removeDir(join(dest, relative(real, w.path)));
@@ -134,7 +135,7 @@ async function cloneProject(git: Git, dir: string, dest: string, signal?: AbortS
  */
 export async function copyProject(git: Git, r: Repo, dest: string, signal?: AbortSignal): Promise<string[]> {
   const head = r.git ? await headOf(git, r) : null;
-  if (r.git && !head) throw new Error('В проекте ещё нет коммитов');
+  if (r.git && !head) throw new Error(W.repo.noCommits);
   if (r.git && (await git.text(r.dir, ['rev-parse', '--is-bare-repository']))?.trim() === 'true') {
     await mkdir(dest, { recursive: true });
     await checkout(git, r.dir, head!.hash, dest, null);
@@ -146,7 +147,7 @@ export async function copyProject(git: Git, r: Repo, dest: string, signal?: Abor
   const known = new Set(files);
   const split = (t: string | null): string[] => (t ?? '').split('\0').filter(Boolean).filter(safePath);
   const prefix = (await git.text(r.dir, ['rev-parse', '--show-prefix']))?.trim() ?? '';
-  if (prefix) throw new Error('Источник — папка внутри репозитория. Укажите его корень');
+  if (prefix) throw new Error(W.repo.inner);
   const changed = [...split(await git.text(r.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', head.hash])), ...split(await git.text(r.dir, ['ls-files', '-z', '-o', '--exclude-standard']))];
   // Сначала убираем, потом выписываем: выписанная ссылка увела бы удаление в настоящую папку. `inside` — запас: проект могли менять, пока он копировался.
   for (const f of changed) if (!known.has(f) && await inside(dest, dirname(f))) await removeDir(join(dest, f));
@@ -326,6 +327,6 @@ export async function diffDirs(git: Git, dir: string): Promise<string> {
   // Папка не репозиторий, и дерева с пустыми атрибутами в ней нет. `--text` — чтобы `.gitattributes` проекта не спрятал правку.
   const r = await git(dir, ['diff', '--no-index', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--', 'was', 'now'], { env: { GIT_ATTR_SOURCE: undefined } });
   // 1 — отличия есть.
-  if (r.code !== 0 && r.code !== 1) throw new Error('Не удалось сравнить код с прежним');
+  if (r.code !== 0 && r.code !== 1) throw new Error(W.repo.noDiff);
   return r.stdout;
 }

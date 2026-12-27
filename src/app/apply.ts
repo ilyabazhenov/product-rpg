@@ -14,6 +14,7 @@ import { inPlay } from '../core/goal.ts';
 import { sameText } from '../core/refute.ts';
 import type { Answer, Evidence, Flaw, Grade, Probe, Stage } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
+import { W } from './words/index.ts';
 
 interface TrackOptions {
   note: string;
@@ -178,7 +179,7 @@ export function prune(hero: Hero): void {
   if (hero.objections.length === 0) delete hero.objections;
 }
 
-export const TRIFLES = 'Остались мелочи, исправлять не нужно';
+export const TRIFLES = W.apply.trifles;
 /** В задании остались одни мелочи: место, ради которого его взяли, ещё на месте, но исправлять его не нужно. Другие места той же проверки не мешают. Исправлено всё — это обычная сдача. */
 export function trifling(hero: Hero, q: Quest): boolean {
   const said = q.plan.checks.map((id) => ({ id, a: ofProgram(hero.answers[id]) }));
