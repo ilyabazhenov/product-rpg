@@ -51,8 +51,8 @@ export function startRank(c: Ctx, h: Hero, pick = false): void {
   if (h.sources.length === 0) throw new Error(W.common.noSources);
   const by = lastJudge(h) ?? c.settings.last;
   if (!by) throw new Error(W.rank.noJudge);
-  // Согласие берём прежнее: без него код никто не читает.
-  allow(c, h, by, false);
+  // Согласие берём прежнее: без него код никто не читает. Данных с GitHub здесь не берём.
+  allow(c, h, by, false, true);
   startJob(c, 'rank', h.id, by, [], (r) => run(c, h, list, by, r, pick));
   if (list.length > 0) c.ranks.delete(h.id);
   c.picks.delete(h.id);

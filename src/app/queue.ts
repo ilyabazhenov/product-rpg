@@ -1,5 +1,6 @@
 import type { Effort, Fault, Hero, Quest } from '../contract/state.ts';
 import { kitOf } from '../core/checks.ts';
+import { mayRead } from '../core/consent.ts';
 import { needs } from '../core/quest.ts';
 import { isApi } from '../core/types.ts';
 import { allow, busy, message, type Ctx, type Running } from './context.ts';
@@ -27,7 +28,7 @@ export function judge(c: Ctx, h: Hero): Effort {
   if (!by) throw new Error(W.queue.noJudge(h.name));
   // Подключение без своего названия зовут по адресу сервиса, а адрес агенту не отдаём.
   const name = isApi(by.runner) ? W.queue.byApi : c.runnerViews.find((r) => r.id === by.runner)?.name ?? by.runner;
-  if (!h.readers.includes(by.runner)) throw new Error(W.queue.noConsent(name, h.name));
+  if (!mayRead(h, by.runner)) throw new Error(W.queue.noConsent(name, h.name));
   // Почему не готов, пишет сам сервис, а в его словах бывает адрес подключения: подробности остаются в окне.
   try { allow(c, h, by, false); } catch { throw new Error(W.queue.notReady(name)); }
   return by;

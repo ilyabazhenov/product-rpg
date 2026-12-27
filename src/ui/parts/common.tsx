@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
+import { onGithub } from '../../core/consent.ts';
 import type { Stat, Verdict } from '../../core/types.ts';
 import { useApp } from '../app.ts';
 import checking from '../brand/checking.svg';
@@ -102,6 +103,12 @@ export function HeroInfo({ hero }: { hero: HeroView }) {
       {!job && hero.grade === null && <small>{T.armory.study}</small>}
     </>
   );
+}
+
+/** Согласие на чтение: названо всё, что уйдёт исполнителю. */
+export function Consent({ hero, vendor, checked, onChange }: { hero: HeroView; vendor: string; checked: boolean; onChange: (v: boolean) => void }) {
+  const github = onGithub(hero);
+  return <Check checked={checked} onChange={onChange} hint={github ? T.assess.consentGithub : undefined}>{T.assess.consent(hero.name, vendor, github)}</Check>;
 }
 
 export function Check({ checked, onChange, children, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode; hint?: ReactNode; disabled?: boolean }) {

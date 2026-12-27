@@ -1,13 +1,13 @@
 import type { Hero, Quest } from '../contract/state.ts';
 import { eased, judged, standing } from '../core/accepted.ts';
-import { cut, explain, join, NOTES, SOON, trim, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
+import { cut, explain, join, NOTES, SOON, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept, ofProgram } from '../core/change.ts';
 import { kitFor, kitOf } from '../core/checks.ts';
 import { NO_CHATS } from '../core/evidence.ts';
 import { followed } from '../core/focus.ts';
 import { isBlindOld } from '../core/held.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
-import { glue, keep, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
+import { glue, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
 import { plain, short } from '../core/quest.ts';
 import { softened, STORY } from '../core/rank.ts';
 import { inPlay } from '../core/goal.ts';
@@ -74,7 +74,7 @@ function walk(hero: Hero, before: HeroLevel, { level: to, checked }: HeroLevel, 
   if (step.from === to && items.length === 0 && !o.stage) return;
   const same = o.run !== undefined && last.run === o.run;
   const soon = o.rejoin === true && last.note === NOTES.rules && Date.now() - Date.parse(last.at) < SOON;
-  if (!same && !soon) { hero.path = keep([...hero.path, step]); return; }
+  if (!same && !soon) { hero.path = [...hero.path, step]; return; }
   const one = glue(last, step, same && last.note === NOTES.form ? step.note : last.note);
   hero.path = [...hero.path.slice(0, -1), ...(one ? [one] : [])];
 }
@@ -108,7 +108,6 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
     if (joined !== undefined) hero.changes.splice(i, 1);
     if (joined !== null) hero.changes.push(joined ?? row);
   }
-  hero.changes = trim(hero.changes);
   walk(hero, before, after, moving(marked(moved, o.mine)), at, o);
   return { before, after };
 }
@@ -121,12 +120,12 @@ export function rescale(hero: Hero): boolean {
   const kit = kitFor(hero);
   const now = heroLevel(kit, hero.answers);
   const at = new Date().toISOString();
-  if (last) hero.path = keep([...hero.path, { at, from: last.to, to: now.level, note: NOTES.scale, title: '', scale: 2, checked: now.checked, of: Math.max(1, inCount(kit, hero.answers)), items: [] }]);
+  if (last) hero.path = [...hero.path, { at, from: last.to, to: now.level, note: NOTES.scale, title: '', scale: 2, checked: now.checked, of: Math.max(1, inCount(kit, hero.answers)), items: [] }];
   const rows = kit.stats.flatMap((stat): Change[] => {
     const [prev, to] = [hero.changes.findLast((c) => c.stat === stat), now.stats[stat].level];
     return prev && !prev.scale && prev.to !== to ? [{ at, stat, from: prev.to, to, note: NOTES.scale, items: [], scale: 2 }] : [];
   });
-  hero.changes = trim([...hero.changes, ...rows]);
+  hero.changes = [...hero.changes, ...rows];
   return last !== undefined || rows.length > 0;
 }
 

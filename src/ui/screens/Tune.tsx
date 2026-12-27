@@ -53,7 +53,7 @@ export function Tune({ id }: { id: string }) {
   const [link, setLink] = useState<string | null>(null);
   const job = jobOf(state.jobs, id);
   const gone = useRef(false);
-  const patch = (p: Parameters<typeof window.prpg.call<'updateHero'>>[2]): void => { if (!gone.current) void ask('updateHero', id, p); };
+  const patch = (p: Parameters<typeof window.prpg.call<'updateHero'>>[2]): Promise<unknown> | undefined => (gone.current ? undefined : ask('updateHero', id, p));
   const saveName = useAutosave(name.trim() ? name : hero.name, hero.name, (v) => patch({ name: v }));
   const saveAbout = useAutosave(about, hero.about, (v) => patch({ about: v }));
   const saveTests = useAutosave(tests, hero.testCommand ?? '', (v) => patch({ testCommand: v }));
@@ -88,7 +88,7 @@ export function Tune({ id }: { id: string }) {
       {job && <JobNote job={job} />}
       <Field label={U.name}>{({ id: f }) => <TextInput id={f} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) saveName(); else setName(hero.name); }} />}</Field>
       <Field label={U.about}>{({ id: f }) => <TextInput id={f} maxLength={120} value={about} onChange={(e) => setAbout(e.target.value)} onBlur={saveAbout} />}</Field>
-      {hero.canRetype && <section><Head level={3} title={U.type} hint={U.typeHint} /><Chips label={U.type} value={hero.type} onPick={(type) => { if (!job) patch({ type }); }} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} /></section>}
+      {hero.canRetype && <section><Head level={3} title={U.type} hint={U.typeHint} /><Chips label={U.type} value={hero.type} onPick={(type) => { if (!job) void patch({ type }); }} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} /></section>}
       <Restage hero={hero} />
       <section><Head level={3} title={U.sources} /><div className="pr-box">
         {hero.sources.map((s) => <SourceRow key={s.id} hero={hero} source={s} busy={job !== undefined || look !== null} />)}
@@ -97,8 +97,8 @@ export function Tune({ id }: { id: string }) {
         {look && <div className="pr-box-row"><WaitLine kind={look} /></div>}
       </div></section>
       <section className="pr-stack">
-          <Check checked={hero.mayTeach} onChange={(mayTeach) => patch({ mayTeach })} hint={U.teachHint}>{U.teach}</Check>
-          {hero.sources.some((s) => s.kind === 'folder') && <Check checked={hero.chats ?? false} onChange={(chats) => patch({ chats })} hint={U.chatsHint}>{U.chats}</Check>}
+          <Check checked={hero.mayTeach} onChange={(mayTeach) => void patch({ mayTeach })} hint={U.teachHint}>{U.teach}</Check>
+          {hero.sources.some((s) => s.kind === 'folder') && <Check checked={hero.chats ?? false} onChange={(chats) => void patch({ chats })} hint={U.chatsHint}>{U.chats}</Check>}
           <p className="pr-muted">{U.readers}: {hero.readers.map((r) => vendorOf(state, r)).join(', ') || U.nobody}</p>
           <Field label={U.tests} hint={U.testsHint}>{({ id: f, describedBy }) => <TextInput id={f} aria-describedby={describedBy} className="is-mono" maxLength={500} value={tests} onChange={(e) => setTests(e.target.value)} onBlur={saveTests} />}</Field>
       </section>

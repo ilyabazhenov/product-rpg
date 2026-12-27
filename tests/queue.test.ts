@@ -234,8 +234,16 @@ describe('очередь сдач', () => {
     expect(f.rechecks).toHaveLength(1);
     expect((await e.api.state()).heroes[0]!.answers[ID]!.verdict).toBe('no');
   });
+  it('согласие было только на код, а продукт связан с GitHub, — сдачу не принимаем, пока человек не согласится', async () => {
+    const w = await world([], (d) => ({ sources: [{ id: 'src-one', kind: 'folder', path: d, remote: 'me/one' }] }));
+    const [a] = await all(w, 1) as [string];
+    put(w.d, { 'src/a.ts': 'сделано\n' });
+    expect(await submit(w.u, a)).toMatchObject({ bad: true, text: expect.stringContaining('не разрешил') as string });
+    w.go();
+    expect(w.asked).toEqual([]);
+  });
   it('источники сменили, пока код снимался, — сдачу не принимаем', async () => {
-    const w = await world([], (d) => ({ sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }, { id: 'src-two', kind: 'repo', repo: 'me/two', branch: 'dev', closed: false, sizeKb: 1, fetchedAt: null }] }));
+    const w = await world([], (d) => ({ githubReaders: ['claude'], sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }, { id: 'src-two', kind: 'repo', repo: 'me/two', branch: 'dev', closed: false, sizeKb: 1, fetchedAt: null }] }));
     const [a] = await all(w, 1) as [string];
     put(w.d, { 'src/a.ts': 'сделано\n' });
     const sent = submit(w.u, a);

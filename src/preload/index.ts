@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Bridge } from '../contract/api.ts';
 import type { AppState, UpdateView } from '../contract/state.ts';
 
+/** Поля, которым есть что дописать перед закрытием программы. */
+const leaving = new Set<() => Promise<void>>();
+ipcRenderer.on('prpg:leaving', () => { void Promise.allSettled([...leaving].map((f) => f())).then(() => ipcRenderer.send('prpg:saved')); });
+
 const bridge: Bridge = {
   async call(method, ...args) {
     const r = await ipcRenderer.invoke('prpg:call', method, args) as { ok: true; value: never } | { ok: false; error: string };
@@ -37,6 +41,10 @@ const bridge: Bridge = {
     const f = (): void => listener();
     ipcRenderer.on('prpg:showUpdate', f);
     return () => { ipcRenderer.removeListener('prpg:showUpdate', f); };
+  },
+  onLeave(listener) {
+    leaving.add(listener);
+    return () => { leaving.delete(listener); };
   },
   onMenu(listener) {
     const f = (_e: IpcRendererEvent, to: unknown): void => { if (to === 'settings' || to === 'add' || to === 'armory') listener(to); };

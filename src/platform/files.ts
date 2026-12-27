@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants, type Dirent } from 'node:fs';
-import { copyFile, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
+import { appendFile, copyFile, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { tryRun } from './process.ts';
 import { words } from './words/index.ts';
@@ -20,8 +20,8 @@ export async function inside(root: string, file: string): Promise<string | null>
 /** Путь без ссылок; null — такого нет. */
 export const realPath = (p: string): Promise<string | null> => realpath(p).catch(() => null);
 
-/** Запись целиком или никак: новый файл рядом, прежний остаётся копией `.bak`. */
-export async function writeSafely(path: string, text: string): Promise<void> {
+/** Запись целиком или никак: новый файл рядом, прежний остаётся копией `.bak`. `spoiled` — прежний испорчен: целую копию он не затирает, а сам остаётся под этим именем. */
+export async function writeSafely(path: string, text: string, spoiled?: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   const h = await open(tmp, 'w', 0o600);
@@ -31,12 +31,21 @@ export async function writeSafely(path: string, text: string): Promise<void> {
       await h.writeFile(text, 'utf8');
       await h.sync();
     } finally { await h.close(); }
-    if (await exists(path)) await copyFile(path, `${path}.bak`);
+    if (await exists(path)) await copyFile(path, spoiled ?? `${path}.bak`);
     await rename(tmp, path);
   } catch (e) {
     await unlink(tmp).catch(() => undefined);
     throw e;
   }
+}
+
+/** Дописать строки, которых в файле ещё нет: после сбоя те же строки приходят второй раз. Оборванную строку не продолжаем. */
+export async function appendLines(path: string, lines: readonly string[]): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const was = await readFile(path, 'utf8').catch((e: unknown) => { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''; throw e; });
+  const known = new Set(was.split('\n'));
+  const fresh = lines.filter((l) => !known.has(l));
+  if (fresh.length > 0) await appendFile(path, `${was === '' || was.endsWith('\n') ? '' : '\n'}${fresh.join('\n')}\n`, { mode: 0o600, flush: true });
 }
 
 export async function readText(path: string, max = 4_000_000): Promise<string | null> {

@@ -10,7 +10,7 @@
 /* Оружейная */
 .pr-armory { display: flex; flex-direction: column; overflow-y: auto; scrollbar-gutter: stable; }
 .pr-armory .pr-empty { flex: 1; }
-.pr-armory .pr-unread { margin: 16px 24px 0; }
+.pr-armory .pr-unread { margin: 16px 24px; }
 /* Ряд или сетка — решает `stageOf`: `--k` — во сколько раз герои меньше обычного, `--col` — ширина места, `--pic` — высота сцены до пола. */
 .pr-stage { flex: none; overflow: hidden; background: linear-gradient(var(--bg-3) 0 var(--pic), var(--border) var(--pic) 100%); }
 .pr-stage-row { display: flex; gap: 4px; padding: 0 12px 4px; }

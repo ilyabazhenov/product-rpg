@@ -1,4 +1,5 @@
 import type { Effort, Fault, Hero, Job, JobKind, Quest, RunnerView, Settings, Source, SourceView, StatProgress, StepMode, TrialProgress, Work } from '../contract/state.ts';
+import { mayRead, onGithub } from '../core/consent.ts';
 import { FormError } from '../core/form.ts';
 import type { RunnerId, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
@@ -117,14 +118,15 @@ export const message = (e: unknown): string => { const at = e instanceof FormErr
 /** Последний выбор исполнителя. Не записался — оценке это не помеха: в следующий раз выберут заново. */
 export const keepChoice = (c: Ctx): Promise<void> => c.store.saveSettings(c.settings).catch((e: unknown) => { console.error('Выбор исполнителя не записался:', e); });
 
-/** Исполнитель готов и пользователь разрешил ему читать этот продукт. */
-export function allow(c: Ctx, h: Hero, by: Effort, agreed: boolean): void {
+/** Исполнитель готов и пользователь разрешил ему читать этот продукт. `code` — увидит только код, без данных с GitHub. */
+export function allow(c: Ctx, h: Hero, by: Effort, agreed: boolean, code = false): void {
   runnerOf(c, by.runner);
   const v = c.runnerViews.find((r) => r.id === by.runner);
   if (v && v.state !== 'ready' && v.state !== 'limit') throw new Error(v.note ?? W.common.notReady(v.name));
-  if (h.readers.includes(by.runner)) return;
-  if (!agreed) throw new Error(W.common.consent(h.name, v?.vendor ?? by.runner));
-  h.readers.push(by.runner);
+  if (code ? h.readers.includes(by.runner) : mayRead(h, by.runner)) return;
+  if (!agreed) throw new Error(W.common.consent(h.name, v?.vendor ?? by.runner, !code && onGithub(h)));
+  if (!h.readers.includes(by.runner)) h.readers.push(by.runner);
+  if (onGithub(h)) h.githubReaders = [...new Set([...h.githubReaders ?? [], by.runner])];
 }
 
 export const folders = (h: Hero): Extract<Source, { kind: 'folder' }>[] => h.sources.filter((s) => s.kind === 'folder');

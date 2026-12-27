@@ -111,7 +111,7 @@ export async function choose(c: Ctx, h: Hero, tags: Record<string, string> | nul
   try {
     const list = choicesOf(h);
     if (list.length < FEW) return false;
-    // Согласие дают на исполнителя: описания находок — тоже слова о коде.
+    // Согласие дают на исполнителя: описания находок — тоже слова о коде. Свежих данных с GitHub здесь нет, поэтому согласия на код хватает.
     if (!h.readers.includes(x.by.runner)) throw new Error(W.focus.noConsent);
     const nums = await askPicks(c, h, list.slice(0, MANY), x);
     const focus = chosen(list, nums, new Date().toISOString(), tags ?? h.focus?.tags);

@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { format } from 'node:util';
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { METHODS, NEW_ISSUE, type MenuPlace, type Method } from '../contract/api.ts';
 import type { AppState } from '../contract/state.ts';
 import { lang } from '../lang/index.ts';
@@ -98,7 +98,7 @@ function menu(): void {
 }
 
 /** Запрос принимаем только от своей страницы в главном фрейме. */
-const own = (e: IpcMainInvokeEvent): boolean => e.senderFrame !== null && e.senderFrame === e.sender.mainFrame && isOwnPage(e.senderFrame.url);
+const own = (e: IpcMainInvokeEvent | IpcMainEvent): boolean => e.senderFrame !== null && e.senderFrame === e.sender.mainFrame && isOwnPage(e.senderFrame.url);
 function handle(channel: string, job: (...a: unknown[]) => unknown): void {
   ipcMain.handle(channel, (e, ...args: unknown[]) => {
     if (!own(e)) throw new Error(words().request.foreign);
@@ -193,6 +193,19 @@ async function loadUpdater(): Promise<Updater | null> {
   if (fake) { lib.forceDevUpdateConfig = true; lib.updateConfigPath = fake; }
   return createUpdater(lib, autoUpdater, () => new CancellationToken());
 }
+/** Сколько ждём окно: зависшее не должно держать выход. */
+const SETTLE = 1_000;
+/** Дать окну дописать набранное: сценарии после этого уже ничего не примут. */
+function settle(): Promise<void> {
+  return new Promise((done) => {
+    if (!window || window.isDestroyed() || window.webContents.isCrashed()) { done(); return; }
+    const end = (): void => { clearTimeout(late); ipcMain.off('prpg:saved', heard); done(); };
+    const heard = (e: IpcMainEvent): void => { if (own(e)) end(); };
+    const late = setTimeout(end, SETTLE);
+    ipcMain.on('prpg:saved', heard);
+    tell('prpg:leaving');
+  });
+}
 /** Выходим, а последнее не записалось: молча терять оценку нельзя. */
 async function tryAgain(why: string): Promise<boolean> {
   const w = words().unsaved;
@@ -203,7 +216,7 @@ async function tryAgain(why: string): Promise<boolean> {
 async function startUpdates(): Promise<void> {
   updates = new Updates({
     current: app.getVersion(), updater: await loadUpdater().catch((e: unknown) => { console.error('Обновлятор не загрузился:', e); return null; }), readOnly: readOnly(), auto: autoUpdates, busy: async () => language.changing || ((await host?.busy()) ?? false),
-    close: async () => { await host?.close(tryAgain); },
+    close: async () => { await settle(); await host?.close(tryAgain); },
     leaving: () => { quitting = true; mayLeave = true; },
     revive: () => { quitting = false; mayLeave = false; host?.restart(); showSettings(); },
     changed: (v) => tell('prpg:update', v),
@@ -223,7 +236,7 @@ else {
     e.preventDefault();
     if (quitting) return;
     quitting = true;
-    void host.close(tryAgain).finally(() => { mayLeave = true; app.quit(); });
+    void settle().then(() => host!.close(tryAgain)).finally(() => { mayLeave = true; app.quit(); });
   });
   void app.whenReady().then(async () => {
     protocol.handle(SCHEME, (req) => serve(join(__dirname, '../ui'), req));

@@ -10,7 +10,7 @@ export const en: Same<typeof ru> = {
   form: { shape: 'The model’s answer is not in the expected form', run: 'The answer has the wrong assessment number', check: 'The answer has an unknown check number', picks: 'The answer has no number from the list' },
   common: {
     noHero: 'This hero no longer exists', loading: 'Please wait, the project is still loading', busy: 'This hero is busy now: wait until it finishes or stop it',
-    noRunner: 'This connection was removed. Choose who will check now', notReady: (name) => `${name} is not ready`, consent: (hero, who) => `Your consent is needed: the code of “${hero}” will be read by ${who}`,
+    noRunner: 'This connection was removed. Choose who will check now', notReady: (name) => `${name} is not ready`, consent: (hero, who, github) => `Your consent is needed: the code of “${hero}”${github ? ' and its data on GitHub' : ''} will be read by ${who}. You can give it in a new assessment`,
     noSources: 'The hero has no sources', snapshot: 'Preparing a snapshot of the project', looking: 'Looking at what changed',
   },
   accept: {
@@ -31,7 +31,7 @@ export const en: Same<typeof ru> = {
   assess: { twice: 'The judge answered in the wrong form twice' },
   download: {
     loading: (repo) => `Loading ${repo}`, old: (why, at) => `${why}. Studying the version downloaded on ${day(at)}`,
-    here: 'This repository is already in a folder', taken: (path) => `The folder ${path} already exists. Choose another place`, saving: (repo, to) => `Downloading ${repo} to ${to}`,
+    here: 'This repository is already in a folder', taken: (path) => `The folder ${path} already exists. Choose another place`, saving: (repo, to) => `Downloading ${repo} to ${to}`, nothing: 'There is no interrupted download anymore',
   },
   engine: {
     moved: 'The hero’s sources changed', assessed: 'An assessment started: its answers are newer than the submitted work', retyped: 'The hero’s type was changed', restaged: 'Who the hero is for was changed', removed: 'The hero was removed',
@@ -57,7 +57,7 @@ export const en: Same<typeof ru> = {
     typeless: 'Products of this type have no tests: there is nothing to try', bet: 'The bet is from 0 to 12', command: 'Enter the test command on one line',
     already: (list) => `The tests fail even without our errors: ${list}`, first: 'Run a trial first', alone: (list) => `The tests fail even without the error: ${list}`,
     moved: (why) => `${why}: the code has changed since then. Run a new trial`, needsTrial: 'Running the tests is what confirms this check. Run a trial first',
-    onlyMissed: 'You can dispute only an attack that got through in the latest trial', disputed: 'You decided that this error changes nothing for the user',
+    onlyMissed: 'You can dispute only an attack that got through in the latest trial', disputed: 'You decided that this error changes nothing for the user', goOn: 'Finishing the replacement of the disputed attack: the app closed before it was done',
   },
   focus: { picking: 'Choosing what to fix first', noConsent: 'This judge has no consent to read the code' },
   goal: {

@@ -104,11 +104,14 @@ The hero screen in the app, with a sample product:
 - Your project is never changed. The app reads a snapshot, and the strikes land in a copy.
 - The code goes only to the checker you choose, after you agree to it for each service separately. If the model runs on your Mac, the code stays there.
 - ProductRPG has no server. Heroes and answers stay on your Mac, and API keys are stored encrypted.
+- If a hero’s file gets damaged, the app opens its previous copy and tells you. Old history records are never deleted, they move to a separate file.
 
 <details>
 <summary>What goes over the network</summary>
 
-- The checker gets your code: Anthropic for Claude Code, OpenAI for Codex, or the service whose API you connected.
+- The checker gets your code and commit history: Anthropic for Claude Code, OpenAI for Codex, or the service whose API you connected.
+- If the project is linked to GitHub, the checker also gets data from there: releases with their notes and drafts, results of automated runs, issue titles, labels and milestones, and vulnerability alerts. This includes private repositories, and the consent itself mentions GitHub. If it is not linked but its files point to a public repository, only the releases of that repository are taken. Turn off version checks in the settings and this data is not requested.
+- The checker sees your Claude Code chats only if you allowed it.
 - Version checks are on by default and can be turned off in the settings. Library names and versions go to osv.dev and npm. The app also opens endoflife.date, GitHub, and addresses found in your project.
 - A released build asks GitHub for a new version every few hours. You can turn this off in the settings, and the app run from source doesn’t do it.
 - In its own requests the app trusts the same certificates as your Mac. On a work Mac with a company certificate, the company network may be able to read them, just like browser traffic.

@@ -1,6 +1,6 @@
 import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
+import { appendLines, exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
 import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
@@ -121,6 +121,8 @@ function readHero(v: unknown, id: string): Hero | null {
   if (objections.length > 0) h.objections = objections; else delete h.objections;
   const focus = savedFocus(v.focus);
   if (focus) h.focus = focus; else delete h.focus;
+  if (!Number.isInteger(h.archived) || h.archived! <= 0) delete h.archived;
+  if (!Array.isArray(h.githubReaders)) delete h.githubReaders;
   // Имена репозиториев уходят в запросы.
   const r = v.release;
   if (isObj(r) && typeof r.seen === 'boolean' && Array.isArray(r.repos) && r.repos.every((x) => typeof x === 'string' && /^[\w.-]+\/[\w.-]+$/.test(x))) h.release = { seen: r.seen, repos: r.repos as string[] }; else delete h.release;
@@ -136,6 +138,10 @@ export class Store {
   private queue: Promise<unknown> = Promise.resolve();
   /** Что не удалось прочитать: показываем, но не трогаем. */
   readonly problems: string[] = [];
+  /** Кого открыли из прежней копии: последние изменения могли пропасть, и молчать об этом нельзя. */
+  readonly restored: string[] = [];
+  /** Герои с испорченным основным файлом, пока его не заменили. */
+  private readonly spoiled = new Set<string>();
   private readonly dir: string;
 
   constructor(dir: string) { this.dir = dir; }
@@ -144,6 +150,9 @@ export class Store {
     if (!ID.test(id)) throw new Error(W.badId);
     return join(this.dir, 'heroes', `${id}.json`);
   }
+
+  /** Куда откладываем повреждённый файл. */
+  private broken(id: string): string { return `${this.file(id)}.broken-${new Date().toISOString().replaceAll(':', '-')}`; }
 
   private inLine<T>(job: () => Promise<T>): Promise<T> {
     const next = this.queue.then(job, job);
@@ -165,7 +174,9 @@ export class Store {
       if (!ID.test(id)) continue;
       try {
         // Основной файл испорчен — берём прежнюю копию.
-        const hero = readHero(await readJson(this.file(id)), id) ?? readHero(await readJson(`${this.file(id)}.bak`), id);
+        const whole = readHero(await readJson(this.file(id)), id);
+        const hero = whole ?? readHero(await readJson(`${this.file(id)}.bak`), id);
+        if (hero && !whole) { this.spoiled.add(id); this.restored.push(W.restored(hero.name)); }
         if (hero) out.push(hero);
         else this.problems.push(W.unread(this.file(id)));
       } catch (e) { this.problems.push(e instanceof GoneType ? W.mayRemove(e.message, this.file(id)) : explain(e)); }
@@ -175,8 +186,19 @@ export class Store {
 
   saveHero(hero: Hero): Promise<void> {
     const text = textOf(hero);
-    return this.inLine(() => writeSafely(this.file(hero.id), text));
+    return this.inLine(async () => {
+      const path = this.file(hero.id);
+      await writeSafely(path, text, this.spoiled.has(hero.id) ? this.broken(hero.id) : undefined);
+      this.spoiled.delete(hero.id);
+    });
   }
+
+  /** Где лежат записи истории, которым не хватило места в файле героя. */
+  archiveOf(id: string): string {
+    if (!ID.test(id)) throw new Error(W.badId);
+    return join(this.dir, 'archive', `${id}.jsonl`);
+  }
+  archive(id: string, lines: readonly string[]): Promise<void> { return this.inLine(() => appendLines(this.archiveOf(id), lines)); }
 
   /** Удалённый герой уходит в `removed`: отмена возвращает его целиком. Берём его из памяти: на диске он мог отстать, если запись не удалась. */
   removeHero(hero: Hero): Promise<void> {
@@ -185,8 +207,10 @@ export class Store {
     return this.inLine(async () => {
       const to = join(this.dir, 'removed', `${id}.json`);
       await writeSafely(to, text);
-      await removeDir(this.file(id));
+      // Повреждённый файл обещали сохранить.
+      if (this.spoiled.has(id) && await exists(this.file(id))) await rename(this.file(id), this.broken(id)); else await removeDir(this.file(id));
       await removeDir(`${this.file(id)}.bak`);
+      this.spoiled.delete(id);
     });
   }
 

@@ -6,8 +6,9 @@ import { about, duration, jobOf, plural, small } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { mayRead } from '../../core/consent.ts';
 import { inWork } from '../../core/quest.ts';
-import { Check, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
+import { Check, Consent, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
 import { Acts, Back, useFrame, type Hit } from '../parts/HeroFrame.tsx';
 import { counts, FIGHT, Pips } from '../parts/Pips.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
@@ -115,7 +116,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   }, [hero.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const last = hero.trials.at(-1);
   const vendor = vendorOf(state, by.runner);
-  const known = hero.readers.includes(by.runner);
+  const known = mayRead(hero, by.runner);
   // Отдельные тесты запускаем только рядом с командой самого проекта.
   const extra = guess ? [...guess.extra.always, ...(command.trim() === guess.guess ? guess.extra.own : [])] : [];
   const why = bet === null ? R.needBet : !command.trim() ? R.needCommand : !run || (guess?.install && !libs) ? R.needConsent : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
@@ -129,7 +130,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
       <Check checked={run} disabled={!command.trim()} onChange={setRun} hint={extra.length > 0 ? R.extra(extra.join(', ')) : undefined}>{R.consent}</Check>
       {guess?.install && <Check checked={libs} onChange={setLibs}>{R.install(guess.install)}</Check>}
       <RunnerPicker value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} title={R.who} />
-      {!known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendor)}</Check>}
+      {!known && <Consent hero={hero} vendor={vendor} checked={agreed} onChange={setAgreed} />}
       <div className="pr-foot"><Button variant="primary" disabled={why !== null} onClick={() => void ask('trial', hero.id, bet!, { command, install: guess?.install && libs ? guess.install : null }, by, agreed || known)}>{R.start}</Button>
         <small>{why ?? (guess?.seconds ? R.time(duration(guess.seconds * 1000), about(guess.seconds * 1000 * 18 + 4 * 60_000)) : R.timeUnknown)}</small></div>
     </>

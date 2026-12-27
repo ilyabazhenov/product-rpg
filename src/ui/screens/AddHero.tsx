@@ -5,6 +5,7 @@ import { kitFor } from '../../core/checks.ts';
 import { ROLE_NAMES, TYPE_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue, type Stage } from '../../core/types.ts';
 import { messageOf, useApp } from '../app.ts';
+import { Drafts } from '../drafts.ts';
 import { day, shortPath, size } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
@@ -58,15 +59,15 @@ function Rows({ list, chosen, onPick }: { list: Candidate[]; chosen: string | nu
 
 interface Form { name: string; about: string; type: HeroType; typeBy: string | null; /** Тип ещё узнаём; выбранный руками не трогаем. */ typing: boolean; /** Не выбрана — добавить нельзя: набор проверок решает владелец. */ stage: Stage | null; beast: Beast; hue: Hue; sources: Candidate[] }
 
-/** Начатая карточка переживает уход на другой экран. */
-let draft: Form | null = null;
+/** Начатые карточки переживают и уход на другой экран, и выбор другого проекта. */
+const drafts = new Drafts<Form>();
 
 export function AddHero() {
   const { state, go, ask, toast } = useApp();
   const [tab, setTab] = useState<Tab>('mac');
   const [all, setAll] = useState(false);
   const [find, setFind] = useState('');
-  const [form, setForm] = useState<Form | null>(draft && { ...draft, typing: false });
+  const [form, setForm] = useState<Form | null>(drafts.now && { ...drafts.now, typing: false });
   const [taken, setTaken] = useState<Candidate | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +76,7 @@ export function AddHero() {
   const added = useRef(false);
   /** В низком окне выбор «для кого» ниже края: надпись у кнопок ведёт к нему. */
   const whom = useRef<HTMLElement>(null);
-  useEffect(() => { draft = added.current ? null : form; }, [form]);
+  useEffect(() => { drafts.now = added.current ? null : form; }, [form]);
   useEffect(() => () => { cancelWait('folder'); cancelWait('repo'); cancelWait('type'); }, []);
   const gh = state.github;
   const mac = useList('claude', () => window.prpg.call('claudeProjects'), tab === 'mac');
@@ -90,8 +91,12 @@ export function AddHero() {
 
   const choose = (c: Candidate, typing = false): void => {
     if (form?.sources[0] && keyOf(form.sources[0].source) === keyOf(c.source)) return;
+    if (form?.sources[0]) drafts.keep(keyOf(form.sources[0].source), form);
     if (c.heroId) { setTaken(c); setForm(null); return; }
     setTaken(null);
+    const was = drafts.take(keyOf(c.source));
+    // Тип в прошлый раз не успели узнать — узнаём снова, выбранный руками не трогаем.
+    if (was) { setForm({ ...was, typing: typing && was.typing }); return; }
     const used = new Set(state.heroes.map((h) => h.hue));
     const hues = HUES.filter((h) => !used.has(h));
     setForm({ name: c.name, stage: null, about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
@@ -125,7 +130,7 @@ export function AddHero() {
     setBusy(true);
     const r = await ask('addHero', { name: form.name, about: form.about, type: form.type, stage: form.stage, beast: form.beast, hue: form.hue, sources: form.sources.map((s) => s.source) });
     setBusy(false);
-    if (r) { added.current = true; draft = null; }
+    if (r) { added.current = true; drafts.now = null; }
     if (r) go(study ? { at: 'assess', id: r.value } : { at: 'hero', id: r.value });
   };
   const join = async (c: Candidate): Promise<void> => { if (await ask('addSource', c.heroId!, c.source)) { toast({ text: A.joined(heroName(c.heroId)), tone: 'success' }); go({ at: 'hero', id: c.heroId! }); } };

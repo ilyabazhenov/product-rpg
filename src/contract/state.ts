@@ -11,7 +11,7 @@ import type { Answers, ApiId, AskKind, Beast, FailKind, Flaw, HeroType, Hue, Run
 import type { LangChoice } from '../lang/index.ts';
 
 export interface FolderSource { id: string; kind: 'folder'; path: string; /** owner/name на GitHub, если папка с ним связана. */ remote: string | null }
-export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null }
+export interface RepoSource { id: string; kind: 'repo'; repo: string; branch: string | null; closed: boolean; sizeKb: number; fetchedAt: string | null; /** Папка, в которую его скачивают. Осталась после запуска — скачивание прервалось. */ into?: string }
 export type Source = FolderSource | RepoSource;
 
 export interface Effort { runner: RunnerId; model: string; effort: string }
@@ -186,6 +186,8 @@ export interface Trial {
   by: Effort | null;
   /** Запасные атаки: заменяют оспоренную. */
   spares: AttackIdea[];
+  /** Оспоренную атаку ещё не заменили: который раз пробуем. После сбоя замена продолжается. */
+  replacing?: number;
   /** Боя не было: причина. */
   refused?: string;
   /** Бой был, а прочитать тесты не вышло: причина. Проверки по чтению остались прежними. */
@@ -230,9 +232,13 @@ export interface Hero {
   /** Черновики с правками, задания в работе и засчитанные. Просто открытые лежат в памяти и сюда не попадают. */
   tasks: Quest[];
   trials: Trial[];
+  /** Сколько старых записей истории лежит в архиве. */
+  archived?: number;
   mayTeach: boolean;
   /** Кому пользователь разрешил читать код. */
   readers: RunnerId[];
+  /** Кому разрешил и данные с GitHub: прежнее согласие было только про код. */
+  githubReaders?: RunnerId[];
   /** null — ещё не спрашивали. */
   chats: boolean | null;
   testCommand: string | null;
@@ -254,7 +260,9 @@ export interface LessonView { key: string; check: string; title: string; todo: s
 /** Задание для окна: со своими найденными изменениями, без точки отсчёта. */
 export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number; /** Задание только на эти места проверок. Нет — на все. */ goals?: Goals }
 
-export interface HeroView extends Omit<Hero, 'version' | 'tasks' | 'focus'> {
+export interface HeroView extends Omit<Hero, 'version' | 'tasks' | 'focus' | 'archived'> {
+  /** Старые записи истории: сколько их и в каком файле. */
+  archive?: { count: number; path: string };
   /** Вместе с просто открытыми: у них `open` и нет `edited`. */
   tasks: TaskView[];
   growth: Growth;
@@ -422,6 +430,8 @@ export interface AppState {
   leftovers: { path: string; at: string }[];
   /** Герои, которых не удалось прочитать: файлы на месте, мы их не трогаем. */
   problems: string[];
+  /** Герои, открытые из прежней копии: их файл был повреждён. */
+  restored: string[];
   /** Последнее не записалось на диск: почему. Оно цело в памяти, пока открыта программа. null — всё записано. */
   unsaved: string | null;
 }

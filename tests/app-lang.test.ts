@@ -193,7 +193,7 @@ describe('один сценарий на двух языках', () => {
     expect(a.errors.filter((x) => !RUSSIAN.test(x))).toEqual([]);
     expect(b.errors.filter((x) => RUSSIAN.test(x))).toEqual([]);
     expect(b.errors).toHaveLength(a.errors.length);
-    expect([a.errors[0], b.errors[0]]).toEqual(['Нужно ваше согласие: код «Demo» прочитает claude', 'Your consent is needed: the code of “Demo” will be read by claude']);
+    expect([a.errors[0], b.errors[0]]).toEqual(['Нужно ваше согласие: код «Demo» прочитает claude. Дать его можно в новой оценке', 'Your consent is needed: the code of “Demo” will be read by claude. You can give it in a new assessment']);
   });
   it('места, которые модель пропустила, названы на языке человека', () => {
     const missed = (t: Told): string[] => t.views[0]!.answers['Б4']!.probe!.map!.missed;

@@ -6,5 +6,6 @@ export const en: Same<typeof ru> = {
   gone: (hero) => `“${hero}”: ProductRPG no longer checks presentations and research papers`,
   badId: 'Wrong hero number',
   unread: (file) => `Could not read the file ${file}`,
+  restored: (hero) => `The file of the hero “${hero}” is damaged, so its previous copy was opened. The latest changes may be missing`,
   mayRemove: (why, file) => `${why}. You can delete the hero’s file: ${file}`,
 };

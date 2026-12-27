@@ -2,6 +2,7 @@ import { STOPPED } from '../contract/api.ts';
 import type { Attack, CheckPhase, Effort, Fault, Hero, HeroView, LessonView, Quest, Work } from '../contract/state.ts';
 import { isSpot } from '../core/accepted.ts';
 import { kitFor, kitOf, said, type Kit } from '../core/checks.ts';
+import { mayRead } from '../core/consent.ts';
 import { focusOf, type FocusRow, type FocusView } from '../core/focus.ts';
 import { isSettled } from '../core/goal.ts';
 import { heldBack, isBlind } from '../core/held.ts';
@@ -482,7 +483,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
       if (rest.length > 0) {
         reach(c, r, h, q, r.view.by ? 'read' : 'count');
         // Расчёт мог передать вопрос исполнителю, а тому читать этот продукт ещё не разрешали, или его подключение уже удалили.
-        const runner = by && h.readers.includes(by.runner) ? c.runners.get(by.runner) : undefined;
+        const runner = by && mayRead(h, by.runner) ? c.runners.get(by.runner) : undefined;
         const x: AskContext | null = by && runner ? { runner: gated(spent.of(runner), runner.atOnce ?? AT_ONCE), by, material, signal: r.stop.signal, onStep: (what, why) => { if (r.view.check?.at === 'count') reach(c, r, h, q, 'read'); progress(c, r, stat, doing(what, why)); }, onMode: (mode) => { reach(c, r, h, q, mode); progress(c, r, stat, turned(mode)); } } : null;
         // Исключения, которые уже искали до конца, ищем снова только в изменённом.
         const plan = x && by ? await near(c, h, stat, rest, by, material) : null;

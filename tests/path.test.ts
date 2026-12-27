@@ -213,7 +213,8 @@ describe('путь из файла', () => {
     const ahead = step(-20, 10, 12, [it1('И1', 'no', 'yes', true)]);
     expect(savedPath([ahead])).toEqual([ahead]);
     expect(growth([ahead], NOW)).toMatchObject({ sum: 0, days: 1 });
-    expect(savedPath(Array.from({ length: 300 }, () => good))).toHaveLength(200);
+    // Лишнее при чтении не режем: его уносит в архив запись героя.
+    expect(savedPath(Array.from({ length: 300 }, () => good))).toHaveLength(300);
   });
 
   it('старый путь без весов даёт прежний прогресс', () => {

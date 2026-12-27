@@ -47,6 +47,8 @@ export interface Api {
   /** Загрузить копии репозиториев, которых нет или которые не загрузились. */
   reload(id: string): void;
   download(id: string, sourceId: string, parent: string): void;
+  /** Прерванное закрытием программы скачивание: начать снова или забыть. */
+  leftDownload(id: string, sourceId: string, again: boolean): void;
 
   /** Нет `only` — читаем весь продукт. */
   assess(id: string, stats: Stat[], by: Effort, allowReader: boolean, only?: Only): void;
@@ -108,7 +110,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 /** Список закрыт: окно не может попросить ничего другого. */
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
-  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'assess', 'changesOf', 'rankFlaws', 'pickFocus', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
+  'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'leftDownload', 'assess', 'changesOf', 'rankFlaws', 'pickFocus', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
   'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'unqueueQuest', 'bringBackQuest', 'checkQuest', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
 ];
 
@@ -152,6 +154,8 @@ export interface Bridge extends Shell {
   onUpdate(listener: (v: UpdateView) => void): () => void;
   /** В меню выбрали «Проверить обновления»: пора показать, что вышло. */
   onShowUpdate(listener: () => void): () => void;
+  /** Программа закрывается: дописать набранное. Она ждёт ответа, но недолго. */
+  onLeave(listener: () => Promise<void>): () => void;
   /** В меню выбрали экран. */
   onMenu(listener: (to: MenuPlace) => void): () => void;
 }

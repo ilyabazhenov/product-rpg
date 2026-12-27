@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { kitFor } from '../../core/checks.ts';
+import { mayRead } from '../../core/consent.ts';
 import { unasked } from '../../core/levels.ts';
 import { STAT_NAMES } from '../../core/names.ts';
 import { isApi, type Stat } from '../../core/types.ts';
@@ -7,7 +8,7 @@ import { useApp, useHero } from '../app.ts';
 import type { Job } from '../../contract/state.ts';
 import { about, day, duration, estimate, jobOf, modelName, plural, stepText, stepTip, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
-import { Check, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
+import { Check, Consent, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
 import { Acts, Back } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { isFree, ReadPicker, useChanges, type Read } from '../parts/ReadPicker.tsx';
@@ -27,7 +28,7 @@ export function Assess({ id, stats, missing }: { id: string; stats?: Stat[]; mis
   const [agreed, setAgreed] = useState(false);
   const [chats, setChats] = useState(hero.chats ?? false);
   const vendor = vendorOf(state, by.runner);
-  const known = hero.readers.includes(by.runner);
+  const known = mayRead(hero, by.runner);
   const folder = hero.sources.some((s) => s.kind === 'folder');
   const job = jobOf(state.jobs, id);
   const who = { ...by, model: by.model.trim() };
@@ -58,7 +59,7 @@ export function Assess({ id, stats, missing }: { id: string; stats?: Stat[]; mis
         {again && changes?.block !== 'none' && <ReadPicker changes={changes} value={read} onChange={setPicked} chats={newChats} />}
         <RunnerPicker idle={free} value={by} onChange={(e) => { if (e.runner !== by.runner) setAgreed(false); setBy(e); }} />
         {folder && <Check checked={chats} onChange={setChats} hint={A.chatsHint}>{A.chats}</Check>}
-        {!known && !free && <Check checked={agreed} onChange={setAgreed}>{A.consent(hero.name, vendor)}</Check>}
+        {!known && !free && <Consent hero={hero} vendor={vendor} checked={agreed} onChange={setAgreed} />}
       </section>
       <section className="pr-aside">
         <Head level={3} title={A.what} hint={want.length && read === 'all' ? (time ? usualText(time) : about(estimate(hero, want.length, part))) : undefined} />

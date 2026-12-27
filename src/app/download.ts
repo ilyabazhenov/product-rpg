@@ -1,8 +1,8 @@
-import { join } from 'node:path';
-import type { Hero, RepoSource, SourceProblem } from '../contract/state.ts';
+import { dirname, isAbsolute, join } from 'node:path';
+import type { Hero, RepoSource, Source, SourceProblem } from '../contract/state.ts';
 import { exists, removeDir } from '../platform/files.ts';
 import { isRefusal } from '../platform/trouble.ts';
-import { GithubError } from '../sources/github.ts';
+import { GithubError, partOf } from '../sources/github.ts';
 import { message, startJob, type Ctx, type Running } from './context.ts';
 import { repoDir } from './material.ts';
 import { W } from './words/index.ts';
@@ -57,6 +57,11 @@ export function loadCopies(c: Ctx, h: Hero, again = false): void {
   });
 }
 
+/** Убрать недокачанное с прошлого запуска. Не убралось — работе это не помеха. */
+export async function dropPart(s: Source): Promise<void> {
+  if (s.kind === 'repo' && typeof s.into === 'string' && isAbsolute(s.into)) await removeDir(partOf(s.repo, s.into)).catch((e: unknown) => { console.error('Недокачанная папка не убралась:', e); });
+}
+
 /** «Скачать в папку»: папка становится источником вместо своей копии. */
 export function downloadTo(c: Ctx, h: Hero, sourceId: string, parent: string): void {
   const s = h.sources.find((x): x is RepoSource => x.id === sourceId && x.kind === 'repo');
@@ -66,15 +71,30 @@ export function downloadTo(c: Ctx, h: Hero, sourceId: string, parent: string): v
     try {
       if (await exists(to)) throw new Error(W.download.taken(to));
       r.view.note = W.download.saving(s.repo, to);
-      c.changed();
+      if (s.into !== to) await dropPart(s);
+      // Записываем до начала: закроют программу — скажем, что не докачали.
+      s.into = to;
+      await c.save(h);
       await c.github.download(s.repo, to, { signal: r.stop.signal, onProgress: (n) => { r.view.done = n; c.changed(); } });
       h.sources = h.sources.map((x) => (x.id === s.id ? { id: s.id, kind: 'folder', path: to, remote: s.repo } : x));
       await removeDir(repoDir(c.dataDir, h.id, s.id));
       c.sourceViews.delete(s.id);
       await c.save(h);
     } catch (e) {
+      // Программу закрыли: пометка остаётся до следующего запуска.
+      if ((!r.stop.signal.aborted || r.view.stopping) && s.into !== undefined) { await dropPart(s); delete s.into; await c.save(h); }
       // Папка уже занята и подобное — не беда источника: он просто ещё не в папке.
       if (!r.stop.signal.aborted) c.sourceViews.set(s.id, { id: s.id, problem: e instanceof GithubError || isRefusal(e) ? problemOf(e) : 'notLoaded', note: message(e), lastCommitAt: null, git: true, behind: 0 });
     }
   });
+}
+
+/** Скачивание прервало закрытие программы: начать его снова в ту же папку или забыть. */
+export async function leftDownload(c: Ctx, h: Hero, sourceId: string, again: boolean): Promise<void> {
+  const s = h.sources.find((x): x is RepoSource => x.id === sourceId && x.kind === 'repo');
+  const to = s?.into;
+  if (!s || typeof to !== 'string' || !isAbsolute(to)) throw new Error(W.download.nothing);
+  if (again) { downloadTo(c, h, sourceId, dirname(to)); return; }
+  // Уборка — тоже работа героя: новое скачивание в это же место подождёт её конца.
+  await startJob(c, 'download', h.id, null, [], async () => { await dropPart(s); delete s.into; await c.save(h); }).over;
 }

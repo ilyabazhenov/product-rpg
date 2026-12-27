@@ -1,6 +1,6 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { NO_GIT, type Git } from '../platform/git.ts';
 import { exists, removeDir } from '../platform/files.ts';
 import { tryRun } from '../platform/process.ts';
@@ -90,6 +90,9 @@ export const stoppable = (g: Github, signal: AbortSignal): Github => ({ ...g, st
 /** Загрузка молчит две минуты — обрываем: предел в полчаса нужен большим репозиториям, а не зависшим. */
 const STUCK = ['http.lowSpeedLimit=1', 'http.lowSpeedTime=120'].flatMap((v) => ['-c', v]);
 
+/** Скачиваем рядом под своим именем: недокачанное после сбоя не примешь за готовую папку, и убрать его можно, не задев чужого. В имени весь репозиторий: `a/app` и `b/app` бывают в одной папке. */
+export const partOf = (repo: string, to: string): string => join(dirname(to), `.${repo.replace(/[^\w.-]/g, '+')}.productrpg-part`);
+
 export function createGithub(programs: Programs, git: Git, origin = 'https://github.com'): Github {
   const gh = async (args: readonly string[], signal?: AbortSignal): Promise<{ out: string; err: string; code: number }> => {
     const file = await programs.find('gh');
@@ -177,12 +180,17 @@ export function createGithub(programs: Programs, git: Git, origin = 'https://git
     },
     async download(repo, to, opts) {
       if (await exists(to)) throw new Error(S.taken(to));
-      const r = await git('/', [...(await credentials()), 'clone', '--progress', '--no-recurse-submodules', url(repo), to], {
+      const part = partOf(repo, to);
+      await removeDir(part);
+      const r = await git('/', [...(await credentials()), 'clone', '--progress', '--no-recurse-submodules', url(repo), part], {
         timeoutMs: 30 * 60_000, ...(opts.signal ? { signal: opts.signal } : {}), onLine: progress(opts.onProgress),
       });
-      if (r.stopped || r.code !== 0) await removeDir(to);
+      if (r.stopped || r.code !== 0) await removeDir(part);
       if (r.stopped) throw new GithubError('stopped', S.loadStopped);
       if (r.code !== 0) throw githubFailure(r.stderr, repo);
+      // Пока скачивали, папку могли создать.
+      if (await exists(to)) { await removeDir(part); throw new Error(S.taken(to)); }
+      await rename(part, to);
     },
   };
 }

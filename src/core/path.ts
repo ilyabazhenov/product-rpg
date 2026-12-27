@@ -159,10 +159,10 @@ const isText = (v: unknown, max: number): v is string => typeof v === 'string' &
 
 /** Путь из файла. Испорченный шаг отбрасывается, герой открывается. Дату из будущего оставляем: часы могли сбиться, а путь не восстановить. */
 export function savedPath(v: unknown): Step[] {
-  return keep((Array.isArray(v) ? v : []).flatMap((s: unknown): Step[] => {
+  return (Array.isArray(v) ? v : []).flatMap((s: unknown): Step[] => {
     if (!isObj(s) || !isText(s.at, 40) || Number.isNaN(Date.parse(s.at)) || !isLevel(s.from) || !isLevel(s.to) || !isText(s.note, 200) || !isText(s.title, 200)) return [];
     if (typeof s.of !== 'number' || !Number.isInteger(s.of) || s.of < 1 || !Array.isArray(s.items) || s.items.length > 200 || !s.items.every(isItem)) return [];
     const items = s.items.map((x: ChangeItem & { own?: unknown; w?: unknown }): PathItem => ({ check: x.check, from: x.from, to: x.to, cause: CAUSES.includes(x.cause) ? x.cause : 'unsure', ...(x.own === true ? { own: true } : {}), ...(x.w === 2 || x.w === 3 ? { w: x.w } : {}) }));
     return [{ at: s.at, from: s.from, to: s.to, note: s.note, title: s.title, ...(isText(s.run, 60) ? { run: s.run } : {}), ...(s.scale === 2 ? { scale: 2 as const } : {}), ...(typeof s.checked === 'number' && Number.isInteger(s.checked) && s.checked >= 0 && s.checked <= 100 ? { checked: s.checked } : {}), ...((STAGES as readonly unknown[]).includes(s.stage) ? { stage: s.stage as Stage } : {}), of: s.of, items }];
-  }));
+  });
 }

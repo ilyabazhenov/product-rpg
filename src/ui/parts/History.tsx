@@ -112,6 +112,7 @@ export function History({ hero, view, onView }: { hero: HeroView; view: LogView;
         </div>
       ))}
       {shown.length < list.length && <Button variant="ghost" size="sm" onClick={() => { onView({ ...view, all: true }); setAsked(true); }}>{L.more}</Button>}
+      {hero.archive && shown.length === list.length && <p className="pr-muted">{L.archived(hero.archive.count)} <Button variant="ghost" size="sm" onClick={() => void window.prpg.reveal(hero.archive!.path)}>{T.stat.reveal}</Button></p>}
     </section>
   );
 }

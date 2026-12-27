@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
 import { kitFor, kitOf, titleOf } from '../../core/checks.ts';
+import { mayRead } from '../../core/consent.ts';
 import { placeName } from '../../core/files.ts';
 import { isBlind } from '../../core/held.ts';
 import { levelAfter } from '../../core/levels.ts';
@@ -16,7 +17,7 @@ import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { askedOf, hasFolder, isDraft, rowsOf } from '../lines.ts';
 import { CheckCard } from '../parts/CheckCard.tsx';
-import { Check, CopyButton, Head, Proof } from '../parts/common.tsx';
+import { Consent, CopyButton, Head, Proof } from '../parts/common.tsx';
 import { Figure, hasGear, HEAD, lookOf, withLevels } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
 import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
@@ -95,7 +96,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
     setText((t) => (t === was ? now : t));
   }, [q?.text]);
   const mayEdit = q !== null && q.state !== 'checking' && q.state !== 'done';
-  const keep = useAutosave(text, mayEdit ? q.text : text, (v) => { if (!leaving.current) void ask('editQuest', id, quest, v); });
+  const keep = useAutosave(text, mayEdit ? q.text : text, (v) => (leaving.current ? undefined : ask('editQuest', id, quest, v)));
   // Пока задание в работе, следим за папкой: изменения должны появиться сами.
   useLook(sent);
   if (!q) return null;
@@ -137,7 +138,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
   const { judge: asks, tests: byTests } = needs(kit, q);
   const by = asks ? other ?? judge ?? state.settings.last : null;
-  const known = by === null || hero.readers.includes(by.runner);
+  const known = by === null || mayRead(hero, by.runner);
   const why = busy ? Q.busy : pick && place === null ? Q.pick : !asks ? null : by === null ? T.assess.needModel : effortProblem(state, by) ?? (!known && !agreed ? T.assess.needConsent : null);
   const save = async (): Promise<boolean> => text === q.text || (await ask('editQuest', id, quest, text)) !== undefined;
   const start = async (): Promise<void> => {
@@ -215,7 +216,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
             <Works works={works} value={place} onPick={setWork} how={!q.agent ? Q.sentText : !byTests && state.settings.agentsSubmit && agentMay(q) ? Q.agentWill : Q.agentCant} />
             {busy && <p className="pr-muted">{Q.busyLook}</p>}
             {(other ?? (asks && by === null)) && <div className="pr-sub"><RunnerPicker value={other ?? firstEffort(state)} onChange={(e) => { if (e.runner !== other?.runner) setAgreed(false); setOther(e); }} /></div>}
-            {by && !known && <Check checked={agreed} onChange={setAgreed}>{T.assess.consent(hero.name, vendorOf(state, by.runner))}</Check>}
+            {by && !known && <Consent hero={hero} vendor={vendorOf(state, by.runner)} checked={agreed} onChange={setAgreed} />}
             <div className="pr-row"><Button variant={works.length && !asked ? 'primary' : 'secondary'} disabled={why !== null} onClick={() => void check()}>{works.length ? Q.check : Q.checkAnyway}</Button>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(judge ?? firstEffort(state))}>{Q.other}</Button>)}{why && <small>{why}</small>}</div>
           </div>
         </section>

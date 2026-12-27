@@ -57,12 +57,19 @@ export function useShow(): (hero: HeroView, method: 'showQuest' | 'showLesson' |
   };
 }
 
-/** Набранное сохраняется само: через полсекунды, при уходе из поля и с экрана. */
-export function useAutosave(value: string, saved: string, save: (v: string) => void): () => void {
+/** Набранное сохраняется само: не реже чем раз в полсекунды, даже если печатать без пауз, при уходе из поля и с экрана и перед закрытием программы. */
+export function useAutosave(value: string, saved: string, save: (v: string) => Promise<unknown> | undefined): () => void {
   const now = useRef({ value, saved, save });
   now.current = { value, saved, save };
-  const flush = useRef(() => { const x = now.current; if (x.value !== x.saved) x.save(x.value); }).current;
-  useEffect(() => { const t = setTimeout(flush, 500); return () => clearTimeout(t); }, [value, flush]);
-  useEffect(() => flush, [flush]);
-  return flush;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flush = useRef(async (): Promise<void> => { const x = now.current; if (x.value !== x.saved) await x.save(x.value); }).current;
+  // Идущий отсчёт новая буква не сбрасывает.
+  useEffect(() => { timer.current ??= setTimeout(() => { timer.current = null; void flush(); }, 500); }, [value, flush]);
+  useEffect(() => {
+    const leave = (): void => { void flush(); };
+    window.addEventListener('pagehide', leave);
+    const off = window.prpg.onLeave(flush);
+    return () => { window.removeEventListener('pagehide', leave); off(); if (timer.current) clearTimeout(timer.current); timer.current = null; leave(); };
+  }, [flush]);
+  return () => { void flush(); };
 }

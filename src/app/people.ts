@@ -7,7 +7,7 @@ import { claudeProjects, isTemporary } from '../sources/claudeProjects.ts';
 import { detectType } from '../sources/detect.ts';
 import type { RepoInfo } from '../sources/github.ts';
 import { githubName, headOf, isGit, remoteOf, topLevel } from '../sources/repo.ts';
-import { loadCopies } from './download.ts';
+import { dropPart, loadCopies } from './download.ts';
 import type { Ctx } from './context.ts';
 import { W } from './words/index.ts';
 
@@ -123,7 +123,8 @@ export async function addSource(c: Ctx, h: Hero, raw: Source): Promise<void> {
   if (twin && !(twin.kind === 'repo' && s.kind === 'folder')) throw new Error(W.people.twice);
   h.sources = twin ? h.sources.map((x) => (x === twin ? s : x)) : [...h.sources, s];
   // Читать разрешали прежний набор: о новом источнике спросим заново.
-  if (!twin) h.readers = [];
+  if (!twin) { h.readers = []; delete h.githubReaders; }
   await c.save(h);
+  if (twin) await dropPart(twin);
   loadCopies(c, h);
 }

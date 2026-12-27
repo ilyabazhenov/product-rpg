@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { HeroView, Scene, TaskView } from '../../contract/state.ts';
 import { isPending } from '../../core/accepted.ts';
 import { kitFor, kitOf, needed, said, titleOf } from '../../core/checks.ts';
+import { mayRead } from '../../core/consent.ts';
 import { STAGE_NAMES, STAT_NAMES } from '../../core/names.ts';
 import { isFresh, unasked, unassessed } from '../../core/levels.ts';
 import { ofProgram } from '../../core/change.ts';
@@ -9,7 +10,7 @@ import { grows } from '../../core/quest.ts';
 import { ship, type Ship } from '../../core/ship.ts';
 import { STAGES, type Stage, type Stat } from '../../core/types.ts';
 import { useApp, useHero, useLook, useShow } from '../app.ts';
-import { about, big, estimate, jobOf, knownText, levelText, moment, plural, usual, usualText } from '../format.ts';
+import { about, big, estimate, jobOf, knownText, levelText, moment, plural, shortPath, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { finished, gains, hasFolder, hasNext, queueTags, reasonOf, rowsOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
@@ -50,6 +51,7 @@ function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: ид�
   const forget = async (): Promise<void> => {
     if (await ask('forgetLeft', hero.id)) toast({ text: H.forgotten(hero.name), key: `left-${hero.id}`, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackLeft', hero.id) } });
   };
+  const reopen = (): void => go({ at: 'assess', id: hero.id, stats: hero.left!.stats, ...(hero.left!.missing ? { missing: true } : {}) });
   const waiting = (hero.objections ?? []).filter((o) => isPending(o) && needed(kitOf(hero.type).get(o.check)!, hero.stage));
   const objected = waiting[0];
   const bad = hero.sourceViews.filter((s) => s.problem && !(job?.kind === 'download' && s.problem === 'notLoaded'));
@@ -57,11 +59,13 @@ function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: ид�
     <>
       {job && !(feed && liveOf(job, hero)) && <JobNote job={job} onWatch={() => go(watchAt(job))} />}
       {bad.map((s) => <div key={s.id} className="pr-notice is-bad"><Icon name="alert" /><p>{problemText(s)}{hero.assessedAt ? `. ${T.sourceStays}` : ''}</p>{!job && hero.sources.some((x) => x.id === s.id && x.kind === 'repo') && <Button size="sm" icon="refresh" onClick={() => void ask('reload', hero.id)}>{H.load}</Button>}<Button size="sm" variant="ghost" onClick={() => go({ at: 'tune', id: hero.id })}>{H.tune}</Button></div>)}
+      {!job && hero.sources.map((s) => s.kind === 'repo' && s.into && <div key={`into-${s.id}`} className="pr-notice"><Icon name="info" /><p><b>{H.cut}</b> {H.cutText(shortPath(s.into))}</p><Button size="sm" icon="download" onClick={() => void ask('leftDownload', hero.id, s.id, true)}>{H.cutAgain}</Button><Button size="sm" variant="ghost" onClick={() => void ask('leftDownload', hero.id, s.id, false)}>{H.cutForget}</Button></div>)}
       {objected && <div className="pr-notice"><Icon name="info" /><p><b>{H.objected(plural(waiting.filter((o) => o.flaw).length, ...H.flawForms), plural(waiting.filter((o) => !o.flaw).length, ...H.answerForms))}</b> {H.objectedText(waiting.length === 1)}</p><Button size="sm" onClick={() => go({ at: 'hero', id: hero.id, stat: kitOf(hero.type).get(objected.check)!.stat, check: objected.check })}>{H.look}</Button></div>}
       {!job && hero.left && (
         <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {H.leftStats(hero.left.stats.map((s) => STAT_NAMES[s]).join(', '))}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
-          <Button size="sm" onClick={() => void ask('resume', hero.id, null).then((r) => { if (r) go({ at: 'run', id: hero.id }); })}>{H.resume}</Button>
-          <Button size="sm" variant="ghost" onClick={() => go({ at: 'assess', id: hero.id, stats: hero.left!.stats, ...(hero.left!.missing ? { missing: true } : {}) })}>{H.resumeOther}</Button>
+          {/* Согласия не хватает — дать его можно только на экране оценки. */}
+          <Button size="sm" onClick={() => { if (!mayRead(hero, hero.left!.by.runner)) reopen(); else void ask('resume', hero.id, null).then((r) => { if (r) go({ at: 'run', id: hero.id }); }); }}>{H.resume}</Button>
+          <Button size="sm" variant="ghost" onClick={reopen}>{H.resumeOther}</Button>
           <Button size="sm" variant="ghost" icon="x" label={H.forget} tipAlign="end" onClick={() => void forget()} /></div>
       )}
     </>

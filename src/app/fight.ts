@@ -18,9 +18,9 @@ import { Battle, install, objection, runTests, summarize, types, type Arena, typ
 import { guessTests, type Setup } from '../trial/setup.ts';
 import { apply } from './apply.ts';
 import { meter, runId, type AskContext } from './assess.ts';
-import { allow, keepChoice, message, runnerOf, startJob, trialProgress, type Ctx, type Running } from './context.ts';
+import { allow, busy, keepChoice, message, runnerOf, startJob, trialProgress, type Ctx, type Running } from './context.ts';
 import { refreshCopies } from './download.ts';
-import { gather, repoOf, workPlace, type Material } from './material.ts';
+import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts';
 import { ATTACK_SYSTEM, attackPrompt } from './prompts.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { answer, trialNotes, type Studied } from './study.ts';
@@ -314,7 +314,7 @@ async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string
       // Итог боя попадает в уровень, только если бой был.
       apply(h, answers.map((a) => (a.judge.by === 'trial' ? { ...a, base: heads } : a)), { scene: true, note: NOTES.trial, title: 'Испытание', seen, run: r.view.id, mine: fresh(h, heads) });
       if (trial.refused) trial.refused = hideSecrets(trial.refused);
-      h.trials = [...h.trials, trial].slice(-20);
+      h.trials = [...h.trials, trial];
     }
     // Остановленный бой уровня не даёт, но за атаки уже заплачено.
     const judged: Stat[] = r.stop.signal.aborted || answers.length === 0 ? [] : ['tst'];
@@ -374,7 +374,30 @@ export async function rerun(c: Ctx, h: Hero, r: Running, ids: readonly string[],
   } finally { await f.dispose(); }
 }
 
+/** Столько запусков программы пробуем довести замену: если закрывает программу она сама, иначе это повторялось бы каждый раз. */
+const TRIES = 3;
+
+/** Замены больше не будет: К6 считаем по тем атакам, что есть. */
+function recount(h: Hero, t: Trial): void {
+  delete t.replacing;
+  const { base } = h.answers['К6'] ?? {};
+  apply(h, [{ ...battleAnswer(t.attacks), ...(base === undefined ? {} : { base }) }], { scene: false, note: 'Атаку оспорили', title: '', said: 'said' });
+}
+
 /** Оспоренную атаку заменяет запасная; запасных нет — считаем по оставшимся. Остановили — запасная ждёт дальше. */
+async function replace(c: Ctx, h: Hero, r: Running, t: Trial): Promise<void> {
+  while (t.replacing! <= TRIES && t.spares.length > 0 && !r.stop.signal.aborted) {
+    const next = t.spares.shift()!;
+    const v = await replay(c, h, r, next, null).catch((e: unknown) => ({ outcome: 'invalid' as const, by: message(e) }));
+    if (r.stop.signal.aborted) { t.spares.unshift(next); break; }
+    t.attacks.push(toAttack(t, next, v));
+    if (v.outcome !== 'invalid') break;
+  }
+  // Остановил не человек, а закрытие программы: пометка остаётся, и замену доведём после запуска.
+  if (!r.stop.signal.aborted || r.view.stopping) recount(h, t);
+  await c.save(h);
+}
+
 export function dispute(c: Ctx, h: Hero, attackId: string): void {
   const t = lastFight(h);
   const a = t?.attacks.find((x) => x.id === attackId);
@@ -383,17 +406,25 @@ export function dispute(c: Ctx, h: Hero, attackId: string): void {
     trialProgress(c, r, { phase: 'fight', bet: t.bet });
     a.outcome = 'disputed';
     a.by = W.fight.disputed;
+    t.replacing = 1;
     await c.save(h);
-    while (t.spares.length > 0 && !r.stop.signal.aborted) {
-      const next = t.spares.shift()!;
-      const v = await replay(c, h, r, next, null).catch((e: unknown) => ({ outcome: 'invalid' as const, by: message(e) }));
-      if (r.stop.signal.aborted) { t.spares.unshift(next); break; }
-      t.attacks.push(toAttack(t, next, v));
-      if (v.outcome !== 'invalid') break;
-    }
-    const { base } = h.answers['К6'] ?? {};
-    apply(h, [{ ...battleAnswer(t.attacks), ...(base === undefined ? {} : { base }) }], { scene: false, note: 'Атаку оспорили', title: '', said: 'said' });
+    await replace(c, h, r, t);
+  });
+}
+
+/** Прошлый запуск закрыли посреди замены: доводим её. Герой занят, папки нет на месте или копия с GitHub ещё не загружена — ждём, иначе запасные пропали бы зря. Согласия на запуск тестов больше нет — считаем без замены. `open` — программа ещё не закрывается. */
+export async function finishReplacing(c: Ctx, h: Hero, open: () => boolean = () => true): Promise<void> {
+  const t = lastFight(h);
+  if (!t || typeof t.replacing !== 'number' || busy(c, h.id)) return;
+  if (!h.testConsent) { recount(h, t); await c.save(h); return; }
+  const here = await Promise.all(h.sources.map((s) => (s.kind === 'folder' ? exists(s.path) : s.fetchedAt !== null && exists(repoDir(c.dataDir, h.id, s.id)))));
+  if (!here.every(Boolean) || !open() || busy(c, h.id) || c.heroes.get(h.id) !== h || t.replacing === undefined) return;
+  startJob(c, 'trial', h.id, t.by, [], async (r) => {
+    r.view.note = W.fight.goOn;
+    trialProgress(c, r, { phase: 'fight', bet: t.bet });
+    t.replacing! += 1;
     await c.save(h);
+    await replace(c, h, r, t);
   });
 }
 

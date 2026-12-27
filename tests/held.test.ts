@@ -191,7 +191,7 @@ describe('ждёт первого выпуска', () => {
   it('оценили невыпущенное — видно и человеку, и агенту; вышел выпуск — задания вернулись без новой оценки', async () => {
     let out: unknown[] = [];
     const github: Github = { ...noGithub, status: async () => ({ state: 'ready', login: 'me' }), repo: async (n: string) => ({ name: n, closed: true }) as never, read: async (p: string) => (p.includes('/releases') ? out : []) };
-    const w = await world({ answers: {}, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/held-${Date.now()}` }] }, { first: no, github, net: true });
+    const w = await world({ answers: {}, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/held-${Date.now()}` }], githubReaders: ['claude'] }, { first: no, github, net: true });
     await w.e.api.assess('hero-one', ['rel'], BY, false);
     await w.e.idle();
     const v = await w.view();
@@ -213,7 +213,7 @@ describe('ждёт первого выпуска', () => {
   it('заглянуть в выпуски больше не выходит — прежнему «выпусков нет» не верим', async () => {
     let shut = false;
     const github: Github = { ...noGithub, status: async () => ({ state: 'ready', login: 'me' }), read: async () => { if (shut) throw new Error('закрыто'); return []; } };
-    const w = await world({ answers: {}, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/shut-${Date.now()}` }] }, { first: no, github, net: true });
+    const w = await world({ answers: {}, sources: [{ id: 'src-one', kind: 'folder', path: repo({ 'src/sum.ts': 'export const sum = 1;\n' }), remote: `me/shut-${Date.now()}` }], githubReaders: ['claude'] }, { first: no, github, net: true });
     await w.e.api.assess('hero-one', ['rel'], BY, false);
     await w.e.idle();
     expect((await w.view()).waiting).toEqual(WAIT);

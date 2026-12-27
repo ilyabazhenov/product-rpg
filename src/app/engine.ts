@@ -28,9 +28,10 @@ import { createAgents } from './agents.ts';
 import { acceptFlaw, decide, reasonOf, returnFlaw, say } from './accept.ts';
 import { markBlind, prune, rescale, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
+import { write } from './archive.ts';
 import { bound, busy, hero, message, type Ctx } from './context.ts';
-import { downloadTo, loadCopies } from './download.ts';
-import { dispute, startTrial, testsOf, trialsDir } from './fight.ts';
+import { downloadTo, dropPart, leftDownload, loadCopies } from './download.ts';
+import { dispute, finishReplacing, startTrial, testsOf, trialsDir } from './fight.ts';
 import { repoDir } from './material.ts';
 import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './people.ts';
 import { changesOf } from './reread.ts';
@@ -115,7 +116,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const c: Ctx = {
     store, git, github, programs: o.programs, dataDir: o.dataDir, settings: await store.settings(),
     runners: new Map<RunnerId, Runner>([['claude', o.runners?.claude ?? createClaude(o.programs)], ['codex', o.runners?.codex ?? createCodex(o.programs)]]),
-    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), queue: [], ranks: new Map(), picks: new Map(), freed: (r) => { if (!closed) pump(c, r); }, sourceViews: new Map(), works: new Map(), looked: new Map(), dropped: new Map(),
+    heroes: new Map(list.map((h) => [h.id, h])), runnerViews: [], jobs: new Map(), waits: createWaits(() => c.changed()), queue: [], ranks: new Map(), picks: new Map(), freed: (r) => { if (closed) return; pump(c, r); if (r.view.kind !== 'trial') goOn(c.heroes.get(r.view.heroId)); }, sourceViews: new Map(), works: new Map(), looked: new Map(), dropped: new Map(),
     changed() {
       if (closed || timer) return;
       // Ход оценки меняется часто: окну хватает нескольких обновлений в секунду.
@@ -124,7 +125,10 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     save: (h) => saving.save(h),
   };
 
-  const saving = createSaving({ write: (h) => store.saveHero(h), alive: (h) => c.heroes.get(h.id) === h, changed: () => c.changed() });
+  const alive = (h: Hero): boolean => c.heroes.get(h.id) === h;
+  /** Замену, прерванную закрытием программы, доводим, как только герой свободен. */
+  const goOn = (h: Hero | undefined): void => { if (h && !closed) void finishReplacing(c, h, () => !closed).catch((e: unknown) => console.error(e)); };
+  const saving = createSaving({ write: (h) => write(store, h, () => alive(h)), alive, changed: () => c.changed() });
   const agents = createAgents(c, o.version ?? '0');
   const apis = createApis(c, o.keys ?? memoryKeys());
   apis.load();
@@ -139,7 +143,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   /** Действие человека важнее сданного: после него ждущий снимок уже не о том. */
   const clear = (h: Hero, why: string): void => unqueue(c, (w) => w.h === h, why);
   function view(h: Hero): HeroView {
-    const { version: _, tasks, ...rest } = h;
+    const { version: _, tasks, archived, ...rest } = h;
     const kit = kitFor(h);
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
@@ -148,7 +152,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const focus = focusNow(h);
     return {
       // Идущую работу показывает `jobs`: до её конца запись о ней говорит только о том, что она началась.
-      ...rest, runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
+      ...rest, ...(archived ? { archive: { count: archived, path: store.archiveOf(h.id) } } : {}), runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Ответ с тех пор мог смениться, а другое задание — засчитать. У засчитанного остаётся то, с чем его взяли: по нему видно, что рана закрыта.
       tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q) } : {}) }; }),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
@@ -159,7 +163,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     };
   }
   const state = (): AppState => ({
-    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, agents: agents.view(), jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems, unsaved: saving.why(),
+    ready: true, heroes: [...c.heroes.values()].map(view), runners: c.runnerViews, runnersAt, github: gh, settings: c.settings, agents: agents.view(), jobs: [...c.jobs.values()].map((j) => j.view), waits: c.waits.list(), ignoredKeys: ignoredKeys(), leftovers, problems: store.problems, restored: store.restored, unsaved: saving.why(),
   });
   // Запись шлёт окну состояние, поэтому не раньше, чем его есть чем собрать.
   for (const h of renewed) void c.save(h);
@@ -284,6 +288,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       if (!h.sources.some((s) => s.id === sourceId)) throw new Error(W.engine.noSource);
       if (h.sources.length < 2) throw new Error(W.engine.lastSource);
       clear(h, MOVED);
+      for (const s of h.sources) if (s.id === sourceId) await dropPart(s);
       h.sources = h.sources.filter((s) => s.id !== sourceId);
       await removeDir(repoDir(o.dataDir, h.id, sourceId));
       await c.save(h);
@@ -297,10 +302,12 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       clear(h, MOVED);
       const was = h.sources.find((s) => s.id === sourceId);
       // Другой продукт: согласие на чтение и на запуск тестов давали не ему.
-      if (!was || found.kind !== 'folder' || !found.remote || (was.kind === 'repo' ? was.repo : was.remote) !== found.remote) { h.readers = []; h.testCommand = null; h.testConsent = null; h.testInstall = null; }
+      if (!was || found.kind !== 'folder' || !found.remote || (was.kind === 'repo' ? was.repo : was.remote) !== found.remote) { h.readers = []; delete h.githubReaders; h.testCommand = null; h.testConsent = null; h.testInstall = null; }
       h.sources = h.sources.map((s) => (s.id === sourceId && found.kind === 'folder' ? { ...found, id: s.id } : s));
       await c.save(h);
+      if (was) await dropPart(was);
       seeNow(h);
+      goOn(h);
     },
     async setBranch(id, sourceId, branch) {
       const h = hero(c, id);
@@ -324,7 +331,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       // Не удалился — остаётся в отряде: иначе он вернулся бы сам после перезапуска.
       try { await store.removeHero(h); } catch (e) { c.heroes.set(id, h); await c.save(h); throw new Error(W.engine.notRemoved(message(e)), { cause: e }); } finally { c.changed(); }
       // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
-      const clean = (async () => { await job?.over; for (const s of h.sources) await removeDir(repoDir(o.dataDir, id, s.id)); })();
+      const clean = (async () => { await job?.over; for (const s of h.sources) { await dropPart(s); await removeDir(repoDir(o.dataDir, id, s.id)); } })();
       leaving.set(id, clean);
       if (!job) await clean;
     },
@@ -337,14 +344,16 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       rescale(h);
       trackRules(h, () => renew(h));
       wake(h, W.engine.heroRemoved);
-      for (const s of h.sources) if (s.kind === 'repo') s.fetchedAt = null;
+      for (const s of h.sources) if (s.kind === 'repo') { s.fetchedAt = null; delete s.into; }
       c.heroes.set(id, h);
       await c.save(h);
       loadCopies(c, h);
       seeNow(h);
+      goOn(h);
     },
     async reload(id) { loadCopies(c, hero(c, id), true); },
     async download(id, sourceId, parent) { downloadTo(c, hero(c, id), sourceId, parent); },
+    async leftDownload(id, sourceId, again) { const h = hero(c, id); free(h); await leftDownload(c, h, sourceId, again === true); },
     async changesOf(id, stats, by) { return changesOf(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by); },
     async assess(id, stats, by, agreed, only) { startAssess(c, hero(c, id), stats.filter((s) => STATS.includes(s)), by, agreed, ONLY.find((o) => o === only)); clear(hero(c, id), ASSESSED); forgotten.delete(id); c.ranks.delete(id); },
     async rankFlaws(id) { startRank(c, hero(c, id)); },
@@ -420,6 +429,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   await agents.sync();
   void refreshRunners().catch((e: unknown) => { if (message(e) !== STOPPED) console.error(message(e)); });
   void refreshHeroes();
+  for (const h of c.heroes.values()) goOn(h);
   const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.allSettled(leaving.values()); await store.flush(); };
   let ended: Promise<void> | null = null;
   const end = async (): Promise<void> => {
