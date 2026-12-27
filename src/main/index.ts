@@ -159,7 +159,8 @@ function fromMenu(to: MenuPlace): void {
 }
 function askUpdate(): void { showSettings(); void updates!.check(); }
 
-async function savedSettings(): Promise<unknown> { const path = join(dataDir, 'settings.json'); return await readJson(path) ?? await readJson(`${path}.bak`); }
+/** Как в хранилище: файл, в котором не настройки, испорчен, и берём копию. */
+async function savedSettings(): Promise<unknown> { const path = join(dataDir, 'settings.json'); const v = await readJson(path); return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : readJson(`${path}.bak`); }
 /** Первый язык Mac. Проверкам свой: иначе они зависели бы от настроек того, кто их запускает. */
 const firstLanguage = (): string | undefined => (testing && process.env.PRPG_LANG) || app.getPreferredSystemLanguages()[0];
 const aboutPanel = (): void => app.setAboutPanelOptions({ applicationName: 'ProductRPG', applicationVersion: app.getVersion(), copyright: words().about });

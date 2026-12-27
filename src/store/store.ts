@@ -1,6 +1,6 @@
 import { copyFile, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { appendLines, exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
+import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Batch, Hero, OwnPrice, Quest, QuestState, Settings } from '../contract/state.ts';
 import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
@@ -12,6 +12,7 @@ import { about, isAgentDay } from '../core/quest.ts';
 import { savedRank } from '../core/rank.ts';
 import { BEASTS, HERO_TYPES, HUES, STAGES, type Answer, type Flaw, type HeroType, type Probe, type Stage } from '../core/types.ts';
 import { savedUsage } from '../core/usage.ts';
+import { add, mend, type Mending } from './archive.ts';
 import { savedRuns } from './runs.ts';
 import { W } from './words/index.ts';
 import { choiceOf, isLang } from '../lang/index.ts';
@@ -168,8 +169,10 @@ export class Store {
   readonly problems: string[] = [];
   /** Кого открыли из прежней копии: последние изменения могли пропасть, и молчать об этом нельзя. */
   readonly restored: string[] = [];
-  /** Герои с испорченным файлом, пока его не заменили. `as` — под каким именем его отложить: оно одно на все попытки записи. `both` — отложить и прежнюю копию: пропавшая запись могла уцелеть только в ней. */
+  /** Файлы героев и настроек, которые испорчены, пока их не заменили. `as` — под каким именем его отложить: оно одно на все попытки записи. `both` — отложить и прежнюю копию: пропавшая запись могла уцелеть только в ней. */
   private readonly spoiled = new Map<string, { as: string; both: boolean }>();
+  /** Под каким именем отложить архив, если его придётся чинить. */
+  private readonly asides = new Map<string, string>();
   private readonly dir: string;
 
   constructor(dir: string) { this.dir = dir; }
@@ -180,7 +183,7 @@ export class Store {
   }
 
   /** Куда откладываем повреждённый файл. */
-  private broken(id: string): string { return `${this.file(id)}.broken-${new Date().toISOString().replaceAll(':', '-')}`; }
+  private broken(path: string): string { return `${path}.broken-${new Date().toISOString().replaceAll(':', '-')}`; }
 
   /** Прочитать героя и запомнить, чего не хватает. `copy` — это прежняя копия, а основной файл испорчен. */
   private async read(id: string, copy = false): Promise<Hero | null> {
@@ -190,15 +193,21 @@ export class Store {
     if (!hero) return null;
     if (copy) this.restored.push(W.restored(hero.name));
     if (lost.length > 0) this.restored.push(W.dropped(hero.name, lost, copy ? `${file}.bak` : file));
-    if (copy || lost.length > 0) this.spoiled.set(id, { as: this.broken(id), both: lost.length > 0 });
+    if (copy || lost.length > 0) this.spoiled.set(file, { as: this.broken(file), both: lost.length > 0 });
     return hero;
   }
 
   /** Отложить прежнюю копию, пока её не затёрли. До записи и копированием: оборвись мы посередине, герою ещё есть из чего открыться. */
-  private async keepCopy(id: string): Promise<string | undefined> {
-    const s = this.spoiled.get(id);
-    if (s?.both && await exists(`${this.file(id)}.bak`)) await copyFile(`${this.file(id)}.bak`, `${s.as}.bak`);
+  private async keepCopy(path: string): Promise<string | undefined> {
+    const s = this.spoiled.get(path);
+    if (s?.both && await exists(`${path}.bak`)) await copyFile(`${path}.bak`, `${s.as}.bak`);
     return s?.as;
+  }
+
+  /** Записать файл, а испорченный перед этим отложить. */
+  private async put(path: string, text: string): Promise<void> {
+    await writeSafely(path, text, await this.keepCopy(path));
+    this.spoiled.delete(path);
   }
 
   private inLine<T>(job: () => Promise<T>): Promise<T> {
@@ -231,11 +240,7 @@ export class Store {
 
   saveHero(hero: Hero): Promise<void> {
     const text = textOf(hero);
-    return this.inLine(async () => {
-      const path = this.file(hero.id);
-      await writeSafely(path, text, await this.keepCopy(hero.id));
-      this.spoiled.delete(hero.id);
-    });
+    return this.inLine(() => this.put(this.file(hero.id), text));
   }
 
   /** Где лежат записи истории, которым не хватило места в файле героя. */
@@ -243,7 +248,27 @@ export class Store {
     if (!ID.test(id)) throw new Error(W.badId);
     return join(this.dir, 'archive', `${id}.jsonl`);
   }
-  archive(id: string, lines: readonly string[]): Promise<void> { return this.inLine(() => appendLines(this.archiveOf(id), lines)); }
+  archive(h: Hero, lines: readonly string[]): Promise<void> {
+    const path = this.archiveOf(h.id);
+    return this.inLine(async () => { await add(path, lines, this.mending(h, path)); this.asides.delete(path); });
+  }
+  /** Проверить архивы, пока копия рядом цела: ждать следующей записи героя можно и месяц. Не прочитался — не трогаем, скажем при записи. */
+  async checkArchives(list: readonly Hero[], alive: (h: Hero) => boolean = () => true): Promise<void> {
+    for (const h of list.filter((x) => x.archived)) {
+      if (!alive(h)) continue;
+      const path = this.archiveOf(h.id);
+      await this.inLine(async () => { await mend(path, this.mending(h, path)); this.asides.delete(path); }).catch((e: unknown) => { console.error('Архив истории не проверен:', (e as NodeJS.ErrnoException).code ?? 'ошибка'); });
+    }
+  }
+  private mending(h: Hero, path: string): Mending {
+    // Запись повторяют, пока не выйдет: имя одно на все попытки, иначе каждая оставляла бы ещё один файл.
+    const aside = this.asides.get(path) ?? this.broken(path);
+    this.asides.set(path, aside);
+    return { aside, count: h.archived ?? 0, tell: (shape) => {
+      const text = W.archive[shape](h.name, path);
+      if (!this.restored.includes(text)) this.restored.push(text);
+    } };
+  }
 
   /** Удалённый герой уходит в `removed`: отмена возвращает его целиком. Берём его из памяти: на диске он мог отстать, если запись не удалась. */
   removeHero(hero: Hero): Promise<void> {
@@ -253,10 +278,11 @@ export class Store {
       const to = join(this.dir, 'removed', `${id}.json`);
       await writeSafely(to, text);
       // Повреждённый файл обещали сохранить.
-      const aside = await this.keepCopy(id);
-      if (aside && await exists(this.file(id))) await rename(this.file(id), aside); else await removeDir(this.file(id));
-      await removeDir(`${this.file(id)}.bak`);
-      this.spoiled.delete(id);
+      const path = this.file(id);
+      const aside = await this.keepCopy(path);
+      if (aside && await exists(path)) await rename(path, aside); else await removeDir(path);
+      await removeDir(`${path}.bak`);
+      this.spoiled.delete(path);
     });
   }
 
@@ -270,17 +296,32 @@ export class Store {
     });
   }
 
+  private get settingsFile(): string { return join(this.dir, 'settings.json'); }
+
   async settings(): Promise<Settings> {
-    const path = join(this.dir, 'settings.json');
-    const v = (await readJson(path)) ?? (await readJson(`${path}.bak`));
+    const path = this.settingsFile;
+    const main = await readJson(path);
+    const v = isObj(main) ? main : await readJson(`${path}.bak`);
     const s: Settings = isObj(v) ? { ...DEFAULTS, ...(v as Partial<Settings>) } : { ...DEFAULTS };
     const whole = (a: unknown): a is ApiLink => isObj(a) && typeof a.id === 'string' && /^api-[a-z0-9]{4,20}$/.test(a.id) && [a.name, a.url, a.model].every((x) => typeof x === 'string' && x !== '');
+    const [apis, prices] = [Array.isArray(s.apis) ? s.apis.filter(whole) : [], savedPrices(s.prices)];
+    // Подключения и цены человек вписывал сам. Нет ни файла, ни копии — это первый запуск, говорить не о чем.
+    const reset = !isObj(v) && (await exists(path) || await exists(`${path}.bak`));
+    // На первом экране можно сменить язык, и настройки запишутся раньше, чем человек прочёл о сбросе: говорим, пока он не вошёл.
+    const waits = isObj(main) && s.welcomed !== true && (await readdir(this.dir)).some((f) => f.startsWith('settings.json.reset-'));
+    const lost = isObj(v) && (fewer(v.apis, apis.length) || fewer(Array.isArray(v.prices) ? v.prices.slice(0, OWN_PRICES) : v.prices, prices.length));
+    if (reset || waits) this.restored.push(W.settings.reset(path)); else if (isObj(v) && !isObj(main)) this.restored.push(W.settings.restored(path));
+    if (lost) this.restored.push(W.settings.dropped(isObj(main) ? path : `${path}.bak`));
+    if (reset || lost || (isObj(v) && !isObj(main))) this.spoiled.set(path, { as: reset ? this.broken(path).replace('.broken-', '.reset-') : this.broken(path), both: reset || lost });
     // Доступ открываем только по точному «да»: испорченная запись его не включит и предел не снимет.
-    return { ...s, language: choiceOf(v), agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [], prices: savedPrices(s.prices) };
+    const out: Settings = { ...s, language: choiceOf(v), agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis, prices };
+    // Прочитанное записываем сразу, иначе говорили бы о той же порче при каждом запуске. Сброшенное не пишем: его человек ещё не видел.
+    if (this.spoiled.has(path) && !reset) await this.saveSettings(out).catch((e: unknown) => { console.error('Настройки не записались:', (e as NodeJS.ErrnoException).code ?? 'ошибка'); });
+    return out;
   }
 
   saveSettings(s: Settings): Promise<void> {
-    return this.inLine(() => writeSafely(join(this.dir, 'settings.json'), JSON.stringify(s, null, 1)));
+    return this.inLine(() => this.put(this.settingsFile, JSON.stringify(s, null, 1)));
   }
 
   /** Поменять и записать одним делом: не записалось — не действует. Иначе на экране «выключено», а программа уже ходит в сеть. */
@@ -288,7 +329,7 @@ export class Store {
     return this.inLine(async () => {
       const before = Object.fromEntries((Object.keys(change) as (keyof Settings)[]).map((k) => [k, s[k]]));
       Object.assign(s, change);
-      try { await writeSafely(join(this.dir, 'settings.json'), JSON.stringify(s, null, 1)); } catch (e) { Object.assign(s, before); throw e; }
+      try { await this.put(this.settingsFile, JSON.stringify(s, null, 1)); } catch (e) { Object.assign(s, before); throw e; }
     });
   }
 

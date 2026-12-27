@@ -170,6 +170,8 @@ describe('несколько в работе', () => {
       const dir = tmp();
       seed(dir, hero('one', repo(), { sources: [{ id: 'src-one', kind: 'folder', path: repo(), remote: `me/n${n}` }], tasks: ['И8', 'И2', 'И3'].slice(0, n).map((k) => quest(k, 'sent')) }));
       const e = await engine(fake(), dir, hub);
+      // До первого входа GitHub не спрашивают вовсе.
+      await e.api.saveSettings({ welcomed: true });
       await e.api.refreshHeroes();
       asked = 0;
       await e.api.refreshHeroes();

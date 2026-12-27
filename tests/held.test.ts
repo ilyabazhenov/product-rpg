@@ -32,7 +32,7 @@ async function world(more: Partial<Hero>, say: { first?: Say; hunt?: Say; github
   put(dir, { 'settings.json': JSON.stringify({ version: 1, welcomed: true, net: false, agents: true, agentsSubmit: true }), 'heroes/hero-one.json': JSON.stringify(hero(d, more)) });
   const f = fake(say.first ?? yes, { hunt: say.hunt ?? clean });
   const e = await engine(f, dir, say.github);
-  if (say.net) await e.api.saveSettings({ net: true });
+  if (say.net) await e.api.saveSettings({ welcomed: true, net: true });
   return { d, dir, f, e, u: await socketUser(socketPath(dir), d), view: async () => (await e.api.state()).heroes[0]! };
 }
 

@@ -105,7 +105,7 @@ describe('сценарии', () => {
     await quiet(e); n = 0; await Promise.all([e.api.refreshRunners(), e.api.refreshRunners(), e.api.refreshRunners()]); expect(n).toBe(1);
   });
   it('обход героев: прерванный оставляет прежнее, а сам GitHub пять минут не тревожит', async () => {
-    const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ net: true });
+    const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ welcomed: true, net: true });
     const { id, dir } = await sent(e, 'me/walk'); const was = await e.hero(id); expect(was.works).toHaveLength(1);
     s.stuck = true; commit(dir, { 'src/c.ts': 'export const c = 1;\n' });
     const job = e.api.refreshHeroes(); await expect.poll(() => e.waits()).toEqual(['heroes']); await e.api.cancelWait('heroes'); await job;
@@ -113,7 +113,7 @@ describe('сценарии', () => {
     const { asked } = s; await e.api.refreshHeroes(); expect(s.asked).toBe(asked);
   });
   it('GitHub не тревожим или он не ответил — найденная там работа не пропадает и не подменяется папкой', async () => {
-    const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ net: true });
+    const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ welcomed: true, net: true });
     s.pulls = [{ number: 7, updated_at: new Date(Date.now() + 60_000).toISOString(), head: { ref: 'fix', repo: { full_name: 'me/pulls' } } }];
     const { id } = await sent(e, 'me/pulls'); const kinds = async (): Promise<string[]> => (await e.hero(id)).works.map((w) => w.kind); expect(await kinds()).toEqual(['folder', 'branch']);
     s.stuck = true; const job = e.api.refreshHeroes(); await e.api.cancelWait('heroes'); await job; await e.api.refreshHeroes(); expect(await kinds()).toEqual(['folder', 'branch']);
@@ -126,7 +126,7 @@ describe('сценарии', () => {
     expect((await e.now()).jobs).toHaveLength(1); await expect.poll(async () => (await e.hero(id)).sourceViews[0]!.lastCommitAt).not.toBeNull();
   });
   it('«Проверить задание» отвечает сразу, хотя GitHub молчит; проверку видно и можно остановить', async () => {
-    const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ net: true });
+    const { s, github } = hub(); const e = await engine(github); await e.api.saveSettings({ welcomed: true, net: true });
     const { id } = await sent(e, 'me/check'); const { path } = (await e.hero(id)).works[0]!; s.stuck = true;
     const began = Date.now(); await e.check(id, path, BY, true); expect(Date.now() - began).toBeLessThan(1_000);
     await expect.poll(async () => (await e.now()).jobs[0]).toMatchObject({ kind: 'recheck', note: 'Смотрю, что изменилось' }); expect((await e.hero(id)).quest!.state).toBe('checking');

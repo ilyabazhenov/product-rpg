@@ -107,8 +107,13 @@ describe('цель продукта', () => {
     open.push(e);
     await e.api.saveSettings({ net: true });
     await e.api.addHero(draft(d, { stage: 'circle', sources: [{ id: 'x', kind: 'folder', path: d, remote: 'me/broken' }] }));
+    await e.api.refreshHeroes();
+    // До входа согласия на сеть нет: настройки могли сброситься, а герои остаться.
+    expect(asked).toBe(0);
+    await e.api.saveSettings({ welcomed: true });
     for (let i = 0; i < 3; i += 1) await e.api.refreshHeroes();
     // По разу на отставание папки и на открытость.
+    expect(asked).toBeGreaterThan(0);
     expect(asked).toBeLessThanOrEqual(2);
   });
   it('открытый репозиторий с выпуском: спрашиваем, сами ступень не меняем; «Оставить» — больше не спрашиваем', async () => {
@@ -118,7 +123,7 @@ describe('цель продукта', () => {
       const d = repo(APP);
       const e = await createEngine({ dataDir: tmp(), programs, onState: () => undefined, runners: { claude: fake(() => ({})) }, github });
       open.push(e);
-      await e.api.saveSettings({ net: true });
+      await e.api.saveSettings({ welcomed: true, net: true });
       const id = await e.api.addHero(draft(d, { stage: 'circle', sources: [{ id: 'x', kind: 'folder', path: d, remote: name }] }));
       const view = async (): Promise<HeroView> => (await e.api.state()).heroes.find((h) => h.id === id)!;
       await e.api.refreshHeroes();

@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { write } from '../src/app/archive.ts';
 import type { Hero } from '../src/contract/state.ts';
 import { appendLines } from '../src/platform/files.ts';
+import { add, mend, type Mending, type Shape } from '../src/store/archive.ts';
+import { pastRuns } from '../src/store/spend.ts';
 import { Store } from '../src/store/store.ts';
 import { closeAll, engine, fake, no } from './appWorld.ts';
 import { put, tmp } from './helpers.ts';
@@ -28,7 +30,7 @@ describe('повреждённый файл героя', () => {
     await store.saveHero(h);
     // Целая копия осталась, повреждённое лежит отдельно.
     expect(readFileSync(join(heroes, 'hero-one.json.bak'), 'utf8')).toBe(saved());
-    const broken = readdirSync(heroes).filter((f) => f.includes('.broken-'));
+    const broken = readdirSync(heroes).filter((f) => /\.(broken|reset)-/.test(f));
     expect(broken).toHaveLength(1);
     expect(readFileSync(join(heroes, broken[0]!), 'utf8')).toBe('{"version":1,"id":"hero-o');
     // Следующая запись — обычная: копия снова прежний целый файл.
@@ -51,7 +53,7 @@ describe('негодная запись в целом файле', () => {
     runs: { id: 'r-1', reason: 'assess', at: word.at, ms: 1, input: 1, output: 1, usd: 1, by: null, stats: [] }, changes: { at: word.at, stat: 'sec', from: 1, to: 2, note: '' }, path: step,
   };
   const names = { tasks: 'задания', accepted: 'принятые находки', objections: 'возражения', runs: 'запуски', changes: 'история характеристик', path: 'путь героя' };
-  const aside = (dir: string): string[] => readdirSync(join(dir, 'heroes')).filter((f) => f.includes('.broken-'));
+  const aside = (dir: string): string[] => readdirSync(join(dir, 'heroes')).filter((f) => /\.(broken|reset)-/.test(f));
 
   it.each(Object.keys(good) as (keyof typeof good)[])('%s: годные целы, о потере сказано, исходный файл отложен', async (k) => {
     const dir = tmp();
@@ -207,5 +209,219 @@ describe('старая история', () => {
     expect(h.changes).toHaveLength(200);
     expect(existsSync(h.archive!.path)).toBe(true);
     expect(h).not.toHaveProperty('archived');
+  });
+});
+
+describe('запасная копия архива', () => {
+  const row = (n: number): string => JSON.stringify({ list: 'changes', at: `c${n}` });
+  const text = (...n: number[]): string => n.map((x) => `${row(x)}\n`).join('');
+  /** Архив из трёх записей и всё, что лежит рядом с ним. */
+  async function made(): Promise<{ f: string; read: (tail?: string) => string; aside: string; told: Shape[]; how: Mending }> {
+    const f = join(tmp(), 'a.jsonl');
+    const aside = `${f}.broken`;
+    const told: Shape[] = [];
+    const how: Mending = { aside, count: 3, tell: (x) => { told.push(x); } };
+    await add(f, [row(1), row(2)], { ...how, count: 0 });
+    await add(f, [row(3)], how);
+    expect(told).toEqual([]);
+    return { f, read: (tail = '') => readFileSync(`${f}${tail}`, 'utf8'), aside, told, how };
+  }
+
+  it('копия догоняет архив после каждой записи', async () => {
+    const { read } = await made();
+    expect([read(), read('.bak')]).toEqual([text(1, 2, 3), text(1, 2, 3)]);
+  });
+
+  it.each([
+    ['строка испорчена', `${row(1)}\n{"list":"cha\u0000\n${row(3)}\n`], ['конец обрезан', `${row(1)}\n${row(2).slice(0, 9)}`], ['файл пуст', ''], ['мусор вместо файла', '\u0000\u0000\u0000\n'], ['файла нет', null],
+  ])('%s — записи возвращаются, испорченное отложено', async (_, bad) => {
+    const { f, read, aside, told, how } = await made();
+    if (bad === null) rmSync(f); else writeFileSync(f, bad);
+    expect(await mend(f, how)).toBe('mended');
+    expect([read(), read('.bak')]).toEqual([text(1, 2, 3), text(1, 2, 3)]);
+    if (bad === null) expect(existsSync(aside)).toBe(false); else expect(read('.broken')).toBe(bad);
+    expect(await mend(f, { ...how, aside: `${aside}2` })).toBe('whole');
+    expect(told).toEqual(['mended']);
+    expect(existsSync(`${aside}2`)).toBe(false);
+  });
+
+  it('испорчены обе — целое собираем из двух, о потере говорим, оба файла отложены', async () => {
+    const { f, read, told, how } = await made();
+    const [bad, bak] = [`${row(1)}\nx\ny\n`, `z\n${row(2)}\nz\n`];
+    writeFileSync(f, bad); writeFileSync(`${f}.bak`, bak);
+    expect(await mend(f, how)).toBe('lost');
+    expect([read().startsWith(text(2, 1)), read('.broken'), read('.broken.bak')]).toEqual([true, bad, bak]);
+    expect(await mend(f, how)).toBe('whole');
+    expect(told).toEqual(['lost']);
+  });
+
+  it('испорчена только копия — обновляем её, говорить не о чем', async () => {
+    const { f, read, aside, told, how } = await made();
+    writeFileSync(`${f}.bak`, 'x\n');
+    expect(await mend(f, how)).toBe('whole');
+    expect([read('.bak'), existsSync(aside), read('.broken.bak'), told]).toEqual([text(1, 2, 3), false, 'x\n', []]);
+  });
+
+  it('запись оборвали — это не порча: её допишут целиком', async () => {
+    const { f, read, aside, how } = await made();
+    writeFileSync(f, `${read()}${row(4).slice(0, 20)}`);
+    expect(await mend(f, how)).toBe('whole');
+    expect(await add(f, [row(4)], how)).toBe('whole');
+    expect(await mend(f, how)).toBe('whole');
+    expect([read().includes(`${row(4)}\n`), existsSync(aside)]).toEqual([true, false]);
+  });
+
+  it('запись распалась на две строки, а копия цела — вернули всё', async () => {
+    const { f, how, told } = await made();
+    writeFileSync(f, `${row(1)}\n${row(2).slice(0, 9)}\n!${row(2).slice(9)}\n${row(3)}\n`);
+    expect(await mend(f, how)).toBe('mended');
+    expect(told).toEqual(['mended']);
+  });
+
+  it('за записями остался мусор — убираем молча: все записи на месте', async () => {
+    const { f, read, how, told } = await made();
+    writeFileSync(f, `${read()}\u0000\u0000`);
+    await add(f, [row(4)], how);
+    expect(await mend(f, { ...how, count: 4 })).toBe('whole');
+    expect([read(), told]).toEqual([text(1, 2, 3, 4), []]);
+  });
+
+  it('пустой архив и копия с испорченными строками — вернули не всё, так и говорим', async () => {
+    const { f, how, told } = await made();
+    writeFileSync(f, ''); writeFileSync(`${f}.bak`, `${row(1)}\nx\ny\n`);
+    expect(await mend(f, how)).toBe('lost');
+    expect(told).toEqual(['lost']);
+  });
+
+  it('обрезан по целой строке, а в копии испорчена как раз она — о потере говорим', async () => {
+    const { f, read, how } = await made();
+    writeFileSync(f, text(1, 2)); writeFileSync(`${f}.bak`, `${text(1, 2)}x\n`);
+    expect(await mend(f, how)).toBe('lost');
+    expect(read('.broken.bak')).toBe(`${text(1, 2)}x\n`);
+  });
+
+  it('в копии запись с тем же номером разошлась — верим архиву и не двоим', async () => {
+    const f = join(tmp(), 'a.jsonl');
+    const how: Mending = { aside: `${f}.broken`, count: 3, tell: () => { throw new Error('говорить не о чем'); } };
+    const run = (n: number): string => `${JSON.stringify({ list: 'runs', id: 'r1', input: n })}\n`;
+    writeFileSync(f, run(5)); writeFileSync(`${f}.bak`, run(7));
+    expect(await mend(f, how)).toBe('whole');
+    expect([readFileSync(f, 'utf8'), readFileSync(`${f}.bak`, 'utf8')]).toEqual([run(5), run(5)]);
+  });
+
+  it('копия не читается: целый архив пишется дальше, а испорченный ждёт', async () => {
+    const { f, read, how } = await made();
+    chmodSync(`${f}.bak`, 0);
+    expect(await add(f, [row(4)], how)).toBe('whole');
+    expect([read(), read('.bak')]).toEqual([text(1, 2, 3, 4), text(1, 2, 3, 4)]);
+    chmodSync(`${f}.bak`, 0); writeFileSync(f, 'x\n');
+    await expect(mend(f, how)).rejects.toThrow('EACCES');
+    expect(read()).toBe('x\n');
+  });
+
+  it('копия не обновилась — о потере всё равно сказано', async () => {
+    const { f, how, told } = await made();
+    writeFileSync(f, 'x\ny\nz\nw\n');
+    mkdirSync(`${f}.bak.tmp`);
+    // По счёту героя записей четыре, а в копии три.
+    expect(await mend(f, { ...how, count: 4 })).toBe('lost');
+    expect(told).toEqual(['lost']);
+  });
+
+  it('программа проверяет архив при запуске и говорит, чей он', async () => {
+    const dir = tmp();
+    const f = join(dir, 'archive/hero-one.jsonl');
+    put(dir, { 'heroes/hero-one.json': saved({ archived: 2 }), 'archive/hero-one.jsonl': text(1), 'archive/hero-one.jsonl.bak': text(1, 2) });
+    const e = await engine(fake(no), dir);
+    await expect.poll(async () => (await e.api.state()).restored).toEqual([expect.stringMatching(/«Первый» был повреждён, записи вернули.*hero-one\.jsonl$/)]);
+    expect(readFileSync(f, 'utf8')).toBe(text(1, 2));
+  });
+
+  it('архив, сделанный до этой версии, получает копию; пропавший совсем назван', async () => {
+    const dir = tmp();
+    put(dir, { 'heroes/hero-one.json': saved({ archived: 1 }), 'archive/hero-one.jsonl': text(1) });
+    const store = new Store(dir);
+    const h = await one(store);
+    await store.checkArchives([h]);
+    expect([readFileSync(join(dir, 'archive/hero-one.jsonl.bak'), 'utf8'), store.restored]).toEqual([text(1), []]);
+    rmSync(join(dir, 'archive'), { recursive: true });
+    await store.checkArchives([h]); await store.checkArchives([h]);
+    expect(store.restored).toEqual([expect.stringContaining('пропал или пуст')]);
+    // Следующий запуск о том же молчит, а «Расход» знает, что сумма неполная.
+    const next = new Store(dir);
+    await next.checkArchives([await one(next)]);
+    expect(next.restored).toEqual([]);
+    expect((await pastRuns(dir, new Set(['hero-one']))).map((p) => p.torn)).toEqual([true]);
+  });
+});
+
+describe('испорченные настройки', () => {
+  const link = { id: 'api-abcd', name: 'Свой', url: 'https://example.test/v1', model: 'm' };
+  const price = { host: 'example.test', model: 'm', input: 1, output: 2 };
+  const whole = JSON.stringify({ version: 1, welcomed: true, apis: [link], prices: [price] });
+  const aside = (dir: string): string[] => readdirSync(dir).filter((f) => /\.(broken|reset)-/.test(f)).map((f) => readFileSync(join(dir, f), 'utf8')).sort();
+
+  it('первый запуск — молчим', async () => {
+    const store = new Store(tmp());
+    expect([(await store.settings()).welcomed, store.restored]).toEqual([false, []]);
+  });
+
+  it('не читаются ни файл, ни копия — говорим о сбросе, оба файла отложены', async () => {
+    const dir = tmp();
+    put(dir, { 'settings.json': '{"ver', 'settings.json.bak': '[]' });
+    const store = new Store(dir);
+    const s = await store.settings();
+    expect([s.apis, s.welcomed]).toEqual([[], false]);
+    expect(store.restored).toEqual([expect.stringContaining('они сброшены')]);
+    // Сменили язык на первом экране: окно откроется заново, а человек о сбросе ещё не прочёл.
+    await store.changeSettings(s, { language: 'en' });
+    const other = new Store(dir);
+    await other.settings();
+    expect(other.restored).toEqual([expect.stringContaining('они сброшены')]);
+    await store.changeSettings(s, { welcomed: true });
+    await store.saveSettings(s);
+    expect(aside(dir)).toEqual(['[]', '{"ver']);
+    const again = new Store(dir);
+    expect([(await again.settings()).welcomed, again.restored]).toEqual([true, []]);
+  });
+
+  it('файл испорчен, копия цела — подключения и цены на месте, копию не затёрли', async () => {
+    const dir = tmp();
+    put(dir, { 'settings.json': '{"ver', 'settings.json.bak': whole });
+    const store = new Store(dir);
+    const s = await store.settings();
+    expect([s.apis, s.prices.length, store.restored]).toEqual([[link], 1, [expect.stringContaining('прежняя копия')]]);
+    // Записали сразу: следующий запуск о том же молчит.
+    const next = new Store(dir);
+    await next.settings();
+    expect(next.restored).toEqual([]);
+    expect([readFileSync(join(dir, 'settings.json.bak'), 'utf8'), aside(dir)]).toEqual([whole, ['{"ver']]);
+  });
+
+  it('открыли из копии до первого входа — о сбросе потом не говорим', async () => {
+    const dir = tmp();
+    put(dir, { 'settings.json': '{"ver', 'settings.json.bak': JSON.stringify({ version: 1, welcomed: false }) });
+    await new Store(dir).settings();
+    const next = new Store(dir);
+    await next.settings();
+    expect(next.restored).toEqual([]);
+  });
+
+  it('негодное подключение или цена — остальные целы, исходный файл отложен', async () => {
+    const dir = tmp();
+    const text = JSON.stringify({ version: 1, welcomed: true, apis: [link, { id: 'x' }], prices: [price, 5] });
+    put(dir, { 'settings.json': text });
+    const store = new Store(dir);
+    const s = await store.settings();
+    expect([s.apis, s.prices.length, store.restored]).toEqual([[link], 1, [expect.stringContaining('некоторые подключения')]]);
+    expect(aside(dir)).toEqual([text]);
+  });
+
+  it('прежний файл без цен и подключений — молчим', async () => {
+    const dir = tmp();
+    put(dir, { 'settings.json': JSON.stringify({ version: 1, welcomed: true }) });
+    const store = new Store(dir);
+    await store.settings();
+    expect(store.restored).toEqual([]);
   });
 });

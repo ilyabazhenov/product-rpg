@@ -210,8 +210,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const refresher = createRefresher(c);
   let looking: Promise<void> | null = null;
   let hush = 0;
-  /** GitHub спрашиваем, только если его опрос недавно не прерывали. */
-  const web = (): Web => (!c.settings.net ? 'no' : Date.now() > hush ? 'yes' : 'later');
+  /** GitHub спрашиваем, только если его опрос недавно не прерывали. До первого входа согласия на сеть нет: сброшенные настройки прежний запрет не помнят. */
+  const web = (): Web => (!c.settings.net || !c.settings.welcomed ? 'no' : Date.now() > hush ? 'yes' : 'later');
   /** `all` — и занятых: только что добавленный герой уже загружает свою копию. */
   const watch = (heroes: () => readonly Hero[], all = false): Promise<void> => c.waits.run('heroes', async (signal) => {
     for (const h of heroes()) {
@@ -249,6 +249,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     refreshRunners,
     refreshHeroes,
     async saveSettings(p) {
+      const entered = c.settings.welcomed;
       await store.changeSettings(c.settings, {
         ...(typeof p.welcomed === 'boolean' ? { welcomed: p.welcomed } : {}), ...(typeof p.net === 'boolean' ? { net: p.net } : {}), ...(typeof p.updates === 'boolean' ? { updates: p.updates } : {}),
         ...(typeof p.agents === 'boolean' ? { agents: p.agents, ...(p.agents ? {} : { agentsAll: false, agentsSubmit: false }) } : {}), ...(typeof p.agentsAll === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsAll: p.agentsAll } : {}), ...(typeof p.agentsSubmit === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsSubmit: p.agentsSubmit } : {}),
@@ -257,6 +258,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       });
       if (!c.settings.agentsSubmit) unqueue(c, byAgent, W.engine.forbidden);
       if (typeof p.agents === 'boolean') await agents.sync();
+      // Настройки сбрасывались, а герои остались: до входа GitHub о них не спрашивали.
+      if (!entered && c.settings.welcomed) void refreshHeroes();
       c.changed();
     },
     apiModels: (url, key) => apis.models(url, key),
@@ -445,6 +448,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   await agents.sync();
   void refreshRunners().catch((e: unknown) => { if (message(e) !== STOPPED) console.error(message(e)); });
   void refreshHeroes();
+  void store.checkArchives(list, (h) => !closed && alive(h)).then(() => c.changed());
   for (const h of c.heroes.values()) goOn(h);
   const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.allSettled(leaving.values()); await store.flush(); };
   let ended: Promise<void> | null = null;
