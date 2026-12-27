@@ -1,10 +1,9 @@
 /** Картинки README: разметка без Chrome и без шрифтов, поэтому тест может сверить её с тем, что нарисовано в docs/images. */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { LANGS, type Lang } from '../site/config.ts';
 import { CRACKS, draw, FIGHTER, floor, SHINY, VIEW, wall, type Look } from '../site/look.ts';
 import { GRID } from '../site/pages/home.ts';
-import { COPY, face } from '../site/pages/parts.ts';
+import { COPY, face, mark } from '../site/pages/parts.ts';
 import type { Stat } from '../src/core/types.ts';
 
 /** До этой ширины окна README показывает узкие картинки: рядом с колонкой ещё стоит боковая, и на широких текст был бы мельче 12. */
@@ -32,8 +31,7 @@ const GOLD = '#f0ab3c';
 const DEEP = '#dc9628';
 const CRACKED: Look = { ...SHINY, levels: { ...SHINY.levels, sec: 2, arm: 5, prt: 5, ai: 4 }, wounds: FINDS.map((f) => f.stat) };
 const OWL: Look = { beast: 'owl', hue: 'violet', levels: { sec: 7, arm: 6, tst: 8, ui: 5, sp: 3, rel: 4, arc: 8, stk: 9, agt: 6, prt: 4, ai: 5, use: 4 }, wounds: ['sec'] };
-const MARK = readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8').trim();
-const mark = (size: number): string => MARK.replace(/width="1024" height="1024"/, `width="${size}" height="${size}"`);
+const logo = (size: number): string => mark(`width="${size}" height="${size}"`);
 const fig = (l: Look, id: string, css: string): string => `<svg viewBox="${VIEW}" overflow="visible" style="position:absolute;${css}">${draw(l, id)}</svg>`;
 const gearOf = (lang: Lang, stat: Stat): { gear: string; name: string } => COPY[lang].gear.items.find((g) => g.stat === stat)!;
 /** Три строки: начало лозунга в две, конец отдельно. */
@@ -77,7 +75,7 @@ export function banner(lang: Lang, kind: 'wide' | 'phone', fonts: string, still 
   const top = phone ? 20 : 36;
   const made = phone ? `<text x="${b.x}" y="${b.floor - 14}" font-size="14">${WORDS[lang].made}</text>` : `<text x="${b.w - 24}" y="388" font-size="14" text-anchor="end">${WORDS[lang].made}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}" font-family="G, system-ui, sans-serif" fill="${INK}"><style>${fonts}</style><clipPath id="r"><rect width="${b.w}" height="${b.h}" rx="16"/></clipPath><g clip-path="url(#r)"><rect width="${b.w}" height="${b.h}" fill="${GOLD}"/><rect y="${b.floor}" width="${b.w}" height="${b.h - b.floor}" fill="${DEEP}"/>
-<g transform="translate(${b.x} ${top})">${mark(34)}</g><text x="${b.x + 43}" y="${top + 26}" font-size="24" font-weight="500" letter-spacing="-.5">Product<tspan font-weight="800">RPG</tspan></text>
+<g transform="translate(${b.x} ${top})">${logo(34)}</g><text x="${b.x + 43}" y="${top + 26}" font-size="24" font-weight="500" letter-spacing="-.5">Product<tspan font-weight="800">RPG</tspan></text>
 <g font-size="${b.size}" font-weight="800" letter-spacing="${-b.size * 0.045}">${title}</g>${caption}${made}
 <g transform="translate(${b.w - b.heroRight - 264 * k} ${b.h - b.heroBottom - 292 * k}) scale(${k})">${draw(SHINY, 'sh')}<clipPath id="ln"><circle r="42" cx="${cx}" cy="${cy}">${lens}</circle></clipPath><g clip-path="url(#ln)"><rect x="-90" y="-90" width="460" height="480" fill="#f8d596"/>${draw(CRACKED, 'cr')}</g><circle r="42" cx="${cx}" cy="${cy}" fill="none" stroke="${INK}" stroke-width="6">${lens}</circle></g></g></svg>`;
 }
@@ -143,7 +141,7 @@ function task(lang: Lang, phone: boolean): string {
 }
 
 /** Картинка для ссылок в соцсетях, её загружают в настройках репозитория: 1280×640. */
-export const social = (): string => { const l = headline('en'); return `<div style="position:relative;width:1280px;height:640px;overflow:hidden;background:linear-gradient(${GOLD} 0 540px,${DEEP} 540px)"><div style="position:absolute;left:72px;top:60px;display:flex;gap:14px;align-items:center;font-size:38px;font-weight:500;letter-spacing:-.02em">${mark(54)}<span>Product<b style="font-weight:800">RPG</b></span></div><h2 style="position:absolute;left:68px;top:170px;font-size:112px;line-height:.94">${l.join('<br>')}</h2>${fig(CRACKED, 'so', 'right:56px;bottom:64px;width:480px;height:540px')}<p style="position:absolute;right:56px;bottom:22px;font-size:22px">${WORDS.en.made}</p></div>`; };
+export const social = (): string => { const l = headline('en'); return `<div style="position:relative;width:1280px;height:640px;overflow:hidden;background:linear-gradient(${GOLD} 0 540px,${DEEP} 540px)"><div style="position:absolute;left:72px;top:60px;display:flex;gap:14px;align-items:center;font-size:38px;font-weight:500;letter-spacing:-.02em">${logo(54)}<span>Product<b style="font-weight:800">RPG</b></span></div><h2 style="position:absolute;left:68px;top:170px;font-size:112px;line-height:.94">${l.join('<br>')}</h2>${fig(CRACKED, 'so', 'right:56px;bottom:64px;width:480px;height:540px')}<p style="position:absolute;right:56px;bottom:22px;font-size:22px">${WORDS.en.made}</p></div>`; };
 
 export const pictures = (lang: Lang): Picture[] => [WIDE, PHONE].flatMap(({ canvas }) => { const phone = canvas === PHONE.canvas; const end = phone ? '-phone' : ''; return [{ name: `gear${end}`, canvas, html: gear(lang, phone) }, { name: `proof${end}`, canvas, html: proof(lang, phone) }, { name: `strikes${end}`, canvas, html: strikes(lang, phone) }, { name: `task${end}`, canvas, html: task(lang, phone) }]; });
 

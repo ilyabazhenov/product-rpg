@@ -4,11 +4,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { draw, TRUTH, VIEW } from '../site/look.ts';
+import { mark } from '../site/pages/parts.ts';
 import { en } from '../site/text/en.ts';
 import { ru } from '../site/text/ru.ts';
 
 const font = (f: string): string => `data:font/woff2;base64,${readFileSync(`node_modules/@fontsource-variable/golos-text/files/golos-text-${f}-wght-normal.woff2`).toString('base64')}`;
-const mark = readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8').replace(/width="1024" height="1024"/, 'width="52" height="52"');
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
 for (const t of [ru, en]) {
@@ -16,7 +16,7 @@ for (const t of [ru, en]) {
 *{box-sizing:border-box;margin:0}body{width:1200px;height:630px;position:relative;overflow:hidden;font-family:G;color:#1b1c1e;background:linear-gradient(#f0ab3c 0 530px,#dc9628 530px)}
 h1{position:absolute;left:64px;top:150px;font-size:98px;line-height:.94;letter-spacing:-.045em;font-weight:800;width:640px}
 .k{position:absolute;right:36px;bottom:64px;width:490px}.l{position:absolute;left:64px;top:52px;display:flex;gap:14px;align-items:center;font-size:36px;font-weight:500;letter-spacing:-.02em}b{font-weight:800}</style>
-<div class="l">${mark}<span>Product<b>RPG</b></span></div><h1><span style="display:block;text-wrap:balance">${t.hero.left}</span>${t.hero.right}</h1><svg class="k" viewBox="${VIEW}" overflow="visible">${draw(TRUTH, 'og')}</svg>`);
+<div class="l">${mark('width="52" height="52"')}<span>Product<b>RPG</b></span></div><h1><span style="display:block;text-wrap:balance">${t.hero.left}</span>${t.hero.right}</h1><svg class="k" viewBox="${VIEW}" overflow="visible">${draw(TRUTH, 'og')}</svg>`);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `site/assets/og-${t.lang}.png` });
 }

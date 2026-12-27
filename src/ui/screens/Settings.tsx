@@ -4,6 +4,7 @@ import { NEW_ISSUE } from '../../contract/api.ts';
 import { isApi } from '../../core/types.ts';
 import { agentsNote, type AgentCommand } from '../agents.ts';
 import { useApp, type Place } from '../app.ts';
+import icon from '../brand/icon.svg';
 import { aboutNote, dataNote, runnersNote, type PartNote } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
@@ -16,7 +17,7 @@ import { T } from '../texts.ts';
 import { LANG_NAMES, LANG_PART, LANGUAGE } from '../texts/language.ts';
 import { Agents } from './Agents.tsx';
 import { LanguagePart } from './Language.tsx';
-import { Lockup } from './Welcome.tsx';
+import { Name } from './Welcome.tsx';
 
 const S = T.settings;
 const P = T.api;
@@ -93,7 +94,7 @@ function About() {
   const licenses = async (): Promise<void> => { if (!(await window.prpg.licenses())) toast({ text: S.noLicenses, tone: 'danger' }); };
   return (
     <>
-      <div><Lockup /><p>{T.motto}</p></div>
+      <div><span className="pr-lockup"><img src={icon} alt="" width={40} height={40} /><Name /></span><p>{T.motto}</p></div>
       {update && (
         <section>
           <Head title={T.updates.title} />

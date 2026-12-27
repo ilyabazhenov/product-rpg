@@ -18,8 +18,9 @@ export function face(mood: 'checking' | 'proven' | 'wound' | 'unknown', alt = ''
   return svg.replace(/\b(C[BF]\d+)\b/g, `$1x${n}`).replace(/<svg[^>]*>/, `<svg class="face" viewBox="30 30 196 196" ${alt ? `role="img" aria-label="${esc(alt)}"` : 'aria-hidden="true"'}>`);
 }
 
-const MARK = /<svg[^>]*>(.*)<\/svg>/s.exec(readFileSync('docs/brand/logos/mark-mono-small.svg', 'utf8'))![1]!;
-const mark = `<svg class="mark" viewBox="20 10 208 208" aria-hidden="true">${MARK}</svg>`;
+/** Пруф с иконки приложения без плитки: рядом с именем он всегда на том же золотом фоне, и плитка на нём не видна. */
+const MARK = /<rect[^>]*\/>(.*)<\/svg>/s.exec(readFileSync('docs/brand/logos/icon.svg', 'utf8'))![1]!;
+export const mark = (attrs: string): string => `<svg ${attrs} viewBox="26 27 204 204" aria-hidden="true">${MARK}</svg>`;
 const word = 'Product<b>RPG</b>';
 
 export interface Page { lang: Lang; id: PageId | 'notFound'; css: string; js: string }
@@ -97,7 +98,7 @@ ${jsonLd(p)}
 <body class="page-${p.id}">
 <a class="skip" href="#main">${t.skip}</a>
 <header class="top">
-  <a class="logo" href="${home}" aria-label="${esc(t.nav.home)}">${mark}<span>${word}</span></a>
+  <a class="logo" href="${home}" aria-label="${esc(t.nav.home)}">${mark('class="mark"')}<span>${word}</span></a>
   <nav aria-label="${t.nav.label}">
     <a href="${pathOf(p, 'checks')}"${on('checks')}>${t.nav.checks}</a>
     <a href="${p.id === 'home' ? '#how' : `${home}#how`}">${t.nav.how}</a>

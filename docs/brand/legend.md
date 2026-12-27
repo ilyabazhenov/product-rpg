@@ -38,13 +38,16 @@ Every product is a hero. Some ride out in a bright cape with no shield, and nobo
 
 ## Логотип
 
-Буква P в виде рыцарского шлема. Это подпись: стоит рядом с именем и там, где нужен один цвет. На иконке приложения — Пруф, о ней ниже.
+В приложении рядом с именем стоит иконка с Пруфом, о ней ниже: человек видит ту же картинку, что в Dock. Если Пруф уже нарисован рядом крупно, как при первом запуске, хватит одного имени. На золотом фоне — в шапке сайта, на картинке для ссылок и в картинках README — Пруф с той же иконки, но без плитки.
+
+Буква P в виде рыцарского шлема — знак для мест, где нужен один цвет: печать, строка меню. В приложении, на сайте и в README её нет: рядом с Пруфом она выглядит прежним логотипом.
 
 | Файл | Для чего |
 |---|---|
 | [mark.svg](logos/mark.svg) | Знак без плитки, для золотого фона |
 | [mark-mono.svg](logos/mark-mono.svg), [mark-mono-small.svg](logos/mark-mono-small.svg) | Один цвет: тёмный фон, печать; малый для строки меню |
-| [lockup-light.svg](logos/lockup-light.svg), [lockup-dark.svg](logos/lockup-dark.svg) | Знак с именем для светлого и тёмного фона, без плитки: на ней знак похож на прежнюю иконку. Шрифт не нужен |
+| [name-light.svg](logos/name-light.svg), [name-dark.svg](logos/name-dark.svg) | Одно имя для светлого и тёмного фона: в приложении, рядом с Пруфом. Шрифт не нужен |
+| [lockup-light.svg](logos/lockup-light.svg), [lockup-dark.svg](logos/lockup-dark.svg) | Знак с именем в один цвет, без плитки: на ней знак похож на прежнюю иконку. Не для приложения |
 | [lockup-light.png](logos/lockup-light.png), [lockup-dark.png](logos/lockup-dark.png) | То же картинкой, 640 пикселей в высоту |
 
 Имя набрано шрифтом Golos Text: Product начертанием 500, RPG начертанием 800. В SVG буквы переведены в контуры. Лицензия шрифта — [SIL Open Font License 1.1](https://github.com/google/fonts/blob/main/ofl/golostext/OFL.txt).
