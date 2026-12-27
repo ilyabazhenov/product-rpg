@@ -7,6 +7,7 @@ import { AppContext, messageOf, moved, useApp, useHero, type App, type Place, ty
 import { Button } from './kit/Button.tsx';
 import { Icon } from './kit/Icon.tsx';
 import { HeroFrame } from './parts/HeroFrame.tsx';
+import { Opening } from './parts/Opening.tsx';
 import { Rail } from './parts/Rail.tsx';
 import { back as before, enter, inOrder, returnTo, valid, visit } from './places.ts';
 import { Toasts, type Shown } from './parts/Toasts.tsx';
@@ -101,17 +102,25 @@ function Root() {
     } catch (e) { if (messageOf(e) !== STOPPED) toast({ text: messageOf(e) || T.failed, tone: 'danger' }); return undefined; }
   }, [toast]);
 
+  const reads = useRef(0);
+  /** Узнать состояние; `again` — подняв сценарии заново. Прежний вопрос при этом отвечает отказом: он уже ничего не значит. */
+  const read = useCallback(async (again = false): Promise<void> => {
+    const n = ++reads.current;
+    try {
+      if (again) await window.prpg.restart();
+      const s = await window.prpg.call('state');
+      if (n === reads.current) { setState(s); setFatal(null); }
+    } catch (e) { if (n === reads.current) setFatal(messageOf(e)); }
+  }, []);
   useEffect(() => {
     const off = window.prpg.onState(setState);
-    window.prpg.call('state').then(setState, (e: unknown) => setFatal(messageOf(e)));
+    void read();
     const look = (): void => { void window.prpg.call('refreshHeroes').catch(() => undefined); };
     window.addEventListener('focus', look);
     return () => { off(); window.removeEventListener('focus', look); };
-  }, []);
-  const restart = async (): Promise<void> => {
-    setFatal('');
-    try { await window.prpg.restart(); setState(await window.prpg.call('state')); setFatal(null); } catch (e) { setFatal(messageOf(e)); }
-  };
+  }, [read]);
+  // Экран сбоя сменяется экраном загрузки: зависнет и новый процесс — кнопка там вернётся.
+  const restart = (): void => { setFatal(null); void read(true); };
 
   // Герой исчез или работа кончилась, пока экран открыт: новое место — уже в этом кадре, а запоминаем его следом.
   const place = useMemo(() => (state ? valid(raw, state) : raw), [raw, state]);
@@ -156,8 +165,8 @@ function Root() {
   return (
     <div className="pr-app">
       {fatal !== null && !state ? (
-        <main className="pr-empty" role="alert"><div className="pr-fatal"><h2>{T.fatal}</h2><p>{fatal}</p><p className="pr-muted">{T.fatalText}</p><Button variant="primary" disabled={fatal === ''} onClick={() => void restart()}>{fatal === '' ? T.restarting : T.reload}</Button><Button variant="ghost" onClick={() => void window.prpg.journal()}>{T.settings.journal}</Button>{update && update.phase !== 'source' && <UpdateRow view={update} />}</div></main>
-      ) : !app ? <main className="pr-empty"><div className="pr-fatal"><p className="pr-spinning" role="status"><span className="hx-spin" />{T.loading}</p>{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
+        <main className="pr-empty" role="alert"><div className="pr-fatal"><h2>{T.fatal}</h2><p>{fatal}</p><p className="pr-muted">{T.fatalText}</p><Button variant="primary" onClick={restart}>{T.reload}</Button><Button variant="ghost" onClick={() => void window.prpg.journal()}>{T.settings.journal}</Button>{update && update.phase !== 'source' && <UpdateRow view={update} />}</div></main>
+      ) : !app ? <main className="pr-empty"><div className="pr-fatal"><Opening onAgain={() => void read(true)} />{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
         <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} unfolded={unfolded} /><Unsaved /></div></>}</AppContext.Provider>
       )}
       <Toasts list={toasts} onClose={(x) => setToasts((all) => all.filter((t) => t.id !== x))} />

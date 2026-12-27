@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { PRIVATE } from './net.ts';
+import { trusted } from './trust.ts';
 import { words } from './words/index.ts';
 
 function ownHost(u: URL): boolean {
@@ -24,6 +25,7 @@ export interface Sent { status: number; res: Response; /** Через сколь
 
 /** Запрос сервису. Переадресации не следуем: код и ключ ушли бы туда, на что согласия не давали. */
 export async function send(url: string, o: { key: string | null; body?: unknown; signal: AbortSignal }): Promise<Sent> {
+  await trusted(o.signal);
   const res = await fetch(url, {
     method: o.body === undefined ? 'GET' : 'POST', redirect: 'manual', signal: o.signal,
     headers: { Accept: 'application/json, text/event-stream', ...(o.key ? { Authorization: `Bearer ${o.key}` } : {}), ...(o.body === undefined ? {} : { 'Content-Type': 'application/json' }) },

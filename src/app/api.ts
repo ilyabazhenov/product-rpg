@@ -6,6 +6,7 @@ import type { ApiLink, RunnerView } from '../contract/state.ts';
 import type { ApiId } from '../core/types.ts';
 import { removeDir } from '../platform/files.ts';
 import { serviceUrl } from '../platform/http.ts';
+import { trusted } from '../platform/trust.ts';
 import { until } from '../platform/until.ts';
 import { createApi } from '../runners/api.ts';
 import { listModels, type ApiModel } from '../runners/apiWire.ts';
@@ -136,7 +137,7 @@ export function createApis(c: Ctx, keys: Keys): Apis {
       // Адрес часто дают без /v1: пробуем и так.
       for (const u of /\/v\d+[a-z]*(\/|$)/.test(url) ? [url] : [url, `${url}/v1`]) {
         let list: ApiModel[] | null = null;
-        try { list = await listModels({ name, url: u, key }, AbortSignal.any([signal, AbortSignal.timeout(20_000)])); } catch (e) {
+        try { await trusted(signal); list = await listModels({ name, url: u, key }, AbortSignal.any([signal, AbortSignal.timeout(20_000)])); } catch (e) {
           alive(signal);
           first ??= e as Error;
           if (e instanceof RunnerError && e.kind === 'login') throw e;

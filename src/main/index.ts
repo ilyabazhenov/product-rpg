@@ -124,7 +124,8 @@ function serveWindow(): void {
   handle('prpg:openWeb', async (url) => { if (typeof url === 'string' && /^https:\/\//.test(url)) await shell.openExternal(url); });
   // Только показать в Finder: открыть файл значило бы запустить его.
   handle('prpg:reveal', (path) => { if (typeof path === 'string' && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path); });
-  handle('prpg:restart', () => { host!.restart(); });
+  // Уже выходим или ставим обновление: сценарии дописывают последнее, поднимать их не нужно.
+  handle('prpg:restart', () => (quitting || updates!.view().phase === 'installing' ? undefined : host!.reopen((why) => tryAgain(why, true))));
   handle('prpg:language', async (choice) => { try { await language.change(choice); return null; } catch (e) { return explain(e); } });
   handle('prpg:update', () => {
     listening = true;
@@ -206,9 +207,9 @@ function settle(): Promise<void> {
     tell('prpg:leaving');
   });
 }
-/** Выходим, а последнее не записалось: молча терять оценку нельзя. */
-async function tryAgain(why: string): Promise<boolean> {
-  const w = words().unsaved;
+/** Выходим или открываем данные заново (`reopening`), а последнее не записалось: молча терять оценку нельзя. */
+async function tryAgain(why: string, reopening = false): Promise<boolean> {
+  const w = { ...words().unsaved, ...(reopening ? words().unsaved.reopen : {}) };
   const o = { type: 'warning' as const, message: w.title, detail: w.text(why), buttons: [w.again, w.leave], defaultId: 0, cancelId: 0 };
   const r = window ? await dialog.showMessageBox(window, o) : await dialog.showMessageBox(o);
   return r.response === 0;

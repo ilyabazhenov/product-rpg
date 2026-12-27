@@ -34,8 +34,8 @@ export const en: Same<typeof ru> = {
   stop: 'Stop', stopping: 'Stopping',
   close: 'Close', cancel: 'Cancel', save: 'Save', undo: 'Undo', open: 'Open', more: 'More', copied: 'Copied', copy: 'Copy',
   failed: 'That didn’t work', copyFailed: 'Couldn’t copy. Select the text and copy it yourself',
-  loading: 'Opening the Armory',
-  broken: 'The window couldn’t show this screen', reload: 'Open again', fatal: 'Your heroes’ data didn’t open', fatalText: 'The data itself is still there, we haven’t touched it.', restarting: 'Opening',
+  loading: 'Opening the Armory', loadingWhat: 'Reading your heroes', loadingLate: 'Slower than usual. Heroes are safe',
+  broken: 'The window couldn’t show this screen', reload: 'Open again', fatal: 'Your heroes’ data didn’t open', fatalText: 'The data itself is still there, we haven’t touched it.',
   unsaved: 'The latest changes weren’t saved', unsavedText: 'Don’t close the app: it tries to save them again every half a minute.', saveAgain: 'Save now',
 
   proof: {

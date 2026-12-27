@@ -13,7 +13,7 @@ export const en: Same<typeof ru> = {
   },
   request: { foreign: 'Not our page', unknown: 'Unknown request' },
   choose: 'Choose',
-  unsaved: { title: 'The latest changes were not saved', text: (why) => `${why}. If you close the app now, they will be lost.`, again: 'Save Again', leave: 'Close Without Saving' },
+  unsaved: { title: 'The latest changes were not saved', text: (why) => `${why}. If you close the app now, they will be lost.`, again: 'Save Again', leave: 'Close Without Saving', reopen: { text: (why) => `${why}. If you reopen the data now, they will be lost.`, leave: 'Reopen Without Saving' } },
   host: { fatal: 'Couldn’t open the hero data', broke: 'The work was interrupted and started again. Repeat the action', dead: 'The app can’t continue. Restart it', reopen: 'Reopening the data' },
   keys: { none: 'The Mac Keychain is unavailable, so there is nowhere to store the key', closed: 'The Mac Keychain didn’t open. Allow access and try again' },
   language: { wrong: 'There is no such language', updating: 'An update is being installed. You can change the language after it', leaving: 'The app is closing', changing: 'The language is already changing', silent: 'The app took too long to answer. Try changing the language again' },

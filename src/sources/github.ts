@@ -6,6 +6,7 @@ import { exists, removeDir } from '../platform/files.ts';
 import { tryRun } from '../platform/process.ts';
 import type { Programs } from '../platform/programs.ts';
 import { explain } from '../platform/trouble.ts';
+import { trusted } from '../platform/trust.ts';
 import { githubName } from './repo.ts';
 import { W } from './words/index.ts';
 
@@ -105,7 +106,7 @@ export function createGithub(programs: Programs, git: Git, origin = 'https://git
   /** Открытый репозиторий читается и без `gh`. */
   const open = async (path: string, signal?: AbortSignal): Promise<unknown> => {
     let r: Response;
-    try { r = await fetch(`https://api.github.com/${path}`, { signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal ? [signal] : [])]), headers: { Accept: 'application/vnd.github+json' } }); } catch { throw new GithubError('offline', S.offline); }
+    try { await trusted(signal); r = await fetch(`https://api.github.com/${path}`, { signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal ? [signal] : [])]), headers: { Accept: 'application/vnd.github+json' } }); } catch { throw new GithubError('offline', S.offline); }
     if (!r.ok) throw githubFailure(`HTTP ${r.status} ${r.headers.get('x-ratelimit-remaining') === '0' ? 'rate limit' : ''}`, path.split('/').slice(1, 3).join('/'));
     return await r.json() as unknown;
   };

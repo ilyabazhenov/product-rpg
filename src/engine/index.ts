@@ -16,7 +16,7 @@ const port = (process as unknown as { parentPort: Port }).parentPort;
 
 /** Что пишем сюда, главный процесс кладёт в журнал сбоев. */
 console.error = (...parts: unknown[]) => { process.stderr.write(`${journalLine(parts)}\n`); };
-trustSystem();
+void trustSystem();
 
 const [dataDir, fakeBin, version] = process.argv.slice(2);
 

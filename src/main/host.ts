@@ -15,6 +15,7 @@ export class Host {
   private closing = false;
   private closed: ((unsaved: string | null) => void) | null = null;
   private ending: Promise<void> | null = null;
+  private reopening: Promise<void> | null = null;
   private jobs = 0;
   /** Почему последнее не записано, по последнему состоянию. */
   private unsaved: string | null = null;
@@ -52,11 +53,12 @@ export class Host {
         if (this.child !== child) return;
         this.jobs = m.state!.jobs.length;
         this.unsaved = m.state!.unsaved;
-        this.onState(m.state!);
+        // Старый процесс закрывают ради нового: по его состоянию окно открылось бы раньше времени.
+        if (!this.reopening) this.onState(m.state!);
       }
       else if (m.type === 'key') void key(m as unknown as KeyRequest);
       else if (m.type === 'closed') this.closed?.(m.unsaved ?? null);
-      else if (m.type === 'fatal') { this.fatal = m.message ?? words().host.fatal; this.fail(this.fatal); }
+      else if (m.type === 'fatal') { if (this.child !== child) return; this.fatal = m.message ?? words().host.fatal; this.fail(this.fatal); }
       else if (m.type === 'reply') {
         const w = this.waiting.get(m.id!);
         this.waiting.delete(m.id!);
@@ -95,6 +97,15 @@ export class Host {
     });
   }
 
+  /** Открыть заново по просьбе человека. Идёт работа или последнее не записано — сначала останавливаем и записываем, как при выходе: начатую оценку потом можно продолжить. */
+  reopen(again: (why: string) => Promise<boolean>): Promise<void> {
+    // Второе нажатие ждёт первое: иначе подняли бы два процесса на одних данных.
+    return (this.reopening ??= (async () => {
+      if (this.jobs > 0 || this.unsaved !== null) await this.close(again);
+      this.restart();
+    })().finally(() => { this.reopening = null; }));
+  }
+
   /** Поднять сценарии заново, в том числе после `close`, если программа всё-таки не закрылась. */
   restart(): void {
     this.closing = false;
@@ -105,7 +116,8 @@ export class Host {
     this.fatal = null;
     this.starts = [];
     this.fail(words().host.reopen);
-    old?.kill();
+    // Ещё не запустился — `kill` его не возьмёт, и он остался бы вторым.
+    if (old && !old.kill()) old.once('spawn', () => { old.kill(); });
     this.start();
   }
 

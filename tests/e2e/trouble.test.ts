@@ -1,8 +1,9 @@
-import { chmodSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Hero } from '../../src/contract/state.ts';
-import { failed, hero, launch, plan, seed, world, type Running } from './world.ts';
+import { failed, hero, launch, plan, project, seed, world, type Running } from './world.ts';
 
 let open: Running | null = null;
 let locked: string | null = null;
@@ -13,9 +14,72 @@ afterEach(async (t) => {
   await open?.close().catch(() => undefined); open = null;
 });
 const pick = (r: Running, menu: string, item: string): Promise<void> => r.app.evaluate(({ Menu }, [m, i]) => { Menu.getApplicationMenu()!.items.find((x) => x.label === m)!.submenu!.items.find((x) => x.label === i)!.click(); }, [menu, item] as const);
+const engine = (r: Running): Promise<number> => r.app.evaluate(({ app }) => app.getAppMetrics().find((m) => m.type === 'Utility' && m.name === 'ProductRPG')!.pid);
 const NEW = 'https://github.com/ilyabazhenov/product-rpg/issues/new';
 
 describe('когда что-то сломалось', () => {
+  it('данные открываются долго: Пруф говорит об этом, «Открыть заново» помогает, а прежний отказ за сбой не выдаём', async () => {
+    const w = world('slow-open'); plan(w, {}); seed(w, [hero('one', { name: 'Первый' })]);
+    open = await launch(w, { width: 900, height: 600 });
+    const { page } = open;
+    await page.locator('.pr-armory').waitFor();
+    // Сценарии зависли, а окно открывают заново: ответа ему не дождаться.
+    const pid = await engine(open);
+    process.kill(pid, 'SIGSTOP');
+    try {
+      await page.reload();
+      const said = page.getByRole('status');
+      const again = page.getByRole('button', { name: 'Открыть заново' });
+      const face = page.locator('.pr-opening img');
+      await said.waitFor();
+      expect(await said.innerText()).toBe('Читаю ваших героев');
+      expect(await again.count()).toBe(0);
+      await page.waitForTimeout(1_000);
+      const at = await face.boundingBox();
+      await again.waitFor({ timeout: 10_000 });
+      expect(await said.innerText()).toBe('Дольше обычного. Герои на месте');
+      expect(await face.boundingBox()).toEqual(at);
+      await page.evaluate(() => { const g = globalThis as { alarmed?: boolean }; new MutationObserver(() => { if (document.querySelector('.pr-fatal h2')) g.alarmed = true; }).observe(document.body, { childList: true, subtree: true }); });
+      await again.click();
+      await page.locator('.pr-armory').waitFor();
+      expect(await page.evaluate(() => (globalThis as { alarmed?: boolean }).alarmed ?? false)).toBe(false);
+    } finally { try { process.kill(pid, 'SIGKILL'); } catch { /* уже закрыт */ } }
+  });
+  it('«Открыть заново» посреди оценки сначала останавливает её: модель не остаётся работать, продолжить можно', async () => {
+    const w = world('slow-job'); plan(w, {});
+    seed(w, [hero('one', { name: 'Первый', sources: [{ id: 'src-one', kind: 'folder', path: project(w, 'one', { 'package.json': '{"name":"one"}', 'src/a.ts': 'export const a = 1;\n' }), remote: null }], readers: ['claude'] })]);
+    writeFileSync(join(w.bin, 'hold'), '');
+    open = await launch(w, { width: 900, height: 600 });
+    const { page } = open;
+    const running = (): string => { try { return execFileSync('pgrep', ['-f', join(w.bin, 'claude')], { encoding: 'utf8' }).trim(); } catch { return ''; } };
+    await page.getByText('Первый').first().click();
+    await page.getByRole('button', { name: 'Изучить', exact: true }).click();
+    await page.getByRole('button', { name: 'Начать оценку' }).click();
+    await expect.poll(running, { timeout: 20_000 }).not.toBe('');
+    const pid = await engine(open);
+    process.kill(pid, 'SIGSTOP');
+    try {
+      await page.reload();
+      await page.getByRole('button', { name: 'Открыть заново' }).click({ timeout: 10_000 });
+      await page.waitForTimeout(300);
+      process.kill(pid, 'SIGCONT');
+      await page.locator('.pr-armory').waitFor();
+      await expect.poll(running).toBe('');
+      const [h] = (await page.evaluate(() => window.prpg.call('state'))).heroes;
+      expect(h!.left).not.toBeNull();
+    } finally { try { process.kill(pid, 'SIGKILL'); } catch { /* уже закрыт */ } }
+  });
+  it('две просьбы открыть заново подряд не оставляют второго процесса на тех же данных', async () => {
+    const w = world('twice'); plan(w, {}); seed(w, [hero('one', { name: 'Первый' })]);
+    open = await launch(w);
+    const { app, page } = open;
+    const all = (): Promise<number[]> => app.evaluate(({ app: a }) => a.getAppMetrics().filter((m) => m.type === 'Utility' && m.name === 'ProductRPG').map((m) => m.pid));
+    const was = await engine(open);
+    await page.evaluate(() => Promise.all([window.prpg.restart(), window.prpg.restart(), window.prpg.restart()]));
+    await page.waitForFunction(async () => (await window.prpg.call('state').catch(() => null))?.heroes.length === 1);
+    await expect.poll(async () => (await all()).length).toBe(1);
+    expect(await all()).not.toContain(was);
+  });
   it('диск отказал: плашка на любом экране, причина в журнале, «Записать сейчас» её убирает', async () => {
     const w = world('unsaved'); plan(w, {}); seed(w, [hero('one', { name: 'Первый' })]);
     open = await launch(w, { width: 900, height: 600 });

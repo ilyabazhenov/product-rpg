@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { trusted } from './trust.ts';
 import { words } from './words/index.ts';
 
 /** Сколько ждём чужой сервер. */
@@ -8,11 +9,11 @@ const WAIT = 20_000;
 export class NetError extends Error {}
 
 export async function getJson(url: string, init: { body?: unknown; signal?: AbortSignal } = {}): Promise<unknown> {
-  const signals = [AbortSignal.timeout(WAIT), ...(init.signal ? [init.signal] : [])];
   let r: Response;
   try {
+    await trusted(init.signal);
     r = await fetch(url, {
-      signal: AbortSignal.any(signals),
+      signal: AbortSignal.any([AbortSignal.timeout(WAIT), ...(init.signal ? [init.signal] : [])]),
       ...(init.body === undefined ? {} : { method: 'POST', body: JSON.stringify(init.body), headers: { 'Content-Type': 'application/json' } }),
     });
   } catch { throw new NetError(words().net.offline); }
@@ -37,6 +38,8 @@ async function reach(url: URL): Promise<boolean> {
 export async function urlAnswers(raw: string, signal?: AbortSignal): Promise<boolean> {
   let url: URL;
   try { url = new URL(raw); } catch { return false; }
+  // До проверки адреса, а не после: пока ждём, имя могло бы увести в свою сеть.
+  try { await trusted(signal); } catch { return false; }
   for (let hop = 0; hop < 5; hop += 1) {
     if (signal?.aborted || !(await reach(url))) return false;
     try {

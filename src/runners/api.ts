@@ -1,5 +1,6 @@
 import type { ApiId } from '../core/types.ts';
 import { isOwn, serviceUrl } from '../platform/http.ts';
+import { trusted } from '../platform/trust.ts';
 import { until } from '../platform/until.ts';
 import { ANSWER, createReader, fit, jsonIn, readArgs, READ_TOOLS, weightOf, type Lines } from './apiTools.ts';
 import { listModels, NoStreamOptions, Overflow, turn, type ApiModel, type Link, type Message, type Turn } from './apiWire.ts';
@@ -93,7 +94,11 @@ export function createApi(o: ApiOptions): Runner {
       const base = (): RunnerStatus => ({ id: o.id, state: 'ready', version: null, pays: o.needsKey ? 'key' : null, note: null, until: null, freeModel: true, ...models() });
       const ended = (ms: number): AbortSignal => AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
       const locked = ended(o.patience ?? 8_000);
-      try { known = await listModels(await link(locked, () => o.late?.()), ended(8_000)) ?? known; } catch (e) {
+      try {
+        const to = await link(locked, () => o.late?.());
+        await trusted(stop);
+        known = await listModels(to, ended(8_000)) ?? known;
+      } catch (e) {
         if (e === locked.reason) return { ...base(), state: 'offline', note: W.api.locked };
         return { ...base(), state: e instanceof RunnerError && e.kind === 'login' ? 'login' : 'offline', note: e instanceof Error ? e.message : W.api.silent(o.name) };
       }
