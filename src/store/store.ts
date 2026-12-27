@@ -1,4 +1,4 @@
-import { readdir, rename } from 'node:fs/promises';
+import { copyFile, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appendLines, exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
@@ -64,6 +64,13 @@ function savedBatch(v: unknown): Batch | null {
   return { by: by as unknown as Batch['by'], work: v.work, left: v.left as string[], accepted: v.accepted, refused: v.refused, failed: v.failed };
 }
 
+/** Из чего в файле героя выпала запись. Отбор модели и прерванная проверка не в счёт: их делают заново, а эти записи взять больше неоткуда. */
+export type Lost = 'tasks' | 'accepted' | 'objections' | 'runs' | 'changes' | 'path';
+/** Задание прочиталось вместе со своими местами. */
+const wholeTask = (q: unknown): boolean => isTask(q) && [q.places, q.left].every((x) => x === undefined || isPlaces(x));
+/** Прочитали меньше, чем лежит в файле. */
+const fewer = (v: unknown, kept: number): boolean => (Array.isArray(v) ? kept < v.length : v !== undefined && v !== null);
+
 /** Задания из файла. Негодная запись выпадает одна. Прежняя версия хранила одно задание в `quest`; открытое без правок взятым не было. */
 function savedTasks(tasks: unknown, quest: unknown): Quest[] {
   let out: Quest[] = [];
@@ -97,7 +104,7 @@ function savedAnswer({ known, lang, ...own }: Answer): Answer {
 }
 const isWordOf = (v: unknown): v is Accepted => isObj(v) && isWord(v.check) && Number.isInteger(v.version) && KINDS.includes(v.kind as Kind) && typeof v.why === 'string' && isWord(v.at) && maybe(v.agent, 'string');
 /** Принятое и возражения. Негодная запись выпадает одна: герой от неё не пропадает. */
-const savedAccepted = (v: unknown): Accepted[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Accepted => isWordOf(x) && isFlaw(x.flaw)).map((x) => ({ ...x, flaw: savedRank(x.flaw) })).slice(-ACCEPTED);
+const savedAccepted = (v: unknown): Accepted[] => (Array.isArray(v) ? (v as unknown[]) : []).filter((x): x is Accepted => isWordOf(x) && isFlaw(x.flaw)).map((x) => ({ ...x, flaw: savedRank(x.flaw) }));
 /** Выбор модели. Негодный отпадает целиком, негодное место — одно: герой от этого не пропадает. */
 function savedFocus(v: unknown): Focus | undefined {
   if (!isObj(v) || !isWord(v.at) || !Number.isInteger(v.of) || (v.of as number) < 0 || !Array.isArray(v.picks)) return undefined;
@@ -114,7 +121,8 @@ export class NewerFormat extends Error {}
 const GONE: readonly unknown[] = ['deck', 'doc'];
 class GoneType extends Error {}
 
-function readHero(v: unknown, id: string): Hero | null {
+/** `lost` — сюда складываем, какие записи не прочитались: без копии файла следующая запись стёрла бы их насовсем. */
+function readHero(v: unknown, id: string, lost: Lost[]): Hero | null {
   if (!isObj(v) || v.id !== id || !Array.isArray(v.sources) || !isObj(v.answers)) return null;
   const name = typeof v.name === 'string' ? v.name.slice(0, 100) : id;
   if (typeof v.version === 'number' && v.version > FORMAT) throw new NewerFormat(W.newer(name));
@@ -123,7 +131,12 @@ function readHero(v: unknown, id: string): Hero | null {
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
   const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), answers: Object.fromEntries(Object.entries(v.answers).map(([id, a]) => [id, isObj(a) ? savedAnswer(a as unknown as Answer) : a as Answer])), runs: savedRuns(v.runs), changes: savedChanges(v.changes), path: savedPath(v.path) };
-  const [accepted, objections] = [savedAccepted(v.accepted), savedObjections(v.objections)];
+  const [taken, objections] = [savedAccepted(v.accepted), savedObjections(v.objections)];
+  const accepted = taken.slice(-ACCEPTED);
+  // Задания выпадают и по делу: открытое без правок и повтор. Считаем только негодные.
+  if (fewer(v.tasks, Array.isArray(v.tasks) ? v.tasks.filter(wholeTask).length : 0) || (quest !== undefined && quest !== null && !wholeTask(quest))) lost.push('tasks');
+  const read = { accepted: taken, objections, runs: h.runs, changes: h.changes, path: h.path };
+  for (const k of ['accepted', 'objections', 'runs', 'changes', 'path'] as const) if (fewer(v[k], read[k].length)) lost.push(k);
   if (accepted.length > 0) h.accepted = accepted; else delete h.accepted;
   // Прежняя версия принятые места в памяти ответа не помечала.
   h.answers = Object.fromEntries(Object.entries(h.answers).map(([k, a]) => [k, isObj(a) ? remarked(a, accepted) : a]));
@@ -151,8 +164,8 @@ export class Store {
   readonly problems: string[] = [];
   /** Кого открыли из прежней копии: последние изменения могли пропасть, и молчать об этом нельзя. */
   readonly restored: string[] = [];
-  /** Герои с испорченным основным файлом, пока его не заменили. */
-  private readonly spoiled = new Set<string>();
+  /** Герои с испорченным файлом, пока его не заменили. `as` — под каким именем его отложить: оно одно на все попытки записи. `both` — отложить и прежнюю копию: пропавшая запись могла уцелеть только в ней. */
+  private readonly spoiled = new Map<string, { as: string; both: boolean }>();
   private readonly dir: string;
 
   constructor(dir: string) { this.dir = dir; }
@@ -164,6 +177,25 @@ export class Store {
 
   /** Куда откладываем повреждённый файл. */
   private broken(id: string): string { return `${this.file(id)}.broken-${new Date().toISOString().replaceAll(':', '-')}`; }
+
+  /** Прочитать героя и запомнить, чего не хватает. `copy` — это прежняя копия, а основной файл испорчен. */
+  private async read(id: string, copy = false): Promise<Hero | null> {
+    const file = this.file(id);
+    const lost: Lost[] = [];
+    const hero = readHero(await readJson(copy ? `${file}.bak` : file), id, lost);
+    if (!hero) return null;
+    if (copy) this.restored.push(W.restored(hero.name));
+    if (lost.length > 0) this.restored.push(W.dropped(hero.name, lost, copy ? `${file}.bak` : file));
+    if (copy || lost.length > 0) this.spoiled.set(id, { as: this.broken(id), both: lost.length > 0 });
+    return hero;
+  }
+
+  /** Отложить прежнюю копию, пока её не затёрли. До записи и копированием: оборвись мы посередине, герою ещё есть из чего открыться. */
+  private async keepCopy(id: string): Promise<string | undefined> {
+    const s = this.spoiled.get(id);
+    if (s?.both && await exists(`${this.file(id)}.bak`)) await copyFile(`${this.file(id)}.bak`, `${s.as}.bak`);
+    return s?.as;
+  }
 
   private inLine<T>(job: () => Promise<T>): Promise<T> {
     const next = this.queue.then(job, job);
@@ -185,9 +217,7 @@ export class Store {
       if (!ID.test(id)) continue;
       try {
         // Основной файл испорчен — берём прежнюю копию.
-        const whole = readHero(await readJson(this.file(id)), id);
-        const hero = whole ?? readHero(await readJson(`${this.file(id)}.bak`), id);
-        if (hero && !whole) { this.spoiled.add(id); this.restored.push(W.restored(hero.name)); }
+        const hero = await this.read(id) ?? await this.read(id, true);
         if (hero) out.push(hero);
         else this.problems.push(W.unread(this.file(id)));
       } catch (e) { this.problems.push(e instanceof GoneType ? W.mayRemove(e.message, this.file(id)) : explain(e)); }
@@ -199,7 +229,7 @@ export class Store {
     const text = textOf(hero);
     return this.inLine(async () => {
       const path = this.file(hero.id);
-      await writeSafely(path, text, this.spoiled.has(hero.id) ? this.broken(hero.id) : undefined);
+      await writeSafely(path, text, await this.keepCopy(hero.id));
       this.spoiled.delete(hero.id);
     });
   }
@@ -219,7 +249,8 @@ export class Store {
       const to = join(this.dir, 'removed', `${id}.json`);
       await writeSafely(to, text);
       // Повреждённый файл обещали сохранить.
-      if (this.spoiled.has(id) && await exists(this.file(id))) await rename(this.file(id), this.broken(id)); else await removeDir(this.file(id));
+      const aside = await this.keepCopy(id);
+      if (aside && await exists(this.file(id))) await rename(this.file(id), aside); else await removeDir(this.file(id));
       await removeDir(`${this.file(id)}.bak`);
       this.spoiled.delete(id);
     });
@@ -231,7 +262,7 @@ export class Store {
       const target = this.file(id);
       if (!(await exists(from))) return null;
       await rename(from, target);
-      return readHero(await readJson(target), id);
+      return this.read(id);
     });
   }
 
