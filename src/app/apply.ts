@@ -1,4 +1,4 @@
-import type { Hero, Quest } from '../contract/state.ts';
+import type { Hero, Quest, Scene } from '../contract/state.ts';
 import { eased, judged, standing } from '../core/accepted.ts';
 import { cut, explain, join, NOTES, SOON, type Change, type ChangeItem, type Compared, type Said } from '../core/cause.ts';
 import { accept, ofProgram } from '../core/change.ts';
@@ -197,14 +197,19 @@ function release(hero: Hero): void {
   }
 }
 
-/** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. */
-export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): void {
+/** Показать сцены, когда герой в следующий раз окажется на экране. */
+export function stage(hero: Hero, scenes: readonly Scene[]): void { hero.scenes = [...hero.scenes, ...scenes].slice(-9); }
+
+/** Записать ответы и всё, что из них следует: историю уровней и сцены. Уровень считает только программа. Возвращает, что стало лучше: без `scene` показывает это сам сценарий. */
+export function apply(hero: Hero, answers: readonly Answer[], o: ApplyOptions): Scene[] {
   const { before, after } = track(hero, o, () => put(hero, answers, o.gone, o.quest));
+  const better: Scene[] = [];
   for (const stat of kitFor(hero).stats) {
     const [b, n] = [before.stats[stat], after.stats[stat]];
     const healed = b.wounds.filter((w) => !n.wounds.includes(w) && hero.answers[w]?.verdict !== 'unknown');
-    if (o.scene && ((n.level ?? 0) > (b.level ?? 0) || healed.length > 0)) hero.scenes.push({ stat, from: b.level, to: n.level, healed, title: o.title });
+    if ((n.level ?? 0) > (b.level ?? 0) || healed.length > 0) better.push({ stat, from: b.level, to: n.level, healed, title: o.title });
   }
-  hero.scenes = hero.scenes.slice(-9);
+  if (o.scene) stage(hero, better);
   release(hero);
+  return better;
 }

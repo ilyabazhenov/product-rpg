@@ -25,11 +25,11 @@ const said = (list: Flaw[], fixed: { n: number; quote: string; file?: string }[]
 
 interface World { d: string; f: Fake; id: string; q: string; go(): Promise<TaskView>; hero(): Promise<Hero['answers'][string]>; e: Awaited<ReturnType<typeof engine>> }
 /** Задание с двумя местами, уже взятое. */
-async function taken(hunt: Say, first: Say = yes, before: (d: string) => void = () => undefined, based = false): Promise<World> {
+async function taken(hunt: Say, first: Say = yes, before: (d: string) => void = () => undefined, based = false, was: Answer['verdict'] = 'almost', near: Hero['answers'] = {}): Promise<World> {
   const [dir, d] = [tmp(), repo(files)];
   before(d);
-  const a: Answer = { id: ID, verdict: 'almost', why: 'Нашлись исключения: Удаление заметки; Очистка корзины.', evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(ID)!.version, probe: { outcome: 'found', was: 'yes', places: [], flaws: PLACES }, ...(based ? { base: { 'src-one': g(d, 'rev-parse', 'HEAD') } } : {}) };
-  const h: Partial<Hero> = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, answers: { [ID]: a }, readers: ['claude'] };
+  const a: Answer = { id: ID, verdict: was, why: 'Нашлись исключения: Удаление заметки; Очистка корзины.', evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(ID)!.version, probe: { outcome: 'found', was: 'yes', places: [], flaws: PLACES }, ...(based ? { base: { 'src-one': g(d, 'rev-parse', 'HEAD') } } : {}) };
+  const h: Partial<Hero> = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, answers: { ...near, [ID]: a }, readers: ['claude'] };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(h) });
   const f = fake(first, { hunt });
   const e = await engine(f, dir);
@@ -92,6 +92,20 @@ describe('цель задания не сдвигается', () => {
     expect(q.reason).toMatch(/1 из 2\. Осталось: Очистка корзины — src\/a\.ts:4\. Другие нарушения, которые были и раньше, заданию не мешают: 1\./);
     expect(q.left![ID]!.map((f) => f.what)).toEqual(['Очистка корзины']);
     expect(q.places![ID]).toHaveLength(2);
+  });
+  it('уровень вырос, а задание не засчитано — сцена об этом знает; засчитали — пометки нет', async () => {
+    const scenes = async (t: World) => (await t.e.api.state()).heroes[0]!.scenes;
+    // Уровень есть, только когда ответов хватает: две соседние проверки пройдены, прочие продукту не подходят.
+    const rest = Object.fromEntries(KIT.of(KIT.get(ID)!.stat).filter((c) => c.id !== ID).map((c, i): [string, Answer] => [c.id, { id: c.id, verdict: i < 2 ? 'yes' : 'na', why: '', evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: c.version }]));
+    const t = await taken(() => said([PLACES[1]!], [BOTH[0]!]), yes, undefined, false, 'no', rest);
+    commit(t.d, { 'src/a.ts': `// заметки\nif (await sure()) dropNote(id);\n// корзина\n${TRASH}\n` });
+    expect((await t.go()).state).toBe('failed');
+    expect(await scenes(t)).toMatchObject([{ refused: true }]);
+    const ok = await taken(() => said([], BOTH), yes, undefined, false, 'no', rest);
+    commit(ok.d, { 'src/a.ts': FIXED });
+    expect((await ok.go()).state).toBe('done');
+    expect(await scenes(ok)).toHaveLength(1);
+    expect((await scenes(ok))[0]!.refused).toBeUndefined();
   });
   it('строку переписали, а модель о месте промолчала — не засчитываем и говорим, что не спросилось', async () => {
     const t = await taken(() => said([place('Удаление папки', WIPE, 'src/old.ts')]));

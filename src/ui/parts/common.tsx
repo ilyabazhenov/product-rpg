@@ -188,4 +188,6 @@ export function useNow(active: boolean, every = 1000): number {
 }
 
 
-export const Gain = ({ children }: { children: ReactNode }) => <span className="pr-gain"><Icon name="arrowUp" size={14} /><span>{typeof children === 'string' ? children.replace(/ → /g, '\u00a0→\u00a0').replace(/ (?=\d)/g, '\u00a0') : children}</span></span>;
+/** «Надёжность 4 → 5» не рвётся посреди чисел. */
+export const tied = (s: string): string => s.replace(/ → /g, '\u00a0→\u00a0').replace(/ (?=\d)/g, '\u00a0');
+export const Gain = ({ children }: { children: ReactNode }) => <span className="pr-gain"><Icon name="arrowUp" size={14} /><span>{typeof children === 'string' ? tied(children) : children}</span></span>;

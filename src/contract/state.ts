@@ -98,7 +98,7 @@ export interface RunEnd { how: (typeof RUN_ENDS)[number]; why?: string }
 export type { Change };
 
 /** Что произошло с вещью героя: показываем один раз. */
-export interface Scene { stat: Stat; from: number | null; to: number | null; healed: string[]; title: string }
+export interface Scene { stat: Stat; from: number | null; to: number | null; healed: string[]; title: string; /** Уровень вырос, а само задание не засчитано. */ refused?: true }
 
 /** `other` — сбой не у исполнителя: диск, загрузка, сама программа. `closed` — программу закрыли. */
 export type Fault = FailKind | 'other' | 'closed' | /** Сдачу сняли из очереди. */ 'unqueued';

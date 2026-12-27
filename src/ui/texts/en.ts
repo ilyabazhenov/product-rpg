@@ -176,7 +176,7 @@ export const en: Same<typeof ru> = {
     behind: 'GitHub has newer code than the folder. Update the folder with git pull, and the next assessment will see it', working: 'In progress', draft: 'Has your edits', drafts: 'Drafts', lessonAt: (n) => `Lesson from “${n}”`, load: 'Download again',
     notYet: (s) => `Not assessed: ${s}.`, notYetText: 'Once they are, the level may go either way.', assess: 'Assess', lacks: (n) => `Still no answer: ${n}.`, lacksText: 'The previous answers stay, we’ll ask only about these.',
     noStat: 'Not assessed yet', notFit: (why) => (why ? `Doesn’t apply: ${low(why)}` : 'Doesn’t apply to this product'), history: 'History', changed: (a, b) => `${a} → ${b}`,
-    sceneDone: 'Got it', healed: (n) => `Healed: ${n}`, defended: 'This place is protected: the tests now notice this bug. The next trial will change the level.',
+    sceneDone: 'Got it', refused: 'It got better, but the quest doesn’t count yet.', healed: (n) => `Healed: ${n}`, defended: 'This place is protected: the tests now notice this bug. The next trial will change the level.',
     gear: (gear, stat, level) => `${gear}: ${stat}, level ${level}`, gearLevel: (n) => `${n} of 10`,
   },
 

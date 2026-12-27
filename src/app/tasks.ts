@@ -14,7 +14,7 @@ import type { Answer, Flaw, Stat } from '../core/types.ts';
 import { hideSecrets } from '../facts/secrets.ts';
 import { chatLink } from '../link/link.ts';
 import { isDirectory } from '../platform/files.ts';
-import { apply, trifling, TRIFLES } from './apply.ts';
+import { apply, stage, trifling, TRIFLES } from './apply.ts';
 import { meter, type AskContext } from './assess.ts';
 import { headsOf } from './changes.ts';
 import { allow, bound, busy, doing, folders, hero, message, progress, startJob, turned, type Ctx, type Running } from './context.ts';
@@ -501,7 +501,8 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     if (print) for (const a of got) if (a.base === null) a.print = print;
     q.judgeChanged = got.some((a) => { const was = before[a.id]?.judge; return a.judge.by === 'model' && was?.by === 'model' && was.model !== a.judge.model; });
     const mine = new Set(shot.mine ? q.plan.checks : []);
-    apply(h, got, { scene: true, note: NOTES.recheck, title: q.plan.title, quest: true, seen, run: r.view.id, mine });
+    // Сцену покажем вместе с итогом: рост уровня ещё не значит, что задание засчитано.
+    const better = apply(h, got, { scene: false, note: NOTES.recheck, title: q.plan.title, quest: true, seen, run: r.view.id, mine });
     recount(h, Date.now(), true, r.view.id);
     // Мнение пользователя остаётся за ним, если проверить не вышло: причину берём из нового ответа.
     const rest = q.plan.checks.map((id) => ({ a: ofProgram(h.answers[id]), was: q.gaps?.[id] ?? (ofProgram(before[id])?.verdict === 'no' ? ofProgram(before[id])!.gaps : undefined) })).filter(({ a }) => a && a.verdict !== 'yes' && a.verdict !== 'na');
@@ -514,6 +515,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     q.others = open.length > 0 ? 0 : [...judges.values()].reduce((n, j) => n + (j?.others ?? 0), 0);
     if (!q.others) delete q.others;
     q.state = open.length === 0 ? 'done' : 'failed';
+    stage(h, open.length === 0 ? better : better.map((s) => ({ ...s, refused: true })));
     if (open.length === 0) q.run = r.view.id;
     if (open.length === 0 && partly.length > 0) q.reason = W.tasks.calm(partly.map(({ a }) => a!.why).join(' '));
     if (open.length === 0 && rest.some(({ a }) => isBlind(a))) q.reason = PROVED;

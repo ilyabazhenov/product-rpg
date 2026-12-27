@@ -16,7 +16,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { finished, gains, hasFolder, hasNext, queueTags, reasonOf, rowsOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
 import { liveOf } from '../history.ts';
 import type { HeroTab } from '../places.ts';
-import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText } from '../parts/common.tsx';
+import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText, tied } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
 import { History, type LogView } from '../parts/History.tsx';
 import { Ready } from '../parts/Ready.tsx';
@@ -33,11 +33,13 @@ const H = T.hero;
 function News({ scenes, onDone }: { scenes: Scene[]; onDone: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), []);
+  // «Засчитано» говорим, только когда засчитано всё, о чём здесь речь.
+  const refused = scenes.some((s) => s.refused);
   return (
     <div className="pr-news" ref={ref} tabIndex={-1} role="status">
-      <Proof mood="proven" action={<Button size="sm" onClick={onDone}>{H.sceneDone}</Button>}>
+      <Proof mood={refused ? 'unknown' : 'proven'} quiet={refused} action={<Button size="sm" onClick={onDone}>{H.sceneDone}</Button>}>
         {scenes.map((s, i) => (
-          <p key={i}><b>{noteText(s.title)}.</b> {s.from !== s.to ? `${STAT_NAMES[s.stat]} ${H.changed(String(s.from ?? '?'), String(s.to ?? '?'))}. ` : ''}{s.healed.length > 0 ? `${H.healed(s.healed.map((id) => titleOf(id) ?? id).join('; '))}.` : s.from === null && s.to === null ? H.defended : ''}</p>
+          <p key={i}><b>{noteText(s.title)}.</b> {s.from !== s.to ? `${tied(`${STAT_NAMES[s.stat]} ${H.changed(String(s.from ?? '?'), String(s.to ?? '?'))}`)}. ` : ''}{s.healed.length > 0 ? `${H.healed(s.healed.map((id) => titleOf(id) ?? id).join('; '))}.` : s.from === null && s.to === null ? H.defended : ''}{s.refused && ` ${H.refused}`}</p>
         ))}
       </Proof>
     </div>

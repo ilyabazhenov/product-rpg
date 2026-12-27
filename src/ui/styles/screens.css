@@ -186,7 +186,7 @@
 .pr-card { display: flex; flex-direction: column; }
 .pr-card-side { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; padding: 16px 24px 24px; overflow-y: auto; }
 .pr-card-side > * { flex: none; }
-.pr-news { padding: 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 18%, var(--bg-1)); outline: none; }
+.pr-news { padding: 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 18%, var(--bg-1)); outline: none; } .pr-news > .pr-proof { max-width: none; }
 .pr-gate-head { display: flex; align-items: flex-start; gap: 8px; } .pr-gate-head > .pr-mark { padding-top: 4px; } .pr-gate-head > div { flex: 1; min-width: 0; } .pr-gate-head p { color: var(--fg-muted); } .pr-gate-head > .hx-btn { flex: none; }
 .pr-gate ul { margin: 8px -12px 0; }
 .pr-gate li > button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } .pr-gate li > button:hover { background: var(--bg-3); }

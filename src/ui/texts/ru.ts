@@ -180,7 +180,7 @@ export const ru = {
     behind: 'На GitHub есть более новый код, чем в папке. Обновите папку через git pull, и следующая оценка увидит его', working: 'В работе', draft: 'Есть ваши правки', drafts: 'Черновики', lessonAt: (n: string) => `Урок у «${n}»`, load: 'Загрузить снова',
     notYet: (s: string) => `Не оценены: ${s}.`, notYetText: 'После их оценки уровень может измениться в любую сторону.', assess: 'Оценить', lacks: (n: string) => `Ещё без ответа: ${n}.`, lacksText: 'Прежние ответы на месте, спросим только об этих.',
     noStat: 'Ещё не оценивали', notFit: (why: string) => (why ? `Не подходит: ${why[0]!.toLowerCase()}${why.slice(1)}` : 'Не подходит этому продукту'), history: 'История', changed: (a: string, b: string) => `${a} → ${b}`,
-    sceneDone: 'Понятно', healed: (n: string) => `Залечено: ${n}`, defended: 'Место защищено: тесты теперь замечают эту ошибку. Уровень изменит следующее испытание.',
+    sceneDone: 'Понятно', refused: 'Стало лучше, но задание пока не засчитано.', healed: (n: string) => `Залечено: ${n}`, defended: 'Место защищено: тесты теперь замечают эту ошибку. Уровень изменит следующее испытание.',
     gear: (gear: string, stat: string, level: string) => `${gear}: ${stat}, уровень ${level}`, gearLevel: (n: number) => `${n} из 10`,
   },
 

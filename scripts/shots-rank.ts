@@ -57,6 +57,10 @@ await scene('mixed', { ...base, Н6: rated('Н6', [rules, backup, queue, button]
   const line = p.locator('.pr-answers > li').filter({ hasText: KIT.get('Н6')!.title }); await line.locator('.pr-answer').click(); await line.evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('14-ranks', p);
   await open(p, 'Задания'); if (!await p.locator('.pr-later').evaluate((e) => (e as HTMLDetailsElement).open)) await aside(p).click(); await p.locator('.pr-quests button').filter({ hasText: KIT.get('И12')!.todo }).first().click(); await shot('15-quest', p);
 });
+// Уровень вырос: задание засчитано и не засчитано.
+for (const refused of [false, true]) await scene(refused ? 'refused' : 'proven', { ...base, Н6: rated('Н6', [queue]) }, async (p) => {
+  await open(p, 'Задания'); await p.locator('.pr-news').waitFor(); await shot(refused ? '11-news-refused' : '11-news-proven', p);
+}, { scenes: [{ stat: 'arm', from: 4, to: 5, healed: [], title: 'Хранить копию данных и проверить восстановление из неё', ...(refused ? { refused: true as const } : {}) }] });
 await scene('ship', { ...calm, Н6: rated('Н6', [rules, button]), ...Object.fromEntries(['Р5', 'Г8', 'П9'].map((id) => [id, { ...calm[id]!, verdict: 'unknown' as const, evidence: [], why: 'Записи о живой проверке не нашлось.' }])) }, async (p) => {
   await open(p, 'Задания'); await shot('16-ship', p);
   await open(p, 'Характеристики'); await p.locator('.pr-stats button').filter({ hasText: 'Надёжность' }).first().click();

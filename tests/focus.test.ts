@@ -30,7 +30,7 @@ const pick = (h: Hero, ...lines: number[]): Focus => { const list = choices(kitF
 const picked = (answers: Answers, ...lines: number[]): Hero => { const h = hero(answers); h.focus = pick(h, ...lines); return h; };
 const short = (rows: FocusRow[]): string[] => rows.map((r) => `${r.plan.key}:${Object.values(r.places ?? {}).flat().map((f) => f.line).join(',') || 'всё'}${r.marks.length ? ` ${r.marks.join(' ')}` : ''}${r.link ? ' →' : ''}`);
 const see = (h: Hero) => { const f = focusNow(h)!; return { left: `${f.left}/${f.picked}`, top: short(f.top), critical: short(f.critical), aside: short(f.aside) }; };
-const again = (h: Hero, answers: Answers): void => apply(h, Object.values(answers), { note: NOTES.assess, title: '', scene: false });
+const again = (h: Hero, answers: Answers): void => { apply(h, Object.values(answers), { note: NOTES.assess, title: '', scene: false }); };
 
 describe('выбор модели закреплён', () => {
   it('новые находки список не меняют, а попадают в «Попутно»', () => {
