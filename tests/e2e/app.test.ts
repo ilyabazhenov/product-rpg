@@ -673,6 +673,25 @@ describe('окно', () => {
     expect(await r.opened()).toEqual([]);
   });
 
+  it('«Настроить героя» видна целиком в окне любой ширины, и во время оценки тоже', async () => {
+    const w = world('tabs-fit'); plan(w, {}); writeFileSync(join(w.bin, 'hold'), '');
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), readers: ['claude'], answers: sample('c'), assessedAt: new Date().toISOString() })]);
+    const r = await start(w, { width: 1250, height: 700 });
+    await r.page.getByText('Демо').first().click();
+    const fits = async (): Promise<void> => {
+      for (const width of [1250, 1249, 1100, 1099, 900]) {
+        await r.app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.setContentSize(v, 700), width);
+        await r.page.waitForFunction((v) => window.innerWidth === v, width);
+        // Справа у строки вкладок поле 16.
+        await expect.poll(() => r.page.locator('.pr-tabs-side > button').evaluate((e) => window.innerWidth - Math.ceil(e.getBoundingClientRect().right)), { message: `ширина ${width}` }).toBe(16);
+        // Последняя вкладка тоже на месте: прокручивать строку не пришлось.
+        expect(await r.page.locator('.pr-tabs nav').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      }
+    };
+    await button(r, 'Проверить заново').waitFor(); await fits();
+    await button(r, 'Проверить заново').click(); await button(r, 'Начать оценку').click(); await button(r, 'Остановить').waitFor(); await fits();
+    await button(r, 'Остановить').click();
+  });
   it('можно ли отдать: карточка раскрывается, строка открывает свою проверку, внутри одного героя всё остаётся раскрытым', async () => {
     const w = world('gate');
     const at = new Date().toISOString();

@@ -164,6 +164,8 @@
 .pr-tabs nav { display: flex; align-self: stretch; } .pr-tabs nav button { padding: 0 10px; border: 0; border-block: 2px solid transparent; background: none; color: var(--fg-muted); font: 500 14px/20px var(--font-sans); cursor: pointer; }
 .pr-tabs nav button { transition: color var(--dur-fast) var(--ease-out); } .pr-tabs nav button:hover { color: var(--fg); } .pr-tabs nav [data-count]::after { content: attr(data-count) / ''; margin-left: 6px; color: var(--fg-subtle); font: 500 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; } .pr-tabs nav [aria-current] { border-bottom-color: var(--fg); color: var(--fg); } .pr-tabs nav button:focus-visible { outline-offset: -4px; border-radius: var(--radius-md); }
 .pr-tabs-side, .pr-tabs-side > span { display: flex; align-items: center; gap: 8px; } .pr-tabs-side { margin-left: auto; flex: none; } .pr-tabs-side > span:empty { display: none; } .pr-tabs-side [aria-current] { background: var(--bg-3); color: var(--fg); }
+/* Кнопки справа видны всегда: не хватило места — вкладки стоят теснее, а потом прокручиваются. */
+.pr-tabs nav { min-width: 0; overflow-x: auto; scrollbar-width: none; } .pr-tabs nav button { flex: none; } @container pane (max-width: 600px) { .pr-tabs nav button { padding: 0 8px; } }
 .pr-back { align-self: flex-start; margin-left: -8px; padding-left: 4px; }
 @media (max-width: 1099px) {
   .pr-frame { grid-template-columns: 240px minmax(0, 1fr); }

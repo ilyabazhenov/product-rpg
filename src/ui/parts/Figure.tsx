@@ -52,6 +52,7 @@ export const Land = ({ beast }: { beast: Beast }) => (
   <svg className="pr-land" viewBox={LAND_VIEW} preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: land(beast) }} />
 );
 
+/** Голова в круге. Спутник сюда не помещается: от него оставался бы край крыла. */
 export const Face = ({ hero, size = 40 }: { hero: HeroView; size?: number }) => (
-  <span className="pr-face" style={{ ...hueOf(hero.hue), width: size, height: size }}><Figure look={lookOf(hero)} crop={HEAD} /></span>
+  <span className="pr-face" style={{ ...hueOf(hero.hue), width: size, height: size }}><Figure look={withLevels(lookOf(hero), { agt: null })} crop={HEAD} /></span>
 );

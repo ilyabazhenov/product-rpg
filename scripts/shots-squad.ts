@@ -30,7 +30,9 @@ const way = (first: number, start: number, moves: Move[]): Step[] => {
 const more = (stat: Stat, yes: number, no: number): Answers => Object.fromEntries(KIT.of(stat).map((c, i) => { const verdict = i < yes ? 'yes' as const : i < yes + no ? 'no' as const : 'unknown' as const; return [c.id, { id: c.id, verdict, why: verdict === 'no' ? `${c.todo}: сейчас этого нет.` : 'Нашли в коде и в истории.', at: day(0), checkVersion: c.version, judge: { by: 'model' as const, runner: 'claude' as const, model: 'opus', effort: 'medium' }, evidence: [] }]; }));
 /** Этот герой — на снимке в README. */
 const main = { ...sample('c'), ...more('agt', 4, 1), ...more('prt', 3, 2), ...more('ai', 3, 0), ...more('use', 2, 0) };
-const answers = { c: sample('c'), a: sample('a'), d: sample('d'), b: sample('b') };
+/** Без этих характеристик отвечено меньше половины проверок, и вместо уровня в полосе стоял бы «?». */
+const full = (key: 'c' | 'a' | 'd' | 'b', agt: number, prt: number, ai: number, use: number): Answers => ({ ...sample(key), ...more('agt', agt, 1), ...more('prt', prt, 1), ...more('ai', ai, 1), ...more('use', use, 1) });
+const answers = { c: full('c', 2, 2, 2, 2), a: full('a', 3, 3, 3, 1), d: full('d', 4, 3, 2, 3), b: full('b', 4, 4, 3, 2) };
 const now = (k: keyof typeof answers): number => heroLevel(KIT, answers[k]).level!;
 const usual = (end: number): Step[] => way(28, end - 15, [[24, end - 12, true, 'Записать откат'], [20, end - 6, true], [16, end - 10, false], [11, end - 7, true], [5, end - 3, true, 'Закрыть ссылки'], [0, end, true, 'Защитить удаление отменой']]);
 const PATHS = {

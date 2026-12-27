@@ -9,7 +9,7 @@ import type { Job } from '../../contract/state.ts';
 import { about, day, duration, estimate, jobOf, modelName, plural, stepText, stepTip, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Check, Consent, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
-import { Acts, Back } from '../parts/HeroFrame.tsx';
+import { Acts, Back, Stop } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { isFree, ReadPicker, useChanges, type Read } from '../parts/ReadPicker.tsx';
 import { T } from '../texts.ts';
@@ -96,7 +96,7 @@ const Note = ({ job }: { job: Job }) => <>{job.note ?? T.run.preparing}{job.done
 
 /** Ход оценки: можно уйти и вернуться. */
 export function Run({ id }: { id: string }) {
-  const { state, ask } = useApp();
+  const { state } = useApp();
   const hero = useHero(id)!;
   const job = jobOf(state.jobs, id);
   const now = useNow(job !== undefined);
@@ -108,7 +108,7 @@ export function Run({ id }: { id: string }) {
   const begun = job.stats.some((s) => s.state !== 'waiting');
   return (
     <main className="pr-form">
-      <Acts><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></Acts>
+      <Acts><Stop job={job} /></Acts>
       <Back />
           <Proof mood="checking"><p>{T.run.progress(done, job.stats.length)}. {T.run.passed} {duration(passed)}{job.by ? `. ${modelName(job.by, state.runners)}${job.by.effort === 'default' ? '' : `, ${(T.efforts[job.by.effort] ?? job.by.effort).toLowerCase()}`}` : ''}</p></Proof>
           <RunBar job={job} time={time ? usualText(time, passed) : null} />

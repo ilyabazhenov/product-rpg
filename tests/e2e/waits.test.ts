@@ -152,7 +152,9 @@ describe('ход и отмена', () => {
     const w = world('waits-api'); seed(w, [hero('one', {})]); const r = await start(w);
     await button(r, 'Настройки').click(); await button(r, 'Подключить модель по API').click(); await button(r, 'Другой').click();
     await r.page.getByLabel('Адрес').fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}`); await button(r, 'Дальше').click();
-    const form = r.page.locator('.pr-api'); await form.getByText('Спрашиваю список моделей').waitFor(); await expect.poll(() => asked).toBe(1); await shot(r, 'api');
+    const form = r.page.locator('.pr-api'); await form.getByText('Спрашиваю список моделей').waitFor();
+    // Запрос уходит после чтения сертификатов Mac: на занятом компьютере это не одна секунда.
+    await expect.poll(() => asked, LONG).toBe(1); await shot(r, 'api');
     await form.getByRole('button', { name: 'Отменить' }).click(); await form.getByText('Спрашиваю список моделей').waitFor({ state: 'detached', timeout: 2_000 });
     await expect.poll(() => gone).toBe(1); expect(await form.getByRole('alert').count()).toBe(0); await calm(r); expect(await r.page.getByLabel('Адрес').inputValue()).toContain('127.0.0.1'); expect(await button(r, 'Дальше').isEnabled()).toBe(true);
   });
