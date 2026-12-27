@@ -94,6 +94,28 @@ it('«Остановить все» возвращает задания; зак�
   await text(r, 'Проверено 3: засчитано 3').waitFor();
 });
 
+it('работа в двух местах: выбранное отмечается сразу, проверяется именно оно', async () => {
+  const { w, dir } = ready('batch-places', 2, ['claude']);
+  g(dir, 'worktree', 'add', '-q', '-b', 'fix', join(w.projects, 'demo-fix'));
+  const other = join(w.projects, 'demo-fix');
+  put(other, { 'src/other.ts': 'export const y = 1;\n' });
+  writeFileSync(join(w.bin, 'hold'), '');
+  const r = await start(w);
+  await button(r, 'Проверить все').click();
+  const places = r.page.getByRole('radiogroup').getByRole('radio');
+  await places.first().waitFor();
+  await button(r, 'Проверить 2 задания').waitFor();
+  const was = await places.evaluateAll((l) => l.findIndex((x) => (x as HTMLInputElement).checked));
+  const label = r.page.locator('.pr-runner').nth(1 - was);
+  const path = await label.locator('small').getAttribute('title');
+  // `check` ждёт отметку сразу после нажатия.
+  await places.nth(1 - was).check();
+  await button(r, 'Проверить 2 задания').click();
+  await text(r, 'Задание 1 из 2').waitFor();
+  expect(saved(w).batch!.work.endsWith(path!.replace(/^~/, ''))).toBe(true);
+  await button(r, 'Остановить все').click();
+});
+
 it('изменения видны у одного задания — общей кнопки нет', async () => {
   const { w } = ready('batch-one', 1);
   const r = await start(w);
