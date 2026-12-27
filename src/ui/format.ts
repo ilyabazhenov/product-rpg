@@ -152,6 +152,14 @@ export function usual(heroes: readonly HeroView[], by: Effort, stats: number): U
   const last = same.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5).map((r) => Math.max(1, Math.round(r.ms / 60_000)));
   return last.length ? { from: Math.min(...last), to: Math.max(...last), runs: last.length } : null;
 }
+/** Сколько минут шли проверки одного задания этой моделью. Со сбоем и брошенные не в счёт: у них нет характеристик. */
+export function usualCheck(heroes: readonly HeroView[], by: Effort): string | null {
+  const last = heroes.flatMap((h) => h.runs).filter((r) => r.reason === 'recheck' && r.stats.length > 0 && r.by?.runner === by.runner && r.by.model === by.model && r.by.effort === by.effort)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5).map((r) => Math.max(1, Math.round(r.ms / 60_000)));
+  return last.length ? span({ from: Math.min(...last), to: Math.max(...last), runs: last.length }) : null;
+}
+/** Кто отвечал о герое последним. */
+export const lastBy = (hero: Pick<HeroView, 'runs'>): Effort | null => hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
 const span = (u: Usual): string => (u.from === u.to ? about(u.to * 60_000) : `${u.from}–${plural(u.to, ...U.minutes)}`);
 /** Обычное время словами; `passed` — сколько уже идёт. По одной оценке о «дольше обычного» не судим. */
 export function usualText(u: Usual, passed = 0): string {

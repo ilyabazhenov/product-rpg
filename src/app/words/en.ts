@@ -65,11 +65,15 @@ export const en: Same<typeof ru> = {
     aside: (list) => `Appeared with the fix but does not block the quest: ${list}.`, fixed: (n, of) => `Places from the quest fixed: ${n} of ${of}.`, small: (n) => `Turned out to be minor, no need to fix: ${n}.`,
     left: (list) => `Still left: ${list}.`, came: (list) => `Appeared with the fix: ${list}.`, others: (n) => `Other problems that were there before do not block the quest: ${n}.`,
   },
-  material: { badId: 'Invalid source number', moved: (path) => `The folder ${path} no longer exists. Set a new one on the hero’s card`, empty: 'The project has no files to study' },
+  material: { torn: 'The copied code is incomplete. Make sure there is free disk space and start the check again', badId: 'Invalid source number', moved: (path) => `The folder ${path} no longer exists. Set a new one on the hero’s card`, empty: 'The project has no files to study' },
   people: {
     noFolder: 'There is no such folder', temporary: 'This is a temporary or shared folder, not a project', notLink: 'This is not a link to a GitHub repository. Example: github.com/owner/name', empty: 'The repository is empty: nothing to study yet', badSource: 'Invalid source',
     takenRepo: (name, hero) => `The repository ${name} already belongs to the hero “${hero}”. One product, one hero`, takenFolder: (name, hero) => `The folder ${name} already belongs to the hero “${hero}”. One product, one hero`,
     name: 'Give the hero a name', badLook: 'Invalid hero look', choose: 'Choose a folder or a repository', twice: 'The hero already has this source',
+  },
+  batch: {
+    going: 'These quests are already being checked one by one', nothing: 'Nothing to check: nothing has changed since the last check', moved: 'While the code was being copied, the quests or sources changed. Look at the list again', over: 'Nothing to continue: this check is already finished or dismissed',
+    stopped: 'You stopped the check',
   },
   queue: {
     human: HUMAN, byApi: 'by API',
@@ -79,7 +83,7 @@ export const en: Same<typeof ru> = {
     changed: 'The task has changed', forbidden: 'Agents are no longer allowed to submit work', moved: 'The hero’s folder was changed', silent: 'The judge is not answering now: the check before this one failed on it',
   },
   rank: {
-    queued: 'First we will check the work submitted by an agent: it will change the list of findings', nothing: 'There is nothing to choose from', known: 'The severity of every finding is already known', noJudge: 'No one is chosen to check this hero: click “Check again”',
+    queued: 'First we will check the work that is waiting in line: it will change the list of findings', nothing: 'There is nothing to choose from', known: 'The severity of every finding is already known', noJudge: 'No one is chosen to check this hero: click “Check again”',
     spent: 'The promised requests have run out', partly: 'The model did not answer about every finding',
   },
   recheck: { kept: 'a separate check found this place safe but did not show why in the code', failed: 'Could not double-check the dangerous places: the model’s answer is not in the expected form. Check again' },

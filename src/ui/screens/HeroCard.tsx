@@ -13,7 +13,7 @@ import { useApp, useHero, useLook, useShow } from '../app.ts';
 import { about, big, estimate, jobOf, knownText, levelText, moment, plural, shortPath, usual, usualText } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { finished, gains, hasFolder, hasNext, queueTags, reasonOf, rowsOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
+import { checkable, finished, gains, hasFolder, hasNext, queueTags, reasonOf, rowsOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
 import { liveOf } from '../history.ts';
 import type { HeroTab } from '../places.ts';
 import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText, tied } from '../parts/common.tsx';
@@ -22,6 +22,7 @@ import { History, type LogView } from '../parts/History.tsx';
 import { Ready } from '../parts/Ready.tsx';
 import { Aside, FocusList, QuestRow, unpicked } from '../parts/Focus.tsx';
 import { firstEffort } from '../parts/RunnerPicker.tsx';
+import { WaitLine } from '../parts/Waits.tsx';
 import { Goal } from '../parts/Whom.tsx';
 import { noteText, T } from '../texts.ts';
 import { Lessons } from './Lessons.tsx';
@@ -47,6 +48,21 @@ function News({ scenes, onDone }: { scenes: Scene[]; onDone: () => void }) {
 }
 
 /** Что сейчас важнее всего: работа идёт, остановилась, устарело, источник пропал. */
+/** Общую проверку прервало закрытие программы или удаление героя. Сама она не продолжается: каждая проверка тратит подписку. */
+function Halted({ hero }: { hero: HeroView }) {
+  const { state, go, ask } = useApp();
+  const b = hero.batch;
+  if (!b || b.live || b.left.length === 0) return null;
+  const done = b.accepted + b.refused;
+  const busy = state.waits.some((w) => w.kind === 'start');
+  return (
+    <div className="pr-notice"><Icon name="info" /><p><b>{T.batch.halted}</b> {T.batch.haltedText(done, done + b.failed + b.left.length, b.left.length, b.failed)}</p>
+      {/* Согласие дают на экране проверки. */}
+      {busy ? <WaitLine kind="start">{T.batch.taking}</WaitLine> : <Button size="sm" onClick={() => (b.by && !mayRead(hero, b.by.runner) ? go({ at: 'checkAll', id: hero.id }) : void ask('resumeBatch', hero.id))}>{H.resume}</Button>}
+      {!busy && <Button size="sm" variant="ghost" onClick={() => void ask('forgetBatch', hero.id)}>{T.batch.forget}</Button>}</div>
+  );
+}
+
 function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: идущую проверку она показывает сама. */ feed?: boolean }) {
   const { state, go, ask, toast } = useApp();
   const job = jobOf(state.jobs, hero.id);
@@ -63,6 +79,7 @@ function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: ид�
       {bad.map((s) => <div key={s.id} className="pr-notice is-bad"><Icon name="alert" /><p>{problemText(s)}{hero.assessedAt ? `. ${T.sourceStays}` : ''}</p>{!job && hero.sources.some((x) => x.id === s.id && x.kind === 'repo') && <Button size="sm" icon="refresh" onClick={() => void ask('reload', hero.id)}>{H.load}</Button>}<Button size="sm" variant="ghost" onClick={() => go({ at: 'tune', id: hero.id })}>{H.tune}</Button></div>)}
       {!job && hero.sources.map((s) => s.kind === 'repo' && s.into && <div key={`into-${s.id}`} className="pr-notice"><Icon name="info" /><p><b>{H.cut}</b> {H.cutText(shortPath(s.into))}</p><Button size="sm" icon="download" onClick={() => void ask('leftDownload', hero.id, s.id, true)}>{H.cutAgain}</Button><Button size="sm" variant="ghost" onClick={() => void ask('leftDownload', hero.id, s.id, false)}>{H.cutForget}</Button></div>)}
       {objected && <div className="pr-notice"><Icon name="info" /><p><b>{H.objected(plural(waiting.filter((o) => o.flaw).length, ...H.flawForms), plural(waiting.filter((o) => !o.flaw).length, ...H.answerForms))}</b> {H.objectedText(waiting.length === 1)}</p><Button size="sm" onClick={() => go({ at: 'hero', id: hero.id, stat: kitOf(hero.type).get(objected.check)!.stat, check: objected.check })}>{H.look}</Button></div>}
+      {!job && <Halted hero={hero} />}
       {!job && hero.left && (
         <div className="pr-notice"><Icon name="info" /><p><b>{H.left(hero.left.why)}.</b> {H.leftStats(hero.left.stats.map((s) => STAT_NAMES[s]).join(', '))}{hero.left.until ? `. ${H.back(moment(hero.left.until))}` : ''}</p>
           {/* Согласия не хватает — дать его можно только на экране оценки. */}
@@ -188,7 +205,7 @@ function Unranked({ hero }: { hero: HeroView }) {
 }
 
 function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
-  const { state, go } = useApp();
+  const { state, go, ask } = useApp();
   const rows = rowsOf(hero, stage === hero.stage ? 'all' : stage);
   const { working, drafts, count } = rows;
   useLook(working.length > 0);
@@ -205,7 +222,7 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
       {s && <Shipping hero={hero} s={s} />}
       {stage === hero.stage && s?.say !== 'recheck' && !unpicked(hero) && <Unranked hero={hero} />}
       {count === 0 && rows.aside.length === 0 && !s && <Proof mood={unknown > 0 ? 'unknown' : 'proven'}><h3>{T.ready.none[stage]}</h3><p>{T.ready.noneText}</p></Proof>}
-      {working.length > 0 && <section><Head title={H.working} /><ul className="pr-quests">{working.map((q) => <QuestRow key={q.id} plan={q.plan} text={workText(hero, q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
+      {working.length > 0 && <section><Head title={H.working}>{hero.batch?.live ? <Button size="sm" variant="ghost" icon="stop" onClick={() => void ask('stopAll', hero.id)}>{T.batch.stop}</Button> : checkable(hero).length > 1 && <Button size="sm" onClick={() => go({ at: 'checkAll', id: hero.id })}>{T.batch.all}</Button>}</Head><ul className="pr-quests">{working.map((q) => <QuestRow key={q.id} plan={q.plan} text={workText(hero, q)} tags={[...teacher(q), ...queueTags(q)]} onOpen={open(q)} />)}</ul></section>}
       <FocusList hero={hero} rows={rows} own={stage === hero.stage} after={s?.say === 'ship' && unborn(hero)} />
       {drafts.length > 0 && <section><Head title={H.drafts} /><ul className="pr-quests">{drafts.map((q) => <QuestRow key={q.id} plan={q.plan} text={reasonOf(q.plan)} tags={[...teacher(q), H.draft]} onOpen={open(q)} />)}</ul></section>}
       {owner.length > 0 && (

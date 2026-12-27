@@ -30,7 +30,7 @@ export const en: Same<typeof ru> = {
     [START]: 'Start', Перепроверка: 'Double-check', 'Атаку оспорили': 'Attack disputed', 'Ваш ответ': 'Your answer',
   },
   staged: { me: 'Now just for me', circle: 'Now for my circle', all: 'Now for everyone' },
-  places: { stats: 'All stats', quests: 'All quests', lessons: 'All lessons', trials: 'All trials', history: 'Check history', armory: 'Armory', add: 'New hero', settings: 'Settings', assess: 'New assessment', run: 'Assessment progress', quest: 'Quest', trial: 'Trial', tune: 'Hero settings' },
+  places: { stats: 'All stats', quests: 'All quests', lessons: 'All lessons', trials: 'All trials', history: 'Check history', armory: 'Armory', add: 'New hero', settings: 'Settings', assess: 'New assessment', run: 'Assessment progress', quest: 'Quest', checkAll: 'Work check', trial: 'Trial', tune: 'Hero settings' },
   stop: 'Stop', stopping: 'Stopping',
   close: 'Close', cancel: 'Cancel', save: 'Save', undo: 'Undo', open: 'Open', more: 'More', copied: 'Copied', copy: 'Copy',
   failed: 'That didn’t work', copyFailed: 'Couldn’t copy. Select the text and copy it yourself',
@@ -306,13 +306,22 @@ export const en: Same<typeof ru> = {
     rest: (n, many, harm, own) => `The check isn’t “yes” yet: we also found ${n}${harm ? `, ${many ? 'some of them critical' : 'and it’s critical'}` : ''}. ${own ? `There’s a separate quest for ${many ? 'them' : 'it'}.` : `You don’t need to fix ${many ? 'them' : 'it'} now.`}`,
     fixed: 'Fixed', openNext: 'Open the new one',
     checkingBy: (n, at) => `Checking the work of ${n}. The snapshot was taken at ${at}, you can keep changing the code`, sentAt: (n, at, next) => `${n} submitted it at ${at}. ${next ? 'We’ll check it after the current one' : 'We’ll check it in turn'}`, nextUp: 'Next in line', queued: (n) => `Number ${n} in line`,
-    waitingText: (at) => `The code was captured at ${at}, and that’s exactly what we’ll check. You can change the project.`, unqueue: 'Remove from line', unqueueTip: 'The agent gets its attempt back, but only you will be able to check the work',
+    waitingText: (at) => `The code was captured at ${at}, and that’s exactly what we’ll check. You can change the project.`, unqueue: 'Remove from line', unqueueOwn: 'The quest goes back to work, and we’ll go on checking the rest', inLine: 'Waiting to be checked', unqueueTip: 'The agent gets its attempt back, but only you will be able to check the work',
     asked: 'We need your answer', answer: 'Answer yourself', allowChats: 'Allow chats', chatsTip: 'The chosen model will read them when it assesses and checks work. You can turn this off in the hero settings', placesNew: 'The last check didn’t look at whether the places from the quest were fixed. Check the work again.', chatsNew: 'The chats are allowed, but the model hasn’t read them yet. Check the work again.',
     failed: 'Doesn’t count yet', doneText: 'The check found evidence.', byYou: 'Counted on your word.', level: (a, b) => `Hero level: ${a} → ${b}.`, healed: 'The wound is healed.', judge: 'Another model was the judge: that could have changed the level too.', drop: 'Remove the quest', dropTip: 'The code and the level won’t change', dropped: (t) => `Quest removed: ${t}`, undraft: 'Discard edits', dropShort: 'Remove', undraftTip: 'We’ll write the text again when you open it', undrafted: (t) => `Edits discarded: ${t}`,
     apart: (n) => `Other places in this check: ${n}. You don’t need to fix them now.`,
     others: (s, one, pick) => `Also in progress: ${s}. The changes could have been made for ${one ? 'it' : 'them'} too.${pick ? ' Choose where this one was done.' : ''}`,
     pick: 'Choose where it was done', busy: 'The hero is busy: you can check the work when it’s free', busyLook: 'While the hero is busy, we don’t look for new changes.', toHero: 'To hero', missed: 'The tests didn’t notice this bug', caught: 'The tests now notice this bug',
     agentSent: (n) => `Submitted by an agent: ${n}`, agentTook: (n) => `An agent is working on it: ${n}`, agentWill: 'When the agent is done, it will submit the work itself.', agentCant: 'When the agent is done, check the work here.',
+  },
+
+  batch: {
+    all: 'Check all', stop: 'Stop all', title: 'Check the work', once: 'We’ll capture the code now, once for all quests: after that you can keep changing it.', looking: 'Looking at what changed', will: 'We’ll check', rest: 'Not included',
+    usual: (s) => `usually ${s} per quest`, start: (n) => `Check ${n}`, cost: (n) => (n === 1 ? 'One check. Files stay unchanged' : `A separate check for each quest, ${n} in total. Files stay unchanged`), free: 'No model needed. Files stay unchanged', taking: 'Capturing the code', needOne: 'Select at least one quest',
+    nothing: 'Nothing to check.', nothingText: 'You can check any quest separately.',
+    apart: { none: 'No changes visible', place: 'The changes were made in another place', branch: 'The changes are in a pull request: check this quest separately', same: 'The code hasn’t changed since the last check', tests: 'Needs a test run: check this quest separately', word: 'Needs your answer', release: 'Waiting for the first release', checking: 'Already being checked' },
+    step: (n, all) => `Quest ${n} of ${all}`, checked: (n) => `Checked ${n}`, accepted: (n) => `accepted ${n}`, refused: (n) => `not accepted ${n}`, failed: (n) => `not checked: ${n}`,
+    halted: 'The check was interrupted.', haltedText: (n, all, left, failed) => `${n} of ${all} checked${failed > 0 ? `, ${failed} not checked` : ''}, ${left} left. We’ll capture the code again.`, forget: 'Not needed',
   },
 
   trial: {

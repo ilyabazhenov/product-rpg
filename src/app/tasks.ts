@@ -163,6 +163,11 @@ export function enroll(q: Quest, who: string): void {
   q.agent = { ...q.agent, name: who, runs: (q.agent?.runs ?? 0) + 1, sent: true, sentAt: new Date().toISOString() };
   fresh(q);
 }
+/** Проверить решил человек: прошлая сдача агента к этому запуску не относится. */
+export function renew(q: Quest): void {
+  if (q.agent) { delete q.agent.sent; delete q.agent.sentAt; delete q.agent.faults; }
+  fresh(q);
+}
 function fresh(q: Quest): void { delete q.stopped; delete q.fault; delete q.reason; q.state = 'checking'; }
 
 /** Сдачу сняли из очереди, до проверки не дошло. `human` — снял человек: как и остановленную, снова запустит её только он. */
@@ -379,18 +384,16 @@ export function check(c: Ctx, h: Hero, id: string, workPath: string | null, chos
   launch(c, h, q, work, workPath !== null, by);
 }
 
-/** Начать проверку. `who` — работу сдал агент; согласия и пределы к этому времени проверены, а код снят в `shot`. */
+/** Начать проверку. `who` — работу сдал агент. `shot` — она из очереди: согласия и пределы к этому времени проверены, а код снят. */
 export function launch(c: Ctx, h: Hero, q: Quest, work: Work | null, picked: boolean, by: Effort | null, who?: string, shot?: Shot): void {
   const kit = kitOf(h.type);
   const stats = [...new Set(q.plan.checks.map((id) => kit.get(id)!.stat))];
   // До начала: первая же запись героя должна знать об этом запуске, иначе упавшая программа забыла бы его. Герой занят — откажет `startJob`.
-  if (!busy(c, h.id) && !who) {
-    if (q.agent) { delete q.agent.sent; delete q.agent.sentAt; delete q.agent.faults; }
-    fresh(q);
-  }
+  if (!busy(c, h.id) && !who) renew(q);
   const job = startJob(c, 'recheck', h.id, needs(kitOf(h.type), q).judge ? by : null, stats, (r) => recheck(c, h, q, work, picked, by, stats, r, shot));
   job.view.quest = q.id;
   if (who) job.view.agent = who;
+  if (shot) job.queued = true;
 }
 
 const defaultWork = (h: Hero): Work | null => { const f = folders(h)[0]; return f ? { label: f.path, path: f.path, sourceId: f.id, kind: 'folder', committed: false } : null; };
@@ -437,8 +440,8 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
     await c.save(h);
     await look(c, h, r.stop.signal);
     if (r.stop.signal.aborted) throw new Error(STOPPED);
-    // Место для агента уже проверено, и изменения в нём есть. Человек выбирает из того, что видно на экране.
-    const work = r.view.agent ? chosen : picked ? c.works.get(q.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
+    // У работы из очереди место уже проверено, а код снят: что в нём теперь, неважно. Иначе человек выбирает из того, что видно на экране.
+    const work = taken ? chosen : picked ? c.works.get(q.id)?.find((w) => w.path === chosen!.path) ?? null : chosen;
     if (!picked && mustPick(c, h, q)) throw new Error(PICK);
     if (picked && !work) throw new Error(W.tasks.noCopy);
     if (work?.kind === 'branch') {
@@ -463,6 +466,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
       return;
     }
     shot ??= await shoot(c, h, q, work, r.stop.signal);
+    if (shot.frozen.own) shot = { ...shot, frozen: await shot.frozen.own(r.stop.signal) };
     print = shot.print;
     m = await gather(c, h, { net: c.settings.net, notes: trialNotes(h), signal: r.stop.signal, ...(work ? { work: workPlace(c.dataDir, h.id, work) } : {}) }, shot.frozen);
     lookedOut(h, m);

@@ -7,6 +7,7 @@ import type { Objection } from '../src/core/accepted.ts';
 import { kitOf } from '../src/core/checks.ts';
 import type { Answer, Flaw } from '../src/core/types.ts';
 import { agentUser } from '../tests/agentUser.ts';
+import { g } from '../tests/helpers.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
 
 const KIT = kitOf('app');
@@ -84,3 +85,42 @@ await tab('Характеристики'); await shot('09-ceiling');
   rmSync(join(w.bin, 'hold')); agent.child.kill();
 }
 await r.close();
+
+{ // Общая проверка: кнопка, экран, ход, итог, прерванная, два места, проверять нечего.
+  const x = world(`shots-batch-${scheme}-${width}`);
+  plan(x, {});
+  const code = project(x, 'recorder', files);
+  const ids = ['Б8', 'Н1', 'Н8', 'А4', 'К6'];
+  const began = day(0.02);
+  const work = (id: string): Quest => ({ id: `q-${id}`, plan: { key: id, checks: [id], title: KIT.get(id)!.todo, why: '', wound: id === 'Н1', gains: [] }, text: 'Текст', state: 'sent', openedAt: began, begunAt: began, base: { [code]: { head: g(code, 'rev-parse', 'HEAD').trim(), print: '' } } });
+  const past = [4, 7].map((m, i) => ({ id: `c${i}`, reason: 'recheck' as const, at: day(1 + i), ms: m * 60_000, by, stats: ['sec' as const], input: 1, output: 1, usd: null }));
+  seed(x, [hero('recorder', { name: 'Диктофон', about: 'Записывает и расшифровывает голосовые заметки', answers: { ...base, ...Object.fromEntries(ids.map((id) => [id, { ...base['Б11']!, id, checkVersion: KIT.get(id)!.version, verdict: 'no', why: 'Не нашли.', evidence: [] }])) }, sources: [{ id: 's', kind: 'folder', path: code, remote: null }], assessedAt: day(0.1), runs: [{ id: 'r1', reason: 'assess', at: day(3), ms: 60_000, by, stats: [...KIT.assessed], input: 1, output: 1, usd: null }, ...past], tasks: ids.map(work) })]);
+  writeFileSync(join(code, 'src', 'new.ts'), 'export const x = 1;\n');
+  const open = async (): Promise<Awaited<ReturnType<typeof launch>>> => {
+    const b = await launch(x, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
+    await b.page.locator('.pr-solo-hero, .pr-tabs').first().waitFor(); if (await b.page.locator('.pr-solo-hero').count() > 0) await b.page.locator('.pr-solo-hero').click();
+    await b.page.locator('.pr-tabs nav button').filter({ hasText: 'Задания' }).click();
+    return b;
+  };
+  let b = await open();
+  const snap = async (n: string): Promise<void> => { await b.page.waitForTimeout(400); await b.page.screenshot({ path: join(dir, `${n}.png`) }); };
+  const press = (name: string | RegExp): Promise<void> => b.page.getByRole('button', { name }).first().click();
+  await b.page.getByRole('button', { name: 'Проверить все' }).waitFor(); await snap('12-batch-button');
+  await press('Проверить все'); await b.page.getByText('Не войдут').waitFor(); await snap('13-batch-screen');
+  await b.page.locator('main').evaluate((e) => e.scrollTo(0, 9999)); await snap('13a-batch-screen-end');
+  await b.page.getByLabel(/^Код «/).check();
+  writeFileSync(join(x.bin, 'hold'), 'НА');
+  await press('Проверить 4 задания'); await b.page.getByText('Задание 2 из 4').waitFor(); await b.page.locator('main').evaluate((e) => e.scrollTo(0, 0)); await snap('14-batch-running');
+  await b.page.locator('.pr-quests button').nth(2).click(); await b.page.getByText('Код снят в').waitFor(); await snap('15-batch-waiting');
+  await b.close(); b = await open();
+  await b.page.getByText('Проверка прервалась.').waitFor(); await snap('16-batch-halted');
+  rmSync(join(x.bin, 'hold')); plan(x, { answers: { '*': { verdict: 'нет', why: 'Не нашли' } } });
+  await press('Продолжить');
+  await b.page.waitForFunction(async () => { const h = (await window.prpg.call('state')).heroes[0]!; return !h.batch || (!h.batch.live && h.batch.left.length === 0); }, undefined, { timeout: 60_000 });
+  await b.page.evaluate(() => window.dispatchEvent(new Event('focus'))); await b.page.getByText(/^Проверено 4/).waitFor(); await snap('17-batch-end');
+  await b.page.evaluate(() => window.prpg.call('refreshHeroes'));
+  g(code, 'worktree', 'add', '-q', '-b', 'fix-losses', join(x.projects, 'recorder-fix')); writeFileSync(join(x.projects, 'recorder-fix', 'src', 'b.ts'), 'export const y = 1;\n');
+  await b.page.evaluate(() => window.prpg.call('refreshHeroes')); await press('Проверить все'); await b.page.getByRole('radiogroup').waitFor(); await snap('18-batch-places');
+  await b.page.getByRole('radio').first().check(); await b.page.waitForTimeout(600); await snap('19-batch-place-other');
+  await b.close();
+}

@@ -15,7 +15,7 @@ import type { Ranking } from './rank.ts';
 import type { Waits } from './waits.ts';
 import { W } from './words/index.ts';
 
-export interface Running { view: Job; /** Почему сорвалась проверка задания и на ком. */ failed?: { fault: Fault; by: Effort | null }; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
+export interface Running { view: Job; /** Проверка из очереди: следующая начнётся после неё. */ queued?: true; /** Почему сорвалась проверка задания и на ком. */ failed?: { fault: Fault; by: Effort | null }; stop: AbortController; /** Закончилась совсем: файлы больше не трогает. */ over: Promise<void> }
 
 /** Общее для всех сценариев: данные героев, идущие работы и как сказать окну об изменении. */
 export interface Ctx extends Ground {

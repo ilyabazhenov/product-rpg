@@ -7,6 +7,7 @@ import { AppContext, messageOf, moved, useApp, useHero, type App, type Place, ty
 import { Button } from './kit/Button.tsx';
 import { Icon } from './kit/Icon.tsx';
 import { HeroFrame } from './parts/HeroFrame.tsx';
+import { BatchEnd } from './parts/BatchEnd.tsx';
 import { Opening } from './parts/Opening.tsx';
 import { Rail } from './parts/Rail.tsx';
 import { back as before, enter, inOrder, returnTo, valid, visit } from './places.ts';
@@ -16,6 +17,7 @@ import { AddHero } from './screens/AddHero.tsx';
 import { Armory, type Unfolded } from './screens/Armory.tsx';
 import { Assess, Run } from './screens/Assess.tsx';
 import { LOG, type LogView } from './parts/History.tsx';
+import { CheckAll } from './screens/CheckAll.tsx';
 import { HeroCard } from './screens/HeroCard.tsx';
 import { QuestScreen } from './screens/Quest.tsx';
 import { SettingsScreen } from './screens/Settings.tsx';
@@ -55,7 +57,7 @@ function HeroRoom({ place }: { place: Extract<Place, { id: string }> }) {
   const log = useState<LogView>(LOG);
   return (
     <HeroFrame hero={hero} place={place}>
-      {place.at === 'hero' ? <HeroCard {...place} why={why} log={log} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'quest' ? <QuestScreen key={place.quest} {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
+      {place.at === 'hero' ? <HeroCard {...place} why={why} log={log} /> : place.at === 'assess' ? <Assess {...place} /> : place.at === 'run' ? <Run {...place} /> : place.at === 'checkAll' ? <CheckAll {...place} /> : place.at === 'quest' ? <QuestScreen key={place.quest} {...place} /> : place.at === 'trial' ? <TrialScreen {...place} /> : <Tune {...place} />}
     </HeroFrame>
   );
 }
@@ -167,7 +169,7 @@ function Root() {
       {fatal !== null && !state ? (
         <main className="pr-empty" role="alert"><div className="pr-fatal"><h2>{T.fatal}</h2><p>{fatal}</p><p className="pr-muted">{T.fatalText}</p><Button variant="primary" onClick={restart}>{T.reload}</Button><Button variant="ghost" onClick={() => void window.prpg.journal()}>{T.settings.journal}</Button>{update && update.phase !== 'source' && <UpdateRow view={update} />}</div></main>
       ) : !app ? <main className="pr-empty"><div className="pr-fatal"><Opening onAgain={() => void read(true)} />{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
-        <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} unfolded={unfolded} /><Unsaved /></div></>}</AppContext.Provider>
+        <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><BatchEnd /><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} unfolded={unfolded} /><Unsaved /></div></>}</AppContext.Provider>
       )}
       <Toasts list={toasts} onClose={(x) => setToasts((all) => all.filter((t) => t.id !== x))} />
     </div>

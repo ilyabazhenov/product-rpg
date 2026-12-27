@@ -9,7 +9,7 @@ import type { Check, Evidence, Verdict } from '../core/types.ts';
 import { compute, LOOK, MODEL_CHECKS, NO_LOOK, NO_RULES, type Fact, type Net } from '../facts/index.ts';
 import { dangers, inOrder, type Danger } from '../facts/danger.ts';
 import { prepare, releasedYet, type Prepared } from '../facts/prepared.ts';
-import { exists, inside, readText, removeDir } from '../platform/files.ts';
+import { cloneDir, exists, inside, readText, removeDir } from '../platform/files.ts';
 import type { Git } from '../platform/git.ts';
 import { getJson, urlAnswers } from '../platform/net.ts';
 import type { Github } from '../sources/github.ts';
@@ -128,6 +128,8 @@ async function urlsIn(dir: string, files: readonly string[]): Promise<Set<string
 export interface Frozen {
   dir: string;
   parts: Part[];
+  /** Снимок общий: своя копия для одной проверки. `gather` кладёт факты прямо в него, и соседняя увидела бы чужие. */
+  own?: (signal: AbortSignal) => Promise<Frozen>;
   dispose(): Promise<void>;
 }
 
@@ -138,7 +140,7 @@ export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Froz
   const base = join(g.dataDir, 'snapshots');
   await mkdir(base, { recursive: true });
   const dir = was?.dir ?? await mkdtemp(join(base, 's-'));
-  const dispose = (): Promise<void> => removeDir(dir);
+  const dispose = was?.dispose ?? ((): Promise<void> => removeDir(dir));
   try {
     const subs = subdirs(hero.sources);
     const parts: Part[] = [];
@@ -168,6 +170,36 @@ export async function freeze(g: Ground, hero: Hero, o: FreezeOptions, was?: Froz
     }
     return { dir, parts, dispose };
   } catch (e) { await dispose(); throw e; }
+}
+
+/** Один снимок на `n` проверок. Файлы удаляем, когда отпустили все; отпустить дважды можно. */
+export function share(g: Ground, was: Frozen, n: number): Frozen[] {
+  let left = n;
+  return Array.from({ length: n }, (): Frozen => {
+    let mine = true;
+    const dispose = async (): Promise<void> => {
+      if (!mine) return;
+      mine = false;
+      left -= 1;
+      if (left === 0) await was.dispose();
+    };
+    return {
+      dir: was.dir, parts: was.parts, dispose,
+      async own(signal) {
+        const home = await mkdtemp(join(g.dataDir, 'snapshots', 's-'));
+        const dir = join(home, 'code');
+        const drop = (): Promise<void> => removeDir(home);
+        try {
+          await cloneDir(was.dir, dir, signal);
+          const parts = was.parts.map((p) => ({ ...p, snap: { ...p.snap, dir: join(dir, p.sub) } }));
+          // Копия без части файлов дала бы неверный ответ: лучше сказать, что проверить не вышло.
+          for (const p of parts) if (!(await Promise.all(p.snap.files.map((f) => exists(join(p.snap.dir, f))))).every(Boolean)) throw new Error(W.material.torn);
+          await dispose();
+          return { dir, parts, dispose: drop };
+        } catch (e) { await drop(); throw e; }
+      },
+    };
+  });
 }
 
 /** Снимок всех источников героя с подготовленными фактами. Проект только читается. `frozen` — код, снятый заранее: снимок переходит сюда. */

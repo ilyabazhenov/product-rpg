@@ -20,7 +20,7 @@ import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type 
 import { gateLine, gateText } from '../src/ui/gate.ts';
 import { ship } from '../src/core/ship.ts';
 import type { FocusRow } from '../src/core/focus.ts';
-import { byUrgency, criticalOf, askedOf, finished, hasNext, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { batchDone, batchText, byUrgency, checkable, criticalOf, askedOf, finished, hasNext, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
@@ -468,6 +468,19 @@ describe('Оружейная', () => {
   it('у задания в работе сказано, где видны изменения и почему не засчитано', () => {
     expect([taken('a'), taken('a', { works: [work('demo')] }), taken('a', { works: [work('demo'), work('fix')] }), taken('a', { state: 'failed', reason: 'Нет вопроса', works: [work('demo')] }), taken('a', { state: 'checking' }), taken('a', { reason: 'Вы остановили проверку' })].map((q) => workText(view({}), q)))
       .toEqual(['Изменений пока не видно', 'Вижу изменения: demo', 'Вижу изменения в 2 местах', 'Пока не засчитано. Нет вопроса', 'Проверяю работу', 'Вы остановили проверку. Изменений пока не видно']);
+  });
+  it('общая проверка: что можно отправить, какое по счёту задание идёт, чем кончилось', () => {
+    const batch = { by: null, work: '/p', left: ['q-b', 'q-c'], accepted: 1, refused: 0, failed: 1, live: true };
+    const h = view({ batch, tasks: [taken('a', { works: [work('demo')] }), taken('b', { state: 'checking', works: [work('demo')] }), taken('c')] });
+    expect(checkable(h).map((q) => q.id)).toEqual(['q-a']);
+    const job = { kind: 'recheck', quest: 'q-b' } as Job;
+    expect([batchText(h, job), batchText(h, { ...job, quest: 'q-a' }), batchText(view({}), job)]).toEqual(['Задание 3 из 4', null, null]);
+    expect([[3, 1, 0], [2, 0, 1], [0, 0, 2]].map(([accepted, refused, failed]) => batchDone({ ...batch, accepted: accepted!, refused: refused!, failed: failed! }))).toEqual(['Проверено 4: засчитано 3, не засчитано 1', 'Проверено 2: засчитано 2, не проверено 1', 'Не проверено 2']);
+    expect(workText(h, taken('b', { state: 'checking', queued: 2 }))).toBe('Ждёт проверки');
+    // Проверка началась — её экран больше не нужен.
+    const at: Place = { at: 'checkAll', id: h.id };
+    expect(valid(at, { heroes: [h], jobs: [] })).toEqual({ at: 'hero', id: h.id, tab: 'quests' });
+    expect(valid(at, { heroes: [view({})], jobs: [] })).toBe(at);
   });
   it('не хватает только слова владельца — так и сказано; осталось место, ждёт возражение или есть другая проверка — «не засчитано»', () => {
     const said = (verdict: string): object => ({ verdict, why: '' });

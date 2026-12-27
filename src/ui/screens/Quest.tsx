@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Effort, HeroView, TaskView, Work } from '../../contract/state.ts';
+import type { Effort, HeroView, TaskView } from '../../contract/state.ts';
 import { ofProgram } from '../../core/change.ts';
 import { kitFor, kitOf, titleOf } from '../../core/checks.ts';
 import { mayRead } from '../../core/consent.ts';
@@ -12,7 +12,7 @@ import { agentMay, needs, plain } from '../../core/quest.ts';
 import type { Stat } from '../../core/types.ts';
 import { useApp, useAutosave, useHero, useLook, useShow } from '../app.ts';
 import { back } from '../places.ts';
-import { jobOf, modelName, plural, tilde, time } from '../format.ts';
+import { jobOf, lastBy, modelName, plural, time } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { askedOf, hasFolder, isDraft, rowsOf } from '../lines.ts';
@@ -21,6 +21,7 @@ import { Consent, CopyButton, Head, Proof } from '../parts/common.tsx';
 import { Figure, hasGear, HEAD, lookOf, withLevels } from '../parts/Figure.tsx';
 import { Flaws } from '../parts/Flaws.tsx';
 import { Acts, Back, useWide } from '../parts/HeroFrame.tsx';
+import { Works } from '../parts/Works.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { flawsOf, foundText, goalFlaws, restOf } from '../proofs.ts';
 import { T } from '../texts.ts';
@@ -38,15 +39,6 @@ function Close({ hero, stat, after }: { hero: HeroView; stat: Stat; after: { lev
   const shown = after ? { ...withLevels(look, { [stat]: after.level }), mode: 'ok' as const, wounds: after.healed ? look.wounds.filter((w) => w !== stat) : look.wounds } : look;
   const level = after ? after.level : hero.level.stats[stat].level;
   return <span className="pr-close"><Figure look={shown} crop={hasGear(hero.type) ? CLOSE[stat] : HEAD} /><strong>{level ?? '?'}</strong><small>{after ? Q.after : Q.now(STAT_NAMES[stat])}</small></span>;
-}
-
-function Works({ works, value, onPick, how }: { works: Work[]; value: string | null; onPick: (p: string) => void; /** Кто делает и что будет дальше. */ how: string }) {
-  if (works.length === 0) return <div className="pr-muted"><p>{how}</p><p>{Q.noWork}</p></div>;
-  return (
-    <div className="pr-runners" role="radiogroup" aria-label={Q.where}>
-      {works.map((w) => <label key={w.path} className={`pr-runner ${w.path === value ? 'is-on' : ''}`}><input type="radio" name="work" checked={w.path === value} onChange={() => onPick(w.path)} /><span className="pr-runner-main"><b>{w.label}</b><small title={tilde(w.path)}>{tilde(w.path)}</small></span><span className="pr-runner-state">{w.committed ? Q.committed : Q.dirty}</span></label>)}
-    </div>
-  );
 }
 
 /** Что именно перепроверяют. Ответы здесь прежние, поэтому красного нет: исправлено ли, ещё не знаем. */
@@ -135,7 +127,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
   // Где чьи изменения, знает только человек: проверка не того места стоит денег.
   const pick = others > 0 && works.length > 1;
   const place = works.find((w) => w.path === work)?.path ?? (pick ? null : works[0]?.path ?? null);
-  const judge = other ?? hero.runs.filter((r) => r.by && r.reason !== 'trial' && r.stats.length > 0).at(-1)?.by ?? null;
+  const judge = other ?? lastBy(hero);
   const { judge: asks, tests: byTests } = needs(kit, q);
   const by = asks ? other ?? judge ?? state.settings.last : null;
   const known = by === null || mayRead(hero, by.runner);
@@ -186,7 +178,7 @@ export function QuestScreen({ id, quest }: { id: string; quest: string }) {
       ) : q.state === 'failed' ? (
         <Proof mood={q.plan.wound ? 'wound' : 'unknown'} quiet={!q.plan.wound}><h3>{Q.failed}</h3>{again && <p>{again}</p>}{reason && <p>{reason}</p>}{q.judgeChanged && <p className="pr-muted">{Q.judge}</p>}</Proof>
       ) : q.queued ? (
-        <div className="pr-notice" role="status"><Icon name="clock" /><p><b>{q.queued === 1 ? Q.nextUp : Q.queued(q.queued)}.</b> {Q.waitingText(time(q.agent?.sentAt ?? ''))}</p><Button size="sm" tip={Q.unqueueTip} tipAlign="end" onClick={() => void ask('unqueueQuest', id, quest)}>{Q.unqueue}</Button></div>
+        <div className="pr-notice" role="status"><Icon name="clock" /><p><b>{q.queued === 1 ? Q.nextUp : Q.queued(q.queued)}.</b> {Q.waitingText(time(q.shotAt ?? ''))}</p><Button size="sm" tip={q.agent?.sent ? Q.unqueueTip : Q.unqueueOwn} tipAlign="end" onClick={() => void ask('unqueueQuest', id, quest)}>{Q.unqueue}</Button></div>
       ) : q.reason ? <div className="pr-notice is-bad"><Icon name="alert" /><p>{q.reason}</p></div> : null}
 
       {checking ? <Checking hero={hero} quest={q} /> : more.length > 0 ? <section>

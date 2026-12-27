@@ -2,7 +2,7 @@ import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appendLines, exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
-import type { ApiLink, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
+import type { ApiLink, Batch, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
 import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
 import { savedChanges } from '../core/cause.ts';
 import { TOP, type Focus, type Pick as Picked } from '../core/focus.ts';
@@ -54,6 +54,15 @@ const maybeNumber = (v: unknown): boolean => v === undefined || typeof v === 'nu
 /** Места задания без негодной важности. */
 const rankedIn = (v: Record<string, Flaw[]>): Record<string, Flaw[]> => Object.fromEntries(Object.entries(v).map(([id, l]) => [id, l.map(savedRank)]));
 const savedPlaces = (q: Quest): Quest => { const { places, left, others, was, ...rest } = q; return { ...rest, ...(isObj(was) && (was.state === 'sent' || was.state === 'failed') && maybe(was.reason, 'string') && maybe(was.print, 'string') ? { was } : {}), ...(isPlaces(places) ? { places: rankedIn(places!) } : {}), ...(isPlaces(left) ? { left: rankedIn(left!) } : {}), ...(Number.isInteger(others) && others! > 0 ? { others: others! } : {}) }; };
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+/** Прерванная общая проверка. Негодную не берём: задания остаются в работе, и проверить их можно заново. */
+function savedBatch(v: unknown): Batch | null {
+  if (!isObj(v) || typeof v.work !== 'string' || !Array.isArray(v.left) || !v.left.every((x) => typeof x === 'string') || !isCount(v.accepted) || !isCount(v.refused) || !isCount(v.failed)) return null;
+  const { by } = v;
+  if (by !== null && !(isObj(by) && ['runner', 'model', 'effort'].every((k) => typeof by[k] === 'string'))) return null;
+  return { by: by as unknown as Batch['by'], work: v.work, left: v.left as string[], accepted: v.accepted, refused: v.refused, failed: v.failed };
+}
 
 /** Задания из файла. Негодная запись выпадает одна. Прежняя версия хранила одно задание в `quest`; открытое без правок взятым не было. */
 function savedTasks(tasks: unknown, quest: unknown): Quest[] {
@@ -119,6 +128,8 @@ function readHero(v: unknown, id: string): Hero | null {
   // Прежняя версия принятые места в памяти ответа не помечала.
   h.answers = Object.fromEntries(Object.entries(h.answers).map(([k, a]) => [k, isObj(a) ? remarked(a, accepted) : a]));
   if (objections.length > 0) h.objections = objections; else delete h.objections;
+  const batch = savedBatch(v.batch);
+  if (batch) h.batch = batch; else delete h.batch;
   const focus = savedFocus(v.focus);
   if (focus) h.focus = focus; else delete h.focus;
   if (!Number.isInteger(h.archived) || h.archived! <= 0) delete h.archived;
