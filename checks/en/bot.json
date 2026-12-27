@@ -22,6 +22,7 @@
     "Р7": {"proof": "The steps for returning to the previous version are written down or the hosting has them, and they have been carried out at least once. If the bot stores data, a copy is made before the data structure changes, and the previous code works with it"},
     "А4": {"proof": "The layer’s code and a test with a replacement for every main service: messenger, database, model, payment. Handlers reach them through this layer"},
     "П10": {"proof": "Dates, numbers and the time zone come from the person or are named in the reply, not taken from the server; long names, emoji and right-to-left writing don’t break the reply: a test or a record of a run"},
-    "П11": {"na": "The server addresses are known in advance: whoever installs the bot doesn’t set them. Or connections go only over SSH"}
+    "П11": {"na": "The server addresses are known in advance: whoever installs the bot doesn’t set them. Or connections go only over SSH"},
+    "Р11": {"proof": "The latest noticeable change is described in words for the user: in the bot itself or in a channel it links to. If something familiar disappeared or moved, or the price, requirements or data format changed, it is named. There is a description, but the bot doesn’t lead to it: “almost”. No description, such a change isn’t named, or the bot isn’t running yet: “no”. News goes to a channel whose text the project doesn’t show: “unknown”, a link alone isn’t enough", "na": "There is nothing to tell: the bot hasn’t noticeably changed since it was launched"}
   }
 }

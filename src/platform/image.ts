@@ -18,6 +18,15 @@ async function close(dir: string): Promise<void> {
 
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 
+/** Прошлая копия ушла, а её hdiutil ещё открывает образ в этой папке. Убрать папку сейчас — образ останется открытым насовсем: закрывать будет не по чему. */
+async function busy(name: string): Promise<boolean> {
+  for (let i = 0; i < 100; i += 1) {
+    if ((await tryRun('/usr/bin/pgrep', ['-f', `hdiutil attach .*/${name} `], { timeoutMs: 5_000 })).code === 1) return false;
+    await new Promise((go) => setTimeout(go, 100));
+  }
+  return true;
+}
+
 /** Приложение закрыли, пока образ был открыт: закрыть оставшееся. Образы работающих копий не трогаем. */
 export async function closeLeft(): Promise<void> {
   if (process.platform !== 'darwin') return;
@@ -25,7 +34,8 @@ export async function closeLeft(): Promise<void> {
     const pid = new RegExp(`^${PREFIX}(\\d+)-`).exec(name)?.[1];
     if (!pid || alive(Number(pid))) continue;
     const dir = await realpath(join(tmpdir(), name)).catch(() => null);
-    if (!dir) continue;
+    // Не дождались — уберёт следующий запуск.
+    if (!dir || await busy(name)) continue;
     await close(dir);
     await rmdir(dir).catch(() => undefined);
   }

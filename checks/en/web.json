@@ -28,6 +28,7 @@
     "Р7": {"proof": "The steps for returning to the previous deployment are written down or the hosting has them, and they have been carried out at least once. If the website stores data, a copy is made before the database structure changes, and the previous code works with that database"},
     "А4": {"proof": "The layer’s code and a test with a replacement for every main service: database, sign-in, payment, email, models. Pages and handlers reach them through this layer", "na": "No external services or database"},
     "П10": {"proof": "Dates, numbers, encoding and name order don’t depend on the author’s settings or the server’s time zone: a test or a record of a run with a different browser language and time zone"},
-    "П11": {"na": "People don’t host the service themselves, or the server addresses are set by the author. Or connections go only over SSH"}
+    "П11": {"na": "People don’t host the service themselves, or the server addresses are set by the author. Or connections go only over SSH"},
+    "Р11": {"proof": "The latest noticeable change is described in words for the user where a regular user will see it: on a “What’s new” page, at sign-in or in an email. If people host the service themselves, look at the description of the latest release. If something familiar disappeared or moved, or the price, requirements or data format changed, it is named. It is described, but in none of these places: “almost”. It isn’t described, such a change isn’t named, or the product isn’t out yet: “no”. News goes out in emails whose text the project doesn’t show, or the releases couldn’t be read: “unknown”", "na": "There are no regular users: people only read the pages. Or nothing has noticeably changed since it was first published or released"}
   }
 }

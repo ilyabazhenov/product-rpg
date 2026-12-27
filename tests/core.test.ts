@@ -28,10 +28,10 @@ const answer = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answe
 const product = (p: string): Answers => Object.fromEntries(Object.entries(raw[p]!).map(([id, v]) => [id, answer(id, RU[v]!)]));
 
 describe('проверки', () => {
-  it('79 проверок, у каждой характеристики от четырёх до десяти и у каждой свой вес, номера не повторяются', () => {
+  it('81 проверка, у каждой характеристики от четырёх до десяти и у каждой свой вес, номера не повторяются', () => {
     const all = KIT.checks;
-    expect(all).toHaveLength(79);
-    expect(new Set(all.map((c) => c.id)).size).toBe(79);
+    expect(all).toHaveLength(81);
+    expect(new Set(all.map((c) => c.id)).size).toBe(81);
     for (const s of STATS) { expect(KIT.of(s).length).toBeGreaterThanOrEqual(4); expect(KIT.of(s).length).toBeLessThanOrEqual(10); }
     for (const c of all) expect([1, 2, 3], c.id).toContain(c.weight);
   });
@@ -47,7 +47,7 @@ describe('проверки', () => {
 describe('наборы других типов', () => {
   const FILES = import.meta.glob<{ type: HeroType; use?: string[]; own?: { id: string }[]; fit?: Record<string, object> }>('../checks/*.json', { eager: true, import: 'default' });
   const files = Object.values(FILES).filter((f) => f.own);
-  const COUNTS: Partial<Record<HeroType, number[]>> = { web: [38, 61, 77], ext: [38, 65, 79], bot: [39, 64, 74], lib: [27, 45, 54] };
+  const COUNTS: Partial<Record<HeroType, number[]>> = { web: [38, 62, 79], ext: [38, 66, 81], bot: [39, 65, 76], lib: [27, 45, 54] };
   it('описания в docs совпадают с наборами', () => {
     for (const t of DOC_TYPES) expect(readFileSync(`docs/checks-${t}.md`, 'utf8'), `docs/checks-${t}.md устарел: npx vite-node scripts/checks-docs.ts`).toBe(checksDoc(t));
     const app = readFileSync('docs/checks-app.md', 'utf8');
@@ -59,7 +59,7 @@ describe('наборы других типов', () => {
   });
   it('номера не повторяются, а буква номера называет характеристику', () => {
     const own = files.flatMap((f) => f.own!.map((c) => c.id));
-    expect(new Set([...own, ...KIT.checks.map((c) => c.id)]).size).toBe(own.length + 79);
+    expect(new Set([...own, ...KIT.checks.map((c) => c.id)]).size).toBe(own.length + 81);
     for (const f of files) for (const c of kitOf(f.type).checks) expect([c.id, c.id[0]]).toEqual([c.id, STAT_LETTERS[c.stat]]);
   });
   it('у каждой проверки есть доказательство, задание, ступень и вес', () => {
@@ -92,20 +92,20 @@ describe('уровни продуктов-образцов', () => {
   }
   describe('уровень героя из 100', () => {
     const all = KIT.checks.map((c) => c.id);
-    // «ИИ» и «Польза» не подходят: остаётся 64 проверки, вместе весят 137.
+    // «ИИ» и «Польза» не подходят: остаётся 65 проверок, вместе весят 138.
     const of = (v: (i: number) => Verdict | null): Answers => Object.fromEntries(all.flatMap((id, i) => { const x = ['ai', 'use'].includes(KIT.get(id)!.stat) ? 'na' : v(i); return x ? [[id, answer(id, x)]] : []; }));
     it('не изучен — уровня нет', () => expect(heroLevel(KIT, {}).level).toBeNull());
     it('доказанная проверка даёт свой вес, «почти» — половину', () => {
-      expect(heroLevel(KIT, of((i) => (i < 40 ? 'yes' : 'no'))).level).toBe(72);
-      expect(heroLevel(KIT, of((i) => (i < 41 ? 'yes' : 'no'))).level).toBe(73);
+      expect(heroLevel(KIT, of((i) => (i < 40 ? 'yes' : 'no'))).level).toBe(71);
+      expect(heroLevel(KIT, of((i) => (i < 41 ? 'yes' : 'no'))).level).toBe(72);
       expect(heroLevel(KIT, of((i) => (i < 40 ? 'yes' : i < 44 ? 'almost' : 'no'))).level).toBe(73);
     });
-    it('«не подходит» не считается, остальные пересчитываются на 100', () => expect(heroLevel(KIT, of((i) => (i < 20 ? 'yes' : i < 29 ? 'na' : 'no'))).level).toBe(42));
+    it('«не подходит» не считается, остальные пересчитываются на 100', () => expect(heroLevel(KIT, of((i) => (i < 20 ? 'yes' : i < 29 ? 'na' : 'no'))).level).toBe(41));
     it('уровень — по проверенному: непроверенное его не роняет, а рядом сказано, сколько проверено', () => {
       const before = heroLevel(KIT, of((i) => (i < 30 ? 'yes' : i < 50 ? 'no' : null)));
-      expect([before.level, before.checked, before.unknown]).toEqual([65, 82, 14]);
+      expect([before.level, before.checked, before.unknown]).toEqual([66, 80, 15]);
       // Те же проверки с ответом «неизвестно» — тот же уровень.
-      expect(heroLevel(KIT, of((i) => (i < 30 ? 'yes' : i < 50 ? 'no' : 'unknown')))).toMatchObject({ level: 65, checked: 82 });
+      expect(heroLevel(KIT, of((i) => (i < 30 ? 'yes' : i < 50 ? 'no' : 'unknown')))).toMatchObject({ level: 66, checked: 80 });
       const after = heroLevel(KIT, of((i) => (i < 30 ? 'yes' : 'no')));
       expect([after.level, after.checked, after.unknown]).toEqual([53, 100, 0]);
       expect(heroLevel(KIT, of(() => 'unknown'))).toMatchObject({ level: null, checked: 0 });
@@ -653,8 +653,8 @@ describe('форма владельца', () => {
     expect(say({ own: true, weeks: 3 }, true)).toEqual({ Ц4: 'na', Ц5: 'yes', Ц7: 'na', Ц9: 'na' });
     expect(say({ own: true, weeks: 2 })['Ц5']).toBe('no');
     expect(say({ free: true, paid: 9 })['Ц9']).toBe('na');
-    expect(KIT.of('use').filter((c) => !ownerOnly(c.id, form())).map((c) => c.id)).toEqual(['Ц1', 'Ц7']);
-    expect(KIT.of('use').filter((c) => !ownerOnly(c.id, form({ own: true }))).map((c) => c.id)).toEqual(['Ц1']);
+    expect(KIT.of('use').filter((c) => !ownerOnly(c.id, form())).map((c) => c.id)).toEqual(['Ц1', 'Ц7', 'Ц11']);
+    expect(KIT.of('use').filter((c) => !ownerOnly(c.id, form({ own: true }))).map((c) => c.id)).toEqual(['Ц1', 'Ц11']);
     expect(KIT.of('use').filter((c) => c.by === 'owner').map((c) => c.id)).toEqual(OWNER_CHECKS);
   });
   it('неверный ввод назван у своего поля', () => {
@@ -709,8 +709,8 @@ describe('форма владельца', () => {
 
 describe('готовность для себя, для своих и для всех', () => {
   const all = (v: Verdict): Answers => Object.fromEntries(KIT.checks.map((c) => [c.id, answer(c.id, v)]));
-  it('в наборах 36, 63 и 79 проверок', () => {
-    expect(STAGES.map((stage) => kitFor({ type: 'app', stage }).checks.length)).toEqual([36, 63, 79]);
+  it('в наборах 36, 64 и 81 проверка', () => {
+    expect(STAGES.map((stage) => kitFor({ type: 'app', stage }).checks.length)).toEqual([36, 64, 81]);
     // Ни одного ответа — готовности нет: ноль выглядел бы приговором.
     expect(readiness('app', all('unknown'))).toEqual([]);
   });

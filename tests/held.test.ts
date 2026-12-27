@@ -18,7 +18,7 @@ import { dropUsers, socketUser } from './socketUser.ts';
 
 const KIT = kitOf('app');
 const AT = '2026-12-20T10:00:00.000Z';
-const WAIT = ['Р2', 'Р4', 'Р5', 'Р7'];
+const WAIT = ['Р2', 'Р4', 'Р5', 'Р7', 'Р11'];
 afterEach(async () => { dropUsers(); await closeAll(); });
 
 const answer = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id, verdict, why: `Причина ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(id)!.version, ...more });
@@ -231,7 +231,7 @@ describe('ждёт первого выпуска', () => {
       return { w, asked: () => asked };
     };
     const good = await start(() => []);
-    expect((await good.w.view()).quests.map((q) => q.key).sort()).toEqual(WAIT);
+    expect((await good.w.view()).quests.map((q) => q.key).sort()).toEqual([...WAIT].sort());
     await good.w.e.api.refreshHeroes();
     await until(async () => (await good.w.view()).waiting.length > 0);
     expect(await good.w.view()).toMatchObject({ waiting: WAIT, quests: [] });
@@ -242,7 +242,7 @@ describe('ждёт первого выпуска', () => {
     await out.w.e.api.refreshHeroes();
     await until(async () => out.asked() > 0);
     await out.w.e.idle();
-    expect((await out.w.view()).quests.map((q) => q.key).sort()).toEqual(WAIT);
+    expect((await out.w.view()).quests.map((q) => q.key).sort()).toEqual([...WAIT].sort());
 
     const mute = await start(() => { throw new Error('нет сети'); });
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -254,7 +254,7 @@ describe('ждёт первого выпуска', () => {
       }
     } finally { vi.useRealTimers(); }
     expect(mute.asked()).toBe(3);
-    expect((await mute.w.view()).quests.map((q) => q.key).sort()).toEqual(WAIT);
+    expect((await mute.w.view()).quests.map((q) => q.key).sort()).toEqual([...WAIT].sort());
   });
   it('агенту — свой потолок: от ответов владельца он не меняется', async () => {
     const own = KIT.checks.filter((c) => c.by === 'owner').map((c) => c.id);
@@ -262,7 +262,7 @@ describe('ждёт первого выпуска', () => {
     for (const v of ['yes', 'no', 'na'] as const) {
       const w = await world({ unreleased: true, release: { seen: false, repos: [] }, answers: { ...list, ...Object.fromEntries(own.map((id) => [id, answer(id, v, { judge: { by: 'owner' } })])) } });
       const text = (await w.u.tool('get_hero')).text;
-      expect(text).toMatch(/Продукт ещё не выпущен: Р2, Р4, Р5, Р7 ждут первого выпуска.*выше \d+ он/);
+      expect(text).toMatch(/Продукт ещё не выпущен: Р2, Р4, Р5, Р7, Р11 ждут первого выпуска.*выше \d+ он/);
       expect(text).toContain('пока неприменимо, ждёт первого выпуска');
       texts.push(/выше \d+/.exec(text)![0]);
       expect(await w.u.tool('take_task', { task: 'Р4' })).toMatchObject({ bad: true, text: expect.stringContaining('ждёт первого выпуска') as string });

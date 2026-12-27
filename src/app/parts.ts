@@ -8,10 +8,14 @@ const heft = (k: Check): number => (k.hunt === undefined ? 1 : 2);
 /** Больше в одном разговоре — и вся оценка ждёт его одного. */
 const HEFT = 6;
 
-/** Разделить проверки характеристики на разговоры. Соседние держим вместе: они читают одни и те же файлы. */
+/**
+ * Разделить проверки характеристики на разговоры. Соседние держим вместе: они читают одни и те же файлы.
+ * «Релиз» не делим: части разошлись бы в том, выходила ли версия.
+ */
 export function partsOf(checks: readonly Check[]): Check[][] {
   const all = checks.reduce((n, k) => n + heft(k), 0);
-  const parts: Check[][] = Array.from({ length: Math.max(1, Math.ceil(all / HEFT)) }, () => []);
+  const talks = checks.some((k) => k.stat === 'rel') ? 1 : Math.max(1, Math.ceil(all / HEFT));
+  const parts: Check[][] = Array.from({ length: talks }, () => []);
   let sum = 0;
   for (const k of checks) {
     parts[Math.floor(((sum + heft(k) / 2) * parts.length) / all)]!.push(k);

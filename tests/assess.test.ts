@@ -332,7 +332,7 @@ describe('оценка', () => {
     await e.api.assess(id, ['use', 'rel'], BY, true);
     await e.idle();
     const h = await e.view(id);
-    expect(f.asks.filter((x) => x.ids.includes('Ц1'))[0]!.ids).toEqual(['Ц1', 'Ц7']);
+    expect(f.asks.filter((x) => x.ids.includes('Ц1'))[0]!.ids).toEqual(['Ц1', 'Ц7', 'Ц11']);
     // Оценка узнала, что версия не выходила: пользоваться нечем.
     expect(h.unreleased).toBe(true);
     expect(['Ц4', 'Ц9'].map((k) => [h.answers[k]!.verdict, h.answers[k]!.judge.by])).toEqual([['unknown', 'owner'], ['unknown', 'owner']]);

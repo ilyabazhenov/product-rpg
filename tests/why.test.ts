@@ -340,7 +340,7 @@ describe('почему изменился уровень', () => {
   it('форма не стирает запись о смене условий, поздний пересчёт с ней не склеивается', () => {
     const at = new Date().toISOString();
     const a = (id: string, why = ''): Hero['answers'][string] => ({ id, verdict: why ? 'unknown' : 'yes', why, evidence: [], judge: { by: 'program' }, at, checkVersion: 1 });
-    const make = (): Hero => ({ type: 'app', stage: 'all', answers: Object.fromEntries(KIT.of('use').filter((c) => c.by !== 'owner').map((c) => [c.id, c.id === 'Ц7' ? { ...a(c.id), verdict: 'no' } : a(c.id)])), usage: null, changes: [], tasks: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
+    const make = (): Hero => ({ type: 'app', stage: 'all', answers: Object.fromEntries(KIT.of('use').filter((c) => c.by !== 'owner' && c.id !== 'Ц11').map((c) => [c.id, c.id === 'Ц7' ? { ...a(c.id), verdict: 'no' } : a(c.id)])), usage: null, changes: [], tasks: [], path: [], scenes: [], unreleased: false }) as unknown as Hero;
     const part = { ...EMPTY_USAGE, started: 20, returned: 15, from: 'Опрос', at: at.slice(0, 10) };
     const h = make();
     setUsage(h, part);

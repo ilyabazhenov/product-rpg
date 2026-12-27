@@ -159,12 +159,15 @@ async function releases(x: FactInput, github: string[], known: string[], sight: 
     for (const r of out) later(sight, r.published_at);
     const seen = v.filter(isObj).filter((r) => feeds === null || !r.draft);
     parts.push('', `GitHub ${repo}: выпусков ${v.length === 10 ? 'не меньше ' : ''}${seen.length}${feeds === null ? '' : feeds ? '. Сюда публикует сборщик или отсюда берутся обновления' : '. На эти выпуски ссылается описание продукта'}`);
-    const latest = seen.find((r) => !r.draft && !r.prerelease);
+    const latest = seen.find((r) => !r.draft && !r.prerelease) ?? seen.find((r) => !r.draft);
     for (const r of seen) {
       parts.push(`- ${String(r.tag_name)} от ${String(r.published_at ?? r.created_at).slice(0, 10)}${r.draft ? ', черновик' : ''}${r.prerelease ? ', предварительный' : ''}`);
       const assets = (Array.isArray(r.assets) ? r.assets : []).filter(isObj);
       for (const a of assets.slice(0, 8)) parts.push(`  ${String(a.name)} ${(Number(a.size) / 1e6).toFixed(1)} МБ, скачали ${String(a.download_count)}, ${String(a.browser_download_url)}`);
-      if (typeof r.body === 'string' && r.body.trim()) parts.push(`  Описание: ${r.body.replace(/\s+/g, ' ').slice(0, r === latest ? 3000 : 300)}`);
+      const about = typeof r.body === 'string' ? r.body.replace(/\s+/g, ' ').trim() : '';
+      const max = r === latest ? 3000 : 300;
+      // Без пометки модель решила бы, что об остальном в описании не сказано.
+      if (about) parts.push(`  Описание: ${about.slice(0, max)}${about.length > max ? ' … (дальше обрезано нами)' : ''}`);
     }
   }
   if (x.repo) {

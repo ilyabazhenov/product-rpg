@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { killAll } from '../src/platform/process.ts';
 import { prepare } from '../src/facts/prepared.ts';
 import { releaseRepos, releaseSources } from '../src/facts/releases.ts';
@@ -95,6 +95,18 @@ describe('где лежат выпуски', () => {
     expect(t).toContain('выпусков 1.');
     expect(t).not.toContain('v2');
   });
+  it('обрезанное описание выпуска помечено; обычных выпусков нет — целиком идёт самый новый предварительный', async () => {
+    const long = 'слово '.repeat(200).trim();
+    const see = async (list: object[]): Promise<string[]> => {
+      const x = input({ 'a.ts': '' }, { json: async () => null, github: async (p) => (p.includes('/releases') ? list : []) });
+      await prepare(x, { folder: null, github: ['me/app'], chats: null });
+      return readFileSync(join(x.dir, 'productrpg-facts/releases.md'), 'utf8').split('\n').filter((l) => l.startsWith('  Описание:'));
+    };
+    const beta = (tag_name: string): object => ({ tag_name, prerelease: true, assets: [], body: long });
+    const cut = `  Описание: ${long.slice(0, 300)} … (дальше обрезано нами)`;
+    expect(await see([beta('v2-beta'), { tag_name: 'v1', assets: [], body: long }])).toEqual([cut, `  Описание: ${long}`]);
+    expect(await see([beta('v2-beta'), beta('v1-beta')])).toEqual([`  Описание: ${long}`, cut]);
+  });
   it('ссылка в описании названа ссылкой, примеры не в счёт, огромный файл не подвешивает', async () => {
     expect(await releaseSources(input({ 'README.md': 'Мой плагин: https://github.com/me/plugin/releases', 'examples/a/package.json': PUBLISH }), ['me/app'])).toEqual([{ repo: 'me/plugin', feeds: false }]);
     const at = Date.now();
@@ -172,6 +184,9 @@ describe('чаты в фактах', () => {
 });
 
 describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
+  // Движки соседних тестов убирают образы в общей временной папке и закрывали бы здешние у нас из-под рук.
+  beforeEach(() => { vi.stubEnv('TMPDIR', realpathSync(tmp())); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   const create = (): { folder: string; dmg: string } => {
     const folder = tmp();
     const src = tmp();
@@ -235,6 +250,14 @@ describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
         process.on('exit', () => { killAll(); }); setTimeout(() => process.exit(0), ${ms}); await lookInside(${JSON.stringify(dmg)}, () => new Promise(() => {}));`]);
       while (spawnSync('pgrep', ['-f', `hdiutil .*${dmg}`]).status === 0) await new Promise((r) => setTimeout(r, 20));
       await closeLeft();
+      expect(mounted(dmg)).toBe(false);
+    }
+    // Открыли снова сразу: уборка ждёт прежний hdiutil, а не снимает папку у него из-под рук.
+    for (const ms of [50, 54, 58, 62, 66, 70]) {
+      spawnSync(process.execPath, ['--input-type=module', '-e', `import { lookInside } from ${image1};
+        setTimeout(() => process.exit(0), ${ms}); await lookInside(${JSON.stringify(dmg)}, () => new Promise(() => {}));`]);
+      await closeLeft();
+      while (spawnSync('pgrep', ['-f', `hdiutil .*${dmg}`]).status === 0) await new Promise((r) => setTimeout(r, 20));
       expect(mounted(dmg)).toBe(false);
     }
     const dead = spawnSync('true').pid;

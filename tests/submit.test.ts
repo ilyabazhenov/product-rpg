@@ -121,6 +121,17 @@ describe('взять и сдать', () => {
 });
 
 describe('что агенту сдавать нельзя', () => {
+  it('описание выпуска живёт на GitHub: Р11 сдают и с прежним кодом, а Ц11 — нет', async () => {
+    const d = code();
+    const base = { base: { 'src-one': g(d, 'rev-parse', 'HEAD') } };
+    const e = await engine([hero('one', d, { answers: { Р11: answer('Р11', 'no', base), Ц11: answer('Ц11', 'no', base) } })], fake('Р11', 'Ц11'));
+    const u = await e.agent(d);
+    expect(await refused(u, await take(u, 'Ц11'))).toContain('по этому же коду');
+    expect(e.f.asked).toBe(0);
+    await sent(u, await take(u, 'Р11'));
+    await e.idle();
+    expect(e.f.asked).toBeGreaterThan(0);
+  });
   it('нужен запуск тестов: взять можно, сдаёт человек, даже если на команду он согласился', async () => {
     const attack: Attack = { id: 'a1', title: 'Скидка дважды', file: 'src/a.ts', before: 'x * 1', after: 'x * 2', outcome: 'missed', by: null };
     const trial: Trial = { id: 't', at: AT, bet: 5, command: 'touch ran', attacks: [attack], tests: 3, flaky: [], broken: [], ms: 1, oneRunMs: 1, by: null, spares: [] };

@@ -600,7 +600,7 @@ describe('окно', () => {
   it('«Польза»: форма с клавиатуры, ошибка у поля, новый уровень, числа переживают перезапуск', async () => {
     const w = world('usage');
     const like = sample('c')['И8']!;
-    const answers = { ...sample('c'), ...Object.fromEntries(KIT.of('use').filter((c) => c.by === 'model').map((c) => [c.id, { ...like, id: c.id, verdict: 'yes' as const, checkVersion: c.version }])) };
+    const answers = { ...sample('c'), ...Object.fromEntries(KIT.of('use').filter((c) => c.by === 'model' && c.id !== 'Ц11').map((c) => [c.id, { ...like, id: c.id, verdict: 'yes' as const, checkVersion: c.version }])) };
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers, assessedAt: new Date().toISOString() })]);
     let r = await start(w, { width: 900, height: 600 });
     const keys = r.page.keyboard;
