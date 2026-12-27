@@ -17,7 +17,7 @@ export function tabOf(p: Place): HeroTab | null {
   switch (p.at) {
     case 'hero': return p.tab ?? 'stats';
     case 'assess': case 'run': return 'stats';
-    case 'quest': return 'quests';
+    case 'quest': case 'checkAll': return 'quests';
     case 'trial': return 'trials';
     default: return null;
   }
@@ -58,6 +58,8 @@ export function valid(p: Place, state: Pick<AppState, 'heroes' | 'jobs'>): Place
   if (p.at === 'hero' && p.stat && !kitFor(hero).stats.includes(p.stat)) return { at: 'hero', id: p.id };
   if (p.at === 'run' && !job) return { at: 'hero', id: p.id };
   if (p.at === 'quest' && !hero.tasks.some((q) => q.id === p.quest)) return { at: 'hero', id: p.id, tab: 'quests' };
+  // Проверка началась: её ход виден в «Заданиях».
+  if (p.at === 'checkAll' && hero.batch?.live) return { at: 'hero', id: p.id, tab: 'quests' };
   // Бой начался: вернёмся к нему или к его итогу, а не к новой ставке.
   if (p.at === 'trial' && p.fresh && job?.kind === 'trial') { const { fresh: _, ...rest } = p; return rest; }
   return p;

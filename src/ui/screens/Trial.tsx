@@ -9,7 +9,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { mayRead } from '../../core/consent.ts';
 import { inWork } from '../../core/quest.ts';
 import { Check, Consent, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
-import { Acts, Back, useFrame, type Hit } from '../parts/HeroFrame.tsx';
+import { Acts, Back, Stop, useFrame, type Hit } from '../parts/HeroFrame.tsx';
 import { counts, FIGHT, Pips } from '../parts/Pips.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { cancelWait, WaitLine } from '../parts/Waits.tsx';
@@ -138,7 +138,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
 }
 
 export function TrialScreen({ id, fresh, trial }: { id: string; fresh?: boolean; trial?: string }) {
-  const { state, ask } = useApp();
+  const { state } = useApp();
   const hero = useHero(id)!;
   const job = jobOf(state.jobs, id);
   const live = job?.kind === 'trial' ? job.trial : null;
@@ -178,7 +178,7 @@ export function TrialScreen({ id, fresh, trial }: { id: string; fresh?: boolean;
   }, [n, live?.current?.title]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <main className="pr-form">
-      {job && live && <Acts><small className="tnum">{duration(now - Date.parse(job.startedAt))}</small><Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button></Acts>}
+      {job && live && <Acts><small className="tnum">{duration(now - Date.parse(job.startedAt))}</small><Stop job={job} /></Acts>}
       <Back />
       {live ? <><Live t={live} bet={live.bet} /><div className="pr-foot"><small>{T.run.leave}</small></div></>
         : job ? <JobNote job={job} />

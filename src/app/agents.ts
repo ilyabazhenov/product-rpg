@@ -283,7 +283,7 @@ export function createAgents(c: Ctx, version: string): Agents {
     const late = AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]);
     while (q.state === 'checking' && !late.aborted) {
       // Наша ещё ждёт — сначала закончится чужая.
-      const job = [...c.jobs.values()].find((j) => j.view.quest === q.id) ?? [...c.jobs.values()].find((j) => j.view.agent !== undefined) ?? busy(c, h.id);
+      const job = [...c.jobs.values()].find((j) => j.view.quest === q.id) ?? [...c.jobs.values()].find((j) => j.queued) ?? busy(c, h.id);
       if (!job) return;
       await until(job.over, late).catch(() => undefined);
     }

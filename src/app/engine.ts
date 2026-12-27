@@ -29,6 +29,7 @@ import { acceptFlaw, decide, reasonOf, returnFlaw, say } from './accept.ts';
 import { markBlind, prune, rescale, trackRules } from './apply.ts';
 import { createApis, memoryKeys, type Keys } from './api.ts';
 import { write } from './archive.ts';
+import { batchNow, batchOf, checkAll, forgetBatch, resumeBatch, stopAll } from './batch.ts';
 import { bound, busy, hero, message, type Ctx } from './context.ts';
 import { downloadTo, dropPart, leftDownload, loadCopies } from './download.ts';
 import { dispute, finishReplacing, startTrial, testsOf, trialsDir } from './fight.ts';
@@ -37,7 +38,7 @@ import { add, addSource, fromClaude, fromFolder, fromGithub, fromLink } from './
 import { changesOf } from './reread.ts';
 import { onlyOf, startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, edit, focusNow, freeAttack, goalsOf, lessonsOf, noLessons, renewTasks, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
-import { placeOf, pump, unqueue } from './queue.ts';
+import { byAgent, placeOf, pump, shotAt, unqueue } from './queue.ts';
 import { createRefresher } from './refresh.ts';
 import { alignStage, readyOf, canRetype, recount, restage, retype, setUsage } from './usage.ts';
 import { choiceNow, startRank, unrankedOf } from './rank.ts';
@@ -143,7 +144,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   /** Действие человека важнее сданного: после него ждущий снимок уже не о том. */
   const clear = (h: Hero, why: string): void => unqueue(c, (w) => w.h === h, why);
   function view(h: Hero): HeroView {
-    const { version: _, tasks, archived, ...rest } = h;
+    const { version: _, tasks, archived, batch: _batch, ...rest } = h;
     const kit = kitFor(h);
     const sourceViews = h.sources.map((s) => c.sourceViews.get(s.id) ?? { id: s.id, problem: null, note: null, lastCommitAt: null, git: true, behind: 0 });
     const last = sourceViews.map((s) => s.lastCommitAt).filter((x) => x !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
@@ -152,9 +153,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const focus = focusNow(h);
     return {
       // Идущую работу показывает `jobs`: до её конца запись о ней говорит только о том, что она началась.
-      ...rest, ...(archived ? { archive: { count: archived, path: store.archiveOf(h.id) } } : {}), runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
+      ...rest, ...(archived ? { archive: { count: archived, path: store.archiveOf(h.id) } } : {}), ...(batchNow(c, h) ? { batch: batchNow(c, h)! } : {}), runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Ответ с тех пор мог смениться, а другое задание — засчитать. У засчитанного остаётся то, с чем его взяли: по нему видно, что рана закрыта.
-      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q) } : {}) }; }),
+      tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q), shotAt: shotAt(c, q)! } : {}) }; }),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
       owner: [...new Set([...forOwner(kit, h), ...forWord(kit, h)])], waiting, ceiling: ceiling(kit, h.answers, waiting),
       quests: quests(kit, h.answers, heldBack(kit, h)).filter((q) => q.key !== 'К6' || freeAttack(h) !== undefined),
@@ -253,7 +254,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
         ...(isAgentDay(p.agentsPerDay) ? { agentsPerDay: p.agentsPerDay } : {}),
         ...(p.last && c.runners.has(p.last.runner) ? { last: { runner: p.last.runner, model: String(p.last.model).slice(0, 200), effort: String(p.last.effort).slice(0, 20) } } : {}),
       });
-      if (!c.settings.agentsSubmit) unqueue(c, () => true, W.engine.forbidden);
+      if (!c.settings.agentsSubmit) unqueue(c, byAgent, W.engine.forbidden);
       if (typeof p.agents === 'boolean') await agents.sync();
       c.changed();
     },
@@ -324,7 +325,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async removeHero(id) {
       const h = hero(c, id);
       const job = busy(c, id);
-      clear(h, W.engine.removed);
+      // Вернут — остаток общей проверки можно будет продолжить.
+      unqueue(c, (w) => w.h === h, W.engine.removed, { later: true });
       job?.stop.abort();
       c.heroes.delete(id);
       c.looked.delete(id);
@@ -406,8 +408,13 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     startQuest: (id, quest) => c.waits.run('start', async (signal) => start(c, hero(c, id), quest, signal)),
     copyQuest: (id, quest) => c.waits.run('start', async (signal) => copyOut(c, hero(c, id), quest, signal)),
     dropQuest: async (id, quest) => drop(c, hero(c, id), quest),
-    unqueueQuest: async (id, quest) => { unqueue(c, (w) => w.h.id === id && w.q.id === quest, W.engine.unqueued, true); },
+    unqueueQuest: async (id, quest) => { unqueue(c, (w) => w.h.id === id && w.q.id === quest, W.engine.unqueued, { human: true }); },
     bringBackQuest: async (id, quest) => bringBack(c, hero(c, id), quest),
+    batchOf: (id, path) => batchOf(c, hero(c, id), path),
+    checkAll: (id, quests, path, by, agreed) => c.waits.run('start', async (signal) => checkAll(c, hero(c, id), { ids: quests, path, by, agreed }, signal)),
+    async stopAll(id) { stopAll(c, hero(c, id)); },
+    resumeBatch: (id) => c.waits.run('start', async (signal) => resumeBatch(c, hero(c, id), signal)),
+    forgetBatch: async (id) => forgetBatch(c, hero(c, id)),
     async checkQuest(id, quest, workPath, by, agreed) { check(c, hero(c, id), quest, workPath, by, agreed); },
     async trial(id, bet, tests, by, agreed) { startTrial(c, hero(c, id), bet, tests, by, agreed); },
     async guessTests(id) {
@@ -435,7 +442,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const end = async (): Promise<void> => {
     // Сначала перестаём отвечать агентам: иначе они спрашивали бы у того, что уже закрывается.
     await agents.close();
-    unqueue(c, () => true, W.engine.closed);
+    unqueue(c, () => true, W.engine.closed, { later: true });
     for (const j of c.jobs.values()) j.stop.abort();
     apis.cancel();
     c.waits.close();

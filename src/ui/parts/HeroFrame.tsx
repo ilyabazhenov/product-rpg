@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { HeroView, Scene } from '../../contract/state.ts';
+import type { HeroView, Job, Scene } from '../../contract/state.ts';
 import { TYPE_NAMES } from '../../core/names.ts';
 import { kitFor } from '../../core/checks.ts';
 import type { Stat } from '../../core/types.ts';
@@ -36,10 +36,23 @@ export function Back() {
   return <Button variant="ghost" size="sm" icon="chevronLeft" className="pr-back" onClick={back}>{nameOf(valid(before(place), state), state)}</Button>;
 }
 
-const wide = window.matchMedia('(min-width: 1100px)');
-const onWide = (f: () => void): (() => void) => { wide.addEventListener('change', f); return () => wide.removeEventListener('change', f); };
-/** В узком окне у сцены нет подписей, а у кнопок — слов. */
-export const useWide = (): boolean => useSyncExternalStore(onWide, () => wide.matches);
+const media = (width: number): { on: (f: () => void) => () => void; now: () => boolean } => {
+  const m = window.matchMedia(`(min-width: ${width}px)`);
+  return { on: (f) => { m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, now: () => m.matches };
+};
+const scene = media(1100);
+// Сцена с подписями забирает 430, поэтому словам у кнопок рядом с пятью вкладками место есть только отсюда. Раньше — «Настроить героя» уезжает за край.
+const words = media(1250);
+/** Есть ли у кнопок над экраном героя место для слов. Нет — остаётся значок с подсказкой. */
+export const useWide = (): boolean => useSyncExternalStore(words.on, words.now);
+
+/** «Остановить» над экраном оценки и боя. */
+export function Stop({ job }: { job: Job }) {
+  const { ask } = useApp();
+  const wide = useWide();
+  const text = job.stopping ? T.stopping : T.stop;
+  return <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)} {...(wide ? {} : { label: text, tipAlign: 'end' as const })}>{wide && text}</Button>;
+}
 
 /** Вещь меняется на глазах, один раз. Забираем сцены, только когда их видно: повторно они не покажутся. */
 function useScenes(hero: HeroView, seen: boolean): { scenes: Scene[]; healing: boolean; done: () => void } {
@@ -58,7 +71,7 @@ function useScenes(hero: HeroView, seen: boolean): { scenes: Scene[]; healing: b
 
 function Stage({ hero, stat, scenes, healing, hit }: { hero: HeroView; stat: Stat | undefined; scenes: Scene[]; healing: boolean; hit: Hit }) {
   const { go } = useApp();
-  const wide = useWide();
+  const wide = useSyncExternalStore(scene.on, scene.now);
   const callouts = wide && hasGear(hero.type);
   const onStat = (s: Stat): void => go({ at: 'hero', id: hero.id, stat: s });
   const look = lookOf(hero);

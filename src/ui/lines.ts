@@ -1,4 +1,4 @@
-import type { HeroView, Job, TaskView } from '../contract/state.ts';
+import type { Batch, HeroView, Job, TaskView } from '../contract/state.ts';
 import { isPending, type Objection } from '../core/accepted.ts';
 import { kitFor, kitOf, needed } from '../core/checks.ts';
 import type { FocusRow } from '../core/focus.ts';
@@ -8,7 +8,7 @@ import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../co
 import { samePlace } from '../core/refute.ts';
 import { STAGES, type Flaw, type Stage, type Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
-import { doneOf, jobOf, plural, time } from './format.ts';
+import { big, doneOf, jobOf, plural, time } from './format.ts';
 import { goalFlaws } from './proofs.ts';
 import { T } from './texts.ts';
 
@@ -82,7 +82,7 @@ export function askedOf(hero: HeroView, q: TaskView): string | undefined {
 export function workText(hero: HeroView, q: TaskView): string {
   const by = q.agent?.sent && q.agent.sentAt ? { name: q.agent.name, at: time(q.agent.sentAt) } : null;
   if (q.state === 'checking' && by) return q.queued ? T.quest.sentAt(by.name, by.at, q.queued === 1) : T.quest.checkingBy(by.name, by.at);
-  if (q.state === 'checking') return T.run.recheck;
+  if (q.state === 'checking') return q.queued ? T.quest.inLine : T.run.recheck;
   if (askedOf(hero, q)) return `${T.quest.asked}. ${T.hero.needChats(hasFolder(hero))}`;
   if (q.state === 'failed') return [T.quest.failed, q.reason].filter(Boolean).join('. ');
   const seen = q.works.length > 1 ? T.quest.seenMany(q.works.length) : q.works[0] ? T.quest.seenIn(q.works[0].label) : T.quest.noWork;
@@ -91,6 +91,23 @@ export function workText(hero: HeroView, q: TaskView): string {
 
 /** Место в очереди на проверку. */
 export const queueTags = (q: TaskView): string[] => (q.queued ? [q.queued === 1 ? T.quest.nextUp : T.quest.queued(q.queued)] : []);
+
+/** Задания, где видны изменения и которые можно отправить на проверку вместе. */
+export const checkable = (hero: HeroView): TaskView[] => hero.tasks.filter((q) => (q.state === 'sent' || q.state === 'failed') && q.works.length > 0);
+/** Какое по счёту задание общей проверки идёт. Работу агента в счёт не берём. */
+export function batchText(hero: HeroView, job: Job): string | null {
+  const b = hero.batch;
+  if (!b?.live || job.kind !== 'recheck' || job.quest === null || !b.left.includes(job.quest)) return null;
+  const done = b.accepted + b.refused + b.failed;
+  return T.batch.step(done + 1, done + b.left.length);
+}
+/** Итог общей проверки. */
+export function batchDone(b: Batch): string {
+  const checked = b.accepted + b.refused;
+  const failed = T.batch.failed(b.failed);
+  if (checked === 0) return big(failed);
+  return `${T.batch.checked(checked)}: ${[b.accepted > 0 && T.batch.accepted(b.accepted), b.refused > 0 && T.batch.refused(b.refused), b.failed > 0 && failed].filter(Boolean).join(', ')}`;
+}
 
 /** Экран, где видно идущую работу. */
 export const watchAt = (job: Job): Place =>

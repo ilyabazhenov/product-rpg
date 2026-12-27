@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -37,6 +38,97 @@ describe('повреждённый файл героя', () => {
     const again = new Store(dir);
     expect((await again.heroes()).map((x) => x.about)).toEqual(['ещё новее']);
     expect([again.restored, again.problems]).toEqual([[], []]);
+  });
+});
+
+describe('негодная запись в целом файле', () => {
+  const flaw = { what: 'место', file: 'a.ts', quote: 'x', harm: true };
+  const word = { check: 'Н11', version: 1, kind: 'meant', why: 'так задумано', at: '2026-12-01T10:00:00.000Z' };
+  const plan = { key: 'Н11', title: 'Хранить копию', why: '', checks: ['Н11'], gains: [] };
+  const step = { at: word.at, from: 1, to: 2, note: '', title: '', of: 3, items: [] };
+  const good = {
+    tasks: { id: 'q-1', text: 'т', base: {}, state: 'sent', plan }, accepted: { ...word, flaw }, objections: { ...word, flaw, agent: 'Claude Code' },
+    runs: { id: 'r-1', reason: 'assess', at: word.at, ms: 1, input: 1, output: 1, usd: 1, by: null, stats: [] }, changes: { at: word.at, stat: 'sec', from: 1, to: 2, note: '' }, path: step,
+  };
+  const names = { tasks: 'задания', accepted: 'принятые находки', objections: 'возражения', runs: 'запуски', changes: 'история характеристик', path: 'путь героя' };
+  const aside = (dir: string): string[] => readdirSync(join(dir, 'heroes')).filter((f) => f.includes('.broken-'));
+
+  it.each(Object.keys(good) as (keyof typeof good)[])('%s: годные целы, о потере сказано, исходный файл отложен', async (k) => {
+    const dir = tmp();
+    const text = saved({ ...Object.fromEntries(Object.entries(good).map(([x, v]) => [x, [v]])), [k]: [good[k], { id: 'мусор' }] });
+    // В прежней копии эта запись могла быть ещё целой.
+    const bak = saved({ about: 'прежняя' });
+    put(dir, { 'heroes/hero-one.json': text, 'heroes/hero-one.json.bak': bak });
+    const store = new Store(dir);
+    const h = await one(store);
+    for (const x of Object.keys(good) as (keyof typeof good)[]) expect(h[x]).toHaveLength(1);
+    expect(store.problems).toEqual([]);
+    expect(store.restored).toEqual([expect.stringContaining(`(${names[k]})`)]);
+    expect(store.restored[0]).toContain(join(dir, 'heroes/hero-one.json'));
+    await store.saveHero(h);
+    await store.saveHero(h);
+    // Вторая запись отложенного не трогает и второй копии не делает.
+    expect(aside(dir).map((f) => readFileSync(join(dir, 'heroes', f), 'utf8')).sort()).toEqual([text, bak].sort());
+    const again = new Store(dir);
+    expect((await one(again))[k]).toHaveLength(1);
+    expect(again.restored).toEqual([]);
+  });
+
+  it('всё прочиталось, а лишнее убрано по делу — ни сообщения, ни копии', async () => {
+    const dir = tmp();
+    const tasks = [good.tasks, good.tasks, { ...good.tasks, id: 'q-2', state: 'open', plan: { ...plan, key: 'Н1', checks: ['Н1'] } }];
+    const accepted = Array.from({ length: 105 }, (_, i) => ({ ...good.accepted, why: `${i}`, fresh: 'поле новой версии' }));
+    put(dir, { 'heroes/hero-one.json': saved({ tasks, accepted, quest: null, runs: [good.runs], novel: 1 }) });
+    const store = new Store(dir);
+    const h = await one(store);
+    expect([h.tasks.length, h.accepted!.length]).toEqual([1, 100]);
+    await store.saveHero(h);
+    expect([store.restored, aside(dir)]).toEqual([[], []]);
+  });
+
+  it('основной файл испорчен, а в прежней копии негодная запись — отложены оба', async () => {
+    const dir = tmp();
+    const bak = saved({ tasks: [good.tasks, 5] });
+    put(dir, { 'heroes/hero-one.json': '{"ver', 'heroes/hero-one.json.bak': bak });
+    const store = new Store(dir);
+    const h = await one(store);
+    expect(store.restored).toEqual([expect.stringContaining('прежняя копия'), expect.stringMatching(/hero-one\.json\.bak$/)]);
+    await store.saveHero(h);
+    await store.saveHero(h);
+    expect(aside(dir).map((f) => readFileSync(join(dir, 'heroes', f), 'utf8')).sort()).toEqual([bak, '{"ver'].sort());
+  });
+
+  it('у задания испорчены места — задание остаётся, исходный файл отложен', async () => {
+    const dir = tmp();
+    const text = saved({ tasks: [{ ...good.tasks, places: { Н11: [{ ...flaw, harm: 'да' }] } }] });
+    put(dir, { 'heroes/hero-one.json': text });
+    const store = new Store(dir);
+    const h = await one(store);
+    expect([h.tasks.length, h.tasks[0]!.places, store.restored.length]).toEqual([1, undefined, 1]);
+    await store.saveHero(h);
+    expect(aside(dir).map((f) => readFileSync(join(dir, 'heroes', f), 'utf8'))).toEqual([text]);
+  });
+
+  it('запись не удаётся раз за разом — отложенная копия одна', async () => {
+    const dir = tmp();
+    put(dir, { 'heroes/hero-one.json': saved({ tasks: [5] }), 'heroes/hero-one.json.bak': saved() });
+    const store = new Store(dir);
+    const h = await one(store);
+    // Файл с защитой: копия с него снимается, а заменить его нельзя.
+    execFileSync('chflags', ['uchg', join(dir, 'heroes/hero-one.json')]);
+    try { for (let i = 0; i < 3; i += 1) await expect(store.saveHero(h)).rejects.toThrow(); } finally { execFileSync('chflags', ['nouchg', join(dir, 'heroes/hero-one.json')]); for (const f of aside(dir)) execFileSync('chflags', ['nouchg', join(dir, 'heroes', f)]); }
+    expect(aside(dir)).toHaveLength(2);
+    await store.saveHero(h);
+    expect(aside(dir)).toHaveLength(2);
+  });
+
+  it('героя удалили до первой записи — исходный файл цел', async () => {
+    const dir = tmp();
+    const text = saved({ tasks: [good.tasks, 5] });
+    put(dir, { 'heroes/hero-one.json': text });
+    const store = new Store(dir);
+    await store.removeHero(await one(store));
+    expect(aside(dir).map((f) => readFileSync(join(dir, 'heroes', f), 'utf8'))).toEqual([text]);
   });
 });
 

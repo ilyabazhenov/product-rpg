@@ -180,7 +180,7 @@ describe('когда не начинаем', () => {
     open();
     await w.e.idle();
     const h = {} as Hero;
-    expect(() => startRank({ queue: [{ h }] } as unknown as Ctx, h)).toThrow('сдал агент');
+    expect(() => startRank({ queue: [{ h }] } as unknown as Ctx, h)).toThrow('ждёт очереди');
   });
   it('остановили посреди работы: ответы прежние, спросить можно снова', async () => {
     let open = (): void => undefined;

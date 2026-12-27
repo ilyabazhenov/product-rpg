@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
 import { onGithub } from '../../core/consent.ts';
 import type { Stat, Verdict } from '../../core/types.ts';
-import { useApp } from '../app.ts';
+import { useApp, useHero } from '../app.ts';
 import checking from '../brand/checking.svg';
 import proven from '../brand/proven.svg';
 import unknown from '../brand/unknown.svg';
@@ -10,6 +10,7 @@ import wound from '../brand/wound.svg';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { barEnds, commandParts, day, doneOf, homeless, jobOf, partOf, plural } from '../format.ts';
+import { batchText } from '../lines.ts';
 import { checkedAt, growthText } from '../path.ts';
 import { T } from '../texts.ts';
 
@@ -141,8 +142,8 @@ export function Chips<V extends string>({ label, value, options, onPick }: { lab
   );
 }
 
-export const Head = ({ title, hint, level = 2 }: { title: string; hint?: ReactNode; level?: 2 | 3 }) => (
-  <div className="pr-head">{level === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}{hint && <span>{hint}</span>}</div>
+export const Head = ({ title, hint, level = 2, children }: { title: string; hint?: ReactNode; level?: 2 | 3; /** Кнопка справа. */ children?: ReactNode }) => (
+  <div className="pr-head">{level === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}{hint && <span>{hint}</span>}{children}</div>
 );
 
 /** «Скопировано» видно на самой кнопке. */
@@ -170,7 +171,9 @@ function Command({ text }: { text: string }) {
 /** Что сейчас идёт у героя. Смотреть подробнее негде — остановить можно здесь же. */
 export function JobNote({ job, onWatch }: { job: Job; onWatch?: () => void }) {
   const { ask } = useApp();
-  const ready = job.kind === 'assess' ? `: ${T.run.progress(doneOf(job), job.stats.length)}` : '';
+  const mine = useHero(job.heroId);
+  const step = mine ? batchText(mine, job) : null;
+  const ready = job.kind === 'assess' ? `: ${T.run.progress(doneOf(job), job.stats.length)}` : step ? `. ${step}` : '';
   return (
     <div className="pr-notice is-busy"><span className="hx-spin" /><p>{T.run[job.kind]}{ready}{job.note ? `. ${job.note}` : ''}{job.done !== null ? ` ${Math.round(job.done * 100)}%` : ''}</p>
       {job.kind === 'download' || job.kind === 'rank' || !onWatch ? <Button size="sm" icon="stop" disabled={job.stopping} onClick={() => void ask('stop', job.id)}>{job.stopping ? T.stopping : T.stop}</Button> : <Button size="sm" onClick={onWatch}>{T.armory.watch}</Button>}</div>

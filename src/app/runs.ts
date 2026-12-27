@@ -7,9 +7,9 @@ import { W } from './words/index.ts';
 
 /** Проверок от агентов храним не меньше самого большого суточного предела: он считает их по этой истории. */
 const BY_AGENTS = Math.max(...AGENT_DAY.map((n) => n ?? 0));
-/** Последние запуски. Проверки от агентов считаем отдельно, чтобы они не вытеснили оценки. */
+/** Последние запуски. Проверки заданий, от агентов и от человека, считаем отдельно, чтобы они не вытеснили оценки. */
 export function recentRuns(runs: Hero['runs']): Hero['runs'] {
-  const keep = new Set([...runs.filter((r) => r.agent).slice(-BY_AGENTS), ...runs.filter((r) => !r.agent).slice(-60)]);
+  const keep = new Set([...runs.filter((r) => r.agent).slice(-BY_AGENTS), ...runs.filter((r) => !r.agent && r.reason === 'recheck').slice(-60), ...runs.filter((r) => !r.agent && r.reason !== 'recheck').slice(-60)]);
   return runs.filter((r) => keep.has(r));
 }
 

@@ -17,10 +17,10 @@ import { gate, statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
 import { graded } from '../src/core/rank.ts';
 import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
-import { gateText } from '../src/ui/gate.ts';
+import { gateLine, gateText } from '../src/ui/gate.ts';
 import { ship } from '../src/core/ship.ts';
 import type { FocusRow } from '../src/core/focus.ts';
-import { byUrgency, criticalOf, askedOf, finished, hasNext, isStale, isTold, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { batchDone, batchText, byUrgency, checkable, criticalOf, askedOf, finished, hasNext, isStale, isTold, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
@@ -493,6 +493,19 @@ describe('Оружейная', () => {
     expect([taken('a'), taken('a', { works: [work('demo')] }), taken('a', { works: [work('demo'), work('fix')] }), taken('a', { state: 'failed', reason: 'Нет вопроса', works: [work('demo')] }), taken('a', { state: 'checking' }), taken('a', { reason: 'Вы остановили проверку' })].map((q) => workText(view({}), q)))
       .toEqual(['Изменений пока не видно', 'Вижу изменения: demo', 'Вижу изменения в 2 местах', 'Пока не засчитано. Нет вопроса', 'Проверяю работу', 'Вы остановили проверку. Изменений пока не видно']);
   });
+  it('общая проверка: что можно отправить, какое по счёту задание идёт, чем кончилось', () => {
+    const batch = { by: null, work: '/p', left: ['q-b', 'q-c'], accepted: 1, refused: 0, failed: 1, live: true };
+    const h = view({ batch, tasks: [taken('a', { works: [work('demo')] }), taken('b', { state: 'checking', works: [work('demo')] }), taken('c')] });
+    expect(checkable(h).map((q) => q.id)).toEqual(['q-a']);
+    const job = { kind: 'recheck', quest: 'q-b' } as Job;
+    expect([batchText(h, job), batchText(h, { ...job, quest: 'q-a' }), batchText(view({}), job)]).toEqual(['Задание 3 из 4', null, null]);
+    expect([[3, 1, 0], [2, 0, 1], [0, 0, 2]].map(([accepted, refused, failed]) => batchDone({ ...batch, accepted: accepted!, refused: refused!, failed: failed! }))).toEqual(['Проверено 4: засчитано 3, не засчитано 1', 'Проверено 2: засчитано 2, не проверено 1', 'Не проверено 2']);
+    expect(workText(h, taken('b', { state: 'checking', queued: 2 }))).toBe('Ждёт проверки');
+    // Проверка началась — её экран больше не нужен.
+    const at: Place = { at: 'checkAll', id: h.id };
+    expect(valid(at, { heroes: [h], jobs: [] })).toEqual({ at: 'hero', id: h.id, tab: 'quests' });
+    expect(valid(at, { heroes: [view({})], jobs: [] })).toBe(at);
+  });
   it('не хватает только слова владельца — так и сказано; осталось место, ждёт возражение или есть другая проверка — «не засчитано»', () => {
     const said = (verdict: string): object => ({ verdict, why: '' });
     const at = (more: object, q: Partial<TaskView> = {}): string | undefined => askedOf(view({ owner: ['Н10'], answers: { Н10: said('unknown') }, ...more } as unknown as Partial<HeroView>), taken('Н10', { state: 'failed', ...q }));
@@ -704,34 +717,59 @@ describe('агенты', () => {
 
 describe('можно ли пользоваться или отдать', () => {
   const said = (bad: Record<string, Verdict>, o: { stage?: Stage; type?: HeroType; ago?: number; quests?: number; flaws?: Record<string, Flaw[]> } = {}) => {
-    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan), chats: null, unreleased: false };
+    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan), chats: null, unreleased: false, focus: null };
     const kit = kitFor(h);
     // Давно отвечена одна обязательная, остальные — сегодня.
     const at = (id: string): string => new Date(Date.now() - (id === 'Б3' ? o.ago ?? 0 : 0) * 86_400_000).toISOString();
     const answers = Object.fromEntries(kit.checks.map((c) => [c.id, { verdict: bad[c.id] ?? bad['*'] ?? 'yes', at: at(c.id), ...(o.flaws?.[c.id] ? { probe: { outcome: 'found', flaws: o.flaws[c.id] } } : {}) } as Answer]));
-    const { tone, title, text, rows } = gateText({ ...h, answers }, gate(kit, answers));
+    const { tone, title, text, groups } = gateText({ ...h, answers }, gate(kit, answers));
     const s = ship(kit, { ...h, answers });
     // Обе вкладки говорят одно: «можно» только там, где совет выпускать.
     if (tone !== 'none') expect(tone === 'ok').toBe(s?.say === 'ship');
-    return [tone, title, text, rows.map((c) => c.id).join(' ')];
+    return [tone, title, text, groups.map((x) => `${T.ready.groups[x.name]}: ${x.rows.map((c) => c.id).join(' ')}`).join('; ')];
   };
   const bad = (sure: boolean): Flaw => ({ what: 'Стирает', harm: true, file: 'a', line: 1, quote: 'x', ...(sure ? { recheck: { harm: true, why: 'Копии нет' } } : {}) });
   it('пока рано: ранения и критичное в любой проверке', () => {
-    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', '2 ранения, 1 без ответа.', 'И8 Б3 Н4']);
-    expect(said({ Б5: 'no' }, { stage: 'circle' })).toEqual(['early', 'Отдавать своим пока рано', '1 ранение.', 'Б5']);
-    expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(true), bad(true)] } })).toEqual(['early', 'Отдавать своим пока рано', '2 критичных места.', 'Н7']);
+    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', 'Мешают 2 проверки, ещё 1 без ответа.', 'Исправить: И8 Б3; Узнать ответ: Н4']);
+    expect(said({ Б5: 'no' }, { stage: 'circle' })).toEqual(['early', 'Отдавать своим пока рано', 'Мешает 1 проверка.', 'Исправить: Б5']);
+    expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(true), bad(true)] } })).toEqual(['early', 'Отдавать своим пока рано', 'Мешает 1 проверка.', 'Исправить: Н7']);
   });
   it('критичное не перепроверили или обязательное без ответа — неизвестно, а не «нет»', () => {
-    expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(false)] } })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Не перепроверено: 1 критичное место.', 'Н7']);
-    expect(said({ Н4: 'unknown', Н6: 'unknown', Н10: 'unknown' }, { stage: 'circle' }).slice(0, 3)).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Критичного не нашли, но 3 обязательные проверки без ответа.']);
+    expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(false)] } })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Не перепроверено: 1 критичное место.', 'Перепроверить: Н7']);
+    expect(said({ Н4: 'unknown', Н6: 'unknown', Н10: 'unknown' }, { stage: 'circle' })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Критичного не нашли, но 3 обязательные проверки без ответа.', 'Узнать ответ: Н4 Н6 Н10']);
   });
   it('можно: число, день самого давнего ответа и задания; доказанное не до конца называем', () => {
     expect(said({})).toEqual(['ok', 'Можно спокойно пользоваться', 'Все обязательные проверки доказаны: 13.', '']);
-    expect(said({ Б4: 'almost' }, { quests: 1 })).toEqual(['ok', 'Можно спокойно пользоваться', 'Критичного нет. Можно улучшить: 1 обязательная проверка.', 'Б4']);
+    expect(said({ Б4: 'almost' }, { quests: 1 })).toEqual(['ok', 'Можно спокойно пользоваться', 'Критичного нет. Можно улучшить: 1 обязательная проверка.', 'Можно улучшить: Б4']);
     expect(said({}, { ago: 1, quests: 2 })[2]).toBe('Все обязательные проверки доказаны: 13. Проверяли вчера. Остальные задания поднимут уровень.');
     expect(said({}, { stage: 'all', quests: 2 }).slice(0, 3)).toEqual(['ok', 'Можно отдать всем', 'Все обязательные проверки доказаны: 18. Отдельных проверок для незнакомых людей среди них пока нет.']);
   });
   it('ни одна обязательная не подходит — так и говорим', () => {
     expect(said({ '*': 'na' }, { type: 'lib' })).toEqual(['none', 'Обязательных проверок здесь нет', 'Судите по уровню.', '']);
+  });
+  const row = (ids: string[], story?: string): FocusRow => ({ plan: { key: ids[0]!, checks: ids, title: '', why: 'Причина', wound: true, gains: [], ...(story ? { story } : {}) }, places: null, size: 1, marks: [] });
+  const focus = (top: FocusRow[], critical: FocusRow[] = []) => ({ by: 'model' as const, of: 9, picked: top.length, left: top.length, top, critical, aside: [] });
+  it('порядок как в «Заданиях», чего там нет — в конце', () => {
+    const answers = Object.fromEntries(KIT.checks.map((c) => [c.id, { verdict: ['И8', 'Б3', 'Б5'].includes(c.id) ? 'no' : 'yes', at: new Date().toISOString() } as Answer]));
+    const h = { type: 'app' as const, stage: 'all' as const, quests: [], chats: null, unreleased: false, answers };
+    const order = (f: ReturnType<typeof focus> | null): string => gateText({ ...h, focus: f }, gate(KIT, answers)).groups[0]!.rows.map((c) => c.id).join(' ');
+    expect(order(null)).toBe('И8 Б3 Б5');
+    expect(order(focus([row(['Б5'])], [row(['Б3'])]))).toBe('Б5 Б3 И8');
+  });
+  it('строка: сценарий, иначе причина ответа; без ответа — сама проверка; у взятого пометка', () => {
+    const c = KIT.get('И8')!;
+    const line = (a: Partial<Answer> | null, more: { f?: FocusRow[]; task?: Partial<TaskView> } = {}, check = c) => gateLine({ type: 'app', stage: 'all', answers: a ? { [check.id]: { judge: { by: 'claude' }, ...a } as Answer } : {}, focus: more.f ? focus(more.f) : null, tasks: more.task ? [{ plan: { checks: [check.id] }, ...more.task } as TaskView] : [] }, check);
+    const no = { verdict: 'no' as const, why: 'Нашлось исключение: очередь.' };
+    expect(line(no, { f: [row(['И8'], 'Вы закрыли программу, и очередь пропала.')] })).toEqual({ title: c.todo, text: 'Вы закрыли программу, и очередь пропала.', tag: null });
+    expect(line(no).text).toBe(no.why);
+    // В списке «Заданий» проверки нет (ждёт человека или место назвала другая), а сценарий есть.
+    const story = 'Вы убрали проект, и записи пропали.';
+    expect(line({ ...no, probe: { outcome: 'found', was: 'yes', places: [], flaws: [{ ...bad(true), grade: { way: 'work', cost: 'loss', story, v: 1 } }] } }).text).toBe(story);
+    // Сценарий связки может быть о соседней проверке.
+    expect(line(no, { f: [row(['Б2', 'И8'], 'О другом.')] }).text).toBe(no.why);
+    expect(line({ verdict: 'unknown', why: 'Чаты не читали.' }, { f: [row(['И8'], 'Старый сценарий.')] })).toEqual({ title: c.title, text: 'Чаты не читали.', tag: null });
+    expect(line(null).text).toBe('Об этом ещё не спрашивали.');
+    const tag = (task: Partial<TaskView>): string | null => line(no, { task }).tag;
+    expect([tag({ state: 'sent' }), tag({ state: 'checking' }), tag({ state: 'checking', queued: 2 }), tag({ state: 'failed' }), tag({ state: 'done' }), tag({ state: 'open' })]).toEqual(['в работе', 'проверяем', 'ждёт проверки', 'не засчитано', null, null]);
   });
 });

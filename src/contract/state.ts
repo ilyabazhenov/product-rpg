@@ -248,9 +248,27 @@ export interface Hero {
   testInstall: string | null;
   /** Что известно о пользователях, со слов владельца. Лежит только на этом Mac: исполнителю, в задание и в журнал не попадает. */
   usage: Usage | null;
+  /** Общая проверка: идёт, прервана или закончилась. */
+  batch?: Batch;
   /** Характеристики, которые осталось оценить после остановки. */
   left: { stats: Stat[]; by: Effort; why: string; until: string | null; /** Начинали как полную оценку: остаток её закончит. */ full?: true; /** Спрашивали только недостающее. */ missing?: true; /** Проверки, на которые ответа не вышло, а прежний оставили: пересчётом их не решить. */ ask?: string[]; /** Читали только изменения. */ changes?: true } | null;
 }
+
+/** Задания, которые человек отправил на проверку разом. Лежит у героя, чтобы прерванное можно было продолжить. */
+export interface Batch {
+  by: Effort | null;
+  /** Место, где сделана работа. Только выбирает среди найденных: по нему самому ничего не открываем. */
+  work: string;
+  /** Номера заданий, до итога которых ещё не дошло. Пусто — закончили, осталось показать итог. */
+  left: string[];
+  accepted: number;
+  refused: number;
+  /** Проверка не состоялась. */
+  failed: number;
+}
+/** Почему задание не войдёт в общую проверку. */
+export type Apart = 'none' | 'place' | 'branch' | 'same' | 'tests' | 'word' | 'release' | 'checking';
+export interface BatchView { places: Work[]; place: string | null; ready: string[]; apart: { quest: string; why: Apart }[] }
 
 export type SourceProblem = 'moved' | 'noAccess' | 'sso' | 'gone' | 'empty' | 'offline' | 'noGh' | 'noLogin' | 'notLoaded' | /** Нет места или прав. */ 'disk' | /** Причину не узнали: ответ стоит в примечании. */ 'failed';
 export interface SourceView { id: string; problem: SourceProblem | null; note: string | null; lastCommitAt: string | null; git: boolean; /** GitHub ушёл вперёд папки. */ behind: number; /** Репозиторий открыт, и в нём есть выпуск: взять продукт может любой. */ open?: boolean }
@@ -258,9 +276,11 @@ export interface SourceView { id: string; problem: SourceProblem | null; note: s
 export interface LessonView { key: string; check: string; title: string; todo: string; teacher: string; teacherName: string; why: string; wound: boolean; gain: number; stat: Stat }
 
 /** Задание для окна: со своими найденными изменениями, без точки отсчёта. */
-export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number; /** Задание только на эти места проверок. Нет — на все. */ goals?: Goals }
+export interface TaskView extends Omit<Quest, 'base'> { works: Work[]; /** Сданное агентом ждёт проверки: каким по счёту. */ queued?: number; /** Когда для него сняли код. */ shotAt?: string; /** Задание только на эти места проверок. Нет — на все. */ goals?: Goals }
 
-export interface HeroView extends Omit<Hero, 'version' | 'tasks' | 'focus' | 'archived'> {
+export interface HeroView extends Omit<Hero, 'version' | 'tasks' | 'focus' | 'archived' | 'batch'> {
+  /** `live` — проверка идёт прямо сейчас. */
+  batch?: Batch & { live: boolean };
   /** Старые записи истории: сколько их и в каком файле. */
   archive?: { count: number; path: string };
   /** Вместе с просто открытыми: у них `open` и нет `edited`. */

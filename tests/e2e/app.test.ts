@@ -673,7 +673,26 @@ describe('окно', () => {
     expect(await r.opened()).toEqual([]);
   });
 
-  it('можно ли отдать: «Что мешает» раскрывает список и остаётся раскрытым внутри одного героя', async () => {
+  it('«Настроить героя» видна целиком в окне любой ширины, и во время оценки тоже', async () => {
+    const w = world('tabs-fit'); plan(w, {}); writeFileSync(join(w.bin, 'hold'), '');
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), readers: ['claude'], answers: sample('c'), assessedAt: new Date().toISOString() })]);
+    const r = await start(w, { width: 1250, height: 700 });
+    await r.page.getByText('Демо').first().click();
+    const fits = async (): Promise<void> => {
+      for (const width of [1250, 1249, 1100, 1099, 900]) {
+        await r.app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.setContentSize(v, 700), width);
+        await r.page.waitForFunction((v) => window.innerWidth === v, width);
+        // Справа у строки вкладок поле 16.
+        await expect.poll(() => r.page.locator('.pr-tabs-side > button').evaluate((e) => window.innerWidth - Math.ceil(e.getBoundingClientRect().right)), { message: `ширина ${width}` }).toBe(16);
+        // Последняя вкладка тоже на месте: прокручивать строку не пришлось.
+        expect(await r.page.locator('.pr-tabs nav').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      }
+    };
+    await button(r, 'Проверить заново').waitFor(); await fits();
+    await button(r, 'Проверить заново').click(); await button(r, 'Начать оценку').click(); await button(r, 'Остановить').waitFor(); await fits();
+    await button(r, 'Остановить').click();
+  });
+  it('можно ли отдать: карточка раскрывается, строка открывает свою проверку, внутри одного героя всё остаётся раскрытым', async () => {
     const w = world('gate');
     const at = new Date().toISOString();
     // В наборе ответов нет проверок про сертификаты, без них проверено меньше половины и уровня ступенью выше нет.
@@ -688,19 +707,26 @@ describe('окно', () => {
     expect(await r.page.locator('.pr-card').innerText()).not.toMatch(/Для всех|отда(ть|вать)/i);
     // Уровень ступенью выше — одной строкой.
     expect(await r.page.locator('.pr-goal').innerText()).toMatch(/^Для своих было бы \d+ из 100, проверено \d+%\.$/);
-    const why = gate.getByRole('button', { name: 'Что мешает' });
+    await gate.getByRole('heading', { name: 'Спокойно пользоваться пока рано' }).waitFor();
+    const why = gate.getByRole('button', { name: 'Спокойно пользоваться пока рано' });
     expect(await why.getAttribute('aria-expanded')).toBe('false');
     await why.focus();
     await r.page.keyboard.press('Enter');
     const rows = gate.locator('li button');
     const n = await rows.count();
     expect(n).toBeGreaterThan(1);
-    expect(await gate.getByRole('button', { name: 'Свернуть' }).getAttribute('aria-expanded')).toBe('true');
-    const stat = await rows.first().locator('small').innerText();
+    expect(await why.getAttribute('aria-expanded')).toBe('true');
+    expect(await gate.locator('h3').first().innerText()).toBe('Исправить');
+    const [stat, todo] = [await rows.first().locator('small').innerText(), await rows.first().locator('b').innerText()];
     await rows.first().click();
     await r.page.locator('.pr-stat-title h2').filter({ hasText: stat }).waitFor();
+    expect(await r.page.locator('.pr-answers > li.is-open .pr-answer b').allInnerTexts()).toEqual([expect.stringContaining(KIT.checks.find((c) => c.todo === todo)!.title)]);
     await r.page.locator('.pr-back').click();
     expect(await rows.count()).toBe(n);
+    // Нажимается вся шапка, а не только название.
+    await gate.locator('.pr-gate-head > .pr-chevron').click({ force: true });
+    expect(await rows.count()).toBe(0);
+    await why.click();
     await button(r, /^Другой/).click();
     await gate.getByRole('heading', { name: 'Отдавать всем пока рано' }).waitFor();
     expect(await rows.count()).toBe(0);
