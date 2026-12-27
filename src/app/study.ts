@@ -27,6 +27,7 @@ import { recheck, reopened } from './recheck.ts';
 import { refute, type Area } from './refute.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { recount } from './usage.ts';
+import { paysOf } from './spend.ts';
 import { W } from './words/index.ts';
 
 /** Что приложение узнало испытанием: исполнителю, чтобы он не гадал о тестах. */
@@ -232,7 +233,7 @@ export function startAssess(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort,
 async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Running, only: Only | undefined): Promise<void> {
   const mark = markOf(only);
   const free = only === 'free';
-  const log = begin(h, r, 'assess', { asked: stats.length, ...mark });
+  const log = begin(h, r, 'assess', { asked: stats.length, ...mark, ...(free ? {} : paysOf(c, by)) });
   let end: RunEnd = { how: 'done' };
   /** Файлы, которые изменились с прежних ответов, и что с этими ответами стало. */
   const again = { files: new Set<string>(), again: 0, kept: 0 };

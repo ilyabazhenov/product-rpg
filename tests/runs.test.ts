@@ -107,6 +107,12 @@ describe('запуски из файла', () => {
     expect(savedRuns('x')).toEqual([]);
     expect(savedRuns([{ ...run, asked: 'много', cached: {} }, { ...run, asked: -1, cached: null }, { ...run, asked: 11, cached: 5 }])).toEqual([run, { ...run, asked: 0, cached: null }, { ...run, asked: 11, cached: 5 }]);
   });
+  it('негодное число расхода — «не сказано», а не ноль, и выпадает одно', () => {
+    const paid: RunRecord = { ...run, usd: 2, turns: 3, cached: 1, unpriced: { input: 5, output: 1, cached: null }, uncounted: 4, pays: 'key', model: 'm-1' };
+    expect(savedRuns(structuredClone([paid]))).toEqual([paid]);
+    expect(savedRuns([{ ...paid, usd: -1, turns: -1, cached: -5, unpriced: { input: 'x', output: 1 }, uncounted: -4, pays: 'кредит', model: 7 }])).toEqual([{ ...run, usd: null, turns: null, cached: null }]);
+    expect(savedRuns([{ ...paid, unpriced: { input: 5, output: 1, cached: -1 } }])[0]!.unpriced).toEqual({ input: 5, output: 1, cached: null });
+  });
   it('запуск агента с испорченным именем остаётся запуском агента: предел за сутки его считает', () => {
     expect(savedRuns([{ ...run, agent: 5 }, { ...run, agent: '' }]).map((r) => r.agent)).toEqual(['?', '?']);
   });

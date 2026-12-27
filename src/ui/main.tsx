@@ -30,6 +30,7 @@ import './styles/ui.css';
 import './styles/forms.css';
 import './styles/app.css';
 import './styles/screens.css';
+import './styles/spend.css';
 import { T } from './texts.ts';
 
 /** Стоит под любым экраном: человек должен узнать об этом раньше, чем закроет программу. */

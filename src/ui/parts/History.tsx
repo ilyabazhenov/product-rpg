@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { HeroView } from '../../contract/state.ts';
+import type { HeroView, SpendRun } from '../../contract/state.ts';
 import type { Change } from '../../core/cause.ts';
 import { kitFor } from '../../core/checks.ts';
 import { STAT_NAMES } from '../../core/names.ts';
+import { isoDay } from '../../core/spend.ts';
 import { useApp } from '../app.ts';
 import { big, day, doneOf, duration, jobOf, stepText } from '../format.ts';
 import { costText, happenings, liveOf, weekText, type Happening, type Kind } from '../history.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { watchAt } from '../lines.ts';
+import { dayText, useSpending } from '../spend.ts';
 import { T } from '../texts.ts';
 import { whyLine } from '../why.ts';
 import { Chips, Head, useNow } from './common.tsx';
@@ -53,9 +55,9 @@ function Line({ icon, tone, name, line, who, when, result, go }: { icon: IconNam
   );
 }
 
-function Row({ hero, event: e, open, onOpen }: { hero: HeroView; event: Happening; open: boolean; onOpen: () => void }) {
+function Row({ hero, event: e, spent, open, onOpen }: { hero: HeroView; event: Happening; spent: SpendRun | undefined; open: boolean; onOpen: () => void }) {
   const { state, go } = useApp();
-  const cost = e.run ? costText(e.run, state.runners) : '';
+  const cost = e.run ? costText(e.run, state.runners, spent) : '';
   const quest = hero.tasks.find((q) => q.id === e.run?.quest?.id)?.id;
   const trial = hero.trials.find((t) => t.id === e.run?.id)?.id;
   const more = e.groups.length > 0 || !!e.parts || !!cost || !!quest || !!trial;
@@ -87,13 +89,15 @@ export function History({ hero, view, onView }: { hero: HeroView; view: LogView;
   const job = jobOf(state.jobs, hero.id);
   const events = useMemo(() => happenings(hero, Date.now(), job?.id), [hero, job?.id]);
   const live = job ? liveOf(job, hero) : null;
+  const { value } = useSpending();
+  const spent = useMemo(() => value?.runs.filter((r) => r.hero.id === hero.id) ?? [], [value, hero.id]);
   const now = useNow(live !== null);
   const fits = (e: { kind: Kind }): boolean => view.kind === 'all' || e.kind === view.kind;
   const list = events.filter(fits);
   const shown = view.all ? list : list.slice(0, FEW);
   const today = big(day(new Date(now).toISOString(), now));
   const running = job && live && fits(live) ? live : null;
-  const days = [...new Set([...(running ? [today] : []), ...shown.map((e) => e.day)])];
+  const days = [...new Map([...(running ? [[today, isoDay(now)] as const] : []), ...shown.map((e) => [e.day, e.date] as const)])];
   const doing = job?.stats.find((s) => s.state === 'running');
   const note = job && (job.note ?? (job.kind === 'assess' ? T.run.progress(doneOf(job), job.stats.length) : doing ? stepText(doing) : T.run[job.kind]));
   const filters = Object.keys(L.filters) as Filter[];
@@ -102,12 +106,13 @@ export function History({ hero, view, onView }: { hero: HeroView; view: LogView;
       <Head title={L.title} hint={weekText(hero.runs)} />
       <Chips label={L.filter} value={view.kind} options={filters.map((value) => ({ value, label: L.filters[value] }))} onPick={(kind) => { setAsked(false); onView({ ...view, kind, all: false }); }} />
       {days.length === 0 && <p className="pr-muted">{L.none[view.kind]}</p>}
-      {days.map((d, i) => (
+      {days.map(([d, date], i) => (
         <div key={d} className="pr-log-day">
-          <h3>{d || L.undated}</h3>
+          {/* Сумма — за весь день: фильтр и «Показать раньше» её не меняют. */}
+          <div className="pr-log-head"><h3>{d || L.undated}</h3><span>{dayText(spent.filter((r) => r.day === date))}</span></div>
           <ul className="pr-quests">
             {i === 0 && job && running && <li><button type="button" onClick={() => go(watchAt(job))}><Line icon="refresh" tone="live" name={running.name} line={note ?? ''} who={running.who} when={[L.now]} result={job.stopping ? T.stopping : L.running(duration(now - Date.parse(job.startedAt)))} go="chevronRight" /></button></li>}
-            {shown.filter((e) => e.day === d).map((e) => <Row key={e.key} hero={hero} event={e} open={view.open.includes(e.key)} onOpen={() => onView({ ...view, open: view.open.includes(e.key) ? view.open.filter((k) => k !== e.key) : [...view.open, e.key] })} />)}
+            {shown.filter((e) => e.day === d).map((e) => <Row key={e.key} hero={hero} event={e} spent={spent.find((r) => r.id === e.run?.id)} open={view.open.includes(e.key)} onOpen={() => onView({ ...view, open: view.open.includes(e.key) ? view.open.filter((k) => k !== e.key) : [...view.open, e.key] })} />)}
           </ul>
         </div>
       ))}

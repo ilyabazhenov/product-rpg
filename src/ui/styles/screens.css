@@ -209,7 +209,7 @@
 .pr-stats button > span:last-child { grid-column: 1 / 5; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--fg-muted); }
 /* История проверок: строки по дням, раскрытая лежит на своей подложке. */
 .pr-log { display: flex; flex-direction: column; align-items: stretch; gap: 16px; } .pr-log > .hx-btn { align-self: flex-start; margin-left: -8px; }
-.pr-log-day > h3 { margin-bottom: 8px; color: var(--fg-muted); font: 500 12px/16px var(--font-sans); }
+.pr-log-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-bottom: 8px; color: var(--fg-muted); font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; } .pr-log-head h3 { font: 500 12px/16px var(--font-sans); }
 .pr-log-day li:focus { outline: none; } .pr-log-day .pr-quests li > div { align-items: flex-start; } .pr-log-day .pr-answer-main small { margin-top: 2px; }
 .pr-log-who { color: var(--accent); white-space: nowrap; } .pr-log-who svg { display: inline-block; margin-right: 2px; vertical-align: -2px; }
 .pr-log-result { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--fg-muted); font: 500 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -1,0 +1,35 @@
+/* Раздел «Расход» в «Настройках». */
+.pr-set-body .pr-notice + :is(.pr-spend-tools, .pr-muted) { margin-top: 12px; }
+.pr-spend-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; }
+.pr-spend-total { display: flex; flex-direction: column; gap: 2px; color: var(--fg-muted); font: 400 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
+.pr-spend-total strong { margin-right: 4px; color: var(--fg); font: 600 24px/32px var(--font-sans); }
+
+.pr-spend-chart { padding-left: 52px; }
+.pr-spend-plot { --tooltip-delay: 0ms; position: relative; display: flex; gap: 2px; height: 150px; border-bottom: 1px solid var(--border-strong); }
+.pr-spend-tick { position: absolute; right: 0; left: 0; border-top: 1px solid var(--border); pointer-events: none; }
+.pr-spend-tick i { position: absolute; top: -8px; right: calc(100% + 8px); color: var(--fg-subtle); font: 400 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-spend-plot button { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 4px 4px 0 0; background: none; cursor: pointer; }
+.pr-spend-plot button[aria-disabled='true'] { cursor: default; }
+.pr-spend-plot button:hover, .pr-spend-plot button:focus-visible { z-index: 2; background: var(--bg-3); }
+.pr-spend-plot button:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.pr-spend-plot button::after { width: max-content; text-align: left; white-space: pre; }
+.pr-spend-plot b { width: 100%; max-width: 20px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.pr-spend-plot b.is-unknown { height: 12px; background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.pr-spend-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--fg-subtle); font: 400 11px/16px var(--font-sans); }
+
+.pr-spend-days { display: flex; flex-direction: column; }
+.pr-spend-days li > button { display: flex; align-items: center; gap: 12px; width: calc(100% + 24px); margin: 0 -12px; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: 400 14px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.pr-spend-days li > button:hover { background: var(--bg-2); }
+.pr-spend-days li > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pr-spend-days .is-open > button { border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--bg-2); }
+.pr-spend-main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.pr-spend-main b { font-weight: 500; } .pr-spend-main small { color: var(--fg-muted); }
+.pr-spend-sum { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; } .pr-spend-sum.is-none { color: var(--fg-muted); font-weight: 400; }
+.pr-spend-more { display: flex; flex-direction: column; gap: 12px; margin: 0 -12px 8px; padding: 0 12px 12px; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--bg-2); }
+.pr-spend-more table { width: 100%; border-collapse: collapse; font: 400 12px/16px var(--font-sans); }
+.pr-spend-more td { padding: 5px 0; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.pr-spend-more td:not(:first-child) { padding-left: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; } .pr-spend-more td:last-child { color: var(--fg); }
+.pr-spend-earlier { margin-left: -11px; }
+.pr-spend-form { scroll-margin-block: 16px; display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); font: 400 14px/20px var(--font-sans); } .pr-spend-form > b { font-weight: 500; overflow-wrap: anywhere; } .pr-spend-form > small { color: var(--fg-muted); }
+.pr-spend-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.pr-spend-note { color: var(--fg-muted); font: 400 12px/16px var(--font-sans); }

@@ -1,10 +1,12 @@
-import type { AppState, HeroView, Job, RunRecord } from '../contract/state.ts';
+import type { AppState, HeroView, Job, RunRecord, SpendRun } from '../contract/state.ts';
 import { join, NOTES, SOON, type Change } from '../core/cause.ts';
 import { kitFor } from '../core/checks.ts';
 import { SOURCES, split, START, type Step } from '../core/path.ts';
 import { big, day, duration, modelName, OLD_FULL, plural, signed, time, tokensText } from './format.ts';
 import { inPhrase, STAT_NAMES } from '../core/names.ts';
+import { isoDay } from '../core/spend.ts';
 import { decimal } from '../lang/index.ts';
+import { paidText, whyText } from './spend.ts';
 import { noteText, T } from './texts.ts';
 import { whyHead } from './why.ts';
 
@@ -20,6 +22,8 @@ export interface Happening {
   key: string; kind: Kind;
   /** День и время начала. Пусто — дата в файле испорчена. */
   day: string; time: string;
+  /** Тот же день числом, ГГГГ-ММ-ДД: по нему находим расход. */
+  date: string;
   name: string;
   /** Коротко: почему так вышло и что сдвинулось. */
   line: string;
@@ -235,7 +239,7 @@ export function happenings(book: Book, now = Date.now(), running?: string): Happ
     const kind = d.record ? KINDS[d.record.reason] : kindOf(d.note);
     const at = d.dated ? new Date(d.at).toISOString() : null;
     return [{
-      key: d.run ?? `${d.rows[0]?.at ?? d.steps.at(-1)?.at}-${d.note}`, kind, day: at ? big(day(at, now)) : '', time: at ? time(at) : '', ...tell(d, rows, first, book),
+      key: d.run ?? `${d.rows[0]?.at ?? d.steps.at(-1)?.at}-${d.note}`, kind, day: at ? big(day(at, now)) : '', time: at ? time(at) : '', date: at ? isoDay(d.at) : '', ...tell(d, rows, first, book),
       who: d.record ? (d.record.agent ? { agent: d.record.agent } : 'you') : kind === 'rules' ? 'program' : kind === 'yours' ? 'you' : null,
       took: d.record && d.record.ms > 0 ? duration(d.record.ms) : '', parts: partsOf(d.steps, rows.length === 0), groups: first ? [] : groupsOf(rows), ...(d.record ? { run: d.record } : {}),
     }];
@@ -251,13 +255,14 @@ export function liveOf(job: Job, hero: HeroView): Pick<Happening, 'kind' | 'name
   return { kind: KINDS[job.kind], name, who: job.agent ? { agent: job.agent } : 'you' };
 }
 
-/** «Отвечала модель Opus, среднее усилие. Прочитано 1,3 млн токенов, из них 820 тыс. из кэша. $4,83 по подсчёту Claude Code». Пусто — модель не спрашивали. */
-export function costText(r: RunRecord, runners: AppState['runners']): string {
-  if (!r.by || r.input + r.output === 0) return '';
+/** «Отвечала модель Opus, среднее усилие. Прочитано 1,3 млн токенов, из них 820 тыс. из кэша. $4,83 по подсчёту Claude Code». Пусто — модель не спрашивали. `cost` — та же проверка в «Расходе»: сумма, которую исполнитель не назвал. */
+export function costText(r: RunRecord, runners: AppState['runners'], cost?: SpendRun): string {
+  if (!r.by || (r.input + r.output === 0 && !cost)) return '';
   const { effort, runner } = r.by;
   const how = effort === 'default' ? '' : `, ${effort === 'none' ? T.efforts.none!.toLowerCase() : L.effort((T.efforts[effort] ?? effort).toLowerCase())}`;
-  const usd = r.usd === null || r.usd <= 0 ? '' : L.usd(r.usd < 0.01 ? L.cent : `$${decimal(r.usd.toFixed(2))}`, runner.startsWith('api-') ? L.service : 'Claude Code');
-  return sentence(L.model(modelName(r.by, runners)) + how, L.tokens(tokensText(r.input)) + (r.cached ? `, ${L.cached(tokensText(r.cached, false))}` : ''), usd);
+  const named = r.usd !== null && r.usd > 0 && !r.unpriced;
+  const usd = !named ? (cost ? sentence(big(paidText([cost])), whyText([cost])) : '') : L.usd(r.usd! < 0.01 ? L.cent : `$${decimal(r.usd!.toFixed(2))}`, runner.startsWith('api-') ? L.service : 'Claude Code');
+  return sentence(L.model(modelName(r.by, runners)) + how, r.input > 0 && L.tokens(tokensText(r.input)) + (r.cached ? `, ${L.cached(tokensText(r.cached, false))}` : ''), usd);
 }
 
 const WEEK = 7 * 86_400_000;

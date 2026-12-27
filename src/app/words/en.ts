@@ -97,6 +97,10 @@ export const en: Same<typeof ru> = {
     base: 'It is not known what to compare the code with, so the whole product has to be read', big: 'Too much has changed, so the whole product has to be read',
   },
   runs: { cut: 'The check was interrupted: the program was closed or the hero was removed', stopped: 'You stopped the check' },
+  spend: {
+    host: 'There is no such connection', model: 'It is not clear which model this price is for', price: 'The price is a number from 0 to 10,000 dollars per million tokens',
+    many: (n) => `You can keep up to ${n} prices of your own. Remove one you do not need`,
+  },
   study: {
     notFree: 'Could not answer without a judge: the code has changed', notSame: 'Could not answer without a judge: there is a new release, or the earlier evidence is gone', same: 'The code has not changed', untouched: 'The changes did not touch this',
     noConsent: 'The calculation could not answer this, and the judge is not allowed to read the product yet. Study the stat again', noSecond: 'The second opinion did not confirm its answer. Check again',

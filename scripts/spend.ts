@@ -2,14 +2,16 @@
  * Во что обошлись оценки моделью по API: расход по видам разговоров и цена. Читает записи о запусках, никуда не ходит.
  * В выводе есть имена героев: в открытое обращение его не вставляйте.
  * Запуск: npx vite-node scripts/spend.ts [сколько последних запусков] [цена входа из кэша] [входа мимо кэша] [ответа]
- * Цены — в долларах за миллион токенов; по умолчанию deepseek-flash вне часов пик на 22 декабря 2026, в пик вдвое дороже.
+ * Цены — в долларах за миллион токенов; по умолчанию deepseek-flash вне часов пик из `src/core/prices.ts`, в пик вдвое дороже.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Hero, KindSpent, RunRecord } from '../src/contract/state.ts';
+import { priceAt } from '../src/core/prices.ts';
 
-const [last = 3, hit = 0.003, miss = 0.15, out = 0.6] = process.argv.slice(2).map(Number);
+const price = priceAt('deepseek', 'deepseek-flash', Date.now())!;
+const [last = 3, hit = price.cached ?? price.input, miss = price.input, out = price.output] = process.argv.slice(2).map(Number);
 const dir = join(homedir(), 'Library/Application Support/ProductRPG/heroes');
 const usd = (u: Pick<KindSpent, 'input' | 'output' | 'cached'>): number => ((u.cached ?? 0) * hit + (u.input - (u.cached ?? 0)) * miss + u.output * out) / 1e6;
 const share = (a: number | null, b: number): string => (a === null ? '?' : `${b === 0 ? 0 : Math.round((a / b) * 100)}%`);

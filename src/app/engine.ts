@@ -46,6 +46,7 @@ import { respoken } from './reword.ts';
 import { createSaving } from './saving.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
+import { setPrice, spending } from './spend.ts';
 import { preview } from './where.ts';
 import { LANGUAGE } from './words/language.ts';
 import { W } from './words/index.ts';
@@ -330,10 +331,16 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       job?.stop.abort();
       c.heroes.delete(id);
       c.looked.delete(id);
+      const was = job && structuredClone(h);
       // Не удалился — остаётся в отряде: иначе он вернулся бы сам после перезапуска.
       try { await store.removeHero(h); } catch (e) { c.heroes.set(id, h); await c.save(h); throw new Error(W.engine.notRemoved(message(e)), { cause: e }); } finally { c.changed(); }
       // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
-      const clean = (async () => { await job?.over; for (const s of h.sources) { await dropPart(s); await removeDir(repoDir(o.dataDir, id, s.id)); } })();
+      const clean = (async () => {
+        await job?.over;
+        // Файл удалённого записан посреди работы, с нулями вместо расхода: дописываем, чем она кончилась и сколько стоила. Остальное — как было при удалении.
+        if (was) await store.removeHero({ ...was, runs: h.runs }).catch((e: unknown) => { console.error('Расход удалённого героя не записался:', e); });
+        for (const s of h.sources) { await dropPart(s); await removeDir(repoDir(o.dataDir, id, s.id)); }
+      })();
       leaving.set(id, clean);
       if (!job) await clean;
     },
@@ -424,6 +431,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : W.engine.noFolder) };
     },
     async disputeAttack(id, attackId) { dispute(c, hero(c, id), attackId); },
+    spending: () => spending(c),
+    setPrice: (host, model, price) => setPrice(c, host, model, price),
     saveAgain: () => saving.again(),
     async removeLeftovers() {
       await c.waits.run('cleanup', async (signal) => {

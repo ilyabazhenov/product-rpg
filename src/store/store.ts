@@ -2,11 +2,12 @@ import { copyFile, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appendLines, exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
-import type { ApiLink, Batch, Hero, Quest, QuestState, Settings } from '../contract/state.ts';
+import type { ApiLink, Batch, Hero, OwnPrice, Quest, QuestState, Settings } from '../contract/state.ts';
 import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
 import { savedChanges } from '../core/cause.ts';
 import { TOP, type Focus, type Pick as Picked } from '../core/focus.ts';
 import { savedPath } from '../core/path.ts';
+import { isPrice, OWN_PRICES, priceIn } from '../core/prices.ts';
 import { about, isAgentDay } from '../core/quest.ts';
 import { savedRank } from '../core/rank.ts';
 import { BEASTS, HERO_TYPES, HUES, STAGES, type Answer, type Flaw, type HeroType, type Probe, type Stage } from '../core/types.ts';
@@ -18,7 +19,7 @@ import { choiceOf, isLang } from '../lang/index.ts';
 /** 2 — у героя не-приложения есть ответы. Прежняя версия знает только проверки приложений и стёрла бы остальные, а так честно скажет, что файл новее. */
 export const FORMAT = 2;
 const formatOf = (h: Hero): number => (h.type !== 'app' && Object.keys(h.answers).length > 0 ? 2 : 1);
-const ID = /^[a-z0-9-]{8,40}$/;
+export const ID = /^[a-z0-9-]{8,40}$/;
 /** Черновик записи, которую оборвали: сам файл героя рядом цел. */
 const CUT = /^[a-z0-9-]{8,40}\.json\.[0-9a-f-]{36}\.tmp$/;
 
@@ -27,9 +28,12 @@ const EMPTY: Pick<Hero, 'about' | 'summaries' | 'unreleased' | 'assessedAt' | 'a
 };
 const LISTS = ['runs', 'changes', 'scenes', 'trials', 'readers'] as const;
 
-const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, language: 'system', net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, agentsPerDay: 20, apis: [] };
+const DEFAULTS: Settings = { version: 1, welcomed: false, last: null, language: 'system', net: true, updates: true, agents: false, agentsAll: false, agentsSubmit: false, agentsPerDay: 20, apis: [], prices: [] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Цены, которые вписал человек. Негодная строка выпадает одна. */
+const savedPrices = (v: unknown): OwnPrice[] => (Array.isArray(v) ? (v as unknown[]) : []).flatMap((p) => (isObj(p) && isWord(p.host) && isWord(p.model) && isPrice(p) ? [{ host: p.host, model: p.model, ...priceIn(p) }] : [])).slice(0, OWN_PRICES);
 
 const STATES: readonly QuestState[] = ['open', 'sent', 'checking', 'failed', 'done'];
 const isWord = (v: unknown): v is string => typeof v === 'string' && v !== '';
@@ -272,7 +276,7 @@ export class Store {
     const s: Settings = isObj(v) ? { ...DEFAULTS, ...(v as Partial<Settings>) } : { ...DEFAULTS };
     const whole = (a: unknown): a is ApiLink => isObj(a) && typeof a.id === 'string' && /^api-[a-z0-9]{4,20}$/.test(a.id) && [a.name, a.url, a.model].every((x) => typeof x === 'string' && x !== '');
     // Доступ открываем только по точному «да»: испорченная запись его не включит и предел не снимет.
-    return { ...s, language: choiceOf(v), agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [] };
+    return { ...s, language: choiceOf(v), agents: s.agents === true, agentsAll: s.agents === true && s.agentsAll === true, agentsSubmit: s.agents === true && s.agentsSubmit === true, agentsPerDay: isAgentDay(s.agentsPerDay) ? s.agentsPerDay : DEFAULTS.agentsPerDay, apis: Array.isArray(s.apis) ? s.apis.filter(whole) : [], prices: savedPrices(s.prices) };
   }
 
   saveSettings(s: Settings): Promise<void> {

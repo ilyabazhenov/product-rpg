@@ -6,6 +6,8 @@ import type { Growth, Step } from '../core/path.ts';
 import type { Grade } from '../core/grade.ts';
 import type { HeroLevel, Readiness } from '../core/levels.ts';
 import type { AttackIdea } from '../core/form.ts';
+import type { Price } from '../core/prices.ts';
+import type { Cost, Pays, Tokens } from '../core/spend.ts';
 import type { Usage } from '../core/usage.ts';
 import type { Answers, ApiId, AskKind, Beast, FailKind, Flaw, HeroType, Hue, RunnerId, Stage, Stat, Verdict } from '../core/types.ts';
 import type { LangChoice } from '../lang/index.ts';
@@ -74,6 +76,12 @@ export interface RunRecord {
   /** Сколько раз ответила модель и сколько из `input` взято из кэша. Исполнитель не сказал — null, в старых записях нет. */
   turns?: number | null;
   cached?: number | null;
+  /** Токены без суммы и вход без сведений о кэше, хотя у остальных они есть. */
+  unpriced?: Tokens;
+  uncounted?: number;
+  /** Чем платили и точное имя модели из ответа: `by.model` бывает коротким, `opus`. В старых записях нет. */
+  pays?: Pays;
+  model?: string;
   /** Тот же расход по видам разговоров. В старых записях и у испытаний нет. */
   kinds?: Partial<Record<AskKind, KindSpent>>;
   /** Проверку запустил агент: как он себя назвал. Нет — человек. */
@@ -385,7 +393,36 @@ export interface Settings {
   agentsPerDay: AgentDay;
   /** Модели по API. Удалённое остаётся здесь без ключа: по нему видно, кто читал код. */
   apis: ApiLink[];
+  /** Цены моделей, которые вписал человек. */
+  prices: OwnPrice[];
 }
+
+/** Цена модели у сервиса. `host` — узел с портом, без пути: в пути мог бы оказаться ключ. */
+export interface OwnPrice extends Price { host: string; model: string }
+
+/** Запуск, где модель ответила, и во что он обошёлся. */
+export interface SpendRun extends Cost {
+  id: string;
+  /** `name: null` — имени не узнали: файл не прочитался. */
+  hero: { id: string; name: string | null; removed?: true };
+  at: string;
+  /** День начала по часам этого Mac. */
+  day: string;
+  pays: Pays;
+  runner: RunnerId | null;
+  model: string;
+  input: number;
+  output: number;
+  cached: number | null;
+  /** Где можно вписать свою цену; нет — она ничего бы не изменила. */
+  host?: string;
+  /** Уже вписанная цена. */
+  price?: Price;
+  /** Сервис не сказал, сколько взято из кэша. */
+  blind?: true;
+}
+/** `missing` — у кого прочиталось не всё; null — имени не узнали. */
+export interface Spending { runs: SpendRun[]; missing: (string | null)[] }
 
 export interface ApiLink { id: ApiId; name: string; url: string; model: string; /** Подключено с ключом. */ key: boolean; removed?: boolean }
 

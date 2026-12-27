@@ -28,6 +28,7 @@ import { AT_ONCE, RunnerError } from '../runners/types.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { answer, lookedOut, trialNotes, type Goal } from './study.ts';
 import { recount } from './usage.ts';
+import { paysOf } from './spend.ts';
 import { shoot, type Shot } from './shot.ts';
 import { look, remember } from './watch.ts';
 import { linesOf, locate, root } from './where.ts';
@@ -431,7 +432,7 @@ async function recheck(c: Ctx, h: Hero, q: Quest, chosen: Work | null, picked: b
   /** Что лежало в коде: правки, сделанные посреди проверки, уже новые. */
   let print: string | null = null;
   // Агента и задание называем сами: в самой работе они появятся, только когда она уже началась.
-  const log = begin(h, r, 'recheck', { by, quest: { id: q.id, title: q.plan.title }, ...(q.agent?.sent ? { agent: q.agent.name } : {}) });
+  const log = begin(h, r, 'recheck', { by, ...paysOf(c, by), quest: { id: q.id, title: q.plan.title }, ...(q.agent?.sent ? { agent: q.agent.name } : {}) });
   /** Проверка не состоялась: о сделанной работе это ничего не говорит. */
   let broke: string | null = null;
   try {
