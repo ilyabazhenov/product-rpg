@@ -4,7 +4,7 @@ export const SITE: { url: string; repo: string; download: string | null; email: 
   repo: 'https://github.com/ilyabazhenov/product-rpg',
   download: 'https://github.com/ilyabazhenov/product-rpg/releases/latest/download/ProductRPG.dmg',
   email: null,
-  updated: '2026-12-22',
+  updated: '2026-12-28',
 };
 
 /** Папка сайта на сервере: на GitHub Pages сайт лежит не в корне. */
