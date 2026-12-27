@@ -22,7 +22,7 @@ describe('ничего не теряется', () => {
     await text(r, 'Демо').click();
     await button(r, 'Задания').click();
     await r.page.locator('.pr-quests button').first().click();
-    const field = r.page.getByLabel('Задание для Claude Code');
+    const field = r.page.getByLabel('Текст для Claude Code');
     await field.fill('Начал');
     // Без пауз дольше полсекунды: раньше запись ждала бы конца печати.
     await field.pressSequentially(' и печатаю без остановки', { delay: 60 });

@@ -49,6 +49,9 @@ export function goalFlaws(a: Answer | undefined, goals: Goals | undefined): { fl
   return own.length > 0 ? { ...all, flaws: own, apart: all.flaws.length - own.length } : { ...all, apart: 0 };
 }
 
+/** Код, по которому ответили, ещё без коммита. «Сделано» говорим, только когда сделано: рядом с находкой это читалось бы как «уже исправлено». */
+export const uncommittedText = (a: Answer): string | null => (!a.uncommitted ? null : a.verdict === 'no' || a.verdict === 'almost' ? T.stat.foundUncommitted : T.stat.uncommitted);
+
 /** Чего о причине отказа ещё не сказано в самих проверках: одно и то же дважды не показываем. */
 export const restOf = (reason: string, whys: readonly string[]): string => whys.reduce((s, w) => (w ? s.replace(w, '') : s), reason).replace(/\s+/g, ' ').trim();
 

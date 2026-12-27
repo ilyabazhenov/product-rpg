@@ -115,17 +115,17 @@ const holes = ['Загрузку обновления нельзя отмени�
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), holes.map((_, i) => `export const x${i} = 1;`).join('\n'));
 const found = { file: 'src/new.ts', line: 1, quote: 'export const x0', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } };
 plan(w, { ...found, hunt: Object.fromEntries(KIT.assessed.flatMap((s) => KIT.of(s)).map((c) => [c.id, { outcome: 'нашёл', flaws: holes.map((what, i) => ({ what, harm: 'не опасно', file: 'src/new.ts', line: i + 1, quote: `export const x${i} = 1;` })) }])) });
-await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText(/^(Нашлось |Нашлись исключения: 6)/).first().waitFor({ timeout: 60_000 }); await shot('10h-quest-flaws');
-await page.getByRole('button', { name: /^Показать все исключения/ }).click(); await page.locator('.pr-flaw').first().click(); await shot('10i-quest-flaw-open'); await page.locator('.pr-flaw').first().click();
+await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Исправить: 6').waitFor({ timeout: 60_000 }); await shot('10h-quest-flaws');
+await page.getByRole('button', { name: /^Показать все исключения/ }).click(); await page.locator('.pr-flaw').nth(1).click(); await shot('10i-quest-flaw-open');
 writeFileSync(join(w.bin, 'hold'), ''); await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.locator('.pr-steps .is-running').filter({ hasText: 'Код' }).waitFor({ timeout: 30_000 }); await page.waitForTimeout(600); await shot('10j-quest-checking');
-rmSync(join(w.bin, 'hold')); await page.getByText(/^(Нашлось |Нашлись исключения: 6)/).first().waitFor({ timeout: 60_000 });
+rmSync(join(w.bin, 'hold')); await page.getByText('Исправить: 6').waitFor({ timeout: 60_000 });
 writeFileSync(join(w.projects, 'recorder', 'src', 'new.ts'), 'export const x = 2;\n');
 plan(w, { file: 'src/new.ts', quote: 'export const x', answers: { '*': { verdict: 'да', why: 'Найдено в коде' } } });
 await page.getByRole('button', { name: 'Проверить работу' }).click(); await page.getByText('Вижу. Засчитано').waitFor({ timeout: 60_000 }); await shot('10e-quest-done'); plan(w, {});
 // Два задания в работе: список, «Характеристики», Оружейная, выбор места и второе задание, пока проверяют первое.
 await tab('Задания');
-for (const n of [0, 1]) { await page.locator('section:last-of-type > .pr-quests button').first().click(); if (n === 1) await page.getByLabel('Задание для Claude Code').fill('Мой текст'); await page.getByRole('button', { name: 'Скопировать задание' }).click(); await page.getByRole('button', { name: 'Продолжить в Claude Code' }).waitFor(); await tab('Задания'); }
-await page.locator('section:last-of-type > .pr-quests button').last().click(); await page.getByLabel('Задание для Claude Code').fill('Черновик'); await page.waitForTimeout(800); await shot('10k-quest-draft'); await tab('Задания');
+for (const n of [0, 1]) { await page.locator('section:last-of-type > .pr-quests button').first().click(); if (n === 1) await page.getByLabel('Текст для Claude Code').fill('Мой текст'); await page.getByRole('button', { name: 'Скопировать задание' }).click(); await page.getByRole('button', { name: 'Продолжить в Claude Code' }).waitFor(); await tab('Задания'); }
+await page.locator('section:last-of-type > .pr-quests button').last().click(); await page.getByLabel('Текст для Claude Code').fill('Черновик'); await page.waitForTimeout(800); await shot('10k-quest-draft'); await tab('Задания');
 g(join(w.projects, 'recorder'), 'worktree', 'add', '-q', '-b', 'fix', join(w.projects, 'recorder-fix'));
 for (const d of ['recorder', 'recorder-fix']) writeFileSync(join(w.projects, d, 'src', 'two.ts'), 'export const y = 1;\n');
 await page.getByText('Вижу изменения в 2 местах').first().waitFor({ timeout: 30_000 }); await shot('10l-quests-working');

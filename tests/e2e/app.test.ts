@@ -123,7 +123,7 @@ describe('весь круг', () => {
     await r.page.locator('.pr-answer').first().click();
     await text(r, 'Удаление идёт сразу, без вопроса').waitFor();
     await button(r, 'Открыть задание').click();
-    await r.page.getByLabel('Задание для Claude Code').waitFor();
+    await r.page.getByLabel('Текст для Claude Code').waitFor();
     await button(r, 'Начать в Claude Code').click();
     await text(r, 'Чат открыт').waitFor();
     const url = (await r.opened())[0]!;
@@ -283,7 +283,7 @@ describe('весь круг', () => {
     await text(r, 'Удар 1 из 12').waitFor();
     await button(r, 'Сразу к итогу').click();
     await button(r, 'Открыть задание').click();
-    await r.page.getByLabel('Задание для Claude Code').waitFor();
+    await r.page.getByLabel('Текст для Claude Code').waitFor();
     expect(g(dir, 'status', '--porcelain')).toBe('');
     expect(existsSync(join(w.data, 'trials')) ? readdirSync(join(w.data, 'trials')) : []).toEqual([]);
   });
@@ -305,14 +305,14 @@ describe('ничего не теряется', () => {
     // Два подряд: ни уведомления, ни «Убрать», в работе ничего.
     for (const n of [0, 1]) {
       await rows.nth(n).click();
-      await r.page.getByLabel('Задание для Claude Code').waitFor();
+      await r.page.getByLabel('Текст для Claude Code').waitFor();
       expect(await button(r, /^Убрать/).count()).toBe(0);
       await button(r, 'Все задания').click();
       await quests();
     }
     expect(await r.page.locator('.hx-toast').count()).toBe(0);
     expect([await kept(), await rows.count(), await text(r, 'В работе').count()]).toEqual([[], all, 0]);
-    const field = r.page.getByLabel('Задание для Claude Code');
+    const field = r.page.getByLabel('Текст для Claude Code');
     const title = await rows.nth(0).locator('b').innerText();
     await rows.nth(0).click();
     await field.fill('Мой текст задания');
@@ -376,7 +376,7 @@ describe('ничего не теряется', () => {
     await expect.poll(async () => (await state(r)).heroes[0]!.tasks.map((q) => q.id).sort()).toEqual(['q-lesson', 'q-plain']);
     await button(r, 'Все задания').click();
     await rows.last().click();
-    const field = r.page.getByLabel('Задание для Claude Code');
+    const field = r.page.getByLabel('Текст для Claude Code');
     await field.waitFor();
     await field.press('Meta+a');
     const words = 'Печатаю без остановки, пока программа обходит папки';
@@ -426,7 +426,7 @@ describe('ничего не теряется', () => {
     await r.page.locator('.pr-steps').waitFor();
     await button(r, 'Все задания').click();
     await work.nth(1).click();
-    await r.page.getByLabel('Задание для Claude Code').waitFor();
+    await r.page.getByLabel('Текст для Claude Code').waitFor();
     await text(r, 'Герой занят: проверить можно, когда он освободится').waitFor();
     expect([await r.page.locator('.pr-steps').count(), await button(r, 'Проверить работу').isEnabled()]).toEqual([0, false]);
     rmSync(join(w.bin, 'hold'));
@@ -736,7 +736,7 @@ describe('окно', () => {
     expect(await r.page.locator('.pr-whom').count()).toBe(0);
     await r.page.locator('.pr-quests button').filter({ hasText: 'Проверить контраст' }).click();
     await button(r, 'Всё равно проверить').waitFor();
-    expect(await r.page.locator('.pr-closes').count()).toBe(0);
+    expect(await r.page.locator('.pr-quest-gain').count()).toBe(0);
     await r.page.getByRole('button', { name: /^Убрать/ }).first().click();
     await expect.poll(async () => (await state(r)).heroes[0]!.tasks.length).toBe(0);
   });
@@ -785,7 +785,7 @@ describe('окно', () => {
     await back.click(); await r.page.keyboard.press('Escape');
     await button(r, 'Испытания').click(); await same('Испытания');
     await r.page.locator('.pr-quests button').first().click(); await same('Испытания');
-    await button(r, 'Открыть задание').click(); await r.page.getByLabel('Задание для Claude Code').waitFor(); await same('Задания');
+    await button(r, 'Открыть задание').click(); await r.page.getByLabel('Текст для Claude Code').waitFor(); await same('Задания');
     expect(await back.innerText()).toBe('Испытание');
     await r.page.keyboard.press('Escape'); await text(r, 'Старый удар').waitFor(); await same('Испытания');
     expect(await back.innerText()).toBe('Все испытания');
@@ -959,7 +959,7 @@ describe('окно', () => {
     await r.page.locator('.pr-quests li').nth(3).waitFor();
     await button(r, 'Оружейная').click();
     await button(r, 'Открыть').click();
-    await r.page.getByLabel('Задание для Claude Code').waitFor();
+    await r.page.getByLabel('Текст для Claude Code').waitFor();
     await r.close();
     seed(w, [hero('second', { name: 'Второй', sources: folder('second', project(w, 'second', APP)) })]);
     r = await start(w);

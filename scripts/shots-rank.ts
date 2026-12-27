@@ -56,6 +56,9 @@ await scene('mixed', { ...base, Н6: rated('Н6', [rules, backup, queue, button]
   await open(p, 'Характеристики'); await p.locator('.pr-stats button').filter({ hasText: 'Надёжность' }).first().click();
   const line = p.locator('.pr-answers > li').filter({ hasText: KIT.get('Н6')!.title }); await line.locator('.pr-answer').click(); await line.evaluate((e) => e.scrollIntoView({ block: 'start' })); await shot('14-ranks', p);
   await open(p, 'Задания'); if (!await p.locator('.pr-later').evaluate((e) => (e as HTMLDetailsElement).open)) await aside(p).click(); await p.locator('.pr-quests button').filter({ hasText: KIT.get('И12')!.todo }).first().click(); await shot('15-quest', p);
+  await p.locator('.pr-back').click(); await p.locator('.pr-quests button').filter({ hasText: KIT.get('Н6')!.todo }).first().click(); await p.locator('.pr-flaw').first().waitFor(); await shot('15a-quest-critical', p);
+  await p.getByText('Можно не трогать: 2').click(); await p.locator('.pr-fold > summary').filter({ hasText: 'Текст для Claude Code' }).click(); await p.waitForTimeout(300); await shot('15b-quest-unfolded', p);
+  await p.getByRole('button', { name: 'Скопировать задание' }).click(); await p.getByText('Изменений пока не видно').waitFor(); await p.locator('main').evaluate((e) => e.scrollTo(0, 0)); await shot('15c-quest-sent', p);
 });
 // Уровень вырос: задание засчитано и не засчитано.
 for (const refused of [false, true]) await scene(refused ? 'refused' : 'proven', { ...base, Н6: rated('Н6', [queue]) }, async (p) => {

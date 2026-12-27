@@ -20,11 +20,11 @@ import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type 
 import { gateText } from '../src/ui/gate.ts';
 import { ship } from '../src/core/ship.ts';
 import type { FocusRow } from '../src/core/focus.ts';
-import { byUrgency, criticalOf, askedOf, finished, hasNext, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
+import { byUrgency, criticalOf, askedOf, finished, hasNext, isStale, isTold, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
 import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
-import { aligned, byRank, flawsOf, foundText, harmText, proofOf, rankTag, rankWhy, restOf, restOfProofs } from '../src/ui/proofs.ts';
+import { aligned, byRank, flawsOf, foundText, harmText, proofOf, rankTag, rankWhy, restOf, restOfProofs, uncommittedText } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { T } from '../src/ui/texts.ts';
 import { contrast, hex, oklch } from './color.ts';
@@ -101,6 +101,30 @@ describe('доказательства', () => {
     id: 'И8', verdict: 'no', why: 'Нашлось исключение: Запись удаляется без вопроса.', at: '2026-12-20T10:00:00Z', checkVersion: 1, judge: { by: 'program' },
     evidence: [{ kind: 'quote', file: 'a.ts', line: 3, quote: 'remove(x)', status: 'verified', note: flaw.what }, said], probe: { outcome: 'found', was: 'yes', places: [], flaws: [flaw] },
   };
+  it('без коммита: «сделано» только у ответа «да», у находки — где нашли', () => {
+    const at = (verdict: Verdict) => uncommittedText({ ...answer, verdict, uncommitted: true });
+    expect([at('yes'), at('almost'), at('no'), uncommittedText(answer)]).toEqual(['сделано, не закоммичено', 'нашли в незакоммиченном коде', 'нашли в незакоммиченном коде', null]);
+  });
+  it('рост обещаем одной строкой, ранение — если оно уйдёт', () => {
+    expect([[true, false], [true, true], [false, true]].map(([level, healed]) => T.quest.gain(level!, healed!))).toEqual([', если засчитаем', ' и без ранения, если засчитаем', ' без ранения, если засчитаем']);
+  });
+  it('текст для агента сворачиваем, только если всё из него видно на экране', () => {
+    const told = (more: object = {}, answers: Answers = { И8: answer }, checks = ['И8']) => isTold({ answers }, { plan: { checks } as unknown as QuestPlan, ...more });
+    expect(told()).toBe(true);
+    expect([told({ attackId: 'a' }), told({ lesson: { teacher: 'x', check: 'И8' } })]).toEqual([false, false]);
+    // Мест нет или ответа нет совсем — читать на экране нечего.
+    const bare: Answer = { ...answer, id: 'И9', probe: { outcome: 'clean', was: 'yes', places: [], flaws: [] } };
+    expect([told({}, { И8: bare }), told({}, {}), told({}, { И8: answer, И9: bare }, ['И8', 'И9'])]).toEqual([false, false, false]);
+    // Вторая проверка уже сошлась: о ней рассказывать нечего.
+    expect([told({}, { И8: answer, И9: { ...bare, verdict: 'yes' } }, ['И8', 'И9']), told({}, { И8: { ...answer, verdict: 'yes' } })]).toEqual([true, false]);
+  });
+  it('место приняли или исправили, а в тексте оно осталось — говорим об этом и текст не прячем', () => {
+    const other: Flaw = { ...flaw, what: 'Папка чистится молча.', line: 40, quote: 'wipe(dir)' };
+    const q = (places?: Record<string, Flaw[]>) => ({ plan: { checks: ['И8'] } as unknown as QuestPlan, ...(places ? { places } : {}) });
+    const both = (places?: Record<string, Flaw[]>, answers: Answers = { И8: answer }) => [isStale({ answers }, q(places)), isTold({ answers }, q(places))];
+    expect([both(), both({ И8: [flaw] }), both({ И8: [flaw, other] })]).toEqual([[false, true], [false, true], [true, false]]);
+    expect(both({ И8: [flaw] }, { И8: { ...answer, verdict: 'yes' } })).toEqual([true, false]);
+  });
   it('исключения отделены от остального', () => {
     expect(restOfProofs(answer)).toEqual([said]);
     expect(proofOf(flaw)).toEqual({ ...answer.evidence[0], rank: { word: 'критично', bad: true }, under: ['Опасно, отдельно не перепроверено'] });

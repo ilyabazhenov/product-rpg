@@ -18,7 +18,7 @@ import { Bar, Chips, MARK, Proof, WOUND_MARK } from '../parts/common.tsx';
 import { Doubted, Findings, Objected, Taken, Trifles } from '../parts/Findings.tsx';
 import { Back } from '../parts/HeroFrame.tsx';
 import { Proofs } from '../parts/Proofs.tsx';
-import { flawsOf, foundText, restOfProofs } from '../proofs.ts';
+import { flawsOf, foundText, restOfProofs, uncommittedText } from '../proofs.ts';
 import { T } from '../texts.ts';
 import { LANGUAGE } from '../texts/language.ts';
 import { isForeign } from '../../lang/index.ts';
@@ -72,7 +72,7 @@ function Row({ hero, check, answer, wound, main, onData, shown }: { hero: HeroVi
   const program = ofProgram(answer);
   const notes = answer ? [
     hero.waiting.includes(check.id) && T.hero.notYetFit,
-    program?.probe?.taken && S.taken(program.probe.taken.length), answer.judge.by === 'user' && T.judge.user, own && T.judge.owner, answer.uncommitted && S.uncommitted, !own && uncertain(answer) && S.claimed,
+    program?.probe?.taken && S.taken(program.probe.taken.length), answer.judge.by === 'user' && T.judge.user, own && T.judge.owner, uncommittedText(answer), !own && uncertain(answer) && S.claimed,
     answer.judge.by === 'model' && main !== null && answer.judge.model !== main && S.otherJudge,
   ].filter((x): x is string => !!x) : [];
   const { flaws, listed } = flawsOf(program);

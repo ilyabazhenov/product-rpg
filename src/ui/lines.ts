@@ -5,9 +5,11 @@ import type { FocusRow } from '../core/focus.ts';
 import { STAT_NAMES } from '../core/names.ts';
 import { isFresh } from '../core/levels.ts';
 import { grows, inWork, plain, takenBy, type QuestPlan, type Shelf } from '../core/quest.ts';
-import { STAGES, type Stage, type Stat } from '../core/types.ts';
+import { samePlace } from '../core/refute.ts';
+import { STAGES, type Flaw, type Stage, type Stat } from '../core/types.ts';
 import type { Place } from './app.ts';
 import { doneOf, jobOf, plural, time } from './format.ts';
+import { goalFlaws } from './proofs.ts';
 import { T } from './texts.ts';
 
 const A = T.armory;
@@ -142,3 +144,14 @@ export const byLevel = (a: HeroView, b: HeroView): number => rank(a) - rank(b) |
 export const finished = (h: HeroView): boolean => h.focus?.by === 'model' && h.focus.left === 0 && h.focus.critical.length === 0;
 /** Есть ли что показать в полосе «Следующее задание». */
 export const hasNext = (h: HeroView): boolean => { const { working, offers } = rowsOf(h); return working.length + offers.length > 0 || finished(h); };
+
+type Told = Pick<TaskView, 'plan' | 'goals' | 'places' | 'attackId' | 'lesson'>;
+/** Места проверки, которые экран задания показывает. */
+const listedOf = (hero: Pick<HeroView, 'answers'>, q: Told, c: string): Flaw[] => (hero.answers[c]?.verdict === 'yes' ? [] : goalFlaws(hero.answers[c], q.goals).flaws);
+/** Текст для агента называет места, которых на экране уже нет: их приняли или исправили, а текст взятого задания сам не меняется. */
+export const isStale = (hero: Pick<HeroView, 'answers'>, q: Told): boolean => Object.entries(q.places ?? {}).some(([c, own]) => own.some((p) => !listedOf(hero, q, c).some((f) => samePlace(p, f))));
+/** Всё важное из текста для агента уже на экране: находки показаны, а образца из урока и ошибки испытания в нём нет. Такой текст можно свернуть. */
+export function isTold(hero: Pick<HeroView, 'answers'>, q: Told): boolean {
+  const open = q.plan.checks.filter((c) => !['yes', 'na'].includes(hero.answers[c]?.verdict ?? 'unknown'));
+  return plain(q) && open.length > 0 && open.every((c) => listedOf(hero, q, c).length > 0) && !isStale(hero, q);
+}

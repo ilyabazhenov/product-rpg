@@ -55,7 +55,7 @@ function Moved({ hero, was, flaw }: { hero: HeroView; was: Accepted; flaw: Flaw 
 }
 const oldOf = (hero: HeroView, a: Answer, f: Flaw): Accepted | undefined => hero.accepted?.find((x) => x.check === a.id && x.version !== a.checkVersion && isSpot(x.flaw, f));
 
-/** Находки, которые понижают ответ: место и что о нём решить. `answer` — ответ программы. `bare` — что не так, сказано выше. */
+/** Находки, которые понижают ответ: место и что о нём решить. `answer` — ответ программы. `bare` — что не так и чем грозит, сказано выше. */
 export function Findings({ hero, answer, list, bare = false }: { hero: HeroView; answer: Answer; list: readonly Flaw[]; bare?: boolean }) {
   const [taking, setTaking] = useState<Flaw | null>(null);
   const [all, setAll] = useState(false);
@@ -69,7 +69,7 @@ export function Findings({ hero, answer, list, bare = false }: { hero: HeroView;
     const old = oldOf(hero, answer, f);
     const free = answer.judge.by === 'model' && !isSealed(f) && !(said && isPending(said)) && !old;
     return {
-      ...proofOf(f), ...(bare ? { note: '' } : {}),
+      ...proofOf(f), ...(bare ? { note: '', under: [] } : {}),
       act: free && !isTaking(f) && <Button variant="ghost" size="sm" onClick={() => setTaking(f)}>{S.accept}</Button>,
       foot: said && isPending(said) ? <Objected hero={hero} said={said} /> : old ? <Moved hero={hero} was={old} flaw={f} /> : <>{said && <small>{S.refused}</small>}{free && isTaking(f) && <Accept hero={hero} check={answer.id} flaw={f} onDone={() => setTaking(null)} />}</>,
     };
