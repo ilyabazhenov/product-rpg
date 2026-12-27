@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createSecure } from 'node:https';
 import type { AddressInfo } from 'node:net';
 
 export interface Seen { path: string; auth: string | undefined; body: { model: string; messages: Record<string, unknown>[]; tools?: { function: { name: string } }[]; [k: string]: unknown } | null }
@@ -12,12 +13,12 @@ const read = async (req: IncomingMessage): Promise<string> => { const p: Buffer[
  * Сервис с протоколом OpenAI и привычками DeepSeek: мысли отдельным полем, которое надо вернуть, ответ мелкими кусками, строки `: keep-alive`.
  * `say` решает, что ответит модель на очередной запрос; номер — с единицы.
  */
-export async function fakeApi(say: (n: number, s: Seen) => Say | Promise<Say>, o: { key?: string; models?: unknown; prefix?: string; /** Что сервис добавляет к расходу. */ usage?: object } = {}): Promise<FakeApi> {
+export async function fakeApi(say: (n: number, s: Seen) => Say | Promise<Say>, o: { key?: string; models?: unknown; prefix?: string; /** Сертификат: с ним сервис отвечает по https. */ tls?: { key: string; cert: string }; /** Что сервис добавляет к расходу. */ usage?: object } = {}): Promise<FakeApi> {
   const seen: Seen[] = [];
   const prefix = o.prefix ?? '';
   let n = 0;
   const json = (res: ServerResponse, status: number, v: unknown, headers: Record<string, string> = {}): void => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(v)); };
-  const server = createServer((req, res) => void (async () => {
+  const answer = (req: IncomingMessage, res: ServerResponse): void => void (async () => {
     const raw = await read(req);
     const s: Seen = { path: req.url ?? '', auth: req.headers.authorization, body: raw ? JSON.parse(raw) as Seen['body'] : null };
     seen.push(s);
@@ -48,10 +49,11 @@ export async function fakeApi(say: (n: number, s: Seen) => Say | Promise<Say>, o
     push({}, { finish_reason: finish });
     res.write(`data: ${JSON.stringify({ model: 'fake-1.5', choices: [], usage })}\n\ndata: [DONE]\n\n`);
     res.end();
-  })());
+  })();
+  const server = o.tls ? createSecure(o.tls, answer) : createServer(answer);
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}${prefix}`, seen, chats: () => seen.filter((s) => s.path.endsWith('/chat/completions')),
+    url: `${o.tls ? 'https' : 'http'}://127.0.0.1:${(server.address() as AddressInfo).port}${prefix}`, seen, chats: () => seen.filter((s) => s.path.endsWith('/chat/completions')),
     close: () => new Promise((ok) => { server.closeAllConnections(); server.close(() => ok()); }),
   };
 }

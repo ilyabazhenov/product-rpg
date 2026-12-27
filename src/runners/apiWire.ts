@@ -1,4 +1,5 @@
 import { events, send } from '../platform/http.ts';
+import { certFault } from '../platform/trust.ts';
 import { untilOf } from './failure.ts';
 import { count, NO_USAGE, RunnerError, type Usage } from './types.ts';
 import { W } from './words/index.ts';
@@ -121,6 +122,12 @@ function cachedOf(u: Record<string, unknown>): number | null {
   return count(inner) ?? count(u.prompt_cache_hit_tokens);
 }
 
+/** Сервер не прошёл проверку сертификата. Повтор тут не поможет: нужен человек. */
+function unproven(link: Link, e: unknown): RunnerError | null {
+  const fault = certFault(e);
+  return fault && new RunnerError('setup', S.cert[fault](link.name));
+}
+
 async function once(link: Link, body: Record<string, unknown>, signal: AbortSignal, salt: string, pay: (u: Usage) => void): Promise<Turn> {
   const model = String(body.model);
   const lost = (): Passing => new Passing(new RunnerError('failed', S.lost(link.name)));
@@ -147,7 +154,7 @@ async function once(link: Link, body: Record<string, unknown>, signal: AbortSign
     else if (r.res.body) for await (const e of events(r.res.body)) { if (e === '[DONE]') { t.finish ??= 'stop'; break; } take(parse(e)); }
   } catch (e) {
     if (signal.aborted || e instanceof RunnerError || e instanceof Passing || e instanceof Overflow || e instanceof NoStreamOptions) throw e;
-    throw lost();
+    throw unproven(link, e) ?? lost();
   }
   // Поток оборвался на полуслове: половина ответа хуже повтора.
   if (!any || t.finish === null) throw lost();
@@ -176,7 +183,7 @@ export interface ApiModel { id: string; name: string; /** Окно в токен
 /** Модели сервиса; null — списка он не отдаёт. */
 export async function listModels(link: Link, signal: AbortSignal): Promise<ApiModel[] | null> {
   let r;
-  try { r = await send(`${link.url}/models`, { key: link.key, signal }); } catch { throw new RunnerError('failed', S.noModels(link.name)); }
+  try { r = await send(`${link.url}/models`, { key: link.key, signal }); } catch (e) { throw unproven(link, e) ?? new RunnerError('failed', S.noModels(link.name)); }
   if (r.status === 401 || r.status === 403) throw refusal(link, r.status, await r.res.text().catch(() => ''), '');
   if (r.status === 429 || r.status >= 500) throw new RunnerError('failed', S.down(link.name, r.status));
   const j = r.status === 200 ? parse(await r.res.text().catch(() => '')) : undefined;

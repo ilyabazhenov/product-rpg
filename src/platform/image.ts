@@ -1,13 +1,19 @@
 import { mkdtemp, readdir, realpath, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tryRun } from './process.ts';
+import { tryRun, type RunResult } from './process.ts';
 
 const TOOL = '/usr/bin/hdiutil';
 const PREFIX = 'prpg-image-';
 
+/**
+ * hdiutil не прерываем и при закрытии приложения: убитый посреди открытия, он оставляет образ занятым,
+ * и его не открыть никому до перезагрузки. Доделает сам за доли секунды, а открытое закроет `closeLeft`.
+ */
+const hdiutil = (args: string[], timeoutMs: number): Promise<RunResult> => tryRun(TOOL, args, { timeoutMs, finish: true });
+
 async function close(dir: string): Promise<void> {
-  if ((await tryRun(TOOL, ['detach', dir], { timeoutMs: 30_000 })).code !== 0) await tryRun(TOOL, ['detach', '-force', dir], { timeoutMs: 30_000 });
+  if ((await hdiutil(['detach', dir], 30_000)).code !== 0) await hdiutil(['detach', '-force', dir], 30_000);
 }
 
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -32,16 +38,16 @@ export async function closeLeft(): Promise<void> {
 export async function lookInside<T>(image: string, look: (dir: string) => Promise<T>, signal?: AbortSignal): Promise<T | null> {
   if (process.platform !== 'darwin' || signal?.aborted) return null;
   // Зашифрованный образ спросил бы пароль в окне.
-  const locked = await tryRun(TOOL, ['isencrypted', image], { timeoutMs: 20_000 });
-  if (!/encrypted:\s*NO/i.test(locked.stdout + locked.stderr)) return null;
+  const locked = await hdiutil(['isencrypted', image], 20_000);
+  if (signal?.aborted || !/encrypted:\s*NO/i.test(locked.stdout + locked.stderr)) return null;
   let open = false;
   const dir = await realpath(await mkdtemp(join(tmpdir(), `${PREFIX}${process.pid}-`)));
   try {
     // Без signal: прерванное открытие могло бы оставить образ висеть.
-    const r = await tryRun(TOOL, ['attach', '-readonly', '-nobrowse', '-noautoopen', '-noverify', '-mountpoint', dir, image], { timeoutMs: 60_000 });
+    const r = await hdiutil(['attach', '-readonly', '-nobrowse', '-noautoopen', '-noverify', '-mountpoint', dir, image], 60_000);
     // Прерванное открытие могло и закончиться: образ открывает не сам hdiutil, а служба.
     open = r.code === 0 || r.stopped !== null || r.crashed;
-    if (r.code !== 0 || !r.stdout.includes(dir)) return null;
+    if (r.code !== 0 || !r.stdout.includes(dir) || signal?.aborted) return null;
     return await look(dir);
   } finally {
     if (open) await close(dir);

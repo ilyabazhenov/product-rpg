@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { killAll } from '../src/platform/process.ts';
 import { prepare } from '../src/facts/prepared.ts';
@@ -223,8 +223,19 @@ describe.skipIf(process.platform !== 'darwin')('образ DMG', () => {
     for (const ms of [40, 90, 140, 190]) {
       const job = lookInside(dmg, async () => 1).catch(() => null);
       await new Promise((r) => setTimeout(r, ms));
+      // Прерванный hdiutil оставлял образ занятым навсегда: закрытие приложения его не трогает.
       killAll();
-      await job;
+      expect(await job).toBe(1);
+      expect(mounted(dmg)).toBe(false);
+    }
+    // Настоящий выход: hdiutil доделывает без нас, образ закрывает следующий запуск.
+    const [image1, process1] = ['image', 'process'].map((n) => JSON.stringify(resolve(`src/platform/${n}.ts`)));
+    for (const ms of [36, 40, 44, 120]) {
+      spawnSync(process.execPath, ['--input-type=module', '-e', `import { lookInside } from ${image1}; import { killAll } from ${process1};
+        process.on('exit', () => { killAll(); }); setTimeout(() => process.exit(0), ${ms}); await lookInside(${JSON.stringify(dmg)}, () => new Promise(() => {}));`]);
+      while (spawnSync('pgrep', ['-f', `hdiutil .*${dmg}`]).status === 0) await new Promise((r) => setTimeout(r, 20));
+      await closeLeft();
+      expect(mounted(dmg)).toBe(false);
     }
     const dead = spawnSync('true').pid;
     const at = join(tmpdir(), `prpg-image-${dead}-test`);

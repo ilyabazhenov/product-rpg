@@ -676,7 +676,10 @@ describe('окно', () => {
   it('можно ли отдать: «Что мешает» раскрывает список и остаётся раскрытым внутри одного героя', async () => {
     const w = world('gate');
     const at = new Date().toISOString();
-    const one = (id: string, name: string, stage: 'me' | 'all') => hero(id, { name, stage, sources: folder(id, project(w, id, APP)), answers: sample('c'), assessedAt: at });
+    // В наборе ответов нет проверок про сертификаты, без них проверено меньше половины и уровня ступенью выше нет.
+    const [base, yes] = [sample('c'), { ...sample('c').Б1!, checkVersion: 1 }];
+    const answers = { ...base, Б12: { ...yes, id: 'Б12' }, П11: { ...yes, id: 'П11' } };
+    const one = (id: string, name: string, stage: 'me' | 'all') => hero(id, { name, stage, sources: folder(id, project(w, id, APP)), answers, assessedAt: at });
     seed(w, [one('demo', 'Демо', 'me'), one('other', 'Другой', 'all')]);
     const r = await start(w);
     await text(r, 'Демо').click();

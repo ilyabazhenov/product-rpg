@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeCert } from '../certs.ts';
 import { fakeApi, probe, results, type FakeApi, type Say, type Seen } from '../fakeApi.ts';
 import { hero, launch, plan, project, seed, world, type Running } from './world.ts';
 
@@ -21,6 +22,31 @@ const say = (_n: number, s: Seen): Say => {
 };
 
 describe('модель по API', () => {
+  // В приложении BoringSSL, а у остальных тестов OpenSSL: отказ проверяем и здесь.
+  it('сертификату не доверяем — форма говорит почему, ключ не уходит, даже если проверку выключили снаружи', async () => {
+    const w = world('api-tls');
+    plan(w, {});
+    const dir = project(w, 'demo', { 'package.json': '{"name":"demo"}', 'src/sum.ts': 'export const sum = 1;\n' });
+    seed(w, [hero('demo', { name: 'Демо', sources: [{ id: 'src-demo', kind: 'folder', path: dir, remote: null }] })]);
+    const r = open = await launch(w, { width: 900, height: 600, env: { NODE_TLS_REJECT_UNAUTHORIZED: '0' } });
+    const button = (name: string) => r.page.getByRole('button', { name, exact: true }).first();
+    await r.page.getByText('Демо').first().click();
+    await button('Изучить').click();
+    await button('Подключить модель по API').click();
+    await button('Другой').click();
+    await r.page.getByLabel('Ключ API').fill(KEY);
+    const root = makeCert('root', { authority: true });
+    for (const [text, cert] of [['Mac не доверяет сертификату', makeCert('self')], ['Mac не знает, кто выдал сертификат', makeCert('leaf', { by: root })], ['просрочен', makeCert('old', { from: -9, to: -2 })]] as const) {
+      service = await fakeApi(say, { key: KEY, models: [{ id: 'deep-1' }], tls: cert });
+      await r.page.getByLabel('Адрес').fill(service.url);
+      await button('Дальше').click();
+      await r.page.getByText(text).waitFor({ timeout: 10_000 });
+      if (process.env.PRPG_SHOTS) await r.page.screenshot({ path: join(process.env.PRPG_SHOTS, `tls-${text.slice(0, 12)}.png`) });
+      expect([text, service.seen]).toEqual([text, []]);
+      await service.close();
+      service = null;
+    }
+  });
   it('подключить в окне → оценить → перезапустить → удалить; ключ на диске зашифрован', async () => {
     service = await fakeApi(say, { key: KEY, models: [{ id: 'deep-1', name: 'Deep One' }, { id: 'deep-2' }] });
     const w = world('api');

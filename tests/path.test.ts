@@ -132,6 +132,35 @@ describe('прогресс за месяц', () => {
     expect(growth([step(5, null, 20), step(1, 20, 23, [it1('И1', 'no', 'yes', true)])], NOW).sum).toBe(3);
     expect(growth([step(5, null, 20), step(1, 20, 24, [it1('И1', 'no', 'yes', true), it1('И2', 'no', 'yes')])], NOW).sum).toBe(2);
   });
+  it('откат и возврат вместе с другими ответами снимают и отдают ровно засчитанное: хвоста от округления нет', () => {
+    const [up, down, back] = [{ ...it1('И8', 'no', 'yes', true), w: 3 }, { ...it1('И8', 'yes', 'no'), w: 3 }, { ...it1('И8', 'no', 'yes'), w: 3 }];
+    const path = [step(5, null, 7), step(4, 7, 13, [up], { of: 46 }), step(3, 13, 38, [down, it1('И2', 'no', 'yes')], { of: 46 }), step(1, 38, 50, [back, it1('И3', 'no', 'yes')], { of: 46 })];
+    expect([2, 3, 4].map((n) => growth(path.slice(0, n), NOW).sum)).toEqual([6, 0, 6]);
+  });
+  it('проверка мигает много раз: ошибка округления не копится', () => {
+    const rounds = (up: Partial<ReturnType<typeof it1>>, own: boolean) => {
+      let level = 13;
+      const path = [step(20, null, 7), step(19, 7, 13, [{ ...it1('И8', 'no', 'yes', true), w: 3 }], { of: 46 })];
+      const sums: number[] = [];
+      for (let n = 0; n < 4; n++) {
+        const [fall, rise] = [{ ...it1('И8', n ? up.to! : 'yes', 'no'), w: 3 }, { ...it1('И8', 'no', up.to!, own), w: 3 }];
+        // Рядом каждый раз отвечают ещё на одну проверку: шаг смешанный, разницу уровней взять нельзя.
+        path.push(step(18 - 2 * n, level, level + 1, [fall, it1(`П${n + 1}`, 'no', 'yes')], { of: 46 }));
+        sums.push(growth(path, NOW).sum);
+        path.push(step(17 - 2 * n, level + 1, level + 2, [rise, it1(`Д${n + 1}`, 'no', 'yes')], { of: 46 }));
+        level += 2;
+      }
+      return sums;
+    };
+    expect(rounds({ to: 'almost' }, false)).toEqual([0, 0, 0, 0]);
+    expect(rounds({ to: 'yes' }, false)).toEqual([0, 0, 0, 0]);
+    expect(rounds({ to: 'yes' }, true)).toEqual([0, 0, 0, 0]);
+  });
+  it('в шаге, где одно починили, а другое сломали, остаток округления никому не достаётся', () => {
+    const path = [step(5, null, 50), step(3, 50, 51, [{ ...it1('И2', 'no', 'yes', true), w: 2 }, { ...it1('И8', 'yes', 'almost', true), w: 3 }], { of: 137 }), step(1, 51, 56, [{ ...it1('И2', 'yes', 'no'), w: 2 }, it1('И3', 'no', 'yes')], { of: 137 })];
+    // Осталось сломанное: половина проверки весом 3 из 137, с округлением — от −1 до 0.
+    expect([0, -1]).toContain(growth(path, NOW).sum);
+  });
   it('первая оценка характеристики в одном запуске с работой не засчитана', () => {
     const h = make();
     const [ui, ...rest] = KIT.assessed;

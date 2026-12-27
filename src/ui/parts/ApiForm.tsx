@@ -36,7 +36,12 @@ function useTry(): { busy: string | null; error: string | null; clear: () => voi
   };
 }
 
-const Trouble = ({ text }: { text: string }) => <p className="pr-api-error" role="alert"><Icon name="alert" size={16} /><span>{text}</span></p>;
+/** Длинная причина в низком окне уходила под нижний край: показываем её целиком. */
+function Trouble({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest' }); }, [text]);
+  return <p ref={ref} className="pr-api-error" role="alert"><Icon name="alert" size={16} /><span>{text}</span></p>;
+}
 
 /** Подключить модель по API: сервис и ключ, потом модель и проба. */
 export function ApiForm({ onDone, onClose }: { onDone: (id: ApiId, model: string) => void; onClose: () => void }) {

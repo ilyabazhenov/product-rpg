@@ -42,6 +42,13 @@ export const en: Same<typeof ru> = {
     notOpenAi: (url) => `There is no OpenAI-compatible service at ${url}`,
     refused: (name, status, said) => `${name} rejected the request (${status}). Check the model and the address in Settings → Judges, or choose another judge${heard(said)}`,
     lost: (name) => `No connection to ${name}. Check your internet connection and try again`, noModels: (name) => `No connection to ${name}. Check your internet connection and the address of the service`,
+    cert: {
+      unknown: (name) => `Your Mac does not trust the certificate of ${name}. If this is your server, add the certificate to Keychain Access, choose “Always Trust” and restart ProductRPG`,
+      issuer: (name) => `Your Mac does not know who issued the certificate of ${name}. If this is your server, add the certificate of the authority that issued it to Keychain Access, choose “Always Trust” and restart ProductRPG. Or set up the full certificate chain on the server`,
+      expired: (name) => `The certificate of ${name} has expired. Renew it on the server and check the date on your Mac`,
+      early: (name) => `The certificate of ${name} is not valid yet. Check the date on your Mac`,
+      name: (name) => `The certificate was issued for a different address than ${name}. Check the address of the service`,
+    },
     busy: (name) => `${name} is overloaded and broke off the answer. Wait a few minutes and try again`, filtered: (name) => `${name} stopped the answer: its content filter was triggered. Choose another model`,
     down: (name, status) => `${name} is not responding right now (${status}). Wait a few minutes and try again`,
   },

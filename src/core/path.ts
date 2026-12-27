@@ -102,6 +102,10 @@ export function growth(path: readonly Step[], now: number): Growth {
   const lost = new Map<string, number>();
   /** Сколько уровней дала проверка: без ответа снимаем ровно их, хотя сумма весов уже другая. */
   const gave = new Map<string, number>();
+  /** Насколько шаг из одной проверки сдвинул число иначе, чем её вклад: уровни целые. Снимаем и возвращаем вместе с этим остатком, иначе после отката остался бы хвост. */
+  const odd = new Map<string, number>();
+  /** Остаток, снятый вместе с проверкой: вернётся, только если вернётся она сама, без новой работы. */
+  const out = new Map<string, number>();
   const start = path[0] ? Date.parse(path[0].at) : now;
   const since = now - MONTH * DAY;
   let sum = 0;
@@ -112,6 +116,7 @@ export function growth(path: readonly Step[], now: number): Growth {
     // Шаг из будущего записали при сбитых часах: в месяц он не входит.
     if (at < since || at > now + DAY) continue;
     let taken = 0;
+    let last = 0;
     let pure = s.items.length > 0 && whole(s);
     for (const x of s.items) {
       // Первый ответ на проверку прогрессом не бывает со знаком минус: работа ничего не сломала.
@@ -131,10 +136,17 @@ export function growth(path: readonly Step[], now: number): Growth {
       else if (d > 0 && has < 0) add = Math.min(-has, d);
       if (add !== d) pure = false;
       credit.set(x.check, has + add);
-      const level = back ?? (add * (x.w ?? 1) * 100) / s.of;
-      gave.set(x.check, (gave.get(x.check) ?? 0) + level);
+      const plain = back ?? (add * (x.w ?? 1) * 100) / s.of;
+      let level = plain;
+      const [kept, off] = [odd.get(x.check) ?? 0, out.get(x.check) ?? 0];
+      if (has > 0 && add === -has) { level -= kept; odd.delete(x.check); out.set(x.check, kept + off); }
+      else if (!x.own && gone > 0 && add === gone) { level += off; out.delete(x.check); odd.set(x.check, kept + off); }
+      else if (x.own && add > 0) out.delete(x.check);
+      gave.set(x.check, (gave.get(x.check) ?? 0) + plain);
       taken += level;
+      last = plain;
     }
+    if (pure && s.items.length === 1 && last > 0) odd.set(s.items[0]!.check, s.to! - s.from! - last);
     // В шаге только работа — берём разницу уровней: иначе число спорило бы с линией из-за округления.
     sum += pure ? s.to! - s.from! : taken;
   }

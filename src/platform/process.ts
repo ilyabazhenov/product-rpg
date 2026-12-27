@@ -10,6 +10,8 @@ export interface RunOptions {
   onLine?: (line: string, stream: 'out' | 'err') => void;
   /** Сколько последних знаков вывода хранить (по умолчанию 8 МБ); 0 — только `onLine`. */
   keep?: number;
+  /** Закрытие приложения её не прерывает: только для коротких программ, которые нельзя бросить на полпути. */
+  finish?: boolean;
 }
 
 export interface RunResult {
@@ -26,7 +28,7 @@ export interface RunResult {
 const WINDOWS = process.platform === 'win32';
 const live = new Set<(sig: NodeJS.Signals) => void>();
 
-/** Приложение закрывают: всё запущенное уходит вместе с дочерними процессами. */
+/** Приложение закрывают: всё запущенное уходит вместе с дочерними процессами, кроме запущенного с `finish`. */
 export function killAll(): number {
   const n = live.size;
   for (const kill of live) kill('SIGKILL');
@@ -69,7 +71,7 @@ export function run(file: string, args: readonly string[], opts: RunOptions = {}
       killGroup('SIGTERM');
       setTimeout(() => killGroup('SIGKILL'), 2_000).unref();
     };
-    live.add(killGroup);
+    if (!opts.finish) live.add(killGroup);
     const timer = opts.timeoutMs ? setTimeout(() => stop('timeout'), opts.timeoutMs) : undefined;
     const onAbort = (): void => stop('signal');
     opts.signal?.addEventListener('abort', onAbort, { once: true });

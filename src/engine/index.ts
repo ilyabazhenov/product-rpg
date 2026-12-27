@@ -6,6 +6,7 @@ import { pick, type LangChoice } from '../lang/index.ts';
 import { killAll } from '../platform/process.ts';
 import { createPrograms } from '../platform/programs.ts';
 import { explain } from '../platform/trouble.ts';
+import { trustSystem } from '../platform/trust.ts';
 import { journalLine } from '../app/journal.ts';
 
 interface Port { postMessage(m: unknown): void; on(e: 'message', f: (m: { data: unknown }) => void): void }
@@ -15,6 +16,7 @@ const port = (process as unknown as { parentPort: Port }).parentPort;
 
 /** Что пишем сюда, главный процесс кладёт в журнал сбоев. */
 console.error = (...parts: unknown[]) => { process.stderr.write(`${journalLine(parts)}\n`); };
+trustSystem();
 
 const [dataDir, fakeBin, version] = process.argv.slice(2);
 
