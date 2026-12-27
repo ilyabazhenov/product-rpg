@@ -187,10 +187,14 @@
 .pr-card-side { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; padding: 16px 24px 24px; overflow-y: auto; }
 .pr-card-side > * { flex: none; }
 .pr-news { padding: 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 18%, var(--bg-1)); outline: none; } .pr-news > .pr-proof { max-width: none; }
-.pr-gate-head { display: flex; align-items: flex-start; gap: 8px; } .pr-gate-head > .pr-mark { padding-top: 4px; } .pr-gate-head > div { flex: 1; min-width: 0; } .pr-gate-head p { color: var(--fg-muted); } .pr-gate-head > .hx-btn { flex: none; }
-.pr-gate ul { margin: 8px -12px 0; }
-.pr-gate li > button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } .pr-gate li > button:hover { background: var(--bg-3); }
-.pr-gate li b { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; } .pr-gate li small, .pr-gate li em { flex: none; margin-top: 2px; } .pr-gate li small { color: var(--fg-muted); }
+.pr-gate { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); }
+.pr-gate-head { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px; border-radius: inherit; transition: background-color var(--dur-instant) var(--ease-out); } .pr-gate-head:has(button):hover { background: var(--bg-3); }
+.pr-gate-head > .pr-mark { padding-top: 4px; } .pr-gate-head > div { flex: 1; min-width: 0; } .pr-gate-head p { color: var(--fg-muted); } .pr-gate-head > .pr-chevron { flex: none; margin-top: 4px; }
+.pr-gate-head button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .pr-gate-head button::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-lg); } .pr-gate-head button:focus-visible { outline: none; } .pr-gate-head button:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pr-gate-list { padding: 0 4px 4px; border-top: 1px solid var(--border); } .pr-gate h3 { padding: 12px 12px 4px 36px; color: var(--fg-muted); font: 500 12px/16px var(--font-sans); }
+.pr-gate li > button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 12px 8px 36px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; transition: background-color var(--dur-instant) var(--ease-out); } .pr-gate li > button:hover { background: var(--bg-3); }
+.pr-gate-line { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pr-gate-line b { font-weight: 500; } .pr-gate-line > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--fg-muted); } .pr-gate li small { flex: none; margin-top: 2px; color: var(--fg-muted); }
+.pr-legend:has(+ .pr-stats) { margin-bottom: -8px; }
 .pr-stats { margin: 0 -12px; }
 .pr-stats button { transition: background-color var(--dur-instant) var(--ease-out); display: grid; grid-template-columns: 132px 26px minmax(80px, 1fr) 48px 16px; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; }
 /* Число до 100: колонка на три знака. */

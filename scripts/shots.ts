@@ -96,7 +96,7 @@ for (const id of ['Б3', 'Б4', 'Б5']) await page.locator('.pr-answer').filter(
 const wounded = page.locator('.pr-answers > li').filter({ hasText: KIT.get('Б11')!.title });
 await wounded.locator('.pr-answer').click(); await wounded.scrollIntoViewIfNeeded(); await shot('04b-flaws');
 await wounded.getByText('Остальные доказательства').click(); await wounded.getByRole('button', { name: 'Открыть задание' }).scrollIntoViewIfNeeded(); await shot('04c-flaws-rest');
-await tab('Характеристики'); await page.getByRole('button', { name: 'Что мешает' }).click(); await shot('02b-gate-open');
+await tab('Характеристики'); await page.locator('.pr-gate h2 button').click(); await shot('02b-gate-open');
 await tab('Задания'); await page.locator('.pr-whom').getByRole('button', { name: 'Для себя' }).click(); await shot('05a-quests-me'); await page.locator('.pr-card-side .pr-notice').last().scrollIntoViewIfNeeded(); await shot('05b-quests-unknown');
 for (const [n, t] of [['05-quests', 'Задания'], ['06-lessons', 'Уроки'], ['07-trials', 'Испытания']] as const) { await tab(t); await shot(n); }
 await page.locator('.pr-quests button').first().click(); await shot('08-trial-result');

@@ -108,7 +108,7 @@ export function Next({ hero }: { hero: HeroView }) {
   return <div className="pr-next"><span><small>{q ? H.current : H.next}</small><b>{plan.title}</b>{gain && <Gain>{gains(plan)}</Gain>}</span><Button variant="primary" onClick={open}>{q ? H.openQuest : H.take(STAT_NAMES[gain?.stat ?? kitOf(hero.type).get(plan.checks[0]!)?.stat ?? 'ui'])}</Button></div>;
 }
 
-/** Раскрыто ли «Что мешает». Хранит экран выше: этот пересоздаётся при каждом переходе. */
+/** Раскрыта ли карточка «можно ли отдать». Хранит экран выше: этот пересоздаётся при каждом переходе. */
 type Opened = [boolean, (v: boolean) => void];
 
 function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s: Stat) => void }) {
