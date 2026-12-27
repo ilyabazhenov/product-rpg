@@ -21,7 +21,7 @@
     "site": "vite-node scripts/site.ts",
     "site:og": "vite-node scripts/site-og.ts",
     "readme:art": "vite-node scripts/readme-art.ts",
-    "app:mac": "npm run check && npm run build && node scripts/app-mac.ts",
+    "app:mac": "npm run build && node scripts/app-mac.ts",
     "release:mac": "node scripts/release-mac.ts ready && npm run check && node scripts/release-mac.ts release"
   },
   "build": {

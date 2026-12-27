@@ -17,7 +17,7 @@
 - `npm run readme:art` — картинки README из `scripts/readme-look.ts` в `docs/images`, нужны Chrome и ImageMagick. Запускай, если об этом просит `tests/readme.test.ts`: тексты и рисунки берутся с сайта, и старые картинки с ними расходятся.
 - `npx vite-node scripts/icon.ts` — иконки Mac и сайта из `icon.svg` и `icon-small.svg` в `docs/brand/logos`, нужны Xcode 26, Chrome и ImageMagick. Запускай после правки этих двух рисунков: тесты расхождения не заметят. Группу `loupe` в `icon.svg` сохраняй: из неё слой с лупой для macOS 26.
 - `npx vite-node scripts/vulns-live.ts` — настоящие osv.dev и endoflife.date, без моделей: в каждом языке уязвимый пакет находится, чистый — нет. Запускай, если менялись `src/facts/locks`, `vulns.ts` или `platforms.ts`.
-- `npm run app:mac` — приложение в `release/mac-arm64/ProductRPG.app`. Подписывает сертификатом того, кто собирает (`scripts/app-mac.ts`): с разовой подписью Связка ключей спрашивала бы пароль после каждой сборки. Имя и номер сертификата в репозиторий не пиши.
+- `npm run app:mac` — приложение в `release/mac-arm64/ProductRPG.app`. Проверок внутри нет: сначала `npm run check`, повторять его ради сборки не нужно. Подписывает сертификатом того, кто собирает (`scripts/app-mac.ts`): с разовой подписью Связка ключей спрашивала бы пароль после каждой сборки. Имя и номер сертификата в репозиторий не пиши.
 - `npm run release:mac` — нотаризованный выпуск в `release/publish`, сам не публикует. Только по слову владельца. Доступ к Apple — `productrpg-notary` в Связке ключей.
 - `npx vite-node scripts/update-trial.ts <папка>` — настоящее обновление пробных сборок на этом Mac, около минуты. Как их собрать, написано в начале файла. Обязательно перед выпуском и после правки `src/main/updat*.ts` или `host.ts`.
 
