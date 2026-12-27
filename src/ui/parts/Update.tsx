@@ -50,7 +50,7 @@ export function UpdateRow({ view: v, jobs = [], children }: { view: UpdateView; 
       <div className="pr-source pr-update">
         <div className="pr-source-main" role="status">
           <b>{a.title}</b>
-          <small>{a.busy && <><span className="hx-spin" /> </>}{job ? U.after(T.run[job.kind]) : a.text}</small>
+          <small className={a.busy ? 'pr-spinning' : undefined}>{a.busy && <span className="hx-spin" />}{job ? U.after(T.run[job.kind]) : a.text}</small>
           {v.phase === 'loading' && <span className="pr-update-bar" role="progressbar" aria-label={a.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={v.percent}><i style={{ width: `${v.percent}%` }} /></span>}
         </div>
         <div className="pr-row">

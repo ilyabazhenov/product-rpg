@@ -88,7 +88,7 @@ export function ApiForm({ onDone, onClose }: { onDone: (id: ApiId, model: string
       {t.error && <Trouble text={t.error} />}
       <div className="pr-row">
         <Button type="submit" variant={found ? 'primary' : 'secondary'} disabled={!ready}>{found ? P.connect : P.next}</Button>
-        {t.busy ? <small className="pr-api-busy" role="status"><span className="hx-spin" />{t.busy}</small> : found && <small>{P.probeHint}</small>}
+        {t.busy ? <small className="pr-spinning" role="status"><span className="hx-spin" />{t.busy}</small> : found && <small>{P.probeHint}</small>}
         {t.busy && <Button variant="ghost" size="sm" onClick={t.cancel}>{T.cancel}</Button>}
       </div>
     </form>
@@ -107,7 +107,7 @@ export function KeyForm({ id, name, onClose }: { id: ApiId; name: string; onClos
         <Button type="submit" size="sm" disabled={!key.trim() || t.busy !== null}>{T.save}</Button>
         <Button size="sm" variant="ghost" onClick={() => { if (t.busy) t.cancel(); else onClose(); }}>{T.cancel}</Button>
       </div>
-      {t.busy && <small className="pr-api-busy" role="status"><span className="hx-spin" />{t.busy}</small>}
+      {t.busy && <small className="pr-spinning" role="status"><span className="hx-spin" />{t.busy}</small>}
       {t.error && <Trouble text={t.error} />}
     </form>
   );

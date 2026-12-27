@@ -29,7 +29,6 @@
 .pr-api fieldset:disabled { opacity: 0.6; }
 .pr-api .hx-field-head { min-height: var(--control-sm); align-items: center; }
 .pr-api-add { margin-top: 8px; }
-.pr-api-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-muted); }
 .pr-api-error { display: flex; align-items: flex-start; gap: 8px; color: var(--danger); overflow-wrap: anywhere; }
 .pr-api-error .hx-icon { flex: none; margin-top: 2px; }
 .pr-api-error span { min-width: 0; }

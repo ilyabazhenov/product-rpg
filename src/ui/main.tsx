@@ -157,7 +157,7 @@ function Root() {
     <div className="pr-app">
       {fatal !== null && !state ? (
         <main className="pr-empty" role="alert"><div className="pr-fatal"><h2>{T.fatal}</h2><p>{fatal}</p><p className="pr-muted">{T.fatalText}</p><Button variant="primary" disabled={fatal === ''} onClick={() => void restart()}>{fatal === '' ? T.restarting : T.reload}</Button><Button variant="ghost" onClick={() => void window.prpg.journal()}>{T.settings.journal}</Button>{update && update.phase !== 'source' && <UpdateRow view={update} />}</div></main>
-      ) : !app ? <main className="pr-empty"><div className="pr-fatal"><p className="pr-muted" role="status"><span className="hx-spin" /> {T.loading}</p>{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
+      ) : !app ? <main className="pr-empty"><div className="pr-fatal"><p className="pr-spinning" role="status"><span className="hx-spin" />{T.loading}</p>{showUpdate && update && <UpdateRow view={update} />}</div></main> : (
         <AppContext.Provider value={app}>{!app.state.settings.welcomed ? <Welcome showUpdate={showUpdate} /> : <><Rail onHero={toHero} /><div className="pr-room"><Screen place={place} unfolded={unfolded} /><Unsaved /></div></>}</AppContext.Provider>
       )}
       <Toasts list={toasts} onClose={(x) => setToasts((all) => all.filter((t) => t.id !== x))} />

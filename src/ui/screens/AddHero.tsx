@@ -151,7 +151,7 @@ export function AddHero() {
                 {isLink && <Button type="submit" disabled={busy}>{A.addLink}</Button>}
               </form>}
           {look && !look.more && <WaitLine kind={look.kind} />}
-          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note">{state.waits.some((w) => w.kind === 'runners') ? <p role="status"><span className="hx-spin" /> {T.waits.runners}</p> : <p>{gh.note ? <Hint text={gh.note} /> : T.stopped}</p>}<p>{A.linkOnly}</p>{!state.waits.some((w) => w.kind === 'runners') && <Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button>}</div>}
+          {tab === 'github' && gh.state !== 'ready' && <div className="pr-note">{state.waits.some((w) => w.kind === 'runners') ? <p className="pr-spinning" role="status"><span className="hx-spin" />{T.waits.runners}</p> : <p>{gh.note ? <Hint text={gh.note} /> : T.stopped}</p>}<p>{A.linkOnly}</p>{!state.waits.some((w) => w.kind === 'runners') && <Button size="sm" icon="refresh" onClick={() => void ask('refreshRunners')}>{A.retry}</Button>}</div>}
           {(tab === 'mac' || gh.state === 'ready') && (
             <>
               <h2 className="pr-cap">{tab === 'mac' ? A.fromClaude : A.repos}</h2>

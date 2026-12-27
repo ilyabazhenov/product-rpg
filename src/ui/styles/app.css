@@ -34,6 +34,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pr-row > .hx-input { flex: 1; width: auto; min-width: 120px; }
 .pr-stack { display: flex; flex-direction: column; gap: 16px; }
+.pr-spinning { display: flex; align-items: center; gap: 8px; color: var(--fg-muted); }
 .pr-wait { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg-muted); } .pr-wait > .hx-btn { flex: none; }
 .pr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 8px; } .pr-head:has(> h3) { min-height: 20px; }
 .pr-head h3 { font-weight: 500; }
