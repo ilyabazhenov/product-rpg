@@ -105,6 +105,9 @@ async function versions(x: FactInput): Promise<string[]> {
   return out;
 }
 
+/** Имя метки придумал чужой проект: `--output=…` само по себе git принял бы за параметр и записал бы файл куда угодно. С полным именем это всегда метка. */
+const refOf = (tag: string): string => `refs/tags/${tag}`;
+
 async function lastTag(x: FactInput): Promise<string | undefined> {
   if (!x.repo) return undefined;
   const list = (await x.git.text(x.repo.dir, ['tag', '--merged', x.repo.ref])) ?? '';
@@ -176,7 +179,7 @@ async function releases(x: FactInput, github: string[], known: string[], sight: 
     if (tag) {
       later(sight, (await x.git.text(x.repo.dir, ['for-each-ref', '--sort=-creatordate', '--count=1', '--format=%(creatordate:iso-strict)', 'refs/tags']))?.trim());
       const old = new Date(x.now - 14 * DAY).toISOString();
-      const left = await x.git.text(x.repo.dir, ['log', '--no-merges', `--until=${old}`, '--format=- %h %cs %s', `${tag}..${x.repo.ref}`]);
+      const left = await x.git.text(x.repo.dir, ['log', '--no-merges', `--until=${old}`, '--format=- %h %cs %s', `${refOf(tag)}..${x.repo.ref}`]);
       parts.push('', `Последняя метка версии: ${tag}. Коммиты старше 14 дней, которых в ней нет:`, (left ?? '').split('\n').slice(0, 120).join('\n').trim() || 'таких нет');
     } else parts.push('', 'Меток версий в git нет.');
   }
@@ -231,9 +234,9 @@ async function feedback(net: Net, repo: string): Promise<{ open: string[]; outsi
 async function released(x: FactInput): Promise<string | null> {
   const tag = await lastTag(x);
   if (!x.repo || !tag) return null;
-  const all = ((await x.git.text(x.repo.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', tag, x.repo.ref])) ?? '').split('\n').filter(Boolean);
+  const all = ((await x.git.text(x.repo.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', refOf(tag), x.repo.ref])) ?? '').split('\n').filter(Boolean);
   const data = all.filter((f) => /(schema|migrat|storage|store|database|version|format|model)[^/]*\.\w+$/i.test(f) && !isTest(f)).slice(0, 25);
-  const diff = data.length ? await x.git.text(x.repo.dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', tag, x.repo.ref, '--', ...data]) : '';
+  const diff = data.length ? await x.git.text(x.repo.dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', refOf(tag), x.repo.ref, '--', ...data]) : '';
   return `# Отличия кода от метки ${tag}: изменено файлов ${all.length}. Ниже файлы, похожие на хранение данных и версию\n\n${(diff ?? '').slice(0, 200_000)}`;
 }
 

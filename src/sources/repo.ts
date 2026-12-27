@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { inFacts } from '../core/evidence.ts';
 import { isLockFile, LOCK_LIMIT } from '../core/locks.ts';
 import { cloneDir, exists, inside, realPath, removeDir, walk } from '../platform/files.ts';
@@ -65,9 +65,9 @@ async function tree(git: Git, r: Repo): Promise<Entry[]> {
 
 /**
  * Путь из чужого репозитория, по которому можно писать и читать: git хранит и `..`, и такой файл лёг бы вне нашей папки. Списки git пропускаем через неё.
- * Папка с именем наших фактов в проекте — подделка: в снимок не берём на любой глубине.
+ * Папка с именем наших фактов в проекте — подделка: в снимок не берём на любой глубине. Как и `.git`, который вписали в индекс: снимок стал бы хранилищем с чужими настройками.
  */
-export const safePath = (p: string): boolean => !p.startsWith('/') && !p.split('/').includes('..') && !inFacts(p);
+export const safePath = (p: string): boolean => !p.startsWith('/') && !p.split('/').some((x) => x === '..' || x.toLowerCase() === '.git') && !inFacts(p);
 const wanted = (e: Entry): boolean => e.mode.startsWith('100') && safePath(e.path) && !isSecretFile(e.path) && !isHeavyFile(e.path) && e.size <= (isLockFile(e.path) ? LOCK_LIMIT : BIG);
 
 /** Снимок коммита: файлы из истории, а не из рабочей папки. Ничего из проекта не запускается. */
@@ -120,13 +120,19 @@ async function checkout(git: Git, repoDir: string, hash: string, dest: string, o
   } finally { await removeDir(index); }
 }
 
+/** Убрать из нашей копии. Путь назвал проект: `..` или ссылка по дороге увели бы удаление в папки пользователя, такое не трогаем. */
+async function removeIn(dest: string, file: string): Promise<void> {
+  const [up, name] = [await inside(dest, dirname(file)), basename(file)];
+  if (up && name !== '' && name !== '.' && name !== '..') await removeDir(join(up, name));
+}
+
 /** Копия проекта. Папку по ссылке раскрываем: иначе «копией» стала бы та же ссылка, и работа шла бы в настоящем проекте. */
 async function cloneProject(git: Git, dir: string, dest: string, signal?: AbortSignal): Promise<void> {
   const real = await realPath(dir);
   if (!real) throw new Error(W.repo.noFolder);
   await cloneDir(real, dest, signal);
   // Рабочие копии внутри проекта пишут в настоящее хранилище: в нашей копии их не держим.
-  for (const w of await worktrees(git, real)) if (w.path.startsWith(real + sep)) await removeDir(join(dest, relative(real, w.path)));
+  for (const w of await worktrees(git, real)) if (w.path.startsWith(real + sep)) await removeIn(dest, relative(real, w.path));
 }
 
 /**
@@ -142,24 +148,29 @@ export async function copyProject(git: Git, r: Repo, dest: string, signal?: Abor
     return (await tree(git, r)).map((e) => e.path).filter(safePath);
   }
   await cloneProject(git, r.dir, dest, signal);
-  if (!head) return plainFiles(dest);
+  if (!head) { await cutOff(git, dest); return plainFiles(dest); }
   const files = (await tree(git, r)).map((e) => e.path).filter(safePath);
   const known = new Set(files);
   const split = (t: string | null): string[] => (t ?? '').split('\0').filter(Boolean).filter(safePath);
   const prefix = (await git.text(r.dir, ['rev-parse', '--show-prefix']))?.trim() ?? '';
   if (prefix) throw new Error(W.repo.inner);
   const changed = [...split(await git.text(r.dir, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', head.hash])), ...split(await git.text(r.dir, ['ls-files', '-z', '-o', '--exclude-standard']))];
-  // Сначала убираем, потом выписываем: выписанная ссылка увела бы удаление в настоящую папку. `inside` — запас: проект могли менять, пока он копировался.
-  for (const f of changed) if (!known.has(f) && await inside(dest, dirname(f))) await removeDir(join(dest, f));
+  // Сначала убираем, потом выписываем: выписанная ссылка увела бы удаление в настоящую папку.
+  for (const f of changed) if (!known.has(f)) await removeIn(dest, f);
   await checkout(git, r.dir, head.hash, dest, changed.filter((f) => known.has(f)));
   await cutOff(git, dest);
   return files;
 }
 
-/** Хранилище в копии ведёт наружу: оно файл, ссылка, внутри есть ссылки или названа чужая рабочая папка. */
+/** Хранилище в копии ведёт наружу или испорчено: оно файл, ссылка, внутри есть ссылки, общее хранилище не здесь или названа чужая рабочая папка. */
 async function isBorrowed(git: Git, dest: string, meta: string): Promise<boolean> {
   if (!(await lstat(meta)).isDirectory()) return true;
-  for (const e of await readdir(meta, { withFileTypes: true })) if (e.isSymbolicLink() || e.name === 'commondir') return true;
+  for (const e of await readdir(meta, { withFileTypes: true })) if (e.isSymbolicLink()) return true;
+  // Удаление адреса отправки стирает его ветки: по ссылке внутри `refs` стёрло бы их в другом репозитории.
+  for (const d of ['refs', 'logs']) if ((await readdir(join(meta, d), { withFileTypes: true, recursive: true }).catch(() => [])).some((e) => e.isSymbolicLink())) return true;
+  // Спрашиваем сам git: имя файла `commondir` на диске Mac подходит в любом регистре.
+  const common = (await git.text(dest, [`--git-dir=${meta}`, 'rev-parse', '--git-common-dir']))?.replace(/\n$/, '');
+  if (!common || await realPath(resolve(dest, common)) !== await realPath(meta)) return true;
   return (await git(dest, [`--git-dir=${meta}`, 'config', '--includes', '--get', 'core.worktree'])).code !== 1;
 }
 

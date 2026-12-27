@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { battleAnswer, cleanAnswer } from '../src/app/fight.ts';
 import { createGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
-import { copyProject, copyWork } from '../src/sources/repo.ts';
+import { copyProject, copyWork, worktrees } from '../src/sources/repo.ts';
 import { Battle, objection, runTests, summarize, types, type Arena, type TestRun } from '../src/trial/battle.ts';
 import { parseTests } from '../src/trial/parse.ts';
 import { guessTests } from '../src/trial/setup.ts';
@@ -93,6 +93,22 @@ describe('копия для испытания', () => {
     }
     expect(existsSync(join(d, '.claude/worktrees/x/a.ts'))).toBe(true);
   });
+  it('путь рабочей копии подделан — вне нашей копии ничего не удаляется', async () => {
+    for (const way of ['../Documents', '..', '.', 'link/Documents']) for (const kind of ['project', 'work']) {
+      const base = tmp();
+      put(base, { 'data/Documents/keep.txt': 'важное', 'data/trials/other.txt': 'соседнее', 'home/Documents/keep.txt': 'важное' });
+      const d = join(base, 'code/evil');
+      put(d, { 'a.ts': 'one\n' });
+      symlinkSync(join(base, 'home'), join(d, 'link'));
+      g(d, 'init', '-q', '-b', 'main');
+      commit(d, {});
+      put(d, { '.git/worktrees/w/HEAD': 'ref: refs/heads/main\n', '.git/worktrees/w/commondir': '../..\n', '.git/worktrees/w/gitdir': `${d}/${way}/.git\n`, '.git/worktrees/w/locked': '' });
+      expect((await worktrees(git, d)).map((w) => w.path)).toContain(`${d}/${way}`);
+      const to = join(base, 'data/trials/c');
+      await (kind === 'work' ? copyWork(git, d, to) : copyProject(git, { dir: d, git: true, ref: 'HEAD' }, to));
+      expect([way, ...['data/Documents/keep.txt', 'data/trials/other.txt', 'home/Documents/keep.txt', 'data/trials/c/a.ts'].map((f) => existsSync(join(base, f)))]).toEqual([way, true, true, true, true]);
+    }
+  });
   it('испорченное хранилище копии не уводит к чужому, которое лежит выше', async () => {
     const above = repo();
     g(above, 'remote', 'add', 'origin', 'https://github.com/a/b.git');
@@ -123,16 +139,32 @@ describe('копия для испытания', () => {
   it('хранилище по ссылкам из копии убирается, настоящее не меняется', async () => {
     const d = repo();
     g(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git');
-    for (const kind of ['whole', 'config', 'worktree']) {
+    g(d, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    for (const kind of ['whole', 'config', 'worktree', 'refs', 'commondir', 'CommonDir']) {
       const w = join(tmp(), kind);
       cpSync(d, w, { recursive: true });
       if (kind === 'whole') { rmSync(join(w, '.git'), { recursive: true }); symlinkSync(join(d, '.git'), join(w, '.git')); }
       if (kind === 'config') { rmSync(join(w, '.git/config')); symlinkSync(join(d, '.git/config'), join(w, '.git/config')); }
+      if (kind === 'refs') { rmSync(join(w, '.git/refs/remotes/origin'), { recursive: true }); symlinkSync(join(d, '.git/refs/remotes/origin'), join(w, '.git/refs/remotes/origin')); }
+      if (kind.toLowerCase() === 'commondir') put(w, { [`.git/${kind}`]: `${join(d, '.git')}\n` });
       if (kind === 'worktree') g(w, 'config', 'core.worktree', d);
       const to = join(tmp(), 'c');
       await copyWork(git, w, to);
-      expect([kind, existsSync(join(to, '.git')), g(d, 'remote')]).toEqual([kind, false, 'origin']);
+      expect([kind, existsSync(join(to, '.git')), g(d, 'remote'), existsSync(join(d, '.git/refs/remotes/origin/main'))]).toEqual([kind, false, 'origin', true]);
     }
+  });
+  it('исходную папку git не признал, а из копии её хранилище ведёт в чужое — его убираем', async () => {
+    const base = tmp();
+    const near = join(base, 'data/near');
+    put(near, { 'a.ts': 'one\n' });
+    g(near, 'init', '-q');
+    const d = join(base, 'code/deep/evil');
+    put(d, { 'a.ts': 'one\n' });
+    g(d, 'init', '-q');
+    put(d, { '.git/CommonDir': '../../near/.git\n' });
+    const to = join(base, 'data/c');
+    await copyProject(git, { dir: d, git: false, ref: 'HEAD' }, to);
+    expect([existsSync(join(to, '.git')), existsSync(join(to, 'a.ts')), existsSync(join(near, '.git'))]).toEqual([false, true, true]);
   });
   it('у рабочей копии связь с настоящим хранилищем рвётся', async () => {
     const d = repo();

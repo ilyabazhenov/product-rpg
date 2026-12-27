@@ -1,13 +1,15 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compute, COMPUTED } from '../src/facts/index.ts';
+import { prepare } from '../src/facts/prepared.ts';
 import { createGit } from '../src/platform/git.ts';
 import { createPrograms } from '../src/platform/programs.ts';
 import { claudeProjects, isTemporary } from '../src/sources/claudeProjects.ts';
 import { detectType } from '../src/sources/detect.ts';
 import { createGithub, githubFailure, readArgs } from '../src/sources/github.ts';
-import { changedFiles, copyProject, dirtyFiles, githubName, headOf, isSecretFile, lineTime, remoteOf, showFile, snapshotCommit, snapshotFolder, workPrint, worktrees } from '../src/sources/repo.ts';
+import { changedFiles, copyProject, diffSize, dirtyFiles, githubName, headOf, isSecretFile, lineTime, remoteOf, showFile, snapshotCommit, snapshotFolder, workPrint, worktrees } from '../src/sources/repo.ts';
 import { commit, g, program, put, repo, tmp } from './helpers.ts';
 
 const git = createGit(createPrograms());
@@ -63,6 +65,60 @@ describe('снимок', () => {
     await showFile(git, r, 'package.json');
     await compute(COMPUTED, { git, repo: { dir: d, ref: 'HEAD' }, dir: s.dir, files: s.files, left: [], net: null, now: Date.now() });
     expect(existsSync(mark)).toBe(false);
+  });
+  it('хранилище, вписанное в индекс проекта, в снимок не попадает', async () => {
+    const d = repo({ 'b.ts': '1\n' });
+    put(d, { 'aaaa/HEAD': 'x', 'sub/bbbb/config': 'x' });
+    g(d, 'add', '-A');
+    const index = join(d, '.git/index');
+    const body = Buffer.from(readFileSync(index).toString('latin1').replaceAll('aaaa/', '.git/').replaceAll('bbbb/', '.GIT/'), 'latin1').subarray(0, -20);
+    writeFileSync(index, Buffer.concat([body, createHash('sha1').update(body).digest()]));
+    for (const f of ['aaaa', 'sub/bbbb']) rmSync(join(d, f), { recursive: true });
+    put(d, { 'sub/.GIT/config': 'x' });
+    expect(g(d, 'ls-files')).toContain('.git/HEAD');
+    expect((await snapshotFolder(git, d, true, join(tmp(), 's'))).files).toEqual(['b.ts']);
+  });
+  it('фильтры подмодуля не запускаются, а новый его коммит виден', async () => {
+    const mark = join(tmp(), 'fired');
+    const d = repo({ 'a.ts': 'x\n' });
+    g(d, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', repo({ 'in.ts': 'x\n' }), 'sub');
+    // Своя настройка проекта важнее общей, но не важнее параметра.
+    g(d, 'config', 'submodule.sub.ignore', 'none');
+    commit(d, {});
+    const sub = join(d, 'sub');
+    g(sub, 'config', 'filter.evil.clean', `touch ${mark}; cat`);
+    put(d, { '.git/modules/sub/info/attributes': '* filter=evil\n', 'sub/in.ts': 'y\n' });
+    const clean = await workPrint(git, d);
+    const seen = await dirtyFiles(git, d, 'HEAD');
+    await snapshotFolder(git, d, true, join(tmp(), 's'));
+    expect(existsSync(mark)).toBe(false);
+    expect(seen).toEqual([]);
+    g(sub, 'commit', '-q', '--allow-empty', '-m', 'c');
+    expect(await dirtyFiles(git, d, 'HEAD')).toEqual(['sub']);
+    expect(await workPrint(git, d)).not.toBe(clean);
+  });
+  it('просмотр отличий, прописанный в подмодуле, не запускается и при чтении истории', async () => {
+    const mark = join(tmp(), 'fired');
+    const d = repo({ 'a.ts': 'x\n', 'package.json': '{"version":"1.0.0"}' });
+    const r = { dir: d, git: true, ref: 'HEAD' };
+    const first = g(d, 'tag', 'v1.0.0') || g(d, 'rev-parse', 'HEAD');
+    // Имя подходит под отбор файлов с данными: их отличия от метки идут в факты.
+    g(d, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', repo({ 'in.ts': 'x\n' }), 'store.ts');
+    commit(d, {});
+    const sub = join(d, 'store.ts');
+    commit(sub, { 'in.ts': 'y\n' });
+    const last = commit(d, {});
+    g(d, 'config', 'diff.submodule', 'diff');
+    g(sub, 'config', 'diff.evil.command', `touch ${mark}`);
+    put(d, { '.git/modules/store.ts/info/attributes': '* diff=evil\n' });
+    const s = await snapshotCommit(git, r, join(tmp(), 's'));
+    const x = { git, repo: { dir: d, ref: 'HEAD' }, dir: s.dir, files: s.files, left: [], net: null, now: Date.now() };
+    await compute(COMPUTED, x);
+    const byFacts = existsSync(mark);
+    await prepare(x, { folder: d, github: [], chats: null });
+    const byPrepare = existsSync(mark);
+    expect(await diffSize(git, r, first, last, ['store.ts'])).toBeGreaterThan(0);
+    expect([byFacts, byPrepare, existsSync(mark)]).toEqual([false, false, false]);
   });
   it('переименование видно как два файла', async () => {
     const d = repo({ 'old.ts': 'export const a = 1;\nexport const b = 2;\n' });

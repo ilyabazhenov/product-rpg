@@ -11,7 +11,7 @@ import { isTest } from '../core/files.ts';
 import { isMarked, mark } from '../core/marks.ts';
 import type { Answer, Evidence, Stat, Verdict } from '../core/types.ts';
 import { decimal, tagged } from '../lang/index.ts';
-import { cloneDir, exists, readText, realPath, removeDir } from '../platform/files.ts';
+import { cloneDir, exists, inside, readText, realPath, removeDir } from '../platform/files.ts';
 import { RunnerError } from '../runners/types.ts';
 import { copyProject, copyWork, headOf, plainFiles, safePath } from '../sources/repo.ts';
 import { Battle, install, objection, runTests, summarize, types, type Arena, type Clean, type Typed } from '../trial/battle.ts';
@@ -102,7 +102,10 @@ async function borrow(from: string, to: string, setup: Setup, r: Running): Promi
   for (const d of dirs) for (const f of PINS) if (await readText(join(from, d, f), 30_000_000) !== await readText(join(to, d, f), 30_000_000)) return false;
   let took = false;
   for (const d of dirs) {
-    const [own, copy] = [join(from, d, 'node_modules'), join(to, d, 'node_modules')];
+    // Папка пакета в работе бывает ссылкой: библиотеки легли бы по ней в чужую папку.
+    const place = await inside(to, d);
+    if (!place) continue;
+    const [own, copy] = [join(from, d, 'node_modules'), join(place, 'node_modules')];
     if (await exists(copy) || !(await exists(own))) continue;
     await cloneDir(own, copy, r.stop.signal);
     took = true;

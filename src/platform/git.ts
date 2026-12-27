@@ -4,13 +4,24 @@ import { words } from './words/index.ts';
 
 /** Пустое дерево: атрибуты из проекта не читаются, значит, и его фильтры не запускаются. */
 const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-/** Чужой проект ничего не запускает при чтении: ни хуков, ни слежения, ни фильтров, ни проверки подписей, ни своей команды ssh. */
+/** Чужой проект ничего не запускает при чтении: ни хуков, ни слежения, ни фильтров, ни проверки подписей, ни своей команды ssh, ни отличий внутри подмодуля: их git ищет отдельным запуском, без наших запретов. */
 const QUIET = [
-  'core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.quotePath=false', 'protocol.ext.allow=never', 'submodule.recurse=false', 'diff.external=', 'core.pager=cat',
+  'core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.quotePath=false', 'protocol.ext.allow=never', 'submodule.recurse=false', 'diff.submodule=short', 'diff.external=', 'core.pager=cat',
   'log.showSignature=false', 'core.sshCommand=false', 'core.askPass=',
 ].flatMap((v) => ['-c', v]);
 /** Команды, которые прогоняют файлы через фильтры из настроек. */
 const FILTERED = new Set(['status', 'diff', 'checkout-index', 'blame']);
+
+/** Где сама команда: перед ней бывает `--git-dir=…`. */
+const commandAt = (args: readonly string[]): number => args.findIndex((a) => !a.startsWith('--'));
+/**
+ * Правки внутри подмодуля git ищет отдельным запуском в нём самом, уже с его настройками: сработал бы фильтр оттуда. Поэтому внутрь не заглядываем,
+ * новый коммит подмодуля виден и так. Только параметром: настройку перебила бы `submodule.<имя>.ignore` из проекта.
+ */
+const ownOnly = (args: readonly string[]): readonly string[] => {
+  const at = commandAt(args);
+  return ['status', 'diff'].includes(args[at] ?? '') ? args.toSpliced(at + 1, 0, '--ignore-submodules=dirty') : args;
+};
 
 /** Ответ вместо git, когда самой программы нет. Это код, а не текст: по нему отказ узнаёт `sources`, поэтому слово одно на всех языках. */
 export const NO_GIT = 'git не найден';
@@ -36,7 +47,7 @@ export function createGit(programs: Programs): Git {
   };
   /** Фильтр можно включить и мимо дерева, через `.git/info/attributes`: обнуляем все, какие есть в настройках. */
   const noFilters = async (dir: string, args: readonly string[]): Promise<Record<string, string>> => {
-    const at = args.slice(0, args.findIndex((a) => !a.startsWith('--')));
+    const at = args.slice(0, commandAt(args));
     const r = await raw(dir, [...at, 'config', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\.'], {});
     // 1 — фильтров нет; любой другой отказ значит, что прочитать настройки не вышло.
     if (r.code !== 0 && r.code !== 1) throw new Error(words().git.config);
@@ -48,7 +59,7 @@ export function createGit(programs: Programs): Git {
     if (!args.some((a) => FILTERED.has(a))) return raw(dir, args, opts);
     let safe: Record<string, string>;
     try { safe = await noFilters(dir, args); } catch (e) { return { stdout: '', stderr: e instanceof Error ? e.message : String(e), code: -1, stopped: null, crashed: false, ms: 0 }; }
-    return raw(dir, args, { ...opts, env: { ...opts.env, ...safe } });
+    return raw(dir, ownOnly(args), { ...opts, env: { ...opts.env, ...safe } });
   };
   return Object.assign(call, {
     async text(dir: string, args: readonly string[], opts?: RunOptions) {

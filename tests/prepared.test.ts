@@ -10,7 +10,7 @@ import type { FactInput, Net } from '../src/facts/types.ts';
 import { createGit } from '../src/platform/git.ts';
 import { closeLeft, lookInside } from '../src/platform/image.ts';
 import { createPrograms } from '../src/platform/programs.ts';
-import { GIT, commit, g, put, tmp } from './helpers.ts';
+import { GIT, commit, g, put, repo, tmp } from './helpers.ts';
 
 const list = (d: string, at = d): string[] => readdirSync(at).flatMap((n) => { const p = join(at, n); return statSync(p).isDirectory() ? list(d, p) : [relative(d, p)]; });
 const input = (files: Record<string, string>, net: Net | null = null): FactInput => {
@@ -106,6 +106,22 @@ describe('где лежат выпуски', () => {
     const cut = `  Описание: ${long.slice(0, 300)} … (дальше обрезано нами)`;
     expect(await see([beta('v2-beta'), { tag_name: 'v1', assets: [], body: long }])).toEqual([cut, `  Описание: ${long}`]);
     expect(await see([beta('v2-beta'), beta('v1-beta')])).toEqual([`  Описание: ${long}`, cut]);
+  });
+  it('имя метки из чужого проекта для git — только имя: параметром оно не станет, и файл не появится', async () => {
+    for (const tag of ['v1.0.0', '--output=evil-1.0', `--output=${join(tmp(), 'evil-1.0')}`]) {
+      const d = repo({ 'src/store.ts': 'export const v = 1;\n' });
+      g(d, 'update-ref', `refs/tags/${tag}`, 'HEAD');
+      commit(d, { 'src/store.ts': 'export const v = 2;\n' }, 'старая правка', '2020-01-01T00:00:00Z');
+      const x = { ...input({ 'src/store.ts': 'export const v = 2;\n' }), repo: { dir: d, ref: 'HEAD' } };
+      expect((await prepare(x, { folder: d, github: [], chats: null })).tag).toBe(tag);
+      const facts = join(x.dir, 'productrpg-facts');
+      const all = readdirSync(facts).filter((f) => /\.(md|diff)$/.test(f)).map((f) => readFileSync(join(facts, f), 'utf8')).join('\n');
+      expect(all).toContain(`Отличия кода от метки ${tag}: изменено файлов 1`);
+      expect(all).toContain('+export const v = 2;');
+      expect(all).toMatch(/Последняя метка версии: [^\n]*\n- \w+ 2020-01-01 старая правка/);
+      expect(readdirSync(d).sort()).toEqual(['.git', 'src']);
+      if (tag.includes('/')) expect(existsSync(tag.slice('--output='.length))).toBe(false);
+    }
   });
   it('ссылка в описании названа ссылкой, примеры не в счёт, огромный файл не подвешивает', async () => {
     expect(await releaseSources(input({ 'README.md': 'Мой плагин: https://github.com/me/plugin/releases', 'examples/a/package.json': PUBLISH }), ['me/app'])).toEqual([{ repo: 'me/plugin', feeds: false }]);

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HeroView } from '../src/contract/state.ts';
@@ -169,6 +169,30 @@ describe('испытание', () => {
     await e.idle();
     expect((await e.view(id)).quest).toMatchObject({ state: 'done' });
     expect(existsSync(join(w, 'node_modules'))).toBe(false);
+  }, 120_000);
+  it('папка пакета в работе — ссылка наружу: библиотеки по ней не кладём', async () => {
+    const d = repo({ '.gitignore': 'node_modules\n', 'package.json': '{"name":"root"}', ...Object.fromEntries(Object.entries(TYPED).filter(([f]) => f !== '.gitignore').map(([f, t]) => [`pkg/${f}`, t])) });
+    mkdirSync(join(d, 'pkg/node_modules'));
+    const lib = library();
+    for (const n of ['vitest', '.bin']) symlinkSync(join(lib, n), join(d, 'pkg/node_modules', n));
+    const other = join(tmp(), 'other');
+    cpSync(join(d, 'pkg'), other, { recursive: true, filter: (f) => !f.includes('node_modules') });
+    const was = readdirSync(other);
+    const e = await engine(fake(no));
+    const id = await e.api.addHero(draft(d));
+    await e.api.trial(id, 0, { command: (await e.api.guessTests(id)).command!, install: null }, BY, true);
+    await e.idle();
+    expect((await e.view(id)).answers['К1']!.verdict).toBe('no');
+    await e.show(id, 'К1');
+    await e.copy(id);
+    const w = join(tmp(), 'w');
+    g(d, 'worktree', 'add', '-q', '-b', 'fix', w);
+    rmSync(join(w, 'pkg'), { recursive: true });
+    symlinkSync(other, join(w, 'pkg'));
+    await e.api.refreshHeroes();
+    await e.check(id, (await e.view(id)).works.find((x) => x.kind === 'worktree')!.path, null, false);
+    await e.idle();
+    expect(readdirSync(other)).toEqual(was);
   }, 120_000);
   it('git из тестов не находит хранилище, в котором лежат данные программы', async () => {
     const above = repo();
