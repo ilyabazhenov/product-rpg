@@ -22,7 +22,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: 
 const NAME = app.getName();
 // Подмена папки данных и программ — только для проверок несобранного приложения.
 const testing = !app.isPackaged;
-const hidden = testing && !!process.env.PRPG_HIDDEN;
+/** Пробная сборка обновления открывается сама и много раз подряд: окно мешало бы тому, кто работает за Mac. */
+const hidden = NAME === 'ProductRPG Trial' || (testing && !!process.env.PRPG_HIDDEN);
 const dataDir = (testing && process.env.PRPG_DATA_DIR) || join(app.getPath('appData'), NAME);
 // Проверкам настоящая Связка ключей не нужна: она спросила бы пароль.
 if (testing && process.env.PRPG_DATA_DIR) app.commandLine.appendSwitch('use-mock-keychain');

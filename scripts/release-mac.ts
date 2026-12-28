@@ -5,7 +5,7 @@
  *   node scripts/release-mac.ts ready         — хватает ли всего для выпуска. Ничего не собирает.
  *   node scripts/release-mac.ts trial <версия> <адрес ленты | github> <папка> [--dmg] [--foreign] [--notarize]
  *
- * Пробная сборка живёт отдельно от настоящей: свои номер, имя, папка данных, ключ в Связке и кеш загрузок.
+ * Пробная сборка живёт отдельно от настоящей: свои номер, имя, папка данных, ключ в Связке и кеш загрузок. Окна и иконки в Доке у неё нет.
  * `--foreign` подписывает её разовой подписью: так выглядит подменённое обновление, Mac обязан его отвергнуть.
  *
  * Файлы появляются в папке, только когда прошли все проверки: недоделанный выпуск не спутать с готовым.
@@ -89,6 +89,8 @@ await build({
       // GitHub меняет пробелы в именах файлов, и лента перестала бы их находить.
       ...own.build.mac, artifactName: trial ? 'product-rpg-trial-${version}-mac.${ext}' : 'ProductRPG-${version}-mac.${ext}',
       target: dmg ? [zip, { target: 'dmg', arch: ['arm64'] }] : [zip], identity: foreign ? '-' : hash!, timestamp: notarize ? undefined : 'none',
+      // Без иконки в Доке. Окно пробной сборки прячет `src/main/index.ts` — по имени программы.
+      ...(trial ? { extendInfo: { ...(own.build.mac?.extendInfo as Record<string, unknown> | undefined), LSUIElement: true } } : {}),
       hardenedRuntime: true, entitlements: 'build/entitlements.plist', entitlementsInherit: 'build/entitlements.plist', notarize,
     },
     // Обновлятор берёт zip. DMG в ленте не нужен: билет Apple меняет его уже после сборки, и сумма бы не сошлась.
