@@ -3,7 +3,8 @@ import type { BrowserWindow, Rectangle } from 'electron';
 import { readJson, writeSafely } from '../platform/files.ts';
 
 export const SMALLEST = { width: 900, height: 600 };
-export const USUAL = { width: 1200, height: 820 };
+/** С этой ширины у героя есть подписи к снаряжению: в первом окне они видны. */
+export const USUAL = { width: 1280, height: 820 };
 /** Столько от верха окна должно остаться на экране, чтобы за него можно было взяться. */
 const GRIP = { width: 120, height: 48 };
 

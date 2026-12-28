@@ -7,7 +7,7 @@ import type { Answer, Flaw } from '../src/core/types.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
 
 const KIT = kitOf('app');
-const [dir = '.e2e/lang', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
+const [dir = '.e2e/lang', scheme = 'light', width = '1280', height = '820'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const w = world(`shots-lang-${scheme}-${width}`);
 const day = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();

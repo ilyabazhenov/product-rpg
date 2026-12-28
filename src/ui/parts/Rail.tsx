@@ -78,7 +78,7 @@ export function Rail({ onHero }: { onHero: (id: string) => void }) {
       <div className="pr-rail-list" onScroll={onScroll}>
         {heroes.map((h, i) => {
           const job = jobOf(state.jobs, h.id);
-          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc part={partOf(job)} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className={`tnum ${h.grade === 'few' ? 'is-few' : ''}`}>{h.grade === 'few' ? '?' : h.level.level ?? '?'}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
+          return item(h.id, h.name, status(h, job), () => onHero(h.id), <><span className="pr-rail-pic">{job && <Arc part={partOf(job)} />}<Face hero={h} size={36} />{!job && h.left && <i className="pr-rail-dot" />}</span><span className="pr-rail-name">{h.name}</span></>, '', i < 9 ? T.rail.keys.hero(i + 1) : undefined);
         })}
       </div>
       <RailWaits list={waits} open={open} onClose={() => setOpen(false)}>

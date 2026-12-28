@@ -5,7 +5,7 @@ import type { Hero, RunRecord } from '../src/contract/state.ts';
 import { put } from '../tests/helpers.ts';
 import { hero, launch, plan, project, sample, seed, world, type Running, type World } from '../tests/e2e/world.ts';
 
-const [dir = '.e2e/spend', scheme = 'light', width = '1200', height = '820', lang = 'ru'] = process.argv.slice(2);
+const [dir = '.e2e/spend', scheme = 'light', width = '1280', height = '820', lang = 'ru'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const DAY = 86_400_000;
 const at = (d: number, h: number, m = 0): string => { const t = new Date(Date.now() - d * DAY); t.setHours(h, m, 0, 0); return new Date(Math.min(t.getTime(), Date.now() - (24 - h) * 60_000)).toISOString(); };

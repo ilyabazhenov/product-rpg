@@ -9,7 +9,7 @@ import { hero, launch, plan, project, sample, seed, world, type Running } from '
 
 type Page = Running['page'];
 const KIT = kitOf('app');
-const [dir = '.e2e/rank', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
+const [dir = '.e2e/rank', scheme = 'light', width = '1280', height = '820'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const day = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
 const by = { runner: 'claude' as const, model: 'opus', effort: 'medium' };

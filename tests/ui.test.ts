@@ -13,17 +13,17 @@ import type { AppState, GithubView, HeroView, Job, RunnerView, RunRecord, StatPr
 import type { QuestPlan } from '../src/core/quest.ts';
 import type { Cause, Change, ChangeItem } from '../src/core/cause.ts';
 import { kitFor, kitOf } from '../src/core/checks.ts';
-import { gate, statLevel } from '../src/core/levels.ts';
+import { gate, heroLevel, readiness, statLevel } from '../src/core/levels.ts';
 import type { PathItem, Step } from '../src/core/path.ts';
 import { graded } from '../src/core/rank.ts';
 import { BEASTS, HUES, STATS, type Cost, type Flaw, type Way, type Answer, type Answers, type HeroType, type Stage, type Stat, type Verdict } from '../src/core/types.ts';
-import { gateLine, gateText } from '../src/ui/gate.ts';
+import { doubtOf, gateLine, gateText } from '../src/ui/gate.ts';
 import { ship } from '../src/core/ship.ts';
 import type { FocusRow } from '../src/core/focus.ts';
 import { batchDone, batchText, byUrgency, checkable, criticalOf, askedOf, finished, hasNext, linesOf, reasonOf, RUNNING, rowsOf, shelfOf, weakFirst, workText } from '../src/ui/lines.ts';
 import type { Place } from '../src/ui/app.ts';
 import { back, enter, nameOf, tabOf, valid, visit } from '../src/ui/places.ts';
-import { above, dotsOf, dotText, draw, growthText, nowLabel } from '../src/ui/path.ts';
+import { above, dotsOf, dotText, draw, growthText, lone, nowLabel } from '../src/ui/path.ts';
 import { aligned, byRank, flawsOf, foundText, harmText, proofOf, rankTag, rankWhy, restOf, restOfProofs } from '../src/ui/proofs.ts';
 import { whyLine, whyTitle, whyUnder } from '../src/ui/why.ts';
 import { T } from '../src/ui/texts.ts';
@@ -706,13 +706,16 @@ describe('можно ли пользоваться или отдать', () => {
   };
   const bad = (sure: boolean): Flaw => ({ what: 'Стирает', harm: true, file: 'a', line: 1, quote: 'x', ...(sure ? { recheck: { harm: true, why: 'Копии нет' } } : {}) });
   it('пока рано: ранения и критичное в любой проверке', () => {
-    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', 'Мешают 2 проверки, ещё 1 без ответа.', 'Исправить: И8 Б3; Узнать ответ: Н4']);
+    expect(said({ И8: 'no', Б3: 'no', Б4: 'almost', Н4: 'unknown' })).toEqual(['early', 'Спокойно пользоваться пока рано', 'Мешают 2 проверки, ещё 1 обязательная без ответа.', 'Исправить: И8 Б3; Узнать ответ: Н4']);
     expect(said({ Б5: 'no' }, { stage: 'circle' })).toEqual(['early', 'Отдавать своим пока рано', 'Мешает 1 проверка.', 'Исправить: Б5']);
     expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(true), bad(true)] } })).toEqual(['early', 'Отдавать своим пока рано', 'Мешает 1 проверка.', 'Исправить: Н7']);
   });
   it('критичное не перепроверили или обязательное без ответа — неизвестно, а не «нет»', () => {
     expect(said({ Н7: 'no' }, { stage: 'circle', flaws: { Н7: [bad(false)] } })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Не перепроверено: 1 критичное место.', 'Перепроверить: Н7']);
     expect(said({ Н4: 'unknown', Н6: 'unknown', Н10: 'unknown' }, { stage: 'circle' })).toEqual(['unknown', 'Можно ли отдать своим, пока неизвестно', 'Критичного не нашли, но 3 обязательные проверки без ответа.', 'Узнать ответ: Н4 Н6 Н10']);
+  });
+  it('число без ответа названо обязательными и рядом с неперепроверенным', () => {
+    expect(said({ Н7: 'no', Н4: 'unknown', Н6: 'unknown' }, { stage: 'circle', flaws: { Н7: [bad(false)] } })[2]).toBe('Не перепроверено: 1 критичное место, ещё 2 обязательные без ответа.');
   });
   it('можно: число, день самого давнего ответа и задания; доказанное не до конца называем', () => {
     expect(said({})).toEqual(['ok', 'Можно спокойно пользоваться', 'Все обязательные проверки доказаны: 13.', '']);
@@ -747,5 +750,48 @@ describe('можно ли пользоваться или отдать', () => {
     expect(line(null).text).toBe('Об этом ещё не спрашивали.');
     const tag = (task: Partial<TaskView>): string | null => line(no, { task }).tag;
     expect([tag({ state: 'sent' }), tag({ state: 'checking' }), tag({ state: 'checking', queued: 2 }), tag({ state: 'failed' }), tag({ state: 'done' }), tag({ state: 'open' })]).toEqual(['в работе', 'проверяем', 'ждёт проверки', 'не засчитано', null, null]);
+  });
+});
+
+describe('насколько можно верить уровням', () => {
+  const now = Date.now();
+  const kit = kitFor({ type: 'app', stage: 'all' });
+  const asked = kit.checks.filter((c) => c.by !== 'owner' && c.by !== 'trial' && kit.assessed.includes(c.stat));
+  const view = (verdict: (id: string) => Verdict | null, more: object = {}) => {
+    const answers = Object.fromEntries(kit.checks.flatMap((c) => { const v = verdict(c.id); return v ? [[c.id, { id: c.id, verdict: v, why: '', evidence: [], judge: { by: 'model' }, at: new Date(now).toISOString(), checkVersion: c.version } as unknown as Answer]] : []; }));
+    return { type: 'app', stage: 'all', answers, level: heroLevel(kit, answers), grade: 'fair', left: null, stale: false, assessedAt: new Date(now - 45 * 86_400_000).toISOString(), sourceViews: [], ...more } as unknown as Parameters<typeof doubtOf>[0];
+  };
+  it('всё спрошено — строки нет; часть нет — сколько без ответа и сколько не спрашивали', () => {
+    expect(doubtOf(view(() => 'yes'), true, now)).toBeNull();
+    const skipped = asked.filter((c) => c.stat === 'sec').slice(0, 2).map((c) => c.id);
+    const d = doubtOf(view((id) => (skipped.includes(id) ? null : 'yes')), true, now)!;
+    expect([d.blank, d.text, d.ask]).toEqual([2, 'О них ещё не спрашивали.', { stats: ['sec'], missing: true }]);
+  });
+  it('на всё, что спросили, ответ «неизвестно»: строка и кнопка на месте', () => {
+    const h = view((id) => (kit.of('sec').some((c) => c.id === id) ? 'unknown' : null), { grade: 'few' });
+    expect(readiness('app', h.answers)).toEqual([]);
+    const d = doubtOf(h, true, now)!;
+    expect(d.blank).toBe(h.level.unknown);
+    expect(d.blank).toBeGreaterThan(0);
+    expect(d.ask!.stats.length).toBeGreaterThan(0);
+  });
+  it('число то же, что на «Заданиях»', () => {
+    const h = view((id) => (id < 'Н' ? 'yes' : null));
+    expect(doubtOf(h, true, now)!.blank).toBe(readiness('app', h.answers).find((r) => r.stage === 'all')!.unknown.length);
+  });
+  it('идёт или брошена оценка — о пробелах молчим; потускнел и отстала папка — без кнопки', () => {
+    const h = view(() => null, { grade: 'few' });
+    expect(doubtOf(h, false, now)).toBeNull();
+    expect(doubtOf({ ...h, left: { stats: [] } } as unknown as typeof h, true, now)).toBeNull();
+    const old = doubtOf(view(() => 'yes', { stale: true, sourceViews: [{ behind: 3 }] }), true, now)!;
+    expect([old.blank, old.ask]).toEqual([0, null]);
+    expect(old.text).toMatch(/^Герой потускнел: с последней проверки прошло 45 дн\., .+ На GitHub есть более новый код/);
+  });
+  it('«об одиннадцати», остальные — «о»', () => {
+    expect([1, 2, 11, 21].map((n) => T.hero.unasked(n, 40))).toEqual(['Об одной из них ещё не спрашивали.', 'О 2 из них ещё не спрашивали.', 'Об 11 из них ещё не спрашивали.', 'О 21 из них ещё не спрашивали.']);
+  });
+  it('одинокая точка при малых данных: без числа, и смену уровня не называем началом', () => {
+    const at = new Date(now).toISOString();
+    expect([lone({ at, from: null, to: 40 }, true, now), lone({ at, from: 40, to: 45 }, true, now), lone({ at, from: null, to: 40 }, false, now), lone({ at, from: 40, to: 45 }, false, now)]).toEqual(['Путь начался сегодня', 'Уровень сменился сегодня', 'Путь начался сегодня с 40', 'Уровень 45 с сегодня']);
   });
 });

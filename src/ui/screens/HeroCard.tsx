@@ -4,13 +4,14 @@ import { isPending } from '../../core/accepted.ts';
 import { kitFor, kitOf, needed, said, titleOf } from '../../core/checks.ts';
 import { mayRead } from '../../core/consent.ts';
 import { STAGE_NAMES, STAT_NAMES } from '../../core/names.ts';
-import { isFresh, unasked, unassessed } from '../../core/levels.ts';
+import { isFresh } from '../../core/levels.ts';
 import { ofProgram } from '../../core/change.ts';
 import { grows } from '../../core/quest.ts';
 import { ship, type Ship } from '../../core/ship.ts';
 import { STAGES, type Stage, type Stat } from '../../core/types.ts';
 import { useApp, useHero, useLook, useShow } from '../app.ts';
 import { about, big, estimate, jobOf, knownText, levelText, moment, plural, shortPath, usual, usualText } from '../format.ts';
+import { doubtOf } from '../gate.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { checkable, finished, gains, hasFolder, hasNext, queueTags, reasonOf, rowsOf, watchAt, weakFirst, wordOn, workText } from '../lines.ts';
@@ -91,23 +92,12 @@ function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: ид�
   );
 }
 
-/** Насколько можно верить уровням: видно рядом с ними, на других вкладках только мешало бы. */
+/** Насколько можно верить уровням: одна строка над ними. На других вкладках только мешала бы. */
 function Doubts({ hero }: { hero: HeroView }) {
   const { state, go } = useApp();
-  const job = jobOf(state.jobs, hero.id);
-  const kit = kitFor(hero);
-  const fresh = unassessed(kit, hero.level);
-  // Часть ответов есть: спросим только недостающее.
-  const lacks = hero.grade === null ? [] : unasked(kit, hero.answers);
-  const part = lacks.some((c) => !fresh.includes(c.stat));
-  return (
-    <>
-      {!job && !hero.left && part && <div className="pr-notice"><Icon name="info" /><p><b>{H.lacks(plural(lacks.length, ...H.checkForms))}</b> {H.lacksText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: kit.assessed.filter((x) => lacks.some((c) => c.stat === x)), missing: true })}>{H.assess}</Button></div>}
-      {!job && !hero.left && fresh.length > 0 && !part && <div className="pr-notice"><Icon name="info" /><p><b>{H.notYet(fresh.map((s) => STAT_NAMES[s]).join(', '))}</b> {H.notYetText}</p><Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, stats: fresh })}>{H.assess}</Button></div>}
-      {!job && hero.stale && hero.assessedAt && <div className="pr-notice"><Icon name="clock" /><p><b>{H.staleTitle}.</b> {H.staleText(Math.floor((Date.now() - Date.parse(hero.assessedAt)) / 86_400_000))}</p></div>}
-      {hero.sourceViews.some((s) => s.behind > 0) && <div className="pr-notice"><Icon name="info" /><p>{H.behind}</p></div>}
-    </>
-  );
+  const d = doubtOf(hero, !jobOf(state.jobs, hero.id));
+  if (!d) return null;
+  return <div className="pr-doubts"><Icon name="info" /><p>{d.blank > 0 && <><b>{H.blank(plural(d.blank, ...H.checkForms))}</b> </>}{d.text}</p>{d.ask && <Button size="sm" onClick={() => go({ at: 'assess', id: hero.id, ...d.ask! })}>{d.ask.missing ? H.askRest : H.assess}</Button>}</div>;
 }
 
 /** Задание в работе или следующее. На «Характеристиках» закреплено внизу, после засчитанного стоит под итогом. */
@@ -141,6 +131,7 @@ function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s:
       <Ready hero={hero} open={why[0]} onOpen={why[1]} />
       <Goal hero={hero} />
       {hero.ceiling !== null && <div className="pr-notice"><Icon name="info" /><p><b>{H.waiting(hero.waiting.length)}</b> {H.waitingText(hero.ceiling, hero.waiting.length === 1)}</p></div>}
+      <Doubts hero={hero} />
       <Legend />
       <ul className="pr-stats">
         {weakFirst(hero).map((s) => (
@@ -164,7 +155,7 @@ function Unknown({ hero, stage }: { hero: HeroView; stage: Stage }) {
   // Ни об одной ещё не спрашивали — остальное перечитывать незачем.
   const first = asks.every((c) => !hero.answers[c.id]);
   const to = (): void => go(stats.length > 0 ? { at: 'assess', id: hero.id, stats, ...(first ? { missing: true } : {}) } : trial ? { at: 'trial', id: hero.id, fresh: true } : { at: 'hero', id: hero.id, stat: 'use' });
-  return <div className="pr-notice"><Icon name="question" /><p><b>{T.ready.unknown(ids.length)}.</b> {T.ready.unknownText}</p>{!jobOf(state.jobs, hero.id) && <Button size="sm" onClick={to}>{stats.length > 0 ? (first ? H.assess : H.recheck) : trial ? H.toTrial : T.open}</Button>}</div>;
+  return <div className="pr-notice"><Icon name="question" /><p><b>{H.blank(plural(ids.length, ...H.checkForms))}</b> {T.ready.unknownText}</p>{!jobOf(state.jobs, hero.id) && <Button size="sm" onClick={to}>{stats.length > 0 ? (first ? H.assess : H.recheck) : trial ? H.toTrial : T.open}</Button>}</div>;
 }
 
 /** Первой версии ещё не было: так сказала модель, и программа выпуска не увидела. */
@@ -268,7 +259,7 @@ export function HeroCard({ id, stat, check, tab = 'stats', stage: asked, why, lo
         {/* Ключ: другая вкладка проявляется заново, а новости над ней стоят на месте. */}
         <div key={stat ?? tab} className="pr-enter">
         {!stat && <Notices hero={hero} feed={tab === 'history'} />}
-        {!stat && stats && <Doubts hero={hero} />}
+        {!stat && stats && hero.grade === null && <Doubts hero={hero} />}
         {stat ? <StatPanel key={`${stat}:${check ?? ''}`} hero={hero} stat={stat} check={check} notices={<Notices hero={hero} />} /> : tab === 'history' ? <History hero={hero} view={log[0]} onView={log[1]} /> : hero.grade === null ? (
           <>{!busy && !hero.left && <Fresh hero={hero} onStudy={again} />}</>
         ) : (
