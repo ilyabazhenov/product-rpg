@@ -104,6 +104,9 @@ export function draw(dots: readonly Dot[], f: Frame, now: number): Line {
 const statsOf = (items: readonly PathItem[]): string => STATS.filter((s) => items.some((x) => statOf(x.check) === s)).map((s) => STAT_NAMES[s]).join(', ');
 const said = (what: string, items: readonly PathItem[]): string => { const s = statsOf(items); return s ? `${what}: ${s}` : what; };
 
+/** Одинокая точка. `few` — ответов мало: числа не называем. */
+export const lone = (d: Pick<Dot, 'at' | 'from' | 'to'>, few: boolean, now: number): string => { const when = day(d.at, now); return few ? (d.from === null ? P.few : P.fewSince)(when) : (d.from === null ? P.begun : P.since)(when, d.to); };
+
 /** Что показать у точки: «3 декабря: 17 → 13» и отчего. Работу и остальное называем по отдельности. */
 export function dotText(d: Dot, now: number): { title: string; lines: string[] } {
   const when = big(day(d.at, now));

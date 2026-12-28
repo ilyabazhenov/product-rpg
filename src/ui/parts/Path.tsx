@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { HeroView } from '../../contract/state.ts';
 import { DAY, SHOWN_DAYS } from '../../core/path.ts';
 import { day } from '../format.ts';
-import { above, dotsOf, dotText, draw, nowLabel } from '../path.ts';
+import { above, dotsOf, dotText, draw, lone, nowLabel } from '../path.ts';
 import { T } from '../texts.ts';
 
 const P = T.path;
@@ -45,6 +45,8 @@ export function Path({ hero, wide }: { hero: HeroView; wide: boolean }) {
   }, [wide, some]);
   if (!some) return null;
   const pad = wide ? 24 : 16;
+  // Ответов мало — числу верить рано: на виду его нет, как и рядом с именем. Подсказка точки его называет.
+  const few = hero.grade === 'few';
 
   if (dots.length === 1) {
     const d = dots[0]!;
@@ -52,7 +54,7 @@ export function Path({ hero, wide }: { hero: HeroView; wide: boolean }) {
       <div ref={ref} className="pr-path-slot">
         <div className="pr-path is-one" style={{ insetInline: pad }}>
           <svg aria-hidden="true"><path d="M20 12H2000" /><circle cx="8" cy="12" r="5.5" /></svg>
-          {(!size || size.h > SMALL) && <p><b>{(d.from === null ? P.begun : P.since)(day(d.at, now), d.to)}.</b> {P.begunText}.</p>}
+          {(!size || size.h > SMALL) && <p><b>{lone(d, few, now)}.</b> {few ? P.fewText : P.begunText}.</p>}
         </div>
       </div>
     );
@@ -95,8 +97,8 @@ export function Path({ hero, wide }: { hero: HeroView; wide: boolean }) {
             {at !== null && <path d={`M${line.dots[at]!.x} ${line.dots[at]!.y}V${floor}`} className="is-cross" />}
             <path d={line.line} /><path d={line.dash} className="is-dash" />
             {line.dots.map((d, i) => (d.shown || i === at) && <circle key={i} cx={d.x} cy={d.y} r={i === last || i === at ? 5.5 : 4} className={dots[i]!.own || dots[i]!.from === null ? '' : 'is-rule'} />)}
-            {dated && <text x={first.x - 5} y={above(line.dots, first, 0, first.x + 14)}>{dots[0]!.to}</text>}
-            <text {...nowLabel(line.dots, w, dots.at(-1)!.to)} textAnchor="end" className="is-now">{dots.at(-1)!.to}</text>
+            {dated && !few && <text x={first.x - 5} y={above(line.dots, first, 0, first.x + 14)}>{dots[0]!.to}</text>}
+            <text {...nowLabel(line.dots, w, dots.at(-1)!.to)} textAnchor="end" className={few ? 'is-few' : 'is-now'}>{few ? '?' : dots.at(-1)!.to}</text>
             {dated && <><text x={0} y={h - 4}>{from}</text>{from !== today && <text x={w} y={h - 4} textAnchor="end">{today}</text>}</>}
           </svg>
           {tip && <div className="pr-path-tip" style={{ left: Math.max(0, Math.min(Math.max(0, w - TIP), line.dots[at!]!.x - TIP / 2)), top: h + 4 }}><b>{tip.title}</b>{tip.lines.map((l) => <span key={l}>{l}</span>)}</div>}

@@ -21,7 +21,8 @@ let open: Running | null = null;
 afterEach(async (t) => { if (open && t.task.result?.state === 'fail') await failed(open, t.task.name); await open?.close().catch(() => undefined); open = null; });
 const start = async (w: World, o: Parameters<typeof launch>[1] = {}): Promise<Running> => (open = await launch(w, o));
 const button = (r: Running, name: string | RegExp, exact = true) => r.page.getByRole('button', { name, ...(typeof name === 'string' ? { exact } : {}) }).first();
-const text = (r: Running, t: string | RegExp) => r.page.getByText(t).first();
+/** Полоса не в счёт: имена героев в ней есть на любом экране. */
+const text = (r: Running, t: string | RegExp) => r.page.getByText(t).and(r.page.locator(':not(.pr-rail *)')).first();
 const folder = (id: string, path: string) => [{ id: `src-${id}`, kind: 'folder' as const, path, remote: null }];
 const levelOf = (a: Answers): number => heroLevel(KIT, a).level!;
 const state = (r: Running) => r.page.evaluate(() => window.prpg.call('state'));
@@ -67,7 +68,7 @@ describe('повторная оценка', () => {
 });
 
 describe('форма оценки', () => {
-  it.each([[1200, 640], [1435, 840], [900, 600]])('в окне %i × %i панель с кнопкой не закрывает согласие', async (width, height) => {
+  it.each([[1280, 640], [1435, 840], [900, 600]])('в окне %i × %i панель с кнопкой не закрывает согласие', async (width, height) => {
     const w = world(`foot-${width}-${height}`);
     plan(w, {});
     const by = { runner: 'claude' as const, model: 'opus', effort: 'medium' };
@@ -646,7 +647,7 @@ describe('окно', () => {
     const w = world('keys');
     const dir = project(w, 'demo', APP);
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', dir), answers: sample('c'), assessedAt: new Date().toISOString() })]);
-    const r = await start(w, { width: 1100, height: 600 });
+    const r = await start(w, { width: 1280, height: 600 });
     await text(r, 'Демо').click();
     const gear = r.page.locator('.pr-gear');
     expect(await gear.count()).toBe(12);
@@ -676,10 +677,10 @@ describe('окно', () => {
   it('«Настроить героя» видна целиком в окне любой ширины, и во время оценки тоже', async () => {
     const w = world('tabs-fit'); plan(w, {}); writeFileSync(join(w.bin, 'hold'), '');
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), readers: ['claude'], answers: sample('c'), assessedAt: new Date().toISOString() })]);
-    const r = await start(w, { width: 1250, height: 700 });
+    const r = await start(w, { width: 1280, height: 700 });
     await r.page.getByText('Демо').first().click();
     const fits = async (): Promise<void> => {
-      for (const width of [1250, 1249, 1100, 1099, 900]) {
+      for (const width of [1280, 1279, 1100, 1099, 900]) {
         await r.app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.setContentSize(v, 700), width);
         await r.page.waitForFunction((v) => window.innerWidth === v, width);
         // Справа у строки вкладок поле 16.
@@ -748,7 +749,7 @@ describe('окно', () => {
     await chip('Для всех').click();
     expect(mine).toBeGreaterThan(0);
     expect(await tasks.count()).toBeGreaterThan(mine);
-    await r.page.locator('.pr-notice').filter({ hasText: 'Ещё не проверено' }).getByRole('button').click();
+    await r.page.locator('.pr-notice').filter({ hasText: 'Без ответа' }).getByRole('button').click();
     await button(r, 'Начать оценку').waitFor();
   });
 
@@ -770,9 +771,9 @@ describe('окно', () => {
   it('линии подписей: начинаются у слова и приходят на свою вещь в любом окне', async () => {
     const w = world('lines');
     seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString() })]);
-    const r = await start(w, { width: 1100, height: 600 });
+    const r = await start(w, { width: 1280, height: 600 });
     await text(r, 'Демо').click();
-    for (const [width, height] of [[1100, 600], [1600, 600], [1700, 1000]] as const) {
+    for (const [width, height] of [[1280, 600], [1600, 600], [1700, 1000]] as const) {
       await r.app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.setContentSize(v.width, v.height), { width, height });
       await r.page.waitForFunction((v) => window.innerWidth === v, width);
       await r.page.waitForTimeout(200);
@@ -871,7 +872,7 @@ describe('окно', () => {
     await r.page.locator('.pr-solo-hero').click();
     const size = (width: number, height: number) => r.app.evaluate(({ BrowserWindow }, v) => { BrowserWindow.getAllWindows()[0]!.setContentSize(v.width, v.height); }, { width, height });
     const gap = (what: string): Promise<number> => r.page.evaluate((q) => { const line = document.querySelector('.pr-path')!.getBoundingClientRect(); return Math.min(...[...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect().top)) - line.bottom; }, what);
-    for (const [width, height] of [[1600, 600], [1200, 600], [1920, 760], [1200, 820]] as const) {
+    for (const [width, height] of [[1600, 600], [1280, 600], [1920, 760], [1280, 820]] as const) {
       await size(width, height);
       await expect.poll(() => gap('.pr-gear, .pr-scene-figure [data-part]'), { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
     }

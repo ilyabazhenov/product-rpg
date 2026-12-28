@@ -40,9 +40,10 @@ const media = (width: number): { on: (f: () => void) => () => void; now: () => b
   const m = window.matchMedia(`(min-width: ${width}px)`);
   return { on: (f) => { m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, now: () => m.matches };
 };
-const scene = media(1100);
-// Сцена с подписями забирает 430, поэтому словам у кнопок рядом с пятью вкладками место есть только отсюда. Раньше — «Настроить героя» уезжает за край.
-const words = media(1250);
+// Сцена с подписями забирает 430 вместо 240. Раньше этой ширины экрану рядом с ней тесно. То же число — в `screens.css`.
+const scene = media(1280);
+// Уже — пять вкладок и слова у кнопок вместе не помещаются.
+const words = media(1100);
 /** Есть ли у кнопок над экраном героя место для слов. Нет — остаётся значок с подсказкой. */
 export const useWide = (): boolean => useSyncExternalStore(words.on, words.now);
 

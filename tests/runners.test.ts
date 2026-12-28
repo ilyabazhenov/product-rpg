@@ -41,6 +41,8 @@ describe('Claude Code', () => {
     // Одно сообщение приходит двумя событиями: считаем его один раз.
     const lines = `cat >/dev/null; ${said('m1', 5)}; ${said('m1', 5)}; ${said('m2', 7)}`;
     await expect(claude(`${lines}; sleep 60`).ask({ ...ask, timeoutMs: 1500 })).rejects.toMatchObject({ kind: 'timeout', usage: { input: 212, output: 4, usd: null, turns: 2, cached: 200 } });
+    // Модель называется в самом начале: у остановленного вопроса она тоже есть.
+    await expect(claude(`cat >/dev/null; echo '{"type":"system","model":"claude-opus-5-5"}'; ${said('m1', 5)}; sleep 60`).ask({ ...ask, timeoutMs: 1500 })).rejects.toMatchObject({ kind: 'timeout', model: 'claude-opus-5-5' });
     await expect(claude(`${lines}; echo '{"type":"result","is_error":true,"result":"boom","num_turns":3,"total_cost_usd":0.2,"usage":{"input_tokens":20,"output_tokens":9}}'`).ask(ask)).rejects.toMatchObject({ usage: { input: 20, output: 9, usd: 0.2, turns: 2, cached: null } });
     await expect(claude('sleep 60').ask({ ...ask, timeoutMs: 1500 })).rejects.toMatchObject({ kind: 'timeout', usage: null });
     // Нет входа: сообщение есть, но без единого токена.

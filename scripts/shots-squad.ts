@@ -9,7 +9,7 @@ import { hero, launch, project, sample, seed, world } from '../tests/e2e/world.t
 
 const KIT = kitOf('app');
 
-const [dir = '.e2e/squad', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
+const [dir = '.e2e/squad', scheme = 'light', width = '1280', height = '820'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const w = world(`squad-${scheme}-${width}x${height}`);
 const day = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();

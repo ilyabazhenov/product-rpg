@@ -24,7 +24,7 @@ const CUT: RunEnd = { how: 'stopped', why: W.runs.cut };
 export const cutOf = (r: Running): RunEnd | null => (!r.stop.signal.aborted ? null : r.view.stopping ? { how: 'stopped', why: W.runs.stopped } : CUT);
 
 /** Записать запуск до его начала: программу могут закрыть, а история и суточный предел агентов о нём уже знают. Сохраняет вызвавший. */
-export function begin(h: Hero, r: Running, reason: RunRecord['reason'], more: Pick<Partial<RunRecord>, 'by' | 'agent' | 'quest' | 'asked' | 'missing' | 'changes'> = {}): RunRecord {
+export function begin(h: Hero, r: Running, reason: RunRecord['reason'], more: Pick<Partial<RunRecord>, 'by' | 'agent' | 'quest' | 'asked' | 'missing' | 'changes' | 'pays'> = {}): RunRecord {
   const level = levelOf(h);
   const { quest } = more;
   const run: RunRecord = {

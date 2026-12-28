@@ -283,7 +283,7 @@ describe('модель по API', () => {
     const usage = { input: 200, output: 20, usd: null, turns: 2, cached: 80 };
     await expect(api(s.url).ask({ ...ask(tmp()), signal: stop.signal })).rejects.toMatchObject({ kind: 'stopped', usage });
     const bad = await service((n) => (n < 3 ? { calls: [{ name: 'list_files', args: {} }] } : { status: 401, error: { message: 'no' } }), { usage: { prompt_cache_hit_tokens: 40 } });
-    await expect(api(bad.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'login', usage });
+    await expect(api(bad.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'login', usage, model: 'fake-1.5' });
     // Отвергнутые ответы сервис тоже посчитал: и повторённый, и остановленный фильтром.
     const odd = await service((n) => (n === 1 ? { text: 'пол', finish: 'error' } : { text: 'x', finish: 'content_filter' }), { usage: { cost: -1, prompt_cache_hit_tokens: -1 } });
     await expect(api(odd.url).ask(ask(tmp()))).rejects.toMatchObject({ kind: 'failed', usage: { input: 200, output: 20, usd: null, turns: 2, cached: null } });

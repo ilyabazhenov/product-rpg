@@ -17,6 +17,7 @@ import { gated } from './parts.ts';
 import { askRanks, inPortions, PORTION, settleRanks, type Suspect } from './recheck.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { lastJudge } from './tasks.ts';
+import { paysOf } from './spend.ts';
 import { W } from './words/index.ts';
 
 /** Чем кончился прошлый раз. Живёт в памяти: после перезапуска о том же можно спросить снова. */
@@ -107,7 +108,7 @@ function write(h: Hero, checks: ReadonlyMap<string, Check>, known: ReadonlyMap<s
 }
 
 async function run(c: Ctx, h: Hero, list: readonly Suspect[], by: NonNullable<Running['view']['by']>, r: Running, pick: boolean): Promise<void> {
-  const log = begin(h, r, 'rank');
+  const log = begin(h, r, 'rank', paysOf(c, by));
   const spent = meter();
   const known = new Map<string, Flaw>();
   const gone = new Set<string>();

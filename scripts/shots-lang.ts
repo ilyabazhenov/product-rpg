@@ -7,7 +7,7 @@ import type { Answer, Flaw } from '../src/core/types.ts';
 import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/world.ts';
 
 const KIT = kitOf('app');
-const [dir = '.e2e/lang', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
+const [dir = '.e2e/lang', scheme = 'light', width = '1280', height = '820'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const w = world(`shots-lang-${scheme}-${width}`);
 const day = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
@@ -71,10 +71,10 @@ await tab('Stats');
 writeFileSync(join(w.bin, 'hold'), '');
 await page.evaluate(() => window.prpg.call('assess', 'hero-tickets', ['sec', 'ui'], { runner: 'claude', model: 'opus', effort: 'medium' }, true));
 await open('Tickets'); await page.waitForTimeout(1_500); await shot('11-run');
-await page.locator('.pr-rail-item').last().click(); await page.locator('.pr-set-nav button').nth(3).click(); await shot('12-language-busy');
+await page.locator('.pr-rail-item').last().click(); await page.locator('.pr-set-nav button').nth(4).click(); await shot('12-language-busy');
 rmSync(join(w.bin, 'hold')); for (let i = 0; i < 120 && await page.evaluate(async () => (await window.prpg.call('state')).jobs.length > 0); i += 1) await page.waitForTimeout(500);
 await shot('12a-language');
-for (const [i, n] of [[0, 'runners'], [1, 'data'], [2, 'agents'], [4, 'about']] as const) { await page.locator('.pr-set-nav button').nth(i).click(); await shot(`13-settings-${n}`); if (n === 'agents') { await page.getByRole('switch').first().click(); await page.waitForTimeout(600); await shot('13-settings-agents-on'); } }
+for (const [i, n] of [[0, 'runners'], [1, 'spend'], [2, 'data'], [3, 'agents'], [5, 'about']] as const) { await page.locator('.pr-set-nav button').nth(i).click(); await shot(`13-settings-${n}`); if (n === 'agents') { await page.getByRole('switch').first().click(); await page.waitForTimeout(600); await shot('13-settings-agents-on'); } }
 await open('Tickets'); await shot('14-tickets', true);
 await open('Planner'); await shot('15-old-hero', true); await gear('Security'); await shot('16-old-answers', true); await page.locator('.pr-back').click(); await gear('Value'); await shot('17-value', true);
 await page.keyboard.press('Meta+n'); await page.waitForTimeout(800); await shot('18-add');

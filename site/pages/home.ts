@@ -46,7 +46,7 @@ export function home(p: Page): string {
   <div class="wide">
     <h2>${w.title}</h2>
     <figure class="shot">
-      <a href="${full}"><picture><source media="(max-width: 760px)" srcset="${link(p, '/assets/app-phone.webp')}" width="860" height="720"><img src="${full}" width="2000" height="1367" loading="lazy" alt="${esc(`${w.alt}. ${w.open}`)}"></picture></a>
+      <a href="${full}"><picture><source media="(max-width: 760px)" srcset="${link(p, '/assets/app-phone.webp')}" width="860" height="720"><img src="${full}" width="2000" height="1281" loading="lazy" alt="${esc(`${w.alt}. ${w.open}`)}"></picture></a>
       <figcaption class="note">${w.caption}</figcaption>
     </figure>
     <ol class="steps">${w.steps.map((x) => `<li><h3>${x.h}</h3><p>${x.p}</p></li>`).join('')}</ol>

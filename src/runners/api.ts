@@ -229,7 +229,7 @@ export function createApi(o: ApiOptions): Runner {
       } catch (e) {
         const why = a.signal?.aborted ? new RunnerError('stopped', 'Остановлено') : late.aborted ? new RunnerError('timeout', LATE) : e;
         // Расход хода, прерванного на полуслове, сервис не сообщает: здесь только законченные.
-        if (why instanceof RunnerError && (first || (spent.turns ?? 0) > 0)) Object.assign(why, bill(), opening ? { opening } : {});
+        if (why instanceof RunnerError && (first || (spent.turns ?? 0) > 0)) Object.assign(why, bill(), { model }, opening ? { opening } : {});
         throw why;
       }
     },

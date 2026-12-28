@@ -108,7 +108,7 @@ export async function launch(w: World, o: { width?: number; height?: number; sch
     a.getApplicationNameForProtocol = () => 'Claude';
     dialog.showOpenDialog = (async () => ({ canceled: !v.pick, filePaths: v.pick ? [v.pick] : [] })) as never;
     nativeTheme.themeSource = v.scheme ?? 'light';
-    BrowserWindow.getAllWindows()[0]!.setContentSize(v.width ?? 1200, v.height ?? 820);
+    BrowserWindow.getAllWindows()[0]!.setContentSize(v.width ?? 1280, v.height ?? 820);
   }, o);
   await page.waitForSelector('main h1, .pr-top, main h2');
   return { app, page, opened: () => app.evaluate(() => (globalThis as { opened?: string[] }).opened ?? []), close: () => app.close() };

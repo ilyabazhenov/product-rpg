@@ -125,7 +125,7 @@ export function createClaude(programs: Programs, extraEnv: Record<string, string
         if (isObj(res?.usage)) return { ...usageOf(res.usage), usd: count(res.total_cost_usd), turns: turns || count(res.num_turns) };
         return turns > 0 ? { ...[...said.values()].reduce(addUsage), turns } : null;
       };
-      const failed = (e: RunnerError): RunnerError => { const u = spent(); if (u && u.input + u.output > 0) e.usage = u; return e; };
+      const failed = (e: RunnerError): RunnerError => { const u = spent(); if (u && u.input + u.output > 0) { e.usage = u; e.model = modelOf(result ?? {}, init); } return e; };
       const r = await run(file, claudeArgs(a), {
         cwd: a.dir, env: e, stdin: a.prompt, timeoutMs: a.timeoutMs, ...(a.signal ? { signal: a.signal } : {}),
         onLine: (line, stream) => {

@@ -60,6 +60,9 @@ export function CheckAll({ id }: { id: string }) {
   const start = async (): Promise<void> => {
     if (await ask('checkAll', id, chosen.map((x) => x.quest), view!.place!, by, agreed || known) && here.current) go({ at: 'hero', id, tab: 'quests' });
   };
+  // Выбор виден сразу, а список под ним ещё от прежнего места: пока не пришёл новый, проверять нечего. Место пропало — остаёмся на том, что назвали сценарии.
+  const place = view?.places.some((w) => w.path === picked) ? picked : view?.place ?? null;
+  const moving = view !== null && place !== view.place;
   const reasons = [...new Set(apart.map((x) => x.why))];
   return (
     <main className="pr-form">
@@ -67,8 +70,9 @@ export function CheckAll({ id }: { id: string }) {
       <div><h2 className="pr-title">{B.title}</h2>{ready.length > 0 && <p className="pr-muted">{view!.places.length === 1 && `${T.quest.seenIn(view!.places[0]!.label)}. `}{B.once}</p>}</div>
       {error !== null && <div className="pr-notice is-bad" role="alert"><Icon name="alert" /><p>{error}</p><Button size="sm" onClick={() => void read()}>{T.add.retry}</Button></div>}
       {!view && error === null && <p className="pr-spinning" role="status"><span className="hx-spin" />{B.looking}</p>}
-      {view && view.places.length > 1 && <section><Head title={T.quest.where} /><Works works={view.places} value={view.place} onPick={setPicked} /></section>}
-      {view && ready.length === 0 && <div className="pr-notice" role="status"><Icon name="info" /><p><b>{B.nothing}</b> {reasons.length === 1 && `${B.apart[reasons[0]!]}. `}{B.nothingText}</p></div>}
+      {view && view.places.length > 1 && <section><Head title={T.quest.where} /><Works works={view.places} value={place} onPick={setPicked} /></section>}
+      {moving && ready.length === 0 && <p className="pr-spinning" role="status"><span className="hx-spin" />{B.looking}</p>}
+      {view && !moving && ready.length === 0 && <div className="pr-notice" role="status"><Icon name="info" /><p><b>{B.nothing}</b> {reasons.length === 1 && `${B.apart[reasons[0]!]}. `}{B.nothingText}</p></div>}
       {ready.length > 0 && (
         <section>
           <Head title={B.will} hint={by ? `${T.quest.who} ${modelName(by, state.runners)}${usual ? `, ${B.usual(usual)}` : ''}` : undefined} />
@@ -80,8 +84,8 @@ export function CheckAll({ id }: { id: string }) {
       {apart.length > 0 && <section><Head title={B.rest} /><ul className="pr-apart">{apart.map(({ quest, q, why: x }) => <li key={quest} className="pr-check"><span /><b>{q.plan.title}</b><p>{B.apart[x]}</p></li>)}</ul></section>}
       {ready.length > 0 && (
         <div className="pr-foot">
-          <Button variant="primary" disabled={why !== null || starting} onClick={() => void start()}>{B.start(plural(chosen.length, ...T.armory.taskForms))}</Button>
-          {starting ? <WaitLine kind="start">{B.taking}</WaitLine> : <>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(by ?? firstEffort(state))}>{T.quest.other}</Button>)}<small>{why ?? (asks ? B.cost(chosen.length) : B.free)}</small></>}
+          <Button variant="primary" disabled={why !== null || starting || moving} onClick={() => void start()}>{B.start(plural(chosen.length, ...T.armory.taskForms))}</Button>
+          {starting ? <WaitLine kind="start">{B.taking}</WaitLine> : moving ? <p className="pr-spinning" role="status"><span className="hx-spin" />{B.looking}</p> : <>{asks && (other ? <Button variant="ghost" onClick={() => { setOther(null); setAgreed(false); }}>{T.cancel}</Button> : <Button variant="ghost" onClick={() => setOther(by ?? firstEffort(state))}>{T.quest.other}</Button>)}<small>{why ?? (asks ? B.cost(chosen.length) : B.free)}</small></>}
         </div>
       )}
     </main>

@@ -24,6 +24,7 @@ import { gather, repoDir, repoOf, workPlace, type Material } from './material.ts
 import { ATTACK_SYSTEM, attackPrompt } from './prompts.ts';
 import { begin, cutOf, finish } from './runs.ts';
 import { answer, trialNotes, type Studied } from './study.ts';
+import { paysOf } from './spend.ts';
 import { W } from './words/index.ts';
 
 export const FIGHT = 12;
@@ -235,7 +236,7 @@ function fresh(h: Hero, heads: Record<string, string> | null): Set<string> {
 
 async function fight(c: Ctx, h: Hero, bet: number, command: string, libs: string | null, by: Effort, r: Running): Promise<void> {
   const started = Date.now();
-  const log = begin(h, r, 'trial');
+  const log = begin(h, r, 'trial', paysOf(c, by));
   const trial: Trial = { id: r.view.id, at: new Date(started).toISOString(), bet, command, attacks: [], tests: 0, flaky: [], broken: [], ms: 0, oneRunMs: 0, by, spares: [] };
   h.testCommand = command; h.testConsent = command; h.testInstall = libs;
   c.settings.last = by;

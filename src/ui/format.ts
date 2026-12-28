@@ -66,11 +66,12 @@ export const about = (ms: number): string => { const m = Math.max(1, Math.round(
 
 export function size(kb: number): string { return kb < 1024 ? U.kb(Math.max(1, kb)) : kb < 1024 * 1024 ? U.mb(Math.round(kb / 1024)) : U.gb(decimal((kb / 1024 / 1024).toFixed(1))); }
 
-/** «1,3 млн токенов», «820 тыс.», «940 токенов». */
+/** «2,9 млрд токенов», «1,3 млн токенов», «820 тыс.», «940 токенов». */
 export function tokensText(n: number, unit = true): string {
   const [m, k] = [n / 1_000_000, Math.round(n / 1000)];
   if (n < 1000) return unit ? plural(n, ...U.tokenForms) : String(n);
-  const text = k < 1000 ? U.thousands(k) : U.millions(decimal(m < 10 ? m.toFixed(1).replace(/\.0$/, '') : String(Math.round(m))));
+  const short = (x: number): string => decimal(x < 9.95 ? x.toFixed(1).replace(/\.0$/, '') : String(Math.round(x)));
+  const text = k < 1000 ? U.thousands(k) : m < 999.5 ? U.millions(short(m)) : U.billions(short(m / 1000));
   return unit ? U.tokens(text) : text;
 }
 
@@ -119,7 +120,7 @@ export const calendar = (ymd: string): string => date(new Date(`${ymd}T12:00`));
 export const dated = (iso: string): string => { const t = new Date(iso); return date(t, t.getFullYear() !== new Date().getFullYear()); };
 
 /** День по часам пользователя, ГГГГ-ММ-ДД: так его понимает поле даты. */
-export const isoDay = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export { isoDay } from '../core/spend.ts';
 
 /** Уровень характеристики знаком: «?» — ещё не оценивали, «–» — не подходит. */
 /** «7 из 9»: на сколько проверок характеристики есть ответ. */
@@ -224,7 +225,7 @@ export function huntLines(p: Probe): string[] {
 
 /** «Хорошо для своих: 66 из 100, проверено 63%». null — герой не изучен. */
 export const gradeText = (h: Pick<HeroView, 'grade' | 'level' | 'stage'>): string | null => (h.grade === null ? null
-  : `${T.level.words[h.grade]}${h.grade === 'few' ? ',' : ''} ${T.level.goal[h.stage]}: ${h.level.level === null ? '' : `${T.level.of(h.level.level)}, `}${T.level.checked(h.level.checked)}`);
+  : `${T.level.words[h.grade]}${h.grade === 'few' ? ',' : ''} ${T.level.goal[h.stage]}: ${h.level.level === null || h.grade === 'few' ? '' : `${T.level.of(h.level.level)}, `}${T.level.checked(h.level.checked)}`);
 
 /** «+2», «−6». */
 export const signed = (n: number): string => `${n > 0 ? '+' : '−'}${Math.abs(n)}`;

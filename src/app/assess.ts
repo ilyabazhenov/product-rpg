@@ -19,10 +19,11 @@ export const runId = (): string => randomBytes(6).toString('hex');
 /** Сколько ждём одну характеристику: самая долгая в пробах шла 14 минут. */
 export const ASK_MS = 25 * 60_000;
 
-export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; total(): Usage; /** Он же по видам разговоров; ничего не потрачено — пусто. */ kinds(): Pick<RunRecord, 'kinds'>; }
+export interface Meter { /** Тот же исполнитель, но его расход считается. */ of(r: Runner): Runner; /** `model` — точное имя модели из ответа. */ total(): Usage & Pick<RunRecord, 'model'>; /** Он же по видам разговоров; ничего не потрачено — пусто. */ kinds(): Pick<RunRecord, 'kinds'>; }
 /** Расход работы целиком: и того, что пропало из-за остановки или сбоя. */
 export function meter(): Meter {
   let sum: Usage = NO_USAGE;
+  let model: string | undefined;
   const kinds: Partial<Record<AskKind, KindSpent>> = {};
   const add = (kind: AskKind, u: Usage, ms: number, o?: Opening, l?: Looks): void => {
     sum = addUsage(sum, u);
@@ -46,17 +47,19 @@ export function meter(): Meter {
         const started = Date.now();
         try {
           const reply = await r.ask(a);
+          model = reply.model || model;
           add(a.kind ?? 'answer', reply.usage, reply.ms, reply.opening, reply.looks);
           if (reply.fix) add('fix', reply.fix.usage, reply.fix.ms, undefined, reply.fix.looks);
           return reply;
         } catch (e) {
+          if (e instanceof RunnerError) model = e.model ?? model;
           if (e instanceof RunnerError && e.usage) add(a.kind ?? 'answer', e.usage, Date.now() - started - (e.fix?.ms ?? 0), e.opening, e.looks);
           if (e instanceof RunnerError && e.fix) add('fix', e.fix.usage, e.fix.ms, undefined, e.fix.looks);
           throw e;
         }
       },
     }),
-    total: () => sum,
+    total: () => ({ ...sum, ...(model ? { model: model.slice(0, 200) } : {}) }),
     kinds: () => (Object.keys(kinds).length > 0 ? { kinds } : {}),
   };
 }

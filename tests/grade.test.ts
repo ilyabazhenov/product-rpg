@@ -10,6 +10,7 @@ import { heroLevel } from '../src/core/levels.ts';
 import { growth, type Step } from '../src/core/path.ts';
 import type { Answer, Stage, Verdict } from '../src/core/types.ts';
 import type { Github } from '../src/sources/github.ts';
+import { gradeText } from '../src/ui/format.ts';
 import { byLevel } from '../src/ui/lines.ts';
 import { dotsOf, dotText } from '../src/ui/path.ts';
 import { APP, closeAll, draft, engine, fake, noGithub, open, programs, until } from './appWorld.ts';
@@ -26,6 +27,11 @@ describe('уровень словом', () => {
     expect([gradeOf(now(90, 49)), gradeOf(now(90, 50)), gradeOf(now(90, 100, ['Б2'])), gradeOf(now(null, 0))]).toEqual(['few', 'top', 'good', null]);
     // Изучили, а ответов нет: это «мало данных», а не «не изучен».
     expect(gradeOf({ ...now(null, 0), studied: true })).toBe('few');
+  });
+  it('рядом с «Мало данных» числа нет: судить по нему рано', () => {
+    const say = (grade: string): string | null => gradeText({ grade, stage: 'all', level: { level: 40, checked: 46 } } as unknown as HeroView);
+    expect(say('few')).toBe('Мало данных, для всех: проверено 46%');
+    expect(say('fair')).toBe('Средне для всех: 40 из 100, проверено 46%');
   });
   it('у границы слово не мигает: меняется, когда уровень ушёл за неё на три', () => {
     const walk = (...l: number[]) => gradeOf(now(l.at(-1)!), l.map((to, i) => step(i ? l[i - 1]! : null, to)));
@@ -107,8 +113,13 @@ describe('цель продукта', () => {
     open.push(e);
     await e.api.saveSettings({ net: true });
     await e.api.addHero(draft(d, { stage: 'circle', sources: [{ id: 'x', kind: 'folder', path: d, remote: 'me/broken' }] }));
+    await e.api.refreshHeroes();
+    // До входа согласия на сеть нет: настройки могли сброситься, а герои остаться.
+    expect(asked).toBe(0);
+    await e.api.saveSettings({ welcomed: true });
     for (let i = 0; i < 3; i += 1) await e.api.refreshHeroes();
     // По разу на отставание папки и на открытость.
+    expect(asked).toBeGreaterThan(0);
     expect(asked).toBeLessThanOrEqual(2);
   });
   it('открытый репозиторий с выпуском: спрашиваем, сами ступень не меняем; «Оставить» — больше не спрашиваем', async () => {
@@ -118,7 +129,7 @@ describe('цель продукта', () => {
       const d = repo(APP);
       const e = await createEngine({ dataDir: tmp(), programs, onState: () => undefined, runners: { claude: fake(() => ({})) }, github });
       open.push(e);
-      await e.api.saveSettings({ net: true });
+      await e.api.saveSettings({ welcomed: true, net: true });
       const id = await e.api.addHero(draft(d, { stage: 'circle', sources: [{ id: 'x', kind: 'folder', path: d, remote: name }] }));
       const view = async (): Promise<HeroView> => (await e.api.state()).heroes.find((h) => h.id === id)!;
       await e.api.refreshHeroes();

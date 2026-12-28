@@ -47,6 +47,7 @@ import { respoken } from './reword.ts';
 import { createSaving } from './saving.ts';
 import { createWaits } from './waits.ts';
 import { look, type Web } from './watch.ts';
+import { setPrice, spending } from './spend.ts';
 import { preview } from './where.ts';
 import { LANGUAGE } from './words/language.ts';
 import { W } from './words/index.ts';
@@ -210,8 +211,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   const refresher = createRefresher(c);
   let looking: Promise<void> | null = null;
   let hush = 0;
-  /** GitHub спрашиваем, только если его опрос недавно не прерывали. */
-  const web = (): Web => (!c.settings.net ? 'no' : Date.now() > hush ? 'yes' : 'later');
+  /** GitHub спрашиваем, только если его опрос недавно не прерывали. До первого входа согласия на сеть нет: сброшенные настройки прежний запрет не помнят. */
+  const web = (): Web => (!c.settings.net || !c.settings.welcomed ? 'no' : Date.now() > hush ? 'yes' : 'later');
   /** `all` — и занятых: только что добавленный герой уже загружает свою копию. */
   const watch = (heroes: () => readonly Hero[], all = false): Promise<void> => c.waits.run('heroes', async (signal) => {
     for (const h of heroes()) {
@@ -249,6 +250,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     refreshRunners,
     refreshHeroes,
     async saveSettings(p) {
+      const entered = c.settings.welcomed;
       await store.changeSettings(c.settings, {
         ...(typeof p.welcomed === 'boolean' ? { welcomed: p.welcomed } : {}), ...(typeof p.net === 'boolean' ? { net: p.net } : {}), ...(typeof p.updates === 'boolean' ? { updates: p.updates } : {}),
         ...(typeof p.agents === 'boolean' ? { agents: p.agents, ...(p.agents ? {} : { agentsAll: false, agentsSubmit: false }) } : {}), ...(typeof p.agentsAll === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsAll: p.agentsAll } : {}), ...(typeof p.agentsSubmit === 'boolean' && (p.agents ?? c.settings.agents) ? { agentsSubmit: p.agentsSubmit } : {}),
@@ -257,6 +259,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       });
       if (!c.settings.agentsSubmit) unqueue(c, byAgent, W.engine.forbidden);
       if (typeof p.agents === 'boolean') await agents.sync();
+      // Настройки сбрасывались, а герои остались: до входа GitHub о них не спрашивали.
+      if (!entered && c.settings.welcomed) void refreshHeroes();
       c.changed();
     },
     apiModels: (url, key) => apis.models(url, key),
@@ -331,10 +335,16 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       job?.stop.abort();
       c.heroes.delete(id);
       c.looked.delete(id);
+      const was = job && structuredClone(h);
       // Не удалился — остаётся в отряде: иначе он вернулся бы сам после перезапуска.
       try { await store.removeHero(h); } catch (e) { c.heroes.set(id, h); await c.save(h); throw new Error(W.engine.notRemoved(message(e)), { cause: e }); } finally { c.changed(); }
       // Работа ещё может докачивать копию: убираем после её конца. Копии бывают и у папок — из проверки запросов на GitHub.
-      const clean = (async () => { await job?.over; for (const s of h.sources) { await dropPart(s); await removeDir(repoDir(o.dataDir, id, s.id)); } })();
+      const clean = (async () => {
+        await job?.over;
+        // Файл удалённого записан посреди работы, с нулями вместо расхода: дописываем, чем она кончилась и сколько стоила. Остальное — как было при удалении.
+        if (was) await store.removeHero({ ...was, runs: h.runs }).catch((e: unknown) => { console.error('Расход удалённого героя не записался:', e); });
+        for (const s of h.sources) { await dropPart(s); await removeDir(repoDir(o.dataDir, id, s.id)); }
+      })();
       leaving.set(id, clean);
       if (!job) await clean;
     },
@@ -425,6 +435,8 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       return { command: h.testCommand ?? t?.setup.command ?? null, install: t?.setup.install ?? null, guess: t?.setup.command ?? null, extra: t ? extraCommands(t.setup) : { always: [], own: [] }, seconds: ms ? Math.round(ms / 1000) : null, why: t?.setup.why ?? (t ? null : W.engine.noFolder) };
     },
     async disputeAttack(id, attackId) { dispute(c, hero(c, id), attackId); },
+    spending: () => spending(c),
+    setPrice: (host, model, price) => setPrice(c, host, model, price),
     saveAgain: () => saving.again(),
     async removeLeftovers() {
       await c.waits.run('cleanup', async (signal) => {
@@ -437,6 +449,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
   await agents.sync();
   void refreshRunners().catch((e: unknown) => { if (message(e) !== STOPPED) console.error(message(e)); });
   void refreshHeroes();
+  void store.checkArchives(list, (h) => !closed && alive(h)).then(() => c.changed());
   for (const h of c.heroes.values()) goOn(h);
   const idle = async (): Promise<void> => { while (c.jobs.size > 0) await new Promise((r) => setTimeout(r, 20)); await Promise.allSettled(leaving.values()); await store.flush(); };
   let ended: Promise<void> | null = null;

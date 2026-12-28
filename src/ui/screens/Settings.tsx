@@ -15,8 +15,10 @@ import { UpdateRow } from '../parts/Update.tsx';
 import { WaitLine } from '../parts/Waits.tsx';
 import { T } from '../texts.ts';
 import { LANG_NAMES, LANG_PART, LANGUAGE } from '../texts/language.ts';
+import { spendNote, useSpending, type Counted } from '../spend.ts';
 import { Agents } from './Agents.tsx';
 import { LanguagePart } from './Language.tsx';
+import { Spend } from './Spend.tsx';
 import { Name } from './Welcome.tsx';
 
 const S = T.settings;
@@ -49,8 +51,8 @@ function RunnerRow({ r }: { r: RunnerView }) {
 }
 
 type Part = NonNullable<Extract<Place, { at: 'settings' }>['part']> | 'runners';
-const PARTS: readonly { id: Part; icon: IconName; note: (s: AppState, u: UpdateView | null, c: AgentCommand | undefined) => PartNote | null }[] = [
-  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'agents', icon: 'plug', note: (s, _, c) => agentsNote(s, c) }, { id: 'language', icon: 'chat', note: (s) => ({ text: s.settings.language === 'system' ? LANGUAGE.system : LANG_NAMES[s.settings.language] }) }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
+const PARTS: readonly { id: Part; icon: IconName; note: (s: AppState, u: UpdateView | null, c: AgentCommand | undefined, m: Counted) => PartNote | null }[] = [
+  { id: 'runners', icon: 'people', note: runnersNote }, { id: 'spend', icon: 'bars', note: (_s, _u, _c, m) => spendNote(m) }, { id: 'data', icon: 'globe', note: dataNote }, { id: 'agents', icon: 'plug', note: (s, _, c) => agentsNote(s, c) }, { id: 'language', icon: 'chat', note: (s) => ({ text: s.settings.language === 'system' ? LANGUAGE.system : LANG_NAMES[s.settings.language] }) }, { id: 'about', icon: 'info', note: (_, u) => aboutNote(u) },
 ];
 
 function Runners({ again }: { again: ReactNode }) {
@@ -116,6 +118,7 @@ function About() {
 export function SettingsScreen({ place }: { place: Extract<Place, { at: 'settings' }> }) {
   const { state, update, go, ask } = useApp();
   const part: Part = place.part ?? 'runners';
+  const spent = useSpending();
   const [command, setCommand] = useState<AgentCommand>();
   useEffect(() => { void window.prpg.agent().then(setCommand, () => undefined); }, []);
   // Одна проверка и для исполнителей, и для GitHub: кнопка нужна в обоих разделах.
@@ -126,7 +129,7 @@ export function SettingsScreen({ place }: { place: Extract<Place, { at: 'setting
       <main className="pr-set">
         <nav className="pr-set-nav" aria-label={S.parts}>
           {PARTS.map(({ id, icon, note }) => {
-            const n = note(state, update, command);
+            const n = note(state, update, command, spent);
             return (
               <button key={id} type="button" className={`pr-item ${id === part ? 'is-on' : ''}`} aria-current={id === part ? 'page' : undefined} onClick={() => { if (id !== part) go(id === 'runners' ? { at: 'settings' } : { at: 'settings', part: id }); }}>
                 <Icon name={icon} size={16} />
@@ -136,7 +139,7 @@ export function SettingsScreen({ place }: { place: Extract<Place, { at: 'setting
           })}
         </nav>
         {/* Другой раздел начинается сверху и без чужих открытых форм. */}
-        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'data' ? <Data again={again} /> : part === 'agents' ? <Agents command={command} /> : part === 'language' ? <LanguagePart /> : <About />}</div>
+        <div key={part} className="pr-set-body">{part === 'runners' ? <Runners again={again} /> : part === 'spend' ? <Spend spent={spent} /> : part === 'data' ? <Data again={again} /> : part === 'agents' ? <Agents command={command} /> : part === 'language' ? <LanguagePart /> : <About />}</div>
       </main>
     </>
   );

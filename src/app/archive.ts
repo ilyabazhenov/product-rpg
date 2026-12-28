@@ -16,7 +16,7 @@ const recent: { [K in List]: (h: Hero) => readonly Hero[K][number][] } = { runs:
 export async function write(store: Store, h: Hero, alive: () => boolean = () => true): Promise<void> {
   const old = LISTS.flatMap((list) => { const stay = new Set<unknown>(recent[list](h)); return (h[list] as readonly unknown[]).filter((x) => !stay.has(x)).map((x) => ({ list, x })); });
   if (old.length > 0) {
-    await store.archive(h.id, old.map(({ list, x }) => JSON.stringify({ list, ...(x as object) })));
+    await store.archive(h, old.map(({ list, x }) => JSON.stringify({ list, ...(x as object) })));
     // Пока писали архив, героя могли удалить: запись вернула бы его файл.
     if (!alive()) return;
     // Пока писали архив, в истории могли появиться новые записи, а те же старые — уйти с другой записью: убираем и считаем только то, что ещё здесь.

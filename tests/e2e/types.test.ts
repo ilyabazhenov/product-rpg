@@ -82,7 +82,7 @@ describe('другие типы в окне', () => {
     await r.page.locator('.pr-plate-level').filter({ hasText: 'для своих' }).waitFor();
     await r.page.locator('.pr-back').click();
     await button(r, 'Характеристики').click();
-    await button(r, 'Оценить').click();
+    await button(r, 'Доспросить').click();
     await text(r, 'Спросим только о том').waitFor();
     await button(r, 'Начать оценку').click();
     await text(r, 'Следующее задание').waitFor({ timeout: 90_000 });

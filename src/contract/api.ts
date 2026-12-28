@@ -1,8 +1,9 @@
 import type { Kind } from '../core/accepted.ts';
+import type { Price } from '../core/prices.ts';
 import type { ApiId, Flaw, HeroType, Stage, Stat, Verdict } from '../core/types.ts';
 import type { Usage } from '../core/usage.ts';
 import type { LangChoice } from '../lang/index.ts';
-import type { AppState, BatchView, Candidate, Changes, Draft, Effort, FilePreview, Only, Settings, Source, UpdateView, WaitKind } from './state.ts';
+import type { AppState, BatchView, Candidate, Changes, Draft, Effort, FilePreview, Only, Settings, Source, Spending, UpdateView, WaitKind } from './state.ts';
 
 /** Ответ на запрос, который человек отменил сам: ошибкой его не показываем. */
 export const STOPPED = 'Остановлено';
@@ -108,6 +109,10 @@ export interface Api {
   guessTests(id: string): { command: string | null; install: string | null; seconds: number | null; why: string | null; /** Команда самого проекта. */ guess: string | null; /** Что ещё запустим: всегда и только вместе с командой проекта. */ extra: { always: string[]; own: string[] } };
   disputeAttack(id: string, attackId: string): void;
   removeLeftovers(): void;
+  /** Расход по запускам за всё время. В состоянии его нет: оно уходит в окно несколько раз в секунду. */
+  spending(): Spending;
+  /** Вписать свою цену модели; null — убрать. */
+  setPrice(host: string, model: string, price: Price | null): void;
   /** Записать героев, которые не записались раньше. */
   saveAgain(): void;
 }
@@ -120,7 +125,7 @@ export type Result<M extends Method> = ReturnType<Api[M]>;
 export const METHODS: readonly Method[] = [
   'state', 'refreshRunners', 'refreshHeroes', 'saveSettings', 'apiModels', 'addApi', 'setApiKey', 'removeApi', 'cancelApi', 'cancelWait', 'claudeProjects', 'inspectFolder', 'repos', 'inspectRepo', 'addHero', 'updateHero',
   'addSource', 'removeSource', 'moveFolder', 'setBranch', 'removeHero', 'restoreHero', 'reload', 'download', 'leftDownload', 'assess', 'changesOf', 'rankFlaws', 'pickFocus', 'resume', 'forgetLeft', 'bringBackLeft', 'stop', 'dispute', 'undispute', 'acceptFlaw', 'returnFlaw', 'decideObjection', 'saveUsage',
-  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'unqueueQuest', 'bringBackQuest', 'checkQuest', 'batchOf', 'checkAll', 'stopAll', 'resumeBatch', 'forgetBatch', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'saveAgain',
+  'preview', 'seen', 'showQuest', 'showLesson', 'showAttack', 'editQuest', 'startQuest', 'copyQuest', 'dropQuest', 'unqueueQuest', 'bringBackQuest', 'checkQuest', 'batchOf', 'checkAll', 'stopAll', 'resumeBatch', 'forgetBatch', 'trial', 'guessTests', 'disputeAttack', 'removeLeftovers', 'spending', 'setPrice', 'saveAgain',
 ];
 
 /** Код программы. Сюда же пишут о сбоях. */

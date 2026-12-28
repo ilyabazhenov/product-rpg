@@ -3,7 +3,7 @@ import type { HeroView } from '../../contract/state.ts';
 import { kitFor } from '../../core/checks.ts';
 import { useApp, useShow } from '../app.ts';
 import { ago, changedHeroes } from '../changed.ts';
-import { about, estimate, plural } from '../format.ts';
+import { about, estimate, homeless, plural } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Menu } from '../kit/Menu.tsx';
@@ -118,7 +118,7 @@ export function Armory({ unfolded }: { unfolded: Unfolded }) {
       </TopBar>
       <main className="pr-armory">
         {state.problems.length > 0 && <div className="pr-notice is-bad pr-unread"><Icon name="alert" /><p><b>{A.unread}.</b> {A.unreadText} {state.problems.join('. ')}</p></div>}
-        {state.restored.length > 0 && <div className="pr-notice pr-unread"><Icon name="info" /><p>{state.restored.join('. ')}. {A.restoredText}</p></div>}
+        {state.restored.length > 0 && <div className="pr-notice pr-unread"><Icon name="info" /><p>{homeless(state.restored.join('. '))}. {A.restoredText}</p></div>}
         {/* Герои есть, но не прочитались: «здесь пока никого» было бы неправдой. */}
         {state.heroes.length === 0 ? state.problems.length === 0 && (
           <div className="pr-empty"><Proof mood="checking" quiet action={<Button variant="primary" icon="plus" onClick={() => go({ at: 'add' })}>{A.add}</Button>}><h2>{A.emptyTitle}</h2><p>{A.emptyText}</p></Proof></div>

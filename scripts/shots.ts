@@ -13,7 +13,7 @@ import { hero, launch, plan, project, sample, seed, world } from '../tests/e2e/w
 
 const KIT = kitOf('app');
 
-const [dir = '.e2e/shots', scheme = 'light', width = '1200', height = '820'] = process.argv.slice(2);
+const [dir = '.e2e/shots', scheme = 'light', width = '1280', height = '820'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const w = world(`shots-${scheme}-${width}`);
 plan(w, {});
@@ -223,5 +223,5 @@ await st.page.locator('.pr-stats button').filter({ hasText: 'Польза' }).cl
 await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Задания' }).click(); await snap('23c-stage-quests');
 await st.page.getByRole('button', { name: 'Настроить героя' }).click(); await st.page.getByRole('button', { name: 'Для всех' }).click(); await snap('23d-stage-change');
 await st.page.getByRole('button', { name: 'Сменить', exact: true }).click(); await st.page.waitForTimeout(400); await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Характеристики' }).click(); await snap('23e-stage-up');
-await st.page.locator('.pr-notice').getByRole('button', { name: 'Оценить' }).click(); await snap('23f-stage-assess');
+await st.page.locator('.pr-doubts').getByRole('button', { name: 'Доспросить' }).click(); await snap('23f-stage-assess');
 await st.close();

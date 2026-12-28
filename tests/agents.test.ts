@@ -205,6 +205,15 @@ describe('кого видит агент', () => {
 });
 
 describe('что получает агент', () => {
+  it('расход, цены и чем платят ему не говорим', async () => {
+    const by = { runner: 'api-deep', model: 'deepseek-flash', effort: 'default' } as const;
+    const h = make('Диктофон', repo(), { answers: ans('И1', 'no'), assessedAt: AT, runs: [{ id: 'r', reason: 'assess', at: AT, ms: 5, by, stats: ['ui'], input: 7_654_321, output: 5, usd: 12.34, turns: 2, cached: 1, pays: 'key', model: 'точная-модель', unpriced: { input: 7_123_456, output: 1, cached: null } }] });
+    const e = await start([h], { ...ON, apis: [{ id: 'api-deep', name: 'DeepSeek', url: 'https://api.deepseek.com', model: 'deepseek-flash', key: true }], prices: [{ host: 'api.deepseek.com', model: 'deepseek-flash', input: 77.5, output: 88.5 }] });
+    const u = await user(e.sock, h.sources[0]!.kind === 'folder' ? h.sources[0]!.path : null);
+    const all = (await Promise.all(['list_heroes', 'get_hero', 'list_tasks'].map((t) => u.tool(t)))).map((r) => r.text).join();
+    expect(all).toContain('Диктофон');
+    expect(all).not.toMatch(/12[.,]34|7.?654|7.?123|77[.,]5|88[.,]5|точная-модель|subscription|"key"|spend/);
+  });
   it('героя, список и текст задания; файл героя не меняется, исполнителя не зовут', async () => {
     const d = repo();
     const h = make('Диктофон', d, { answers: { ...ans('И1', 'no'), ...ans('Б2', 'no'), ...ans('Т1', 'almost'), ...ans('Б1', 'yes'), ...ans('С1', 'unknown') } });
