@@ -753,6 +753,47 @@ describe('окно', () => {
     await button(r, 'Начать оценку').waitFor();
   });
 
+  it('что прокачиваем: выбор при добавлении, смена у изученного героя и строка в карточке', async () => {
+    const w = world('picks');
+    seed(w, [hero('demo', { name: 'Демо', sources: folder('demo', project(w, 'demo', APP)), answers: sample('c'), assessedAt: new Date().toISOString() })]);
+    project(w, 'fresh', APP);
+    const r = await start(w);
+    await text(r, 'Демо').click();
+    const was = (await state(r)).heroes[0]!;
+    await button(r, 'Настроить героя').click();
+    const now = r.page.getByRole('group', { name: 'Что прокачиваем' });
+    await now.getByRole('button', { name: 'Скорость' }).click();
+    await now.getByRole('button', { name: 'ИИ' }).click();
+    // Пока не подтвердили, у героя всё по-прежнему.
+    expect((await state(r)).heroes[0]!.off).toEqual([]);
+    await text(r, /Обязательное остаётся: ИИ, 2 проверки/).waitFor();
+    await button(r, 'Сменить').click();
+    await expect.poll(async () => (await state(r)).heroes[0]!.off).toEqual(['sp', 'ai']);
+    expect((await state(r)).heroes[0]!.answers).toEqual(was.answers);
+    await button(r, /^Характеристики/).click();
+    await text(r, 'Не прокачиваем: скорость, ИИ.').waitFor();
+    expect(await r.page.locator('.pr-stats button').filter({ hasText: 'Скорость' }).count()).toBe(0);
+    await button(r, 'Изменить').click();
+    // Включили обратно: ответы старые, и перепроверить их можно сразу.
+    await now.getByRole('button', { name: 'Скорость' }).click();
+    await button(r, 'Сменить и перепроверить').click();
+    await button(r, 'Начать оценку').waitFor();
+    expect((await state(r)).heroes[0]!.off).toEqual(['ai']);
+
+    await r.page.keyboard.press('Meta+n');
+    await r.page.locator('.pr-item').first().click();
+    const add = r.page.getByRole('group', { name: 'Что будем прокачивать' });
+    const names = await add.getByRole('button').allInnerTexts();
+    for (const n of names.slice(0, -1)) await add.getByRole('button', { name: n, exact: true }).click();
+    // Последнюю не снять: иначе прокачивать было бы нечего.
+    await add.getByRole('button', { name: names.at(-1)!, exact: true }).click({ force: true });
+    expect(await add.locator('[aria-pressed="true"]').allInnerTexts()).toEqual([names.at(-1)]);
+    await button(r, 'Приложение').click();
+    await button(r, 'Для всех').click();
+    await button(r, 'Добавить и изучить').click();
+    await expect.poll(async () => (await state(r)).heroes.find((h) => h.id !== was.id)?.off.length).toBe(names.length - 1);
+  });
+
   it('задание от ступени выше открывается и убирается, а уровня не обещает', async () => {
     const w = world('above');
     const plan = { key: 'И7', checks: ['И7'], title: 'Проверить контраст', why: 'Нет', wound: false, gains: [] };

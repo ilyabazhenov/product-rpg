@@ -1,4 +1,4 @@
-import { CAUSES, isItem, type Cause, type ChangeItem } from './cause.ts';
+import { CAUSES, isItem, NOTES, type Cause, type ChangeItem } from './cause.ts';
 import { weightOf } from './checks.ts';
 import { POINTS, shift } from './levels.ts';
 import { STAGES, type Stage } from './types.ts';
@@ -10,6 +10,9 @@ import { STAGES, type Stage } from './types.ts';
 export interface PathItem extends ChangeItem { own?: true; w?: number }
 /** Шаг пути героя: уровень из 100 до и после. `of` — сумма весов проверок в счёте, по ней видно долю одной. `scale` — уровень посчитан по проверенному; у старых шагов его нет, и «неизвестно» в них весит как «нет». Готовый прогресс не храним: правило можно поправить и для прошлого. */
 export interface Step { at: string; from: number | null; to: number | null; note: string; title: string; run?: string; /** Продукт теперь для неё: сменился набор проверок, а не ответы. */ stage?: Stage; scale?: 2; /** Из 100: сколько было проверено. */ checked?: number; of: number; items: PathItem[] }
+
+/** Сменился набор проверок, а не ответы: ступень или то, что прокачиваем. */
+export const isReset = (s: { note: string; stage?: Stage }): boolean => s.stage !== undefined || s.note === NOTES.picked;
 
 export const DAY = 86_400_000;
 /** За сколько дней считаем прогресс и сколько дней показывает линия. */

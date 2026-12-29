@@ -33,7 +33,7 @@ const said = (...list: Flaw[]): Record<string, unknown> => ({ outcome: list.leng
 async function world(hunt: Say, o: { files?: Record<string, string>; first?: Say; before?: (d: string) => void; wait?: () => Promise<void> } = {}) {
   const [dir, d] = [tmp(), repo(o.files ?? files)];
   o.before?.(d);
-  const h: Partial<Hero> = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, answers: {}, readers: ['claude'] };
+  const h: Partial<Hero> = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, answers: {}, readers: ['claude'] };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(h) });
   const f = fake(o.first ?? yes, { hunt: (id, n) => (id === ID ? hunt(id, n) : {}), ...(o.wait ? { wait: o.wait } : {}) });
   const e = await engine(f, dir);
@@ -415,14 +415,14 @@ describe('данных не хватает', () => {
   });
   it('«да» с ваших слов не учит других героев', () => {
     const teacher = (a: Answer) => [{ id: 't', type: 'app' as const, mayTeach: true, answers: { И8: a } }];
-    const pupil = { id: 'p', type: 'app' as const, stage: 'all' as const, answers: { И8: { ...base, id: 'И8', verdict: 'no' as const } } };
+    const pupil = { id: 'p', type: 'app' as const, stage: 'all' as const, off: [], answers: { И8: { ...base, id: 'И8', verdict: 'no' as const } } };
     const good: Answer = { ...base, id: 'И8', verdict: 'yes', evidence: [{ kind: 'quote', file: 'a.ts', quote: 'x', status: 'verified' }] };
     expect(lessons(pupil, teacher(good))).toHaveLength(1);
     expect(lessons(pupil, teacher({ ...good, probe: probe({ outcome: 'clean', flaws: [], taken: [{ at: 0, flaw: PLACES[0]! }] }) }))).toHaveLength(0);
   });
   it('испорченная запись выпадает одна, остальное и сам герой на месте', async () => {
     const [dir, d] = [tmp(), repo(files)];
-    const h = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 's', kind: 'folder', path: d, remote: null }], createdAt: AT, answers: { [ID]: { ...base, probe: probe() } }, accepted: [{ check: ID }, null, ...all, { ...all[0], kind: 'odd' }], objections: 'x' };
+    const h = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 's', kind: 'folder', path: d, remote: null }], createdAt: AT, answers: { [ID]: { ...base, probe: probe() } }, accepted: [{ check: ID }, null, ...all, { ...all[0], kind: 'odd' }], objections: 'x' };
     put(dir, { 'heroes/hero-one.json': JSON.stringify(h) });
     const v = (await (await engine(fake(no, { hunt: clean }), dir)).api.state()).heroes[0]!;
     expect(v.accepted).toEqual(all);

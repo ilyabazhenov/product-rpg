@@ -15,7 +15,7 @@ import { hideSecrets } from '../facts/secrets.ts';
 import { AT_ONCE, RunnerError } from '../runners/types.ts';
 import { apply } from './apply.ts';
 import { askChecks, factAnswer, merge, meter, pool, type AskContext } from './assess.ts';
-import { compare, headsOf, pastOf, related, wasThere } from './changes.ts';
+import { compare, headsOf, pastOf, pinBase, related, wasThere } from './changes.ts';
 import { confirm } from './confirm.ts';
 import { allow, keepChoice, message, progress, runnerOf, startJob, stepped, turned, type Ctx, type Running } from './context.ts';
 import { choose, isDue, PICKING } from './focus.ts';
@@ -269,7 +269,7 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
     const same = plan !== null && plan.since.size > 0 && [...plan.since.values()].every((s) => s.changed.length === 0);
     const { left, error } = await pool(stats, width, async (stat) => {
       if (r.stop.signal.aborted) throw new Error(STOPPED);
-      const ids = kitFor(h).of(stat).filter((k) => k.by !== 'trial' && (only !== 'missing' || !h.answers[k.id])).map((k) => k.id);
+      const ids = kitFor(h).asks(stat).filter((k) => k.by !== 'trial' && (only !== 'missing' || !h.answers[k.id])).map((k) => k.id);
       progress(c, r, stat, { state: 'running', step: free ? W.study.counting : W.study.reading });
       const x: AskContext | null = runner && { runner, by, material, signal: r.stop.signal, onStep: (what, why) => stepped(c, r, stat, what, why), onMode: (mode) => progress(c, r, stat, turned(mode)) };
       try {
@@ -282,9 +282,16 @@ async function run(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort, r: Runni
         const at = new Date().toISOString();
         // Часть проверок о характеристике целиком не скажет: прежние слова, коммиты и день оценки остаются.
         const whole = only === undefined || (only === 'missing' && h.assessedHeads[stat] === undefined);
-        const every = whole || (a.asked && ids.every((id) => plan?.fates.get(id) === 'ask'));
-        if (a.summary && (every || !h.summaries[stat])) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked && whole) delete h.summaries[stat];
-        if (whole) { h.assessedHeads[stat] = material.heads; h.readAt = { ...h.readAt, [stat]: at }; }
+        // У выключенной спросили не обо всём: слова о ней целиком останутся прежними.
+        const all = kitFor({ ...h, off: [] }).of(stat).every((k) => k.by === 'trial' || ids.includes(k.id));
+        const full = whole && (all || only === 'missing');
+        const every = full || (all && a.asked && ids.every((id) => plan?.fates.get(id) === 'ask'));
+        if (a.summary && (every || !h.summaries[stat])) h.summaries[stat] = hideSecrets(a.summary); else if (!a.asked && full) delete h.summaries[stat];
+        if (whole) {
+          pinBase(h, stat, ids);
+          h.assessedHeads[stat] = material.heads;
+          h.readAt = { ...h.readAt, [stat]: at };
+        }
         if (a.undone) {
           // Остальные ответы характеристики уже верны: теряться им незачем.
           undone.push(...a.undone.ids);

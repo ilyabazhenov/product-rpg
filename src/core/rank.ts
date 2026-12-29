@@ -35,6 +35,8 @@ export function rankOf(f: Flaw): Rank {
 }
 /** Места, которые помним под ответом без поиска, например под прямым «нет». Они ещё на месте, и важность у них известна: молчать о ней нельзя. */
 export const remembered = (a: Answer): Flaw[] => (a.known ?? []).filter((f) => !f.agreed && !f.doubt && !isMinor(f));
+/** Критичные места, которые держат выпуск. Под «да» человека лежат те, что он не признал. */
+export const criticalIn = (a: Answer | undefined): Flaw[] => (!a || a.verdict === 'yes' || a.verdict === 'na' ? [] : [...(a.probe?.flaws ?? []), ...remembered(a)].filter((f) => rankOf(f) === 'critical'));
 export const isMinor = (f: Flaw): boolean => rankOf(f) === 'minor';
 /** `harm` в файле значит ровно «критично»: его читает и прежняя версия программы. */
 export const graded = (f: Flaw): Flaw => { const harm = rankOf(f) === 'critical'; return f.harm === harm ? f : { ...f, harm }; };

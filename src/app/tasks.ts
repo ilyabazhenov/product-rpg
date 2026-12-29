@@ -262,7 +262,7 @@ export function showAttack(c: Ctx, h: Hero, attackId: string): string {
 /** Уроки от других героев владельца. */
 export function lessonsOf(c: Ctx, h: Hero): LessonView[] {
   const others = [...c.heroes.values()].map((t) => ({ id: t.id, type: t.type, answers: t.answers, mayTeach: t.mayTeach }));
-  return lessons({ id: h.id, type: h.type, stage: h.stage, answers: h.answers }, others, heldBack(kitFor(h), h)).map((l: Lesson): LessonView => {
+  return lessons({ id: h.id, type: h.type, stage: h.stage, off: h.off, answers: h.answers }, others, heldBack(kitFor(h), h)).map((l: Lesson): LessonView => {
     const check = kitOf(h.type).get(l.check)!;
     const t = c.heroes.get(l.teacher)!;
     return { key: l.key, check: l.check, title: said(check).title, todo: said(check).todo, teacher: t.id, teacherName: t.name, why: t.answers[l.check]!.why, wound: l.wound, gain: l.gain, stat: check.stat };

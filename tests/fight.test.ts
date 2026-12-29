@@ -122,6 +122,19 @@ describe('испытание', () => {
     expect(h.answers['К2']!.verdict).toBe('no');
     expect(h.answers['А2']).toBeUndefined();
   }, 60_000);
+  it('«Тесты» и «Архитектуру» выключили: бой идёт, но о них модель не спрашиваем, и уровень прежний', async () => {
+    const d = repo(APP);
+    symlinkSync(library(), join(d, 'node_modules'));
+    const f = fake(no, { attacks: () => [idea('a + b', 'a - b', 'Сумма неверна')] });
+    const e = await engine(f);
+    const id = await e.api.addHero(draft(d, { off: ['tst', 'arc'] }));
+    await e.api.trial(id, 1, { command: 'npm test', install: null }, BY, true);
+    await e.idle();
+    const h = await e.view(id);
+    expect(h.trials[0]!.attacks).toHaveLength(1);
+    expect(f.asks.flatMap((x) => x.ids)).toEqual([]);
+    expect([h.answers['К1']!.verdict, h.level.level, h.path]).toEqual(['yes', null, []]);
+  }, 60_000);
   it('падающие тесты: боя нет, причина и задание есть', async () => {
     const d = repo({ ...APP, 'src/bad.test.ts': "import { expect, it } from 'vitest';\nit('сломан', () => expect(1).toBe(2));\n" });
     symlinkSync(library(), join(d, 'node_modules'));

@@ -6,7 +6,7 @@ const at = (d: number, h = 12): string => new Date(2026, 11, d, h).toISOString()
 const NOW = new Date(2026, 11, 22, 15).getTime();
 const run = (iso: string, more: Partial<RunRecord> = {}): RunRecord => ({ id: 'r', reason: 'assess', at: iso, ms: 1, by: null, stats: ['sec'], input: 0, output: 0, usd: null, ...more });
 const view = (id: string, assessedAt: string | null, commits: (string | null)[], more: Partial<HeroView> = {}): HeroView =>
-  ({ id, type: 'app', stage: 'all', assessedAt, left: null, runs: [], sourceViews: commits.map((lastCommitAt) => ({ lastCommitAt })), ...more }) as unknown as HeroView;
+  ({ id, type: 'app', stage: 'all', off: [], answers: {}, assessedAt, left: null, runs: [], sourceViews: commits.map((lastCommitAt) => ({ lastCommitAt })), ...more }) as unknown as HeroView;
 const ids = (heroes: HeroView[], jobs: Job[] = []): string[] => changedHeroes({ heroes, jobs }).map((x) => x.hero.id);
 
 describe('изменившиеся герои', () => {

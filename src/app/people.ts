@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import type { Candidate, Draft, Hero, RepoSource, Source } from '../contract/state.ts';
+import { cleanOff } from '../core/checks.ts';
 import { BEASTS, HERO_TYPES, HUES, STAGES } from '../core/types.ts';
 import { isDirectory, readText, walk } from '../platform/files.ts';
 import { claudeProjects, isTemporary } from '../sources/claudeProjects.ts';
@@ -105,7 +106,7 @@ export async function add(c: Ctx, d: Draft): Promise<string> {
   const sources = d.sources.map((s) => cleanSource(s));
   for (const s of sources) claim(c, s);
   const h: Hero = {
-    version: 1, id: id(), name, about: cut(d.about, 120), type: d.type, stage: d.stage, beast: d.beast, hue: d.hue, sources, createdAt: new Date().toISOString(), answers: {}, summaries: {}, unreleased: false,
+    version: 1, id: id(), name, about: cut(d.about, 120), type: d.type, stage: d.stage, off: cleanOff(d.off), beast: d.beast, hue: d.hue, sources, createdAt: new Date().toISOString(), answers: {}, summaries: {}, unreleased: false,
     assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
   };
   c.heroes.set(h.id, h);

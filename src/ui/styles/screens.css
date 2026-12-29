@@ -98,8 +98,10 @@
 .pr-config { overflow-x: auto; margin: 12px 0 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-1); font: 400 12px/18px var(--font-mono); white-space: pre; }
 .pr-config-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .pr-config-foot > .hx-btn { flex: none; } .pr-config-moved { margin-top: 8px; }
 .pr-set-body > * { flex: none; } .pr-set-keys, .pr-set-body p + .pr-row { margin-top: 12px; } .pr-set-body > .pr-row > .hx-btn--ghost:first-child { margin-left: -11px; }
-.pr-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.pr-tags li { display: flex; align-items: center; height: 28px; padding: 0 10px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--hue) var(--tint), var(--bg-1)); font: 500 12px/16px var(--font-sans); }
+.pr-tags { display: flex; flex-wrap: wrap; gap: 8px; } .pr-tags + .pr-notice { margin-top: 12px; }
+.pr-tags button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: none; color: var(--fg-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
+.pr-tags button:hover { background: var(--bg-3); color: var(--fg); } .pr-tags button[aria-disabled='true'] { cursor: default; }
+.pr-tags button[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--hue) var(--tint), var(--bg-1)); color: var(--fg); }
 .pr-hues { display: grid; grid-template-columns: repeat(8, 24px); justify-content: center; gap: 8px 4px; } @media (max-width: 1159px) { .pr-hues { grid-template-columns: repeat(4, 24px); gap: 8px 12px; } }
 .pr-hues button { width: 24px; height: 24px; padding: 0; border: 2px solid var(--bg-1); border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; }
 .pr-hues button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--fg); }

@@ -65,7 +65,7 @@ describe('другие типы в окне', () => {
     plan(w, { answers: { '*': { verdict: 'почти', why: 'Сказано не везде' } } });
     const r = await study(w, 'Библиотека', 'Код «', 'Для себя');
     /** На что отвечает оценка: остальное ждёт испытания и формы владельца. */
-    const asked = (stage: 'me' | 'circle'): string[] => kitFor({ type: 'lib', stage }).checks.filter((c) => c.by === 'model' && c.stat !== 'tst').map((c) => c.id);
+    const asked = (stage: 'me' | 'circle'): string[] => kitFor({ type: 'lib', stage, off: [] }).checks.filter((c) => c.by === 'model' && c.stat !== 'tst').map((c) => c.id);
     const [me, circle] = [asked('me'), asked('circle')];
     const one = await hero(r);
     expect(one.stage).toBe('me');

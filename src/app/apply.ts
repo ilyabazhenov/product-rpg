@@ -7,7 +7,7 @@ import { NO_CHATS } from '../core/evidence.ts';
 import { followed } from '../core/focus.ts';
 import { isBlindOld } from '../core/held.ts';
 import { heroLevel, inCount, type HeroLevel } from '../core/levels.ts';
-import { glue, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
+import { glue, isReset, marked, moving, START, type PathItem, type Step } from '../core/path.ts';
 import { plain, short } from '../core/quest.ts';
 import { softened, STORY } from '../core/rank.ts';
 import { inPlay } from '../core/goal.ts';
@@ -70,8 +70,8 @@ function walk(hero: Hero, before: HeroLevel, { level: to, checked }: HeroLevel, 
   if (hero.path.length === 0) hero.path = [{ at, from: null, to: before.level, note: START, title: '', scale: 2, checked: before.checked, of: step.of, items: [] }];
   const last = hero.path.at(-1)!;
   step.from = last.to;
-  // Сменить, для кого продукт, — событие, даже если уровень тот же.
-  if (step.from === to && items.length === 0 && !o.stage) return;
+  // Другой набор проверок — событие, даже если уровень тот же.
+  if (step.from === to && items.length === 0 && !isReset(o)) return;
   const same = o.run !== undefined && last.run === o.run;
   const soon = o.rejoin === true && last.note === NOTES.rules && Date.now() - Date.parse(last.at) < SOON;
   if (!same && !soon) { hero.path = [...hero.path, step]; return; }
@@ -94,7 +94,7 @@ export function track(hero: Hero, o: TrackOptions, change: () => void): { before
     // Проверку убрали или сменили вес: прежний уровень считался по-старому, и видел человек его.
     const gone = o.said === 'rules' ? cut(kitOf(hero.type), stat, was) : [];
     const [from, to] = [o.said === 'rules' && prev ? prev.to : before.stats[stat].level, after.stats[stat].level];
-    const reason: ReturnType<typeof why> = o.stage ? { items: [] } : why(kit, stat, was, hero.answers, o.seen, o.said);
+    const reason: ReturnType<typeof why> = isReset(o) ? { items: [] } : why(kit, stat, was, hero.answers, o.seen, o.said);
     if (gone.length > 0) reason.items = [...(reason.items ?? []), ...gone];
     // Уровень героя двигает и то, от чего целый уровень характеристики не сдвинулся.
     moved.push(...(reason.items ?? []));

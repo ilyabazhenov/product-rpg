@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import type { HeroView, Job, SourceView } from '../../contract/state.ts';
 import { onGithub } from '../../core/consent.ts';
+import { inPhrase, STAT_NAMES } from '../../core/names.ts';
 import type { Stat, Verdict } from '../../core/types.ts';
 import { useApp, useHero } from '../app.ts';
 import checking from '../brand/checking.svg';
@@ -12,6 +13,7 @@ import { Icon, type IconName } from '../kit/Icon.tsx';
 import { barEnds, commandParts, day, doneOf, homeless, jobOf, partOf, plural } from '../format.ts';
 import { batchText } from '../lines.ts';
 import { checkedAt, growthText } from '../path.ts';
+import { isUnstudied, offOf } from '../picks.ts';
 import { T } from '../texts.ts';
 
 /** Верхняя полоса экранов без героя: за неё же двигают окно. */
@@ -56,12 +58,14 @@ export const Legend = () => <div className="pr-legend"><span><i className="is-on
 /** Слово об уровне вместе с целью и на чём оно держится. Мало данных — числа рядом нет: верить ему рано. */
 function Grade({ hero, children }: { hero: HeroView; children?: ReactNode }) {
   const { level, checked, awaitTrial } = hero.level;
-  if (hero.grade === null) return <><span className="pr-level"><strong className="is-none">?</strong> <small>{T.hero.fresh}</small></span>{children}</>;
-  const few = hero.grade === 'few';
+  if (isUnstudied(hero)) return <><span className="pr-level"><strong className="is-none">?</strong> <small>{T.hero.fresh}</small></span>{children}</>;
+  const grade = hero.grade ?? 'few';
+  const few = grade === 'few';
+  const off = offOf(hero);
   const goal = T.level.goal[hero.stage];
   return (
     <>
-      <span className="pr-level" title={[T.level.tip(level, checked), ...(awaitTrial > 0 ? [T.level.waits(awaitTrial)] : [])].join(' ')}><strong className={few ? 'is-none' : ''}>{T.level.words[hero.grade]}</strong>{!few && <> <small>{goal}</small></>}</span>
+      <span className="pr-level" title={[T.level.tip(level, checked), ...(awaitTrial > 0 ? [T.level.waits(awaitTrial)] : []), ...(off.length > 0 ? [T.picks.skipped(off.map((s) => inPhrase(STAT_NAMES[s])).join(', '))] : [])].join(' ')}><strong className={few ? 'is-none' : ''}>{T.level.words[grade]}</strong>{!few && <> <small>{goal}</small></>}</span>
       {children ?? <small className="tnum">{[few || level === null ? goal : T.level.of(level), T.level.checked(checked)].join(', ')}</small>}
     </>
   );
@@ -81,7 +85,7 @@ function News({ hero, dated }: { hero: HeroView; dated: boolean }) {
 }
 
 /** Три строки об уровне: слово, на чём оно держится, что с героем. */
-export const Level = ({ hero, dated = false }: { hero: HeroView; dated?: boolean }) => <><Grade hero={hero} />{hero.grade !== null && <News hero={hero} dated={dated} />}</>;
+export const Level = ({ hero, dated = false }: { hero: HeroView; dated?: boolean }) => <><Grade hero={hero} />{!isUnstudied(hero) && <News hero={hero} dated={dated} />}</>;
 
 /** Чем герой занят прямо сейчас. Полоса без доли бежит: сколько осталось, неизвестно. */
 function Busy({ job }: { job: Job }) {
@@ -101,7 +105,7 @@ export function HeroInfo({ hero }: { hero: HeroView }) {
     <>
       <b>{hero.name}</b>
       {job ? <Grade hero={hero}><Busy job={job} /></Grade> : <Level hero={hero} />}
-      {!job && hero.grade === null && <small>{T.armory.study}</small>}
+      {!job && isUnstudied(hero) && <small>{T.armory.study}</small>}
     </>
   );
 }

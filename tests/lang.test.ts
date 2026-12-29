@@ -192,7 +192,7 @@ describe('ответы на прежнем языке', () => {
   });
   it('ответы по форме владельца: другие слова, дата прежняя', async () => {
     const usage = { own: false, free: false, weeks: null, active: 7, paid: 1, started: null, returned: null, at: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), from: 'счётчик' };
-    const h = { type: 'app', stage: 'all', usage, unreleased: false, answers: {}, changes: [], path: [], scenes: [], runs: [], tasks: [], sources: [], summaries: {} } as never;
+    const h = { type: 'app', stage: 'all', off: [], usage, unreleased: false, answers: {}, changes: [], path: [], scenes: [], runs: [], tasks: [], sources: [], summaries: {} } as never;
     vi.resetModules();
     const { recount } = await import('../src/app/usage.ts');
     recount(h as Parameters<typeof recount>[0]);

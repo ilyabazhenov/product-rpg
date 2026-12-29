@@ -34,7 +34,7 @@ export const en: Same<typeof ru> = {
     here: 'This repository is already in a folder', taken: (path) => `The folder ${path} already exists. Choose another place`, saving: (repo, to) => `Downloading ${repo} to ${to}`, nothing: 'There is no interrupted download anymore',
   },
   engine: {
-    moved: 'The hero’s sources changed', assessed: 'An assessment started: its answers are newer than the submitted work', retyped: 'The hero’s type was changed', restaged: 'Who the hero is for was changed', removed: 'The hero was removed',
+    moved: 'The hero’s sources changed', assessed: 'An assessment started: its answers are newer than the submitted work', retyped: 'The hero’s type was changed', restaged: 'Who the hero is for was changed', repicked: 'What the hero levels up was changed', removed: 'The hero was removed',
     forbidden: 'Agents are no longer allowed to submit work', unqueued: 'You removed the work from the queue', closed: 'The check was stopped: the app was closed',
     appClosed: 'the app was closed', heroRemoved: 'the hero was removed',
     noGh: 'Install gh (brew install gh) and sign in: gh auth login', ghLogin: 'Run this command in the terminal: gh auth login', offline: 'No connection to GitHub',

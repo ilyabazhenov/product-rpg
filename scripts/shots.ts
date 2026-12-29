@@ -62,7 +62,7 @@ const list = [
   make('d', 'helper', { name: 'Помощник', beast: 'imp', hue: 'red' }),
   make('b', 'calendar', { name: 'Календарь', beast: 'hare', hue: 'teal', assessedAt: day(45), answers: { ...sample('b'), ...more('agt', 3), ...more('prt', 3), ...noModel, ...more('use', 1) }, usage: { own: true, free: false, weeks: 4, active: null, paid: null, started: null, returned: null, at: day(1).slice(0, 10), from: '' } }),
   hero('tickets', { name: 'Билеты', beast: 'bear', hue: 'orange', sources: [{ id: 'src-tickets', kind: 'folder', path: project(w, 'tickets', files), remote: null }], createdAt: day(1) }),
-  hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', stage: 'all', beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
+  hero('guide', { name: 'Путеводитель с очень длинным названием', type: 'web', stage: 'all', off: [], beast: 'deer', hue: 'green', sources: [{ id: 'src-guide', kind: 'folder', path: join(w.projects, 'нет такой'), remote: null }], createdAt: day(0) }),
 ];
 for (const n of ['page-viewer', 'backup', 'shop', 'quiz-bot']) project(w, n, n.includes('viewer') ? { 'manifest.json': '{"manifest_version":3}' } : files);
 seed(w, list);
@@ -212,7 +212,7 @@ await solo.page.locator('.pr-solo-stats').waitFor(); await solo.page.screenshot(
 await solo.close();
 // Для кого продукт: герой «для себя», его «Польза» и задания, переход выше.
 const mine = world(`shots-stage-${scheme}`);
-const own = Object.fromEntries(Object.entries(sample('c')).filter(([id]) => kitFor({ type: 'app', stage: 'me' }).get(id)));
+const own = Object.fromEntries(Object.entries(sample('c')).filter(([id]) => kitFor({ type: 'app', stage: 'me', off: [] }).get(id)));
 const other = { beast: 'owl' as const, hue: 'green' as const, assessedAt: day(0) };
 seed(mine, [hero('recorder', { name: 'Диктофон', beast: 'fox', hue: 'yellow', stage: 'me', answers: own, assessedAt: day(0) }), hero('notes', { name: 'Заметки для всей семьи и друзей', stage: 'circle', answers: sample('b'), ...other })]);
 const st = await launch(mine, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
@@ -225,3 +225,20 @@ await st.page.getByRole('button', { name: 'Настроить героя' }).cli
 await st.page.getByRole('button', { name: 'Сменить', exact: true }).click(); await st.page.waitForTimeout(400); await st.page.locator('.pr-tabs nav button').filter({ hasText: 'Характеристики' }).click(); await snap('23e-stage-up');
 await st.page.locator('.pr-doubts').getByRole('button', { name: 'Доспросить' }).click(); await snap('23f-stage-assess');
 await st.close();
+// Что прокачиваем: выбор у изученного героя, его карточка и выбор при добавлении.
+const picks = world(`shots-pick-${scheme}`);
+seed(picks, [hero('recorder', { name: 'Диктофон', beast: 'fox', hue: 'yellow', answers: sample('c'), assessedAt: day(0) }), hero('notes', { name: 'Заметки', off: ['sp', 'use'], ...other })]);
+project(picks, 'desktop-notes', { 'package.json': '{"name":"demo"}', 'src/a.ts': 'export const a = 1;' });
+const pk = await launch(picks, { width: Number(width), height: Number(height), scheme: scheme as 'light' });
+const view = async (n: string): Promise<void> => { await pk.page.waitForTimeout(300); await pk.page.screenshot({ path: join(dir, `${n}.png`) }); };
+await pk.page.locator('.pr-hero-col').filter({ hasText: 'Диктофон' }).click(); await pk.page.getByRole('button', { name: 'Настроить героя' }).click();
+const group = pk.page.getByRole('group', { name: 'Что прокачиваем' });
+for (const n of ['Скорость', 'Релиз', 'ИИ']) await group.getByRole('button', { name: n }).click();
+await group.scrollIntoViewIfNeeded(); await view('24-pick-change');
+await pk.page.getByRole('button', { name: 'Сменить', exact: true }).click(); await pk.page.waitForTimeout(400); await view('24a-pick-after');
+await pk.page.locator('.pr-tabs nav button').filter({ hasText: 'Характеристики' }).click(); await view('24b-pick-hero');
+await pk.page.keyboard.press('Meta+n'); await pk.page.locator('.pr-item').first().click();
+const adding = pk.page.getByRole('group', { name: 'Что будем прокачивать' });
+for (const n of ['Скорость', 'Польза']) await adding.getByRole('button', { name: n }).click();
+await adding.scrollIntoViewIfNeeded(); await view('24c-pick-add');
+await pk.close();

@@ -24,11 +24,11 @@ const all: Answers = Object.fromEntries(KIT.checks.map((c) => [c.id, model(c.id,
 interface World { f: Fake; dir: string; code: string; view: () => Promise<HeroView>; saved: () => Focus | undefined; e: Awaited<ReturnType<typeof engine>>; assess: (stats?: readonly string[], only?: 'free' | 'missing') => Promise<HeroView>; pick: () => Promise<HeroView> }
 async function world(answers: Answers, more: Parameters<typeof fake>[1] = {}, own: Partial<Hero> = {}, say: Say = yes): Promise<World> {
   const [dir, code, f] = [tmp(), repo({ 'src/a.ts': `${ROWS.join('\n')}\nexport const keep = 1;\n`, 'src/sum.ts': 'export const sum = 1;\nexport const quiet = 2;\n' }), fake(say, more)];
-  const hero = { version: 1, id: 'hero-one', name: 'one', about: 'Записывает звук', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: code, remote: null }], createdAt: AT, assessedAt: AT, answers, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }], ...own };
+  const hero = { version: 1, id: 'hero-one', name: 'one', about: 'Записывает звук', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: code, remote: null }], createdAt: AT, assessedAt: AT, answers, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }], ...own };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(hero), 'settings.json': JSON.stringify({ version: 1, welcomed: true, net: false }) });
   const e = await engine(f, dir);
   const view = (): Promise<HeroView> => e.view('hero-one');
-  const kit = kitFor({ type: 'app', stage: 'all' });
+  const kit = kitFor({ type: 'app', stage: 'all', off: [] });
   return { f, dir, code, e, view,
     saved: () => (JSON.parse(readFileSync(join(dir, 'heroes', 'hero-one.json'), 'utf8')) as Hero).focus,
     assess: async (stats = kit.assessed, only) => { await e.api.assess('hero-one', [...stats] as Parameters<typeof e.api.assess>[1], BY, true, only); await e.idle(); return view(); },
@@ -193,7 +193,7 @@ describe('выбор по кнопке', () => {
 });
 
 describe('что уходит в запрос', () => {
-  const hero = (answers: Answers): Hero => ({ type: 'app', stage: 'all', name: 'one', about: 'Записывает звук', answers: { ...all, ...answers }, chats: true, unreleased: false }) as unknown as Hero;
+  const hero = (answers: Answers): Hero => ({ type: 'app', stage: 'all', off: [], name: 'one', about: 'Записывает звук', answers: { ...all, ...answers }, chats: true, unreleased: false }) as unknown as Hero;
   const ask = (h: Hero): string => pickPrompt(h, choices(kitFor(h), h, false), 'abc');
   it('есть условие, важность, случай и место; цитат кода, слов человека и ответов формы нет', () => {
     const own = model(C, { verdict: 'no', why: 'Слова человека', judge: { by: 'user' }, before: model(C, { why: 'Слова проверки' }) });

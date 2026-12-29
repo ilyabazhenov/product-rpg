@@ -12,6 +12,7 @@ import { Check, Consent, Head, JobNote, Proof, useNow } from '../parts/common.ts
 import { Acts, Back, Stop } from '../parts/HeroFrame.tsx';
 import { effortProblem, firstEffort, RunnerPicker, vendorOf } from '../parts/RunnerPicker.tsx';
 import { isFree, ReadPicker, useChanges, type Read } from '../parts/ReadPicker.tsx';
+import { nameWith } from '../picks.ts';
 import { T } from '../texts.ts';
 
 const A = T.assess;
@@ -63,7 +64,7 @@ export function Assess({ id, stats, missing }: { id: string; stats?: Stat[]; mis
       </section>
       <section className="pr-aside">
         <Head level={3} title={A.what} hint={want.length && read === 'all' ? (time ? usualText(time) : about(estimate(hero, want.length, part))) : undefined} />
-        <div className="pr-aside-list">{list.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(list.filter((x) => (x === s ? v : want.includes(x))))}>{STAT_NAMES[s]}</Check>)}</div>
+        <div className="pr-aside-list">{list.map((s) => <Check key={s} checked={want.includes(s)} onChange={(v) => setWant(list.filter((x) => (x === s ? v : want.includes(x))))}>{nameWith(hero, s)}</Check>)}</div>
         {missing ? <p className="pr-muted">{A.only(plural(asked, ...T.hero.checkForms))}</p> : <p className="pr-muted">{A.tests}</p>}
         <p className="pr-muted">{run ? A.last(modelName(run.by!, state.runners), day(run.at)) : A.first}</p>
       </section>

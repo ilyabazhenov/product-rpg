@@ -83,7 +83,7 @@ const programs = createPrograms();
 const git = createGit(programs);
 export const ground = (dataDir: string) => ({ git, github: createGithub(programs, git), dataDir });
 export const hero = (path: string): Hero => ({
-  version: 1, id: 'try', name: basename(path), about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], createdAt: new Date().toISOString(),
+  version: 1, id: 'try', name: basename(path), about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'x', kind: 'folder', path, remote: null }], createdAt: new Date().toISOString(),
   answers: {}, summaries: {}, unreleased: false, assessedAt: null, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: false,
   testCommand: null, testConsent: null, testInstall: null, usage: null, left: null,
 });

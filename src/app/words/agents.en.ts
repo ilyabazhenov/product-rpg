@@ -28,6 +28,7 @@ export const agents: Same<typeof ru> = {
   },
   hero: {
     unstudied: 'not studied yet',
+    off: (list) => `. The person chose not to level up: ${list}. Only their required checks count`,
     level: (grade, stage, l) => `${GRADES[grade]} for the stage “${stage}”, ${l.level === null ? '' : `level ${l.level} of 100 for what was checked, `}${l.checked}% checked, no answer: ${l.unknown}, wounds: ${l.wounds}. The checks the owner answers are not included, so the word and the level in ProductRPG may be different`,
     assessed: (day) => ` Last assessment: ${day}.`,
     waiting: (ids, top) => `The product is not released yet: ${ids} are waiting for the first release. In the level they count as not met, so for now it will not go above ${top}. There are no tasks for them.`,

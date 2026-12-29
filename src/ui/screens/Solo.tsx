@@ -7,6 +7,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { weakFirst } from '../lines.ts';
 import { Bar, Head, HeroInfo, Legend, Proof } from '../parts/common.tsx';
 import { Figure, hueOf, Land, lookOf } from '../parts/Figure.tsx';
+import { isUnstudied } from '../picks.ts';
 import { T } from '../texts.ts';
 
 const H = T.hero;
@@ -14,7 +15,7 @@ const H = T.hero;
 /** Герой один: вместо пустой сцены — его характеристики. */
 export function Solo({ hero }: { hero: HeroView }) {
   const { state, go } = useApp();
-  const fresh = hero.grade === null && !hero.left && !jobOf(state.jobs, hero.id);
+  const fresh = isUnstudied(hero) && !hero.left && !jobOf(state.jobs, hero.id);
   return (
     <section className="pr-solo" style={hueOf(hero.hue)} aria-label={hero.name}>
       <button type="button" className="pr-solo-hero" onClick={() => go({ at: 'hero', id: hero.id })}>

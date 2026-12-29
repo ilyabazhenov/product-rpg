@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import type { Hero } from '../contract/state.ts';
 import type { Compared } from '../core/cause.ts';
 import { ofProgram } from '../core/change.ts';
+import { kitOf } from '../core/checks.ts';
 import { isLockFile } from '../core/locks.ts';
 import { stillThere, union, untouched } from '../core/refute.ts';
 import type { Answer, Flaw, Stat } from '../core/types.ts';
@@ -28,6 +29,14 @@ export function baseOf(h: Hero, stat: Stat, a: Answer | undefined): Record<strin
   const at = Date.parse(a.at);
   const later = h.runs.some((r) => r.reason !== 'assess' && at >= Date.parse(r.at) && at <= Date.parse(r.at) + r.ms + 5_000);
   return later ? null : h.assessedHeads[stat] ?? null;
+}
+
+/** Коммит характеристики сейчас сменится, а эти ответы даны по прежнему: запоминаем его у каждого, о ком не спросили. */
+export function pinBase(h: Hero, stat: Stat, asked: readonly string[]): void {
+  for (const k of kitOf(h.type).of(stat)) {
+    const a = ofProgram(h.answers[k.id]);
+    if (a && a.base === undefined && a.judge.by !== 'owner' && !asked.includes(k.id)) a.base = baseOf(h, stat, a);
+  }
 }
 
 /** Значения из файла героя уходят в команды git. */

@@ -29,7 +29,7 @@ describe('уровень словом', () => {
     expect(gradeOf({ ...now(null, 0), studied: true })).toBe('few');
   });
   it('рядом с «Мало данных» числа нет: судить по нему рано', () => {
-    const say = (grade: string): string | null => gradeText({ grade, stage: 'all', level: { level: 40, checked: 46 } } as unknown as HeroView);
+    const say = (grade: string): string | null => gradeText({ grade, stage: 'all', off: [], level: { level: 40, checked: 46 } } as unknown as HeroView);
     expect(say('few')).toBe('Мало данных, для всех: проверено 46%');
     expect(say('fair')).toBe('Средне для всех: 40 из 100, проверено 46%');
   });
@@ -50,7 +50,7 @@ describe('уровень словом', () => {
 });
 
 describe('герой, которого считали по-старому', () => {
-  const ids = kitFor({ type: 'app', stage: 'all' }).checks.filter((c) => c.by !== 'owner');
+  const ids = kitFor({ type: 'app', stage: 'all', off: [] }).checks.filter((c) => c.by !== 'owner');
   const said = (id: string, verdict: Verdict): Answer => ({ id, verdict, why: 'Причина', evidence: [], judge: { by: 'user' }, at, checkVersion: 1 });
   const answers = Object.fromEntries(ids.map((c, i) => [c.id, said(c.id, i % 3 === 0 ? 'unknown' : i % 3 === 1 ? 'yes' : 'no')]));
   it('один шаг «Новый подсчёт», и это не прогресс; второй запуск его не повторяет, прежнее заработанное на месте', async () => {
@@ -75,7 +75,7 @@ describe('герой, которого считали по-старому', () =
     expect([three.path.length, three.changes.length]).toEqual([v.path.length, v.changes.length]);
   });
   it('у самого старого героя пути нет: скачок объяснён записью в истории, и она одна', () => {
-    const h = { type: 'app', stage: 'all', answers, path: [], changes: [{ at, stat: 'ui', from: null, to: 1, note: 'Оценка' }] } as unknown as Hero;
+    const h = { type: 'app', stage: 'all', off: [], answers, path: [], changes: [{ at, stat: 'ui', from: null, to: 1, note: 'Оценка' }] } as unknown as Hero;
     expect([rescale(h), rescale(h)]).toEqual([true, false]);
     expect(h.changes.map((c) => [c.stat, c.note, c.scale])).toEqual([['ui', 'Оценка', undefined], ['ui', 'Новый подсчёт', 2]]);
     expect(h.path).toEqual([]);

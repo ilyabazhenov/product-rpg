@@ -55,7 +55,7 @@ export function valid(p: Place, state: Pick<AppState, 'heroes' | 'jobs'>): Place
   if (!hero) return { at: 'armory' };
   const job = jobOf(state.jobs, p.id);
   // Сменили ступень — характеристики в наборе могло не остаться.
-  if (p.at === 'hero' && p.stat && !kitFor(hero).stats.includes(p.stat)) return { at: 'hero', id: p.id };
+  if (p.at === 'hero' && p.stat && kitFor(hero).asks(p.stat).length === 0) return { at: 'hero', id: p.id };
   if (p.at === 'run' && !job) return { at: 'hero', id: p.id };
   if (p.at === 'quest' && !hero.tasks.some((q) => q.id === p.quest)) return { at: 'hero', id: p.id, tab: 'quests' };
   // Проверка началась: её ход виден в «Заданиях».

@@ -187,12 +187,12 @@ describe('слова и числа', () => {
 });
 
 describe('полоса характеристики', () => {
-  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(KIT.of(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds({ type: 'app', stage: 'all', answers: a }, stat, statLevel(KIT, stat, a)); };
+  const ends = (stat: Stat, v: Verdict[]): number[] => { const a = Object.fromEntries(KIT.of(stat).map((c, i) => [c.id, { id: c.id, verdict: v[i], judge: { by: 'program' } }])) as unknown as Answers; return barEnds({ type: 'app', stage: 'all', off: [], answers: a }, stat, statLevel(KIT, stat, a)); };
   it('непроверенное занимает свою долю из десяти делений, а не деление на проверку', () => {
     expect(ends('stk', ['yes', 'yes', 'yes', 'unknown'])).toEqual([6, 6, 10]);
     expect(ends('stk', ['yes', 'yes', 'no', 'unknown'])).toEqual([5, 5, 8]);
     expect(ends('stk', ['na', 'na', 'na', 'na'])).toEqual([0, 0, 0]);
-    expect(barEnds({ type: 'app', stage: 'all', answers: {} }, 'stk', statLevel(KIT, 'stk', {}))).toEqual([0, 0, 10]);
+    expect(barEnds({ type: 'app', stage: 'all', off: [], answers: {} }, 'stk', statLevel(KIT, 'stk', {}))).toEqual([0, 0, 10]);
   });
   it('при любых ответах ранение и непроверенное видны, а «нет» не прячется', () => {
     for (const stat of STATS) for (let n = 0; n < 5 ** KIT.of(stat).length; n += KIT.of(stat).length > 8 ? 1_009 : KIT.of(stat).length > 6 ? 97 : 7) {
@@ -265,7 +265,7 @@ describe('переходы', () => {
   const walk = (...all: Place[]): Place => all.reduce(enter);
   const stats: Place = { at: 'hero', id };
   const trials: Place = { at: 'hero', id, tab: 'trials' };
-  const seen = { heroes: [{ id, type: 'app', stage: 'all' }] as HeroView[] };
+  const seen = { heroes: [{ id, type: 'app', stage: 'all', off: [] }] as unknown as HeroView[] };
   it('вкладка есть у каждого экрана героя, кроме настроек', () => {
     const of: [Place, string | null][] = [[stats, 'stats'], [{ at: 'hero', id, stat: 'sec' }, 'stats'], [trials, 'trials'], [{ at: 'assess', id }, 'stats'], [{ at: 'run', id }, 'stats'], [{ at: 'quest', id, quest: 'q' }, 'quests'], [{ at: 'trial', id }, 'trials'], [{ at: 'tune', id }, null], [{ at: 'armory' }, null], [{ at: 'add' }, null], [{ at: 'settings' }, null]];
     for (const [p, tab] of of) expect([p.at, tabOf(p)]).toEqual([p.at, tab]);
@@ -417,7 +417,7 @@ describe('Оружейная', () => {
   });
   const row = (plan: QuestPlan, more: Partial<FocusRow> = {}): FocusRow => ({ plan, places: null, size: 1, marks: [], ...more });
   const view = (more: Partial<HeroView>, levels: Partial<Record<Stat, [number | null, string[]?]>> = {}): HeroView => ({
-    id: 'h', type: 'app', stage: 'all', name: 'Демо', tasks: [], left: null, quests: [], answers: {}, owner: [], sources: [{ kind: 'folder' }],
+    id: 'h', type: 'app', stage: 'all', off: [], name: 'Демо', tasks: [], left: null, quests: [], answers: {}, owner: [], sources: [{ kind: 'folder' }],
     focus: { by: 'rules', of: 9, picked: 5, left: 5, top: (more.quests ?? []).map((q) => row(q)), critical: [], aside: [] }, ...more,
     level: { level: 5, unknown: 0, wounds: [], stats: Object.fromEntries(STATS.map((s) => [s, { stat: s, na: false, level: levels[s]?.[0] === undefined ? 8 : levels[s][0], unknown: 0, wounds: levels[s]?.[1] ?? [] }])) },
   }) as unknown as HeroView;
@@ -719,7 +719,7 @@ describe('агенты', () => {
 
 describe('можно ли пользоваться или отдать', () => {
   const said = (bad: Record<string, Verdict>, o: { stage?: Stage; type?: HeroType; ago?: number; quests?: number; flaws?: Record<string, Flaw[]> } = {}) => {
-    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan), chats: null, unreleased: false, focus: null };
+    const h = { type: o.type ?? 'app', stage: o.stage ?? 'me', off: [], quests: Array.from({ length: o.quests ?? 0 }, () => ({}) as QuestPlan), chats: null, unreleased: false, focus: null };
     const kit = kitFor(h);
     // Давно отвечена одна обязательная, остальные — сегодня.
     const at = (id: string): string => new Date(Date.now() - (id === 'Б3' ? o.ago ?? 0 : 0) * 86_400_000).toISOString();
@@ -756,14 +756,14 @@ describe('можно ли пользоваться или отдать', () => {
   const focus = (top: FocusRow[], critical: FocusRow[] = []) => ({ by: 'model' as const, of: 9, picked: top.length, left: top.length, top, critical, aside: [] });
   it('порядок как в «Заданиях», чего там нет — в конце', () => {
     const answers = Object.fromEntries(KIT.checks.map((c) => [c.id, { verdict: ['И8', 'Б3', 'Б5'].includes(c.id) ? 'no' : 'yes', at: new Date().toISOString() } as Answer]));
-    const h = { type: 'app' as const, stage: 'all' as const, quests: [], chats: null, unreleased: false, answers };
+    const h = { type: 'app' as const, stage: 'all' as const, off: [], quests: [], chats: null, unreleased: false, answers };
     const order = (f: ReturnType<typeof focus> | null): string => gateText({ ...h, focus: f }, gate(KIT, answers)).groups[0]!.rows.map((c) => c.id).join(' ');
     expect(order(null)).toBe('И8 Б3 Б5');
     expect(order(focus([row(['Б5'])], [row(['Б3'])]))).toBe('Б5 Б3 И8');
   });
   it('строка: сценарий, иначе причина ответа; без ответа — сама проверка; у взятого пометка', () => {
     const c = KIT.get('И8')!;
-    const line = (a: Partial<Answer> | null, more: { f?: FocusRow[]; task?: Partial<TaskView> } = {}, check = c) => gateLine({ type: 'app', stage: 'all', answers: a ? { [check.id]: { judge: { by: 'claude' }, ...a } as Answer } : {}, focus: more.f ? focus(more.f) : null, tasks: more.task ? [{ plan: { checks: [check.id] }, ...more.task } as TaskView] : [] }, check);
+    const line = (a: Partial<Answer> | null, more: { f?: FocusRow[]; task?: Partial<TaskView> } = {}, check = c) => gateLine({ type: 'app', stage: 'all', off: [], answers: a ? { [check.id]: { judge: { by: 'claude' }, ...a } as Answer } : {}, focus: more.f ? focus(more.f) : null, tasks: more.task ? [{ plan: { checks: [check.id] }, ...more.task } as TaskView] : [] }, check);
     const no = { verdict: 'no' as const, why: 'Нашлось исключение: очередь.' };
     expect(line(no, { f: [row(['И8'], 'Вы закрыли программу, и очередь пропала.')] })).toEqual({ title: c.todo, text: 'Вы закрыли программу, и очередь пропала.', tag: null });
     expect(line(no).text).toBe(no.why);
@@ -781,11 +781,11 @@ describe('можно ли пользоваться или отдать', () => {
 
 describe('насколько можно верить уровням', () => {
   const now = Date.now();
-  const kit = kitFor({ type: 'app', stage: 'all' });
+  const kit = kitFor({ type: 'app', stage: 'all', off: [] });
   const asked = kit.checks.filter((c) => c.by !== 'owner' && c.by !== 'trial' && kit.assessed.includes(c.stat));
   const view = (verdict: (id: string) => Verdict | null, more: object = {}) => {
     const answers = Object.fromEntries(kit.checks.flatMap((c) => { const v = verdict(c.id); return v ? [[c.id, { id: c.id, verdict: v, why: '', evidence: [], judge: { by: 'model' }, at: new Date(now).toISOString(), checkVersion: c.version } as unknown as Answer]] : []; }));
-    return { type: 'app', stage: 'all', answers, level: heroLevel(kit, answers), grade: 'fair', left: null, stale: false, assessedAt: new Date(now - 45 * 86_400_000).toISOString(), sourceViews: [], ...more } as unknown as Parameters<typeof doubtOf>[0];
+    return { type: 'app', stage: 'all', off: [], answers, level: heroLevel(kit, answers), grade: 'fair', left: null, stale: false, assessedAt: new Date(now - 45 * 86_400_000).toISOString(), sourceViews: [], ...more } as unknown as Parameters<typeof doubtOf>[0];
   };
   it('всё спрошено — строки нет; часть нет — сколько без ответа и сколько не спрашивали', () => {
     expect(doubtOf(view(() => 'yes'), true, now)).toBeNull();
@@ -795,7 +795,7 @@ describe('насколько можно верить уровням', () => {
   });
   it('на всё, что спросили, ответ «неизвестно»: строка и кнопка на месте', () => {
     const h = view((id) => (kit.of('sec').some((c) => c.id === id) ? 'unknown' : null), { grade: 'few' });
-    expect(readiness('app', h.answers)).toEqual([]);
+    expect(readiness({ type: 'app', off: [], answers: h.answers })).toEqual([]);
     const d = doubtOf(h, true, now)!;
     expect(d.blank).toBe(h.level.unknown);
     expect(d.blank).toBeGreaterThan(0);
@@ -803,7 +803,7 @@ describe('насколько можно верить уровням', () => {
   });
   it('число то же, что на «Заданиях»', () => {
     const h = view((id) => (id < 'Н' ? 'yes' : null));
-    expect(doubtOf(h, true, now)!.blank).toBe(readiness('app', h.answers).find((r) => r.stage === 'all')!.unknown.length);
+    expect(doubtOf(h, true, now)!.blank).toBe(readiness({ type: 'app', off: [], answers: h.answers }).find((r) => r.stage === 'all')!.unknown.length);
   });
   it('идёт или брошена оценка — о пробелах молчим; потускнел и отстала папка — без кнопки', () => {
     const h = view(() => null, { grade: 'few' });

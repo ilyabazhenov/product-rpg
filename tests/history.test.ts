@@ -11,7 +11,7 @@ const item = (cause: Cause, check = 'Б3', from: Verdict = 'yes', to: Verdict = 
 const row = (when: string, stat: Change['stat'], from: number | null, to: number | null, more: Partial<Change> = {}): Change => ({ at: when, stat, from, to, note: 'Оценка', items: [(to ?? 0) > (from ?? 0) ? item('again', 'Б3', 'no', 'yes') : item('again')], ...more });
 const step = (when: string, from: number | null, to: number | null, more: Partial<Step> = {}): Step => ({ at: when, from, to, note: 'Оценка', title: '', of: 100, items: [], ...more });
 const run = (id: string, when: string, minutes: number, reason: RunRecord['reason'] = 'assess'): RunRecord => ({ id, reason, at: when, ms: minutes * 60_000, by: null, stats: ['ui'], input: 0, output: 0, usd: null });
-const list = (b: Partial<HeroView>) => happenings({ type: 'app', stage: 'all', changes: [], path: [], runs: [], trials: [], tasks: [], ...b }, NOW);
+const list = (b: Partial<HeroView>) => happenings({ type: 'app', stage: 'all', off: [], changes: [], path: [], runs: [], trials: [], tasks: [], ...b }, NOW);
 /** Коротко: название, уровень и что под какой причиной. */
 const brief = (b: Parameters<typeof list>[0]) => list(b).map((e) => [e.name, e.result, ...e.groups.map((g) => `${g.title}: ${g.rows.map((r) => `${r.stat} ${r.from}→${r.to}`).join(', ')}`)]);
 const own: PathItem = { ...item('code', 'И1', 'no', 'yes'), own: true };
@@ -181,7 +181,7 @@ describe('история по событиям', () => {
       expect(one(cut)[2]).toBe('Проверка прервалась');
     });
     it('идущая оценка уже сдвинула уровень — отдельного события о ней нет', () => {
-      const book = { type: 'app' as const, stage: 'all' as const, trials: [], tasks: [], runs: [run('a', at(8), 5)], changes: [row(at(9), 'ui', 3, 4, { run: 'b' })], path: [step(at(9), 40, 43, { run: 'b' })] };
+      const book = { type: 'app' as const, stage: 'all' as const, off: [], trials: [], tasks: [], runs: [run('a', at(8), 5)], changes: [row(at(9), 'ui', 3, 4, { run: 'b' })], path: [step(at(9), 40, 43, { run: 'b' })] };
       expect(happenings(book, NOW).map((e) => e.key)).toEqual(['b', 'a']);
       expect(happenings(book, NOW, 'b').map((e) => e.key)).toEqual(['a']);
     });
@@ -220,7 +220,7 @@ describe('история по событиям', () => {
       expect(weekText([run('a', at(9), 5), { ...run('b', at(10), 5), agent: 'Codex' }, run('c', at(9, 0, 10), 5)], NOW)).toBe('за 7 дней: 2 запуска, агенты начали 1');
       expect(weekText([run('c', at(9, 0, 10), 5)], NOW)).toBe('');
       const job = { id: 'j', kind: 'recheck', quest: 'q', agent: 'Codex', stats: [] } as unknown as Parameters<typeof liveOf>[0];
-      const hero = { type: 'app', stage: 'all', left: null, tasks: [{ id: 'q', plan: { title: 'Починить' } }] } as unknown as HeroView;
+      const hero = { type: 'app', stage: 'all', off: [], left: null, tasks: [{ id: 'q', plan: { title: 'Починить' } }] } as unknown as HeroView;
       expect(liveOf(job, hero)).toEqual({ kind: 'task', name: 'Задание «Починить»', who: { agent: 'Codex' } });
       expect(liveOf({ ...job, kind: 'download' }, hero)).toBeNull();
     });

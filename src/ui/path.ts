@@ -2,7 +2,7 @@ import type { HeroView } from '../contract/state.ts';
 import { headline, NOTES } from '../core/cause.ts';
 import { statOf } from '../core/checks.ts';
 import { STAT_NAMES } from '../core/names.ts';
-import { DAY, pull, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
+import { DAY, isReset, pull, SHOWN_DAYS, whole, type PathItem, type Step } from '../core/path.ts';
 import { STATS } from '../core/types.ts';
 import { big, day, plural, sinceText, small } from './format.ts';
 import { noteText, T } from './texts.ts';
@@ -118,7 +118,7 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
   const lines: string[] = [];
   if (d.steps.some((s) => s.note === NOTES.scale)) lines.push(`${P.scaled}. ${P.apart}`);
   // Другой набор проверок двигает линию сам по себе: называем его отдельно и первым.
-  const staged = d.steps.findLast((s) => s.stage);
+  const staged = d.steps.findLast(isReset);
   if (staged) lines.push(`${P.staged(noteText(staged.note, staged.stage))}. ${P.apart}`);
   if (own.length > 0) {
     const names = [...new Set(d.steps.filter((s) => s.items.some((x) => x.own)).map((s) => (s.title === '' ? P.work : s.title === s.note ? noteText(s.title) : P.task(s.title))))];
@@ -129,7 +129,7 @@ export function dotText(d: Dot, now: number): { title: string; lines: string[] }
     const { causes, wait } = headline({ from: d.from / 10, to: d.from / 10 + way, items: rest, ...(scale ? { scale } : {}) });
     lines.push(`${said(big(wait ? T.why.wait : [...new Set(causes.map((c) => T.why.main[c]))].join(T.why.and)), rest)}. ${P.apart}`);
   }
-  else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every((s) => s.stage !== undefined || s.note === NOTES.scale || whole(s))) lines.push(`${P.first}. ${P.apart}`);
+  else if (own.length > 0 && !items.some((x) => x.from === 'na' || x.to === 'na') && !d.steps.every((s) => isReset(s) || s.note === NOTES.scale || whole(s))) lines.push(`${P.first}. ${P.apart}`);
   if (lines.length === 0) lines.push([...new Set(d.steps.map((s) => noteText(s.note, s.stage)))].join(', '));
   return { title: d.from === d.to ? P.same(when, d.to) : P.move(when, d.from, d.to), lines };
 }

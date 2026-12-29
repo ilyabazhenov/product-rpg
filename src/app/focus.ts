@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Effort, Hero } from '../contract/state.ts';
 import { ofProgram } from '../core/change.ts';
-import { kitFor } from '../core/checks.ts';
+import { kitFor, kitOf } from '../core/checks.ts';
 import { choices, chosen, isGone, type Candidate, type Focus } from '../core/focus.ts';
 import { FormError, PICK_SCHEMA, readPicks } from '../core/form.ts';
 import { unasked } from '../core/levels.ts';
@@ -56,7 +56,8 @@ function line(h: Hero, { plan, flaw, heavy }: Candidate, title: (id: string) => 
 }
 
 export function pickPrompt(h: Hero, list: readonly Candidate[], run: string): string {
-  const kit = kitFor(h);
+  // Набор героя за это время мог стать меньше: приняли критичное из выключенного.
+  const kit = kitOf(h.type);
   const title = (id: string): string => kit.get(id)!.title;
   return [
     `Номер оценки: ${run}. Верни его в поле run без изменений.`,

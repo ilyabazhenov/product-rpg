@@ -97,7 +97,12 @@ function ownerText(h: Hero): string[] {
 function levelLine(h: Hero): string {
   const l = levelOf(h);
   const word = gradeOf(l);
-  return word === null ? W.hero.unstudied : W.hero.level(word, STAGE_NAMES[h.stage], { level: l.level, checked: l.checked, unknown: l.unknown, wounds: l.wounds.length });
+  return word === null ? `${W.hero.unstudied}${offText(h)}` : `${W.hero.level(word, STAGE_NAMES[h.stage], { level: l.level, checked: l.checked, unknown: l.unknown, wounds: l.wounds.length })}${offText(h)}`;
+}
+/** Что человек выключил: без этого агент принял бы уровень за оценку всего продукта. */
+function offText(h: Hero): string {
+  const off = kitFor({ ...h, off: [] }).stats.filter((s) => h.off.includes(s));
+  return off.length > 0 ? W.hero.off(off.map((s) => STAT_NAMES[s]).join(', ')) : '';
 }
 
 /** Ответы, которые сдвинули уровень с начала последней оценки. Смену «нет» на «неизвестно» путь не хранит, поэтому конец берём из нынешних ответов. Уровней здесь нет, и всё, чего касалась форма владельца, пропускаем: по ним её ответы можно вычислить. */
@@ -131,7 +136,7 @@ function heroText(h: Hero, args: Args): string {
     `${AGENT_MARK}. ${h.name}: ${levelLine(h)}.${h.assessedAt ? W.hero.assessed(h.assessedAt.slice(0, 10)) : ''}`,
     ...(!l.studied ? [] : [W.hero.stats(stats.map((s) => `${STAT_NAMES[s]} ${l.stats[s].na ? W.hero.na : l.stats[s].thin ? W.hero.thin : l.stats[s].level ?? W.hero.fresh}`).join(', '))]),
     ...(!l.studied ? [] : waitText(h)),
-    ...(!l.studied ? [] : [list.length === 0 ? W.hero.clean : `${W.hero.listed(args.all === true, full)} ${MATERIAL}`]),
+    ...(!l.studied && list.length === 0 ? [] : [list.length === 0 ? W.hero.clean : `${W.hero.listed(args.all === true, full)} ${MATERIAL}`]),
   ].join('\n');
   const items = list.map(({ c, a }) => [
     `${c.id}. ${said(c).title}: ${waiting.has(c.id) ? W.hero.waits : W.verdicts[a.verdict]}${isWound(c, a) ? W.hero.wound : ''}${a.uncommitted ? W.hero.uncommitted : ''}`,

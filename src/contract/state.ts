@@ -212,6 +212,8 @@ export interface Hero {
   type: HeroType;
   /** Для кого продукт: по этой ступени берём набор проверок. */
   stage: Stage;
+  /** Что человек решил не прокачивать: от этих характеристик в наборе остаётся только обязательное. */
+  off: Stat[];
   /** Владелец видел, что продукт открыт всем, и оставил эту ступень. */
   keptStage?: Stage;
   beast: Beast;
@@ -506,7 +508,7 @@ export interface Candidate {
   heroId: string | null;
 }
 
-export interface Draft { name: string; about: string; type: HeroType; stage: Stage; beast: Beast; hue: Hue; sources: Source[] }
+export interface Draft { name: string; about: string; type: HeroType; stage: Stage; /** Что не прокачиваем. */ off: Stat[]; beast: Beast; hue: Hue; sources: Source[] }
 
 export interface FilePreview { file: string; line: number; lines: string[]; from: number; path: string | null }
 export type { Gain, Verdict };

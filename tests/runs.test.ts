@@ -25,7 +25,7 @@ afterEach(async () => { for (const e of engines.splice(0)) await e.close(); });
 async function one(f: Fake, more: Partial<Hero> = {}) {
   const [dir, d] = [tmp(), repo({ 'src/a.ts': 'export const a = 1;\n' })];
   const h: Hero = {
-    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, summaries: {}, unreleased: false, assessedAt: AT,
+    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, summaries: {}, unreleased: false, assessedAt: AT,
     answers: { И8: answer('И8') }, assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [quest()], trials: [], mayTeach: false, readers: ['claude'], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
   };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(h), 'settings.json': JSON.stringify({ version: 1, welcomed: true, net: false }) });

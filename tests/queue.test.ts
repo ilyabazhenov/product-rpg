@@ -19,7 +19,7 @@ afterEach(async () => { dropUsers(); await closeAll(); });
 
 const answer = (id: string): Answer => ({ id, verdict: 'no', why: `Нет ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(id)!.version });
 const hero = (id: string, path: string): Partial<Hero> => ({
-  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'],
+  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'],
   answers: Object.fromEntries(IDS.map((x) => [x, answer(x)])), runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }],
 });
 interface World { e: Awaited<ReturnType<typeof engine>>; f: Fake; d: string; u: User; go(): void; dir: string; task(id: string): Promise<TaskView>; snaps(): string[]; asked: { ids: string[]; text: string; head: string }[] }

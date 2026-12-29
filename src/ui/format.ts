@@ -10,7 +10,7 @@ const DAY = 86_400_000;
 const U = T.units;
 
 /** Где на полосе из десяти делений кончаются доказанное, ранения и непроверенное. Каждая проверка занимает долю по своему весу. Полоса — обо всех проверках, а число рядом — только об отвеченных, поэтому они могут расходиться. */
-export function barEnds(h: Pick<HeroView, 'type' | 'stage' | 'answers'>, stat: Stat, l: StatLevel): [number, number, number] {
+export function barEnds(h: Pick<HeroView, 'type' | 'stage' | 'off' | 'answers'>, stat: Stat, l: StatLevel): [number, number, number] {
   if (l.na || isFresh(l)) return [0, 0, l.na ? 0 : 10];
   const votes = kitFor(h).of(stat).map((c) => ({ id: c.id, w: c.weight, v: h.answers[c.id]?.verdict ?? 'unknown' })).filter((x) => x.v !== 'na');
   const weigh = (f: (x: (typeof votes)[number]) => number): number => votes.reduce((a, x) => a + f(x), 0);

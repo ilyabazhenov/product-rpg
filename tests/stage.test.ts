@@ -17,7 +17,7 @@ describe('для кого продукт', () => {
     const f = fake(yes);
     const e = await engine(f);
     const id = await e.api.addHero(draft(repo(APP), { stage: 'me' }));
-    const me = kitFor({ type: 'app', stage: 'me' });
+    const me = kitFor({ type: 'app', stage: 'me', off: [] });
     await e.api.assess(id, [...me.assessed], BY, true);
     await e.idle();
     const one = await e.view(id);

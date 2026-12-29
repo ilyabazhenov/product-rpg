@@ -1,9 +1,9 @@
 import { isAgreed } from './accepted.ts';
 import { kitFor, kitOf, weightOf } from './checks.ts';
 import { levelAfter, statLevel } from './levels.ts';
-import type { Answers, HeroType, Stage } from './types.ts';
+import type { Answers, HeroType, Stage, Stat } from './types.ts';
 
-export interface Pupil { id: string; type: HeroType; stage: Stage; answers: Answers }
+export interface Pupil { id: string; type: HeroType; stage: Stage; off: readonly Stat[]; answers: Answers }
 export interface Teacher { id: string; type: HeroType; answers: Answers; mayTeach: boolean }
 export interface Lesson { key: string; check: string; pupil: string; teacher: string; wound: boolean; gain: number }
 

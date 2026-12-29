@@ -14,6 +14,7 @@ import { repoOf, subdirs, type Material } from './material.ts';
 import { headOf } from '../sources/repo.ts';
 import { AREA_MAX } from './refute.ts';
 import { sift, type Sifted } from './sift.ts';
+import { readAt } from './usage.ts';
 import { W } from './words/index.ts';
 
 /** Как поступить с каждым прежним ответом и что изменилось. */
@@ -42,7 +43,7 @@ function chosen(h: Hero, a: Answer): string | null {
 interface Item { stat: Stat; check: Check; answer: Answer | undefined; good: boolean }
 /** Проверки, на которые отвечает исполнитель, и годятся ли прежние ответы сами по себе. */
 function itemsOf(h: Hero, stats: readonly Stat[], now: Now): Item[] {
-  return stats.flatMap((stat) => kitFor(h).of(stat).filter((k) => k.by !== 'trial' && !ownerOnly(k.id, h.usage)).map((check) => {
+  return stats.flatMap((stat) => kitFor(h).asks(stat).filter((k) => k.by !== 'trial' && !ownerOnly(k.id, h.usage)).map((check) => {
     const answer = ofProgram(h.answers[check.id]);
     return { stat, check, answer, good: answer !== undefined && stands(answer, check, chosen(h, answer), now) };
   }));
@@ -53,9 +54,6 @@ const byModel = (i: Item): boolean => i.answer?.judge.by === 'model';
 const certain = (i: Item): boolean => !i.good && (byModel(i) || (i.check.by === 'model' && i.answer?.judge.by !== 'program'));
 /** Ни один прежний ответ не годится, хотя они есть: дело в исполнителе. */
 const isForeign = (list: readonly Item[]): boolean => list.some(byModel) && !list.some((i) => i.good);
-
-/** Когда характеристику последний раз читали целиком. В старых файлах героя этого дня нет: его помнят запуски. */
-const readAt = (h: Hero, stat: Stat): string | null => h.readAt?.[stat] ?? h.runs.filter((r) => r.reason === 'assess' && !r.missing && !r.changes && r.stats.includes(stat)).at(-1)?.at ?? null;
 
 /** Что изменилось с прежних ответов: для экрана, без снимка и без модели. */
 export async function changesOf(c: Ctx, h: Hero, stats: readonly Stat[], by: Effort): Promise<Changes> {

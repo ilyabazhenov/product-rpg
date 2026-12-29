@@ -9,17 +9,21 @@ import extEn from '../../checks/en/ext.json' with { type: 'json' };
 import libEn from '../../checks/en/lib.json' with { type: 'json' };
 import webEn from '../../checks/en/web.json' with { type: 'json' };
 import { lang, type Lang } from '../lang/index.ts';
-import { HERO_TYPES, STAGES, STATS, type Check, type HeroType, type Stage, type Stat } from './types.ts';
+import { criticalIn } from './rank.ts';
+import { HERO_TYPES, STAGES, STATS, type Answers, type Check, type HeroType, type Stage, type Stat } from './types.ts';
 
 /** Набор проверок одного типа продукта, весь или до выбранной ступени. */
 export interface Kit {
   type: HeroType;
+  /** По ним идут задания и ответ «можно ли отдавать». Критичное, найденное в выключенной характеристике, тоже здесь, но в `of` его нет: в уровень оно не идёт. */
   checks: readonly Check[];
   /** Характеристики, у которых есть проверки. */
   stats: readonly Stat[];
   /** Из них оценивает исполнитель: «Тесты» ждут испытания, а на часть отвечает только форма владельца. */
   assessed: readonly Stat[];
   of(stat: Stat): readonly Check[];
+  /** О чём спросить при оценке характеристики: и о найденном критичном, иначе исправленное держало бы выпуск, пока его не проверят заданием. */
+  asks(stat: Stat): readonly Check[];
   get(id: string): Check | undefined;
 }
 
@@ -30,7 +34,7 @@ function kit(type: HeroType, checks: readonly Check[]): Kit {
   const byId = new Map(checks.map((c) => [c.id, c]));
   const byStat = new Map(STATS.map((s) => [s, checks.filter((c) => c.stat === s)]));
   const stats = STATS.filter((s) => byStat.get(s)!.length > 0);
-  return { type, checks, stats, assessed: stats.filter((s) => s !== 'tst' && byStat.get(s)!.some((c) => c.by !== 'owner')), of: (s) => byStat.get(s)!, get: (id) => byId.get(id) };
+  return { type, checks, stats, assessed: stats.filter((s) => s !== 'tst' && byStat.get(s)!.some((c) => c.by !== 'owner')), of: (s) => byStat.get(s)!, asks: (s) => byStat.get(s)!, get: (id) => byId.get(id) };
 }
 
 /** Что тип вправе изменить у общей проверки. Название, вес и характеристика у номера одни на всех: по ним ответ узнают без набора. `version` прибавляется к общей. */
@@ -72,8 +76,31 @@ for (const t of HERO_TYPES) for (const c of LISTS[t]) TYPED.set(c, t);
 const KITS = Object.fromEntries(HERO_TYPES.map((t) => [t, kit(t, LISTS[t])])) as Record<HeroType, Kit>;
 const STAGED = Object.fromEntries(HERO_TYPES.map((t) => [t, Object.fromEntries(STAGES.map((s) => [s, kit(t, LISTS[t].filter((c) => needed(c, s)))]))])) as Record<HeroType, Record<Stage, Kit>>;
 
-/** Набор героя: проверки его типа до выбранной ступени. По нему идут оценка, уровень и задания. */
-export const kitFor = (h: { type: HeroType; stage: Stage }): Kit => STAGED[h.type][h.stage];
+/** Выбор человека из окна или из файла героя: только известные характеристики и каждая один раз. */
+export const cleanOff = (v: unknown): Stat[] => (Array.isArray(v) ? STATS.filter((s) => (v as unknown[]).includes(s)) : []);
+/** Выключить можно всё, кроме обязательного: без него не сказать, можно ли отдавать продукт. */
+const kept = (c: Check, off: readonly Stat[]): boolean => c.wound || !off.includes(c.stat);
+
+/** По чему собираем набор. `off` — характеристики, которые человек выключил, `answers` — ответы героя, если они есть. */
+export interface KitOf { type: HeroType; stage: Stage; off: readonly Stat[]; answers?: Answers }
+const PICKED = new Map<string, Kit>();
+/** Набор героя: проверки его типа до выбранной ступени без выключенного. По нему идут оценка, уровень и задания. */
+export function kitFor({ type, stage, off, answers }: KitOf): Kit {
+  const whole = STAGED[type][stage];
+  if (off.length === 0) return whole;
+  const key = `${type} ${stage} ${cleanOff(off).join()}`;
+  let own = PICKED.get(key);
+  if (!own) PICKED.set(key, own = kit(type, whole.checks.filter((c) => kept(c, off))));
+  // Уже найденное критичное выбор не прячет: иначе «рано отдавать» сменилось бы на «можно» без единой правки в коде.
+  const found = answers ? whole.checks.filter((c) => !kept(c, off) && criticalIn(answers[c.id]).length > 0) : [];
+  if (found.length === 0) return own;
+  const base = own;
+  const more = (s: Stat): Check[] => found.filter((c) => c.stat === s);
+  return {
+    ...base, checks: whole.checks.filter((c) => kept(c, off) || found.includes(c)), assessed: whole.assessed.filter((s) => base.assessed.includes(s) || more(s).length > 0),
+    asks: (s) => [...base.of(s), ...more(s)], get: (id) => base.get(id) ?? found.find((c) => c.id === id),
+  };
+}
 /** Все проверки типа. Нужны там, где ответ или задание могли остаться от другой ступени. */
 export const kitOf = (type: HeroType): Kit => KITS[type];
 

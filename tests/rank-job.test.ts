@@ -32,7 +32,7 @@ interface World { f: Fake; dir: string; code: string; view: () => Promise<HeroVi
 async function world(answers: Answers, more: Parameters<typeof fake>[1] = {}, own: Partial<Hero> = {}): Promise<World> {
   const [dir, code, f] = [tmp(), repo({ 'src/a.ts': CODE }), fake(yes, more)];
   const hero = {
-    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: code, remote: null }], createdAt: AT, assessedAt: AT, answers, readers: ['claude'],
+    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: code, remote: null }], createdAt: AT, assessedAt: AT, answers, readers: ['claude'],
     runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }], ...own,
   };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(hero), 'settings.json': JSON.stringify({ version: 1, welcomed: true, net: false }) });

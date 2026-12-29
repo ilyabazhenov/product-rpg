@@ -27,7 +27,7 @@ const said = (id: string, verdict: Verdict, flaws: Flaw[] = [], more: Partial<An
 };
 const all = (verdict: Verdict = 'yes'): Answers => Object.assign({}, ...KIT.checks.map((c) => said(c.id, verdict))) as Answers;
 const quest = (id: string, state: Quest['state'], places: Flaw[]): Quest => ({ id: `q-${id}`, plan: { key: id, checks: [id], title: 'Исправить', why: '', wound: false, gains: [] }, text: 'Текст', state, openedAt: AT, base: {}, places: { [id]: places } });
-const hero = (more: Partial<Hero>): Hero => ({ version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [], createdAt: AT, assessedAt: AT, answers: {}, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['arm'], input: 0, output: 0, usd: null }], tasks: [], changes: [], path: [], scenes: [], trials: [], usage: null, unreleased: false, ...more }) as unknown as Hero;
+const hero = (more: Partial<Hero>): Hero => ({ version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [], createdAt: AT, assessedAt: AT, answers: {}, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['arm'], input: 0, output: 0, usd: null }], tasks: [], changes: [], path: [], scenes: [], trials: [], usage: null, unreleased: false, ...more }) as unknown as Hero;
 
 /** Необязательные проверки веса 1 и 3, где бывают места. */
 const by = (w: number) => KIT.checks.find((c) => c.hunt && !c.wound && c.weight === w && c.by === 'model' && !c.release)!.id;

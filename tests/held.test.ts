@@ -24,7 +24,7 @@ afterEach(async () => { dropUsers(); await closeAll(); });
 const answer = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Answer => ({ id, verdict, why: `Причина ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(id)!.version, ...more });
 const answers = (o: Record<string, Verdict>, rest?: Verdict): Answers => Object.fromEntries([...(rest ? KIT.checks.map((c) => [c.id, answer(c.id, rest)]) : []), ...Object.entries(o).map(([id, v]) => [id, answer(id, v)])]);
 const hero = (d: string, more: Partial<Hero>): Partial<Hero> => ({
-  version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], unreleased: false,
+  version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], unreleased: false,
   runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['arm'], input: 0, output: 0, usd: null }], ...more,
 });
 async function world(more: Partial<Hero>, say: { first?: Say; hunt?: Say; github?: Github; net?: boolean } = {}) {
@@ -178,7 +178,7 @@ describe('ждёт первого выпуска', () => {
     expect(heroLevel(KIT, { ...list, ...answers({ Р8: 'yes', П1: 'yes' }) }).level).toBe(top);
     expect(ceiling(KIT, list, [])).toBeNull();
     const teacher = { id: 'b', type: 'app' as const, mayTeach: true, answers: { Р5: answer('Р5', 'yes', { evidence: [{ kind: 'record', file: 'a.md', line: 1, quote: 'x', status: 'verified' }] }) } };
-    const pupil = { id: 'a', type: 'app' as const, stage: 'all' as const, answers: list };
+    const pupil = { id: 'a', type: 'app' as const, stage: 'all' as const, off: [], answers: list };
     expect(lessons(pupil, [teacher])).toHaveLength(1);
     expect(lessons(pupil, [teacher], new Set(WAIT))).toEqual([]);
   });

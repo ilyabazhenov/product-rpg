@@ -31,7 +31,7 @@ const ans = (id: string, verdict: Verdict, more: Partial<Answer> = {}): Record<s
 });
 const idOf = (name: string): string => `hero-${Buffer.from(name).toString('hex').slice(0, 30)}`;
 const make = (id: string, path: string, more: Partial<Hero> = {}): Hero => ({
-  version: 1, id: idOf(id), name: id, about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'violet', sources: [{ id: 's', kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: AT,
+  version: 1, id: idOf(id), name: id, about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'violet', sources: [{ id: 's', kind: 'folder', path, remote: null }], createdAt: '2026-12-01T10:00:00.000Z', answers: {}, summaries: {}, unreleased: false, assessedAt: AT,
   assessedHeads: {}, runs: [], changes: [], path: [], scenes: [], tasks: [], trials: [], mayTeach: false, readers: [], chats: null, testCommand: null, testConsent: null, testInstall: null, usage: null, left: null, ...more,
 });
 const ON = { welcomed: true, net: false, agents: true };
@@ -213,6 +213,14 @@ describe('что получает агент', () => {
     const all = (await Promise.all(['list_heroes', 'get_hero', 'list_tasks'].map((t) => u.tool(t)))).map((r) => r.text).join();
     expect(all).toContain('Диктофон');
     expect(all).not.toMatch(/12[.,]34|7.?654|7.?123|77[.,]5|88[.,]5|точная-модель|subscription|"key"|spend/);
+  });
+  it('о выключенных характеристиках агент знает, а выключить их сам не может', async () => {
+    const h = make('Диктофон', repo(), { off: ['sp', 'use'], answers: { ...ans('И1', 'no'), ...ans('С1', 'no') } });
+    const e = await start([h]);
+    const u = await user(e.sock, h.sources[0]!.kind === 'folder' ? h.sources[0]!.path : null);
+    for (const t of ['list_heroes', 'get_hero']) expect((await u.tool(t)).text).toContain('Человек решил не прокачивать: Скорость, Польза. От них считаем только обязательные проверки');
+    expect((await u.tool('list_tasks')).text).not.toContain('С1');
+    expect((await u.tool('get_hero', { stat: 'Скорость' })).bad).toBe(true);
   });
   it('героя, список и текст задания; файл героя не меняется, исполнителя не зовут', async () => {
     const d = repo();

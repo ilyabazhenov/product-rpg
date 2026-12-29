@@ -8,6 +8,7 @@ import { useApp, type Place } from '../app.ts';
 import { Button } from '../kit/Button.tsx';
 import { rowsOf } from '../lines.ts';
 import { back as before, nameOf, tabOf, TABS, valid } from '../places.ts';
+import { isUnstudied } from '../picks.ts';
 import { T } from '../texts.ts';
 import { Callouts } from './Callouts.tsx';
 import { Level } from './common.tsx';
@@ -110,7 +111,7 @@ export function HeroFrame({ hero, place, children }: { hero: HeroView; place: Ex
   const { count } = rowsOf(hero);
   const root = place.at === 'hero' && !place.stat;
   // Первая же проверка сорвалась: уровня ещё нет, а в истории она есть.
-  const tabs = hero.grade === null ? (hero.runs.length > 0 ? (['stats', 'history'] as const) : []) : TABS;
+  const tabs = isUnstudied(hero) ? (hero.runs.length > 0 ? (['stats', 'history'] as const) : []) : TABS;
   const frame = useMemo<Frame>(() => ({ slot, scenes, done, setHit }), [slot, scenes]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pr-frame" style={hueOf(hero.hue)}>

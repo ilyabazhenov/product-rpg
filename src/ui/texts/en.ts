@@ -26,7 +26,7 @@ export const en: Same<typeof ru> = {
   quote: (s) => `“${s}”`,
   commandWords: ['run', 'Run', 'with', 'command'],
   notes: {
-    [NOTES.assess]: 'Assessment', [NOTES.trial]: 'Trial', [NOTES.recheck]: 'Quest', [NOTES.again]: 'Recalculation', [NOTES.rank]: 'Severity of findings', [NOTES.form]: 'On your word', [NOTES.scale]: 'New way of counting', [NOTES.rules]: 'New conditions',
+    [NOTES.assess]: 'Assessment', [NOTES.trial]: 'Trial', [NOTES.recheck]: 'Quest', [NOTES.again]: 'Recalculation', [NOTES.rank]: 'Severity of findings', [NOTES.form]: 'On your word', [NOTES.scale]: 'New way of counting', [NOTES.rules]: 'New conditions', [NOTES.picked]: 'What to level up was changed',
     [START]: 'Start', Перепроверка: 'Double-check', 'Атаку оспорили': 'Attack disputed', 'Ваш ответ': 'Your answer',
   },
   staged: { me: 'Now just for me', circle: 'Now for my circle', all: 'Now for everyone' },
@@ -93,7 +93,7 @@ export const en: Same<typeof ru> = {
     linkOnly: 'You can add a public repository by its link without signing in.', login: (n) => `Signed in with gh: ${n}`, retry: 'Check again',
     name: 'Name', about: 'What it does', aboutHint: 'One sentence, for the card', type: 'Type', typeBy: (f) => `Detected from ${f}`,
     sources: 'What the product includes', folder: 'Folder', repo: 'Repository', code: 'code', remove: 'Remove', linkLabel: 'Repository link', addLink: 'Add',
-    grows: 'What we’ll level up', growsHint: 'Each stat has its own checks',
+    grows: 'What we’ll level up',
     addStudy: 'Add and study', addOnly: 'Add without checking', add: 'Add',
     note: 'We only read the project files and change nothing in them', noteRepo: 'We only download from GitHub and send nothing there',
     look: 'What the hero will look like', strength: 'We’ll learn its strengths after the first check', beast: 'Another animal', color: 'Color',
@@ -178,6 +178,14 @@ export const en: Same<typeof ru> = {
     noStat: 'Not assessed yet', notFit: (why) => (why ? `Doesn’t apply: ${low(why)}` : 'Doesn’t apply to this product'), history: 'History', changed: (a, b) => `${a} → ${b}`,
     sceneDone: 'Got it', refused: 'It got better, but the quest doesn’t count yet.', healed: (n) => `Healed: ${n}`, defended: 'This place is protected: the tests now notice this bug. The next trial will change the level.',
     gear: (gear, stat, level) => `${gear}: ${stat}, level ${level}`, gearLevel: (n) => `${n} of 10`,
+  },
+
+  picks: {
+    now: 'What we level up', hint: 'Turn off what you don’t need', count: (now, was) => `${now} of ${was}`, last: 'At least one is needed',
+    must: (list) => `The required checks stay: ${list}. Without them there’s no telling whether the product is ready to hand over.`, onlyMust: 'Required checks only', onlyFound: 'Only the critical findings',
+    moveText: 'The code hasn’t changed, only the set of checks will. The previous answers will stay.', old: (d) => `What you turned back on has its previous answers, the oldest: ${d}.`, again: 'Change and recheck',
+    skipped: (list) => `Not leveling up: ${list}.`, skippedText: 'it doesn’t count toward the level.', found: 'The critical findings stand until they are fixed.', noLevel: 'No number yet: what’s turned on has no answers.', edit: 'Change',
+    trial: 'You aren’t leveling up Tests: the trial will show the weak spots but won’t change the level.',
   },
 
   ready: {

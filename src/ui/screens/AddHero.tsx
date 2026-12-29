@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STOPPED } from '../../contract/api.ts';
 import type { Candidate, Source, WaitKind } from '../../contract/state.ts';
-import { kitFor } from '../../core/checks.ts';
-import { ROLE_NAMES, TYPE_NAMES, STAT_NAMES } from '../../core/names.ts';
-import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue, type Stage } from '../../core/types.ts';
+import { ROLE_NAMES, TYPE_NAMES } from '../../core/names.ts';
+import { BEASTS, HERO_TYPES, HUES, type Beast, type HeroType, type Hue, type Stage, type Stat } from '../../core/types.ts';
 import { messageOf, useApp } from '../app.ts';
 import { Drafts } from '../drafts.ts';
 import { day, shortPath, size } from '../format.ts';
@@ -12,6 +11,7 @@ import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Chips, Head, Hint, Proof, TopBar } from '../parts/common.tsx';
 import { Figure, hueOf, Land, sample } from '../parts/Figure.tsx';
+import { Picks } from '../parts/Picks.tsx';
 import { cancelWait, WaitLine } from '../parts/Waits.tsx';
 import { Whom } from '../parts/Whom.tsx';
 import { T } from '../texts.ts';
@@ -57,7 +57,7 @@ function Rows({ list, chosen, onPick }: { list: Candidate[]; chosen: string | nu
   );
 }
 
-interface Form { name: string; about: string; type: HeroType; typeBy: string | null; /** Тип ещё узнаём; выбранный руками не трогаем. */ typing: boolean; /** Не выбрана — добавить нельзя: набор проверок решает владелец. */ stage: Stage | null; beast: Beast; hue: Hue; sources: Candidate[] }
+interface Form { name: string; about: string; type: HeroType; typeBy: string | null; /** Тип ещё узнаём; выбранный руками не трогаем. */ typing: boolean; /** Не выбрана — добавить нельзя: набор проверок решает владелец. */ stage: Stage | null; /** Что не прокачиваем. */ off: Stat[]; beast: Beast; hue: Hue; sources: Candidate[] }
 
 /** Начатые карточки переживают и уход на другой экран, и выбор другого проекта. */
 const drafts = new Drafts<Form>();
@@ -99,7 +99,7 @@ export function AddHero() {
     if (was) { setForm({ ...was, typing: typing && was.typing }); return; }
     const used = new Set(state.heroes.map((h) => h.hue));
     const hues = HUES.filter((h) => !used.has(h));
-    setForm({ name: c.name, stage: null, about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
+    setForm({ name: c.name, stage: null, off: [], about: '', type: c.type, typeBy: c.typeBy, typing, beast: pick(BEASTS, c.name), hue: pick(hues.length ? hues : HUES, c.name), sources: [c] });
   };
   const run = async (kind: 'folder' | 'repo', what: string, more: boolean, then: (c: Candidate) => void): Promise<void> => {
     if (look) return;
@@ -128,13 +128,12 @@ export function AddHero() {
   const add = async (study: boolean): Promise<void> => {
     if (!form?.stage) return;
     setBusy(true);
-    const r = await ask('addHero', { name: form.name, about: form.about, type: form.type, stage: form.stage, beast: form.beast, hue: form.hue, sources: form.sources.map((s) => s.source) });
+    const r = await ask('addHero', { name: form.name, about: form.about, type: form.type, stage: form.stage, off: form.off, beast: form.beast, hue: form.hue, sources: form.sources.map((s) => s.source) });
     setBusy(false);
     if (r) { added.current = true; drafts.now = null; }
     if (r) go(study ? { at: 'assess', id: r.value } : { at: 'hero', id: r.value });
   };
   const join = async (c: Candidate): Promise<void> => { if (await ask('addSource', c.heroId!, c.source)) { toast({ text: A.joined(heroName(c.heroId)), tone: 'success' }); go({ at: 'hero', id: c.heroId! }); } };
-  const kit = form && kitFor({ type: form.type, stage: form.stage ?? 'all' });
   const why = form?.stage === null ? T.ready.need : null;
   const chosen = form?.sources[0] ?? taken;
   const owner = state.heroes.find((h) => h.id === taken?.heroId);
@@ -179,7 +178,7 @@ export function AddHero() {
               : <Proof mood="checking" quiet><h2>{look ? T.waits[look.kind] : A.choose}</h2><p>{A.chooseText}</p></Proof>}
           </section>
         )}
-        {form && kit && (
+        {form && (
           <>
             <section className="pr-form">
               <Field label={A.name}>{({ id }) => <TextInput id={id} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
@@ -208,10 +207,7 @@ export function AddHero() {
                   {look?.more && <div className="pr-box-row"><WaitLine kind={look.kind} /></div>}
                 </div>
               </section>
-              <section>
-                <Head level={3} title={A.grows} hint={A.growsHint} />
-                <ul className="pr-tags" style={hueOf(form.hue)}>{kit.stats.map((s) => <li key={s}>{STAT_NAMES[s]}</li>)}</ul>
-              </section>
+              <section style={hueOf(form.hue)}><Picks title={A.grows} type={form.type} stage={form.stage ?? 'all'} off={form.off} onPick={(off) => setForm({ ...form, off })} /></section>
               <div className="pr-foot">
                 <Button variant="primary" disabled={busy || !form.name.trim() || why !== null} onClick={() => void add(true)}>{A.addStudy}</Button><Button disabled={busy || !form.name.trim() || why !== null} onClick={() => void add(false)}>{A.addOnly}</Button>
                 {why && <Button size="sm" variant="ghost" onClick={() => { whom.current?.scrollIntoView({ block: 'center' }); whom.current?.querySelector('button')?.focus(); }}>{why}</Button>}

@@ -37,7 +37,7 @@ export interface Happening {
   run?: RunRecord;
 }
 
-export type Book = Pick<HeroView, 'type' | 'stage' | 'changes' | 'path' | 'runs' | 'trials' | 'tasks'>;
+export type Book = Pick<HeroView, 'type' | 'stage' | 'off' | 'changes' | 'path' | 'runs' | 'trials' | 'tasks'>;
 interface Draft { run: string | undefined; note: string; at: number; last: number; /** Дата прочиталась. */ dated: boolean; rows: Change[]; steps: Step[]; record?: RunRecord }
 
 /** Чем заканчивается смена условий: человек видел одно изменение. */
@@ -158,7 +158,7 @@ function scopeOf(r: RunRecord): string {
 }
 
 /** Что просили проверить. Итог для имени не нужен: так же зовётся и та, что ещё идёт. */
-export function assessName(r: Pick<RunRecord, 'stats' | 'asked' | 'missing' | 'changes'>, hero: Pick<HeroView, 'type' | 'stage'>): string {
+export function assessName(r: Pick<RunRecord, 'stats' | 'asked' | 'missing' | 'changes'>, hero: Pick<HeroView, 'type' | 'stage' | 'off'>): string {
   const kit = kitFor(hero);
   const n = r.asked ?? r.stats.length;
   if (r.changes || r.missing) return L.assess(r.changes ? L.onlyChanges : L.onlyMissing);

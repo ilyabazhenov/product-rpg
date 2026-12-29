@@ -19,6 +19,7 @@ import { Doubted, Findings, Objected, Taken, Trifles } from '../parts/Findings.t
 import { Back } from '../parts/HeroFrame.tsx';
 import { Proofs } from '../parts/Proofs.tsx';
 import { flawsOf, foundText, restOfProofs, uncommittedText } from '../proofs.ts';
+import { whyKept } from '../picks.ts';
 import { T } from '../texts.ts';
 import { LANGUAGE } from '../texts/language.ts';
 import { isForeign } from '../../lang/index.ts';
@@ -130,7 +131,9 @@ export function StatPanel({ hero, stat, check, notices }: { hero: HeroView; stat
   /** Есть ли о чём спросить исполнителя: на остальное отвечает только форма владельца. */
   const asks = tests || kit.assessed.includes(stat);
   const again = (): void => go(tests ? { at: 'trial', id: hero.id, fresh: true } : { at: 'assess', id: hero.id, stats: [stat] });
-  const checks = kit.of(stat);
+  // Найденное критичное показываем и у выключенной характеристики: в уровень оно не идёт, а выпуск держит.
+  const checks = kit.asks(stat);
+  const blank = fresh && checks.length === kit.of(stat).length;
   // Слово человека написано им самим, а форму владельца программа пересчитывает сама.
   const old = checks.map((c) => hero.answers[c.id]).filter((a) => a !== undefined && a.judge.by !== 'user' && a.judge.by !== 'owner' && isForeign(a)).length;
   const models = checks.map((c) => hero.answers[c.id]?.judge).filter((j) => j?.by === 'model').map((j) => (j as { model: string }).model);
@@ -145,11 +148,12 @@ export function StatPanel({ hero, stat, check, notices }: { hero: HeroView; stat
       {notices}
       <div className="pr-stat-title"><h2>{STAT_NAMES[stat]}</h2>{hasGear(hero.type) && <small>{GEAR_NAMES[stat]}</small>}<span className="pr-stat-known" title={T.hero.knownTip}>{knownText(level)}</span><strong>{levelText(level)}</strong></div>
       <Bar hero={hero} stat={stat} size="lg" />
+      {hero.off.includes(stat) && <p className="pr-muted">{whyKept(hero, stat)}</p>}
       {level.thin && <p className="pr-muted">{T.hero.thin}</p>}
       {moved?.items && moved.to === level.level && <WhyChanged key={moved.at} change={moved} />}
       {hero.summaries[stat] && <p className="pr-summary">{hero.summaries[stat]}</p>}
       {checks.some((c) => c.by === 'owner') && <Usage hero={hero} open={data} onOpen={openData} />}
-      {fresh
+      {blank
         ? <Proof mood="unknown" action={!busy && asks && <Button variant="primary" onClick={again}>{tests ? T.hero.toTrial : S.check(STAT_NAMES[stat])}</Button>}><h3>{tests ? S.noneTests : S.none}</h3><p>{tests ? S.noneTestsText : S.noneText(plural(kit.of(stat).length, ...T.hero.checkForms))}</p></Proof>
         : <>
             {level.wounds.length > 0 && <Proof mood="wound"><p>{S.broken(saidOf(kit.get(level.wounds[0]!)!).title)}</p></Proof>}

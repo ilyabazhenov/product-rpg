@@ -1,5 +1,7 @@
 import type { AppState, HeroView } from '../contract/state.ts';
+import { ofProgram } from '../core/change.ts';
 import { kitFor } from '../core/checks.ts';
+import type { Stat } from '../core/types.ts';
 import { day, jobOf, sinceText } from './format.ts';
 import { T } from './texts.ts';
 
@@ -14,7 +16,10 @@ export interface Changed { hero: HeroView; /** Последний коммит. 
  */
 function studiedAt(h: HeroView): string | null {
   if (h.assessedAt === null) return null;
-  const read = kitFor(h).assessed.flatMap((s) => h.runs.filter((r) => r.reason === 'assess' && !r.missing && r.stats.includes(s)).at(-1)?.at ?? []);
+  const kit = kitFor(h);
+  // Ответ бывает и старше последнего запуска: включили то, о чём в нём не спрашивали. Оставленный сверен с кодом в день `kept`.
+  const said = (s: Stat): string[] => kit.asks(s).flatMap((c) => { const a = ofProgram(h.answers[c.id]); return a?.judge.by === 'model' ? [a.kept?.at ?? a.at] : []; });
+  const read = kit.assessed.flatMap((s) => { const run = h.runs.filter((r) => r.reason === 'assess' && !r.missing && r.stats.includes(s)).at(-1)?.at; return run ? [run, ...said(s)] : []; });
   return read.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? h.assessedAt;
 }
 

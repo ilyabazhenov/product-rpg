@@ -106,7 +106,7 @@ async function english(settings: object = {}): Promise<User> {
   const flaw = (what: string, quote: string, line: number): Flaw => { const f = { what, harm: false, file: 'src/a.ts', line, quote }; return { ...f, near: nearOf(FILE.split('\n'), f, (s) => s) }; };
   const flaws = [flaw('The note is deleted', 'remove(note);', 2), flaw('The trash is emptied', 'clearTrash();', 4)];
   const hero: Partial<Hero> = {
-    version: 1, id: 'hero-one', name: 'Recorder', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 's', kind: 'folder', path: folder, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'],
+    version: 1, id: 'hero-one', name: 'Recorder', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 's', kind: 'folder', path: folder, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'],
     answers: { ...ans('И1', 'no'), ...ans('Б1', 'yes'), ...ans('Б2', 'no'), ...ans('С1', 'unknown'), ...ans('И12', 'almost', { why: 'Exceptions found: a; b.', probe: { outcome: 'found', was: 'yes', places: [], flaws, first: { why: 'It is there', evidence: [], named: 0 } } }) },
   };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(hero), 'settings.json': JSON.stringify({ version: 1, welcomed: true, language: 'en', net: false, agents: true, agentsSubmit: true, ...settings }) });

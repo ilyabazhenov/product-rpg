@@ -1,6 +1,6 @@
 import type { HeroLevel } from './levels.ts';
 import { NOTES } from './cause.ts';
-import type { Step } from './path.ts';
+import { isReset, type Step } from './path.ts';
 
 /** Уровень одним словом. `few` — проверено меньше половины, и судить рано. */
 export type Grade = 'top' | 'good' | 'fair' | 'weak' | 'few';
@@ -22,7 +22,7 @@ function hold(was: number, level: number): number {
 export function gradeOf(l: Pick<HeroLevel, 'level' | 'checked' | 'studied' | 'failed'>, path: readonly Step[] = []): Grade | null {
   if (!l.studied) return null;
   if (l.level === null || l.checked < ENOUGH) return 'few';
-  const start = path.findLastIndex((s) => s.note === NOTES.scale || s.stage !== undefined);
+  const start = path.findLastIndex((s) => s.note === NOTES.scale || isReset(s));
   const levels = [...path.slice(Math.max(0, start)).flatMap((s) => (s.scale && s.to !== null && (s.checked ?? 100) >= ENOUGH ? [s.to] : [])), l.level];
   const band = levels.slice(1).reduce(hold, bandOf(levels[0]!));
   // Невыполненное обязательное и «отлично» рядом не стоят.

@@ -4,6 +4,7 @@ import { exists, readJson, removeDir, writeSafely } from '../platform/files.ts';
 import { explain } from '../platform/trouble.ts';
 import type { ApiLink, Batch, Hero, OwnPrice, Quest, QuestState, Settings } from '../contract/state.ts';
 import { ACCEPTED, KINDS, remarked, type Accepted, type Kind, type Objection } from '../core/accepted.ts';
+import { cleanOff } from '../core/checks.ts';
 import { savedChanges } from '../core/cause.ts';
 import { TOP, type Focus, type Pick as Picked } from '../core/focus.ts';
 import { savedPath } from '../core/path.ts';
@@ -135,7 +136,7 @@ function readHero(v: unknown, id: string, lost: Lost[]): Hero | null {
   if (LISTS.some((k) => v[k] !== undefined && !Array.isArray(v[k])) || typeof v.name !== 'string' || typeof v.createdAt !== 'string' || !HERO_TYPES.includes(v.type as HeroType)) return null;
   // Поля, которых не было в прежнем файле, берём пустыми.
   const { quest, ...rest } = v;
-  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), answers: Object.fromEntries(Object.entries(v.answers).map(([id, a]) => [id, isObj(a) ? savedAnswer(a as unknown as Answer) : a as Answer])), runs: savedRuns(v.runs), changes: savedChanges(v.changes), path: savedPath(v.path) };
+  const h: Hero = { ...structuredClone(EMPTY), ...(rest as unknown as Hero), version: 1, stage: STAGES.includes(v.stage as Stage) ? v.stage as Stage : 'all', off: cleanOff(v.off), tasks: savedTasks(v.tasks, quest), usage: savedUsage(v.usage), answers: Object.fromEntries(Object.entries(v.answers).map(([id, a]) => [id, isObj(a) ? savedAnswer(a as unknown as Answer) : a as Answer])), runs: savedRuns(v.runs), changes: savedChanges(v.changes), path: savedPath(v.path) };
   const [taken, objections] = [savedAccepted(v.accepted), savedObjections(v.objections)];
   const accepted = taken.slice(-ACCEPTED);
   // Задания выпадают и по делу: открытое без правок и повтор. Считаем только негодные.

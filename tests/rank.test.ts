@@ -185,7 +185,7 @@ describe('помеха без потери — мелочь', () => {
   it('герой при запуске: уровень вырос по причине «правила», задание из одних мелочей закрыто, второй раз менять нечего', () => {
     const old = count([important(1)], SOFT);
     const quest = { id: 'q-1', plan: { key: 'Н7', checks: ['Н7'], title: 'т', why: '', wound: false, gains: [] }, text: 'т', state: 'sent', openedAt: AT, places: { Н7: [important(1)] } };
-    const h = { id: 'h', type: 'app', stage: 'all', answers: { Н7: old }, tasks: [quest], changes: [], path: [{ at: AT, from: null, to: 1, note: 'Оценка', title: '', scale: 2, checked: 1, of: 1, items: [] }], scenes: [], accepted: [], objections: [{ check: 'Н7', version: 1, flaw: important(1), kind: 'meant', why: 'x', at: AT, agent: 'a' }] } as unknown as Hero;
+    const h = { id: 'h', type: 'app', stage: 'all', off: [], answers: { Н7: old }, tasks: [quest], changes: [], path: [{ at: AT, from: null, to: 1, note: 'Оценка', title: '', scale: 2, checked: 1, of: 1, items: [] }], scenes: [], accepted: [], objections: [{ check: 'Н7', version: 1, flaw: important(1), kind: 'meant', why: 'x', at: AT, agent: 'a' }] } as unknown as Hero;
     expect(trackRules(h, () => undefined)).toBe(true);
     expect(h.answers['Н7']).toMatchObject({ verdict: 'yes', judge: old.judge });
     expect(h.tasks[0]).toMatchObject({ state: 'done', reason: TRIFLES, places: { Н7: [{ soft: true }] } });
@@ -226,7 +226,7 @@ describe('хранение', () => {
     mkdirSync(join(dir, 'heroes'), { recursive: true });
     const flaws = [{ ...minor(1), grade: { way: 'work', cost: 'ерунда', story: 'x', v: 1 } }, { ...minor(2), grade: { ...grade('rare', 'trouble'), v: 9 } }, minor(3)];
     const a = { ...first(FREE), probe: { ...probe(), flaws, minor: [minor(4), 'мусор', { what: 1 }] }, known: [flaws[1], 'мусор'] };
-    writeFileSync(join(dir, 'heroes', 'hero-one.json'), JSON.stringify({ version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [], createdAt: AT, answers: { [FREE.id]: a }, tasks: [{ id: 'q-1', plan: { key: FREE.id, checks: [FREE.id], title: 'т', why: '', wound: false, gains: [] }, text: '', state: 'sent', openedAt: AT, base: {}, places: { [FREE.id]: [flaws[0]] } }], objections: [{ check: FREE.id, version: 1, flaw: flaws[0], kind: 'meant', why: 'Так', at: AT, agent: 'codex' }] }));
+    writeFileSync(join(dir, 'heroes', 'hero-one.json'), JSON.stringify({ version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [], createdAt: AT, answers: { [FREE.id]: a }, tasks: [{ id: 'q-1', plan: { key: FREE.id, checks: [FREE.id], title: 'т', why: '', wound: false, gains: [] }, text: '', state: 'sent', openedAt: AT, base: {}, places: { [FREE.id]: [flaws[0]] } }], objections: [{ check: FREE.id, version: 1, flaw: flaws[0], kind: 'meant', why: 'Так', at: AT, agent: 'codex' }] }));
     const [h] = await new Store(dir).heroes();
     const p = h!.answers[FREE.id]!.probe!;
     expect(p.flaws.map((f) => [f.line, f.grade?.cost])).toEqual([[1, undefined], [2, undefined], [3, 'trouble']]);
@@ -243,7 +243,7 @@ describe('хранение', () => {
     expect(remembered(judged(a, [], FREE))).toHaveLength(1);
     const dir = tmp();
     mkdirSync(join(dir, 'heroes'), { recursive: true });
-    writeFileSync(join(dir, 'heroes', 'hero-one.json'), JSON.stringify({ version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [], createdAt: AT, answers: { [FREE.id]: own }, accepted: [taken] }));
+    writeFileSync(join(dir, 'heroes', 'hero-one.json'), JSON.stringify({ version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [], createdAt: AT, answers: { [FREE.id]: own }, accepted: [taken] }));
     const [h] = await new Store(dir).heroes();
     expect(h!.answers[FREE.id]!.known).toMatchObject([{ agreed: true }]);
   });

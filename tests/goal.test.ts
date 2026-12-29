@@ -29,7 +29,7 @@ async function taken(hunt: Say, first: Say = yes, before: (d: string) => void = 
   const [dir, d] = [tmp(), repo(files)];
   before(d);
   const a: Answer = { id: ID, verdict: was, why: 'Нашлись исключения: Удаление заметки; Очистка корзины.', evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(ID)!.version, probe: { outcome: 'found', was: 'yes', places: [], flaws: PLACES }, ...(based ? { base: { 'src-one': g(d, 'rev-parse', 'HEAD') } } : {}) };
-  const h: Partial<Hero> = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, answers: { ...near, [ID]: a }, readers: ['claude'] };
+  const h: Partial<Hero> = { version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, answers: { ...near, [ID]: a }, readers: ['claude'] };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(h) });
   const f = fake(first, { hunt });
   const e = await engine(f, dir);

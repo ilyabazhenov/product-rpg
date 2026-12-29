@@ -17,7 +17,7 @@ export interface Group { name: keyof typeof R.groups; rows: Check[] }
 /** `none` — ни одна обязательная проверка продукту не подходит: ответить нечем. */
 export interface GateText { tone: 'ok' | 'early' | 'unknown' | 'none'; title: string; text: string; /** Что мешает, а когда можно — что улучшить потом. */ groups: Group[] }
 
-type Asked = Pick<HeroView, 'type' | 'stage' | 'quests' | 'answers' | 'chats' | 'unreleased' | 'release' | 'objections' | 'focus'>;
+type Asked = Pick<HeroView, 'type' | 'stage' | 'off' | 'quests' | 'answers' | 'chats' | 'unreleased' | 'release' | 'objections' | 'focus'>;
 
 /** Порядок «Заданий»: отобранное, потом «Ещё критичное». Чего там нет — в конце, как стояло. Взятое в работу остаётся: выпуску оно ещё мешает. */
 function sorted(hero: Pick<HeroView, 'focus'>, rows: readonly Check[]): Check[] {
@@ -47,7 +47,7 @@ export function gateText(hero: Asked, g: Gate): GateText {
 }
 
 /** Строка карточки: что сделать и что случится с человеком, теми же словами, что в «Заданиях». Без ответа — сама проверка и почему ответа нет: «сделайте» обещало бы, что беда найдена. */
-export function gateLine(hero: Pick<HeroView, 'type' | 'stage' | 'answers' | 'focus' | 'tasks'>, c: Check): { title: string; text: string; tag: string | null } {
+export function gateLine(hero: Pick<HeroView, 'type' | 'stage' | 'off' | 'answers' | 'focus' | 'tasks'>, c: Check): { title: string; text: string; tag: string | null } {
   const a = hero.answers[c.id];
   const q = hero.tasks.find((x) => inWork(x) && x.plan.checks.includes(c.id));
   const tag = q ? R.taken[q.queued ? 'queued' : q.state as 'sent' | 'checking' | 'failed'] : null;
@@ -61,7 +61,7 @@ export function gateLine(hero: Pick<HeroView, 'type' | 'stage' | 'answers' | 'fo
 export interface Doubt { blank: number; text: string; ask: { stats: Stat[]; missing?: true } | null }
 
 /** Одна строка о том, чего не хватает уровням. `idle` — героем никто не занят: пока идёт оценка, о пробелах молчим. null — сказать нечего. */
-export function doubtOf(hero: Pick<HeroView, 'type' | 'stage' | 'answers' | 'level' | 'grade' | 'left' | 'stale' | 'assessedAt'> & { sourceViews: readonly { behind: number }[] }, idle: boolean, now = Date.now()): Doubt | null {
+export function doubtOf(hero: Pick<HeroView, 'type' | 'stage' | 'off' | 'answers' | 'level' | 'grade' | 'left' | 'stale' | 'assessedAt'> & { sourceViews: readonly { behind: number }[] }, idle: boolean, now = Date.now()): Doubt | null {
   const kit = kitFor(hero);
   const quiet = !idle || !!hero.left;
   const fresh = quiet ? [] : unassessed(kit, hero.level);

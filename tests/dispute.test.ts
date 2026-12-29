@@ -34,7 +34,7 @@ const found = (flaws: Flaw[]): Partial<Answer> => ({
 async function world(o: { answers?: Answer[]; hero?: Partial<Hero>; hunt?: Say; settings?: object; first?: Say } = {}) {
   const [dir, d] = [tmp(), repo(files)];
   const h: Partial<Hero> = {
-    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }],
+    version: 1, id: 'hero-one', name: 'one', about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: 'src-one', kind: 'folder', path: d, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'], runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }],
     answers: Object.fromEntries((o.answers ?? [answer(ID, found(PLACES))]).map((a) => [a.id, a])), ...o.hero,
   };
   put(dir, { 'heroes/hero-one.json': JSON.stringify(h), 'settings.json': JSON.stringify({ version: 1, welcomed: true, agents: true, agentsSubmit: true, ...o.settings }) });

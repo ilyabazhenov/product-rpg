@@ -331,10 +331,11 @@ async function read(c: Ctx, h: Hero, x: AskContext, m: Material): Promise<{ answ
   const got: { answers: Answer[]; seen: Map<string, Compared> } = { answers: [], seen: new Map() };
   const take = (a: Studied): void => { got.answers.push(...a.answers); for (const [id, s] of a.seen) got.seen.set(id, s); };
   try {
-    const tst = await answer(c, h, 'tst', kitFor(h).of('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
+    const tst = await answer(c, h, 'tst', kitFor(h).asks('tst').filter((k) => k.reads || k.by === 'program').map((k) => k.id), x, m);
     take(tst);
     if (tst.summary) h.summaries.tst = hideSecrets(tst.summary);
-    take(await answer(c, h, 'arc', ['А2'], x, m));
+    // «Архитектуру» могли выключить: о ней тогда не спрашиваем.
+    if (kitFor(h).get('А2')) take(await answer(c, h, 'arc', ['А2'], x, m));
     return { ...got, error: null };
   } catch (e) {
     return { ...got, error: e instanceof RunnerError && e.kind === 'stopped' ? null : message(e) };

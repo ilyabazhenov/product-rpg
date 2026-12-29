@@ -1,10 +1,11 @@
 import type { Hero } from '../contract/state.ts';
 import { NOTES } from '../core/cause.ts';
-import { kitFor, kitOf } from '../core/checks.ts';
+import { ofProgram } from '../core/change.ts';
+import { cleanOff, kitFor, kitOf, type Kit } from '../core/checks.ts';
 import { readiness, unasked, type Readiness } from '../core/levels.ts';
 import { isBlank, readUsage, usageAnswers, usageErrors } from '../core/usage.ts';
 import { isForeign, tagged } from '../lang/index.ts';
-import { HERO_TYPES, STAGES, type Answer, type HeroType, type Stage } from '../core/types.ts';
+import { HERO_TYPES, STAGES, type Answer, type HeroType, type Stage, type Stat } from '../core/types.ts';
 import { apply, put, safeAnswer, track } from './apply.ts';
 import { reworded } from './reword.ts';
 import { W } from './words/index.ts';
@@ -18,7 +19,8 @@ const same = (a: Answer | undefined, b: Answer): boolean => a?.judge.by === 'own
 /** Что в ответах формы пора сменить. */
 function due(h: Hero, now: number): { next: Answer[]; gone: string[]; words: Answer[] } {
   const at = new Date(now).toISOString();
-  const kit = kitFor(h);
+  // Выбор человека форму не касается: выключенную «Пользу» могут включить, и ответы по ней должны быть на месте.
+  const kit = kitFor({ ...h, off: [] });
   const want = Object.entries(usageAnswers(h.usage, { unreleased: h.unreleased, now })).flatMap(([id, w]) => { const k = kit.get(id); return k ? [safeAnswer({ id, ...w, judge: { by: 'owner' }, at, checkVersion: k.version, ...tagged() })] : []; });
   const words = want.flatMap((a) => { const was = h.answers[a.id]; return sameFacts(was, a) ? [reworded(was, a)] : []; });
   const next = want.filter((a) => !same(h.answers[a.id], a) && !words.some((w) => w.id === a.id));
@@ -49,6 +51,17 @@ export function retype(h: Hero, type: HeroType): void {
   recount(h);
 }
 
+/** Когда характеристику последний раз читали целиком. В старых файлах героя этого дня нет: его помнят запуски. */
+export const readAt = (h: Hero, stat: Stat): string | null => h.readAt?.[stat] ?? h.runs.filter((r) => r.reason === 'assess' && !r.missing && !r.changes && r.stats.includes(stat)).at(-1)?.at ?? null;
+/** Набор стал шире: вернулись ответы, о которых последняя оценка не спрашивала. День чтения — самый давний из них, иначе старое выглядело бы свежим. */
+function aged(h: Hero, was: Kit): void {
+  const kit = kitFor(h);
+  for (const s of kit.stats) {
+    const days = kit.of(s).flatMap((k) => { const a = was.asks(s).includes(k) ? undefined : ofProgram(h.answers[k.id]); return a?.judge.by === 'model' ? [a.at] : []; });
+    if (days.length > 0) h.readAt = { ...h.readAt, [s]: [...days, readAt(h, s) ?? []].flat().sort((a, b) => Date.parse(a) - Date.parse(b))[0]! };
+  }
+}
+
 /** Поставить ступень вместе с ответами формы: часть из них зависит от того, для кого продукт. */
 function settle(h: Hero, stage: Stage): void {
   h.stage = stage;
@@ -59,11 +72,11 @@ function settle(h: Hero, stage: Stage): void {
 
 /** Готовность к каждой ступени — та, какой станет уровень, если выбрать её: считаем тем же, чем меняем. */
 export function readyOf(h: Hero): Readiness[] {
-  return readiness(h.type, h.answers).map((r, i) => {
+  return readiness(h).map((r, i) => {
     if (r.stage === h.stage) return r;
     const as = { ...h, answers: { ...h.answers } };
     settle(as, r.stage);
-    return readiness(h.type, as.answers)[i] ?? r;
+    return readiness(as)[i] ?? r;
   });
 }
 
@@ -73,17 +86,30 @@ const NOW: Record<Stage, string> = { me: 'Теперь для себя', circle:
 export function restage(h: Hero, stage: Stage): void {
   if (!STAGES.includes(stage)) throw new Error(W.usage.noStage);
   if (h.stage === stage) return;
+  const was = kitFor(h);
   track(h, { note: NOW[stage], stage }, () => settle(h, stage));
+  aged(h, was);
   trimLeft(h);
 }
 
-/** Прерванную оценку продолжим только там, где ещё есть о чём спросить. */
-export function trimLeft(h: Hero): void {
+/** Сменить, что прокачивать. Ответы остаются все: выключенное перестаёт считаться, а включённое обратно снова в счёте. */
+export function repick(h: Hero, raw: unknown): void {
+  const off = cleanOff(raw);
+  if (off.join() === h.off.join()) return;
+  const was = kitFor(h);
+  track(h, { note: NOTES.picked }, () => { h.off = off; });
+  aged(h, was);
+  trimLeft(h);
+}
+
+/** Прерванную оценку продолжим только там, где ещё есть о чём спросить. Критичное из выключенного могли принять, и спрашивать стало не о чем. */
+export function leftOf(h: Hero): Hero['left'] {
   const kit = kitFor(h);
   const open = h.left?.missing ? unasked(kit, h.answers).map((c) => c.stat) : kit.assessed;
   const left = h.left?.stats.filter((s) => open.includes(s)) ?? [];
-  h.left = h.left && left.length > 0 ? { ...h.left, stats: left } : null;
+  return h.left && left.length > 0 ? { ...h.left, stats: left } : null;
 }
+export const trimLeft = (h: Hero): void => { h.left = leftOf(h); };
 
 /** В прежних файлах «для себя» было галочкой формы, а не ступенью. true — героя изменили. */
 export function alignStage(h: Hero): boolean {

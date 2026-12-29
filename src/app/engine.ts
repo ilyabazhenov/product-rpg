@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { STOPPED, type Api } from '../contract/api.ts';
 import type { AppState, Candidate, GithubView, Hero, HeroView, Only, RunnerView } from '../contract/state.ts';
 import { isStale, OUTDATED } from '../core/change.ts';
-import { kitFor, kitOf } from '../core/checks.ts';
+import { cleanOff, kitFor, kitOf } from '../core/checks.ts';
 import { mended } from '../core/evidence.ts';
 import { gradeOf } from '../core/grade.ts';
 import { forOwner, forRelease, forWord, heldBack } from '../core/held.ts';
 import { ceiling, heroLevel } from '../core/levels.ts';
 import { growth, recent } from '../core/path.ts';
 import { gainsOf, isAgentDay, planNow, quests } from '../core/quest.ts';
+import { criticalIn } from '../core/rank.ts';
 import { isApi, STATS, type Answer, type RunnerId, type Verdict } from '../core/types.ts';
 import { extraCommands } from '../trial/setup.ts';
 import { tagged, type LangChoice } from '../lang/index.ts';
@@ -41,7 +42,7 @@ import { onlyOf, startAssess } from './study.ts';
 import { bringBack, check, copyOut, drop, edit, focusNow, freeAttack, goalsOf, lessonsOf, noLessons, renewTasks, showAttack, showLesson, showQuest, start, wake } from './tasks.ts';
 import { byAgent, placeOf, pump, shotAt, unqueue } from './queue.ts';
 import { createRefresher } from './refresh.ts';
-import { alignStage, readyOf, canRetype, recount, restage, retype, setUsage } from './usage.ts';
+import { alignStage, leftOf, readyOf, canRetype, recount, repick, restage, retype, setUsage } from './usage.ts';
 import { choiceNow, startRank, unrankedOf } from './rank.ts';
 import { respoken } from './reword.ts';
 import { createSaving } from './saving.ts';
@@ -86,16 +87,18 @@ function renew(h: Hero): void {
     else if (a.judge.by === 'owner') {
       if (a.before) a.before = current(a.before, now.version);
       if (a.checkVersion !== now.version) { if (a.before) h.answers[id] = a.before; else delete h.answers[id]; }
-    } else h.answers[id] = current(a, now.version);
+    } else h.answers[id] = current(a, now.version, h.off.includes(now.stat) && !now.wound);
   }
   prune(h);
   renewTasks(h);
 }
 
 /** Ответ по прежним условиям проверки устарел. */
-function current(a: Answer, version: number): Answer {
+function current(a: Answer, version: number, off = false): Answer {
   if (a.checkVersion === version) return a;
-  const stale: Answer = { ...(a.base === undefined ? {} : { base: a.base }), id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version, ...tagged() };
+  // О выключенном больше не спросят. Найденное критичное помним: без него и проверка ушла бы из набора, и выпуск стал бы свободен без правки кода.
+  const known = off ? criticalIn(a) : [];
+  const stale: Answer = { ...(a.base === undefined ? {} : { base: a.base }), id: a.id, verdict: 'unknown', why: OUTDATED, evidence: [], judge: { by: 'program' }, at: a.at, checkVersion: version, ...(known.length > 0 ? { known } : {}), ...tagged() };
   // Слово пользователя остаётся за ним: устарел только ответ программы под ним.
   return a.judge.by === 'user' ? { ...a, checkVersion: version, before: stale } : stale;
 }
@@ -155,7 +158,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     const focus = focusNow(h);
     return {
       // Идущую работу показывает `jobs`: до её конца запись о ней говорит только о том, что она началась.
-      ...rest, ...(archived ? { archive: { count: archived, path: store.archiveOf(h.id) } } : {}), ...(batchNow(c, h) ? { batch: batchNow(c, h)! } : {}), runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
+      ...rest, left: leftOf(h), ...(archived ? { archive: { count: archived, path: store.archiveOf(h.id) } } : {}), ...(batchNow(c, h) ? { batch: batchNow(c, h)! } : {}), runs: h.runs.filter((r) => !c.jobs.has(r.id)), path: recent(h.path, Date.now()), growth: growth(h.path, Date.now()), level, grade: gradeOf(level, h.path), ready: readyOf(h), stale: isStale(h.assessedAt ?? undefined, last, Date.now()), sourceViews,
       // Ответ с тех пор мог смениться, а другое задание — засчитать. У засчитанного остаётся то, с чем его взяли: по нему видно, что рана закрыта.
       tasks: [...tasks, ...(c.looked.get(h.id) ?? [])].map(({ base: _base, list: _list, ...q }) => { const goals = q.attackId ? undefined : goalsOf(h, q); return { ...q, ...(goals && Object.keys(goals).length > 0 ? { goals } : {}), plan: q.attackId ? q.plan : q.state === 'done' ? { ...q.plan, gains: gainsOf(kit, q.plan.checks, h.answers) } : planNow(kit, q.plan, h.answers, goals), works: c.works.get(q.id) ?? [], ...(placeOf(c, q) > 0 ? { queued: placeOf(c, q), shotAt: shotAt(c, q)! } : {}) }; }),
       // Все пробитые места закрыты или уже взяты: дальше «Научить тесты замечать поломку» решает только новое испытание.
@@ -279,6 +282,7 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
       // Набор проверок другой: прежний остаток оценки к нему не подходит.
       if (p.type !== undefined && p.type !== h.type) { free(h); clear(h, W.engine.retyped); retype(h, p.type); forgotten.delete(id); }
       if (p.stage !== undefined && p.stage !== h.stage) { free(h); clear(h, W.engine.restaged); restage(h, p.stage); forgotten.delete(id); }
+      if (p.off !== undefined && cleanOff(p.off).join() !== h.off.join()) { free(h); clear(h, W.engine.repicked); repick(h, p.off); forgotten.delete(id); }
       if (p.keepStage === true) h.keptStage = h.stage;
       if (typeof p.name === 'string' && p.name.trim()) h.name = p.name.trim().slice(0, 60);
       if (typeof p.about === 'string') h.about = p.about.trim().slice(0, 120);
@@ -373,8 +377,9 @@ export async function createEngine(o: EngineOptions): Promise<Engine> {
     async pickFocus(id) { startRank(c, hero(c, id), true); },
     async resume(id, by) {
       const h = hero(c, id);
-      if (!h.left) throw new Error(W.engine.nothingLeft);
-      startAssess(c, h, h.left.stats, by ?? h.left.by, false, onlyOf(h.left));
+      const left = leftOf(h);
+      if (!left) throw new Error(W.engine.nothingLeft);
+      startAssess(c, h, left.stats, by ?? left.by, false, onlyOf(left));
       clear(h, ASSESSED);
     },
     async forgetLeft(id) { const h = hero(c, id); free(h); if (h.left) forgotten.set(id, h.left); h.left = null; await c.save(h); },

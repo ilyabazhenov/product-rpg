@@ -1,6 +1,6 @@
-import { kitFor, weightOf, type Kit } from './checks.ts';
+import { kitFor, weightOf, type Kit, type KitOf } from './checks.ts';
 import { isWound } from './rank.ts';
-import { STAGES, STATS, type Answers, type Check, type HeroType, type Stage, type Stat, type Verdict } from './types.ts';
+import { STAGES, STATS, type Answers, type Check, type Stage, type Stat, type Verdict } from './types.ts';
 
 export interface StatLevel {
   stat: Stat;
@@ -122,9 +122,9 @@ export interface Readiness {
 }
 
 /** Готовность для себя, для своих и для всех, каждая по набору своей ступени: у выбранной это и есть уровень героя. Не изучен — пусто. */
-export function readiness(type: HeroType, answers: Answers): Readiness[] {
+export function readiness({ type, off, answers }: Omit<KitOf, 'stage'> & { answers: Answers }): Readiness[] {
   const list = STAGES.map((stage): Readiness => {
-    const kit = kitFor({ type, stage });
+    const kit = kitFor({ type, stage, off });
     const votes = votesOf(kit, kit.stats, answers);
     return {
       stage, level: share(votes), checked: checkedOf(votes),
@@ -150,7 +150,7 @@ export function gate(kit: Kit, answers: Answers): Gate {
 export const unasked = (kit: Kit, answers: Answers): Check[] => kit.checks.filter((c) => kit.assessed.includes(c.stat) && c.by !== 'owner' && c.by !== 'trial' && !answers[c.id]);
 
 /** Характеристики, которые ещё ни разу не оценивали. «Тесты» сюда не входят: у них своё испытание. */
-export const unassessed = (kit: Kit, l: HeroLevel): Stat[] => (!l.studied ? [] : kit.assessed.filter((s) => isFresh(l.stats[s])));
+export const unassessed = (kit: Kit, l: HeroLevel): Stat[] => (!l.studied ? [] : kit.assessed.filter((s) => kit.stats.includes(s) && isFresh(l.stats[s])));
 
 /** Каким станет уровень характеристики, если эти проверки получат «да». */
 export function levelAfter(kit: Kit, stat: Stat, answers: Answers, fixed: readonly string[]): number | null {

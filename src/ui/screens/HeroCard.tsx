@@ -20,11 +20,13 @@ import type { HeroTab } from '../places.ts';
 import { Bar, Chips, Gain, Head, JobNote, Legend, Proof, problemText, tied } from '../parts/common.tsx';
 import { Acts, useFrame, useWide } from '../parts/HeroFrame.tsx';
 import { History, type LogView } from '../parts/History.tsx';
+import { Skipped } from '../parts/Picks.tsx';
 import { Ready } from '../parts/Ready.tsx';
 import { Aside, FocusList, QuestRow, unpicked } from '../parts/Focus.tsx';
 import { firstEffort } from '../parts/RunnerPicker.tsx';
 import { WaitLine } from '../parts/Waits.tsx';
 import { Goal } from '../parts/Whom.tsx';
+import { isUnstudied } from '../picks.ts';
 import { noteText, T } from '../texts.ts';
 import { Lessons } from './Lessons.tsx';
 import { StatPanel } from './StatPanel.tsx';
@@ -71,7 +73,7 @@ function Notices({ hero, feed = false }: { hero: HeroView; /** Лента: ид�
     if (await ask('forgetLeft', hero.id)) toast({ text: H.forgotten(hero.name), key: `left-${hero.id}`, tone: 'info', action: { label: T.undo, run: () => void ask('bringBackLeft', hero.id) } });
   };
   const reopen = (): void => go({ at: 'assess', id: hero.id, stats: hero.left!.stats, ...(hero.left!.missing ? { missing: true } : {}) });
-  const waiting = (hero.objections ?? []).filter((o) => isPending(o) && needed(kitOf(hero.type).get(o.check)!, hero.stage));
+  const waiting = (hero.objections ?? []).filter((o) => isPending(o) && kitFor(hero).get(o.check));
   const objected = waiting[0];
   const bad = hero.sourceViews.filter((s) => s.problem && !(job?.kind === 'download' && s.problem === 'notLoaded'));
   return (
@@ -132,10 +134,11 @@ function Stats({ hero, why, onStat }: { hero: HeroView; why: Opened; onStat: (s:
       <Goal hero={hero} />
       {hero.ceiling !== null && <div className="pr-notice"><Icon name="info" /><p><b>{H.waiting(hero.waiting.length)}</b> {H.waitingText(hero.ceiling, hero.waiting.length === 1)}</p></div>}
       <Doubts hero={hero} />
+      <Skipped hero={hero} />
       <Legend />
       <ul className="pr-stats">
         {weakFirst(hero).map((s) => (
-          <li key={s}><button type="button" onClick={() => onStat(s)}><b>{STAT_NAMES[s]}{hero.level.stats[s].wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(hero.level.stats[s])}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(hero.level.stats[s])}</small><Icon name="chevronRight" /><span>{line(s)}</span></button></li>
+          <li key={s}><button type="button" onClick={() => onStat(s)}><b>{STAT_NAMES[s]}{hero.level.stats[s].wounds.length > 0 && <Icon name="alert" size={14} label={H.wound} />}</b><strong>{levelText(hero.level.stats[s])}</strong><Bar hero={hero} stat={s} /><small title={H.knownTip}>{knownText(hero.level.stats[s])}</small><Icon name="chevronRight" /><span>{hero.off.includes(s) && `${T.picks.onlyMust}. `}{line(s)}</span></button></li>
         ))}
       </ul>
     </>
@@ -204,7 +207,7 @@ function Quests({ hero, stage }: { hero: HeroView; stage: Stage }) {
   const unknown = hero.ready.find((r) => r.stage === stage)?.unknown.length ?? 0;
   const teacher = (q: TaskView): string[] => { const t = state.heroes.find((h) => h.id === q.lesson?.teacher); return t ? [H.lessonAt(t.name)] : []; };
   const open = (q: TaskView) => (): void => go({ at: 'quest', id: hero.id, quest: q.id });
-  const small = kitOf(hero.type).checks.filter((c) => needed(c, stage)).flatMap((c) => ofProgram(hero.answers[c.id])?.probe?.minor ?? []);
+  const small = kitFor(hero).checks.filter((c) => needed(c, stage)).flatMap((c) => ofProgram(hero.answers[c.id])?.probe?.minor ?? []);
   // Совет — о своей ступени: на чужой он говорил бы не о том, что видно.
   const s = stage === hero.stage ? ship(kitFor(hero), hero) : null;
   return (
@@ -237,6 +240,7 @@ function Fresh({ hero, onStudy }: { hero: HeroView; onStudy: () => void }) {
   return (
     <>
       <Proof mood="unknown" action={<Button variant="primary" onClick={onStudy}>{H.study}</Button>}><h3>{H.freshTitle}</h3><p>{H.freshText}</p><p className="pr-muted">{H.freshPlan(plural(n, ...H.statForms), big(time ? usualText(time) : about(estimate(hero, n))))}</p></Proof>
+      <Skipped hero={hero} />
       <section><Head title={H.freshStats} /><ul className="pr-plan">{kit.stats.map((s) => <li key={s}><b>{STAT_NAMES[s]}</b><small>{kit.assessed.includes(s) ? plural(kit.of(s).length, ...H.checkForms) : s === 'tst' ? H.freshTrial : H.freshOwner}</small></li>)}</ul></section>
     </>
   );
@@ -259,8 +263,8 @@ export function HeroCard({ id, stat, check, tab = 'stats', stage: asked, why, lo
         {/* Ключ: другая вкладка проявляется заново, а новости над ней стоят на месте. */}
         <div key={stat ?? tab} className="pr-enter">
         {!stat && <Notices hero={hero} feed={tab === 'history'} />}
-        {!stat && stats && hero.grade === null && <Doubts hero={hero} />}
-        {stat ? <StatPanel key={`${stat}:${check ?? ''}`} hero={hero} stat={stat} check={check} notices={<Notices hero={hero} />} /> : tab === 'history' ? <History hero={hero} view={log[0]} onView={log[1]} /> : hero.grade === null ? (
+        {!stat && stats && isUnstudied(hero) && <Doubts hero={hero} />}
+        {stat ? <StatPanel key={`${stat}:${check ?? ''}`} hero={hero} stat={stat} check={check} notices={<Notices hero={hero} />} /> : tab === 'history' ? <History hero={hero} view={log[0]} onView={log[1]} /> : isUnstudied(hero) ? (
           <>{!busy && !hero.left && <Fresh hero={hero} onStudy={again} />}</>
         ) : (
           <>
@@ -272,7 +276,7 @@ export function HeroCard({ id, stat, check, tab = 'stats', stage: asked, why, lo
         )}
         </div>
       </div>
-      {stats && !stat && hero.grade !== null && hasNext(hero) && <div className="pr-stick"><Next hero={hero} /></div>}
+      {stats && !stat && !isUnstudied(hero) && hasNext(hero) && <div className="pr-stick"><Next hero={hero} /></div>}
     </main>
   );
 }

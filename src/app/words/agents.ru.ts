@@ -33,6 +33,7 @@ export const agents = {
   },
   hero: {
     unstudied: 'ещё не изучен',
+    off: (list: string) => `. Человек решил не прокачивать: ${list}. От них считаем только обязательные проверки`,
     level: (grade: Grade, stage: string, l: { level: number | null; checked: number; unknown: number; wounds: number }) => `${GRADES[grade]} ${stage.toLowerCase()}, ${l.level === null ? '' : `уровень ${l.level} из 100 по проверенному, `}проверено ${l.checked}%, без ответа: ${l.unknown}, ранений: ${l.wounds}. Проверки, на которые отвечает сам владелец, сюда не входят, поэтому в ProductRPG слово и уровень могут быть другими`,
     assessed: (day: string) => ` Последняя оценка ${day}.`,
     waiting: (ids: string, top: number) => `Продукт ещё не выпущен: ${ids} ждут первого выпуска. В уровне они считаются невыполненными, и выше ${top} он сейчас не поднимется. Заданий по ним нет.`,

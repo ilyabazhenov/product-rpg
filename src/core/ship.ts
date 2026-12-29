@@ -1,7 +1,7 @@
 import type { Kit } from './checks.ts';
 import { forRelease, type HeldFrom } from './held.ts';
 import { gate } from './levels.ts';
-import { isWound, rankOf, remembered } from './rank.ts';
+import { criticalIn, isWound, remembered } from './rank.ts';
 import type { Answer, Check, Flaw } from './types.ts';
 
 /** Место, которое держит выпуск. Мест у ранения не назвали — `flaw` пуст. */
@@ -12,14 +12,14 @@ export interface Spot { check: Check; flaw: Flaw | null }
  */
 export type Ship = { say: 'fix'; spots: Spot[] } | { say: 'recheck'; spots: Spot[] } | { say: 'ask'; checks: Check[] } | { say: 'ship'; polish: Check[] };
 
-/** Что у ответа держит выпуск. Под «да» человека лежат места, которые он не признал. */
+/** Что у ответа держит выпуск. */
 function blocking(check: Check, a: Answer | undefined): { sure: Spot[]; unsure: Spot[] } {
   const none = { sure: [], unsure: [] };
   if (!a || a.verdict === 'yes' || a.verdict === 'na') return none;
-  const flaws = [...(a.probe?.flaws ?? []), ...remembered(a)];
-  const spots = flaws.filter((f) => rankOf(f) === 'critical').map((flaw): Spot => ({ check, flaw }));
+  const spots = criticalIn(a).map((flaw): Spot => ({ check, flaw }));
   if (spots.length > 0) return { sure: spots.filter((s) => s.flaw!.recheck), unsure: spots.filter((s) => !s.flaw!.recheck) };
   if (!isWound(check, a)) return none;
+  const flaws = [...(a.probe?.flaws ?? []), ...remembered(a)];
   // Ранение без критичного: мест не назвали, сохранили не все или важность их не узнали. В последнем случае решит вопрос о важности.
   return flaws.length === 0 || a.probe?.cut !== undefined ? { sure: [{ check, flaw: null }], unsure: [] } : { sure: [], unsure: flaws.map((flaw) => ({ check, flaw })) };
 }

@@ -12,6 +12,7 @@ import { tilde } from '../format.ts';
 import { Back } from '../parts/HeroFrame.tsx';
 import { vendorOf } from '../parts/RunnerPicker.tsx';
 import { cancelWait, WaitLine } from '../parts/Waits.tsx';
+import { Repick } from '../parts/Picks.tsx';
 import { Restage } from '../parts/Whom.tsx';
 import { T } from '../texts.ts';
 
@@ -90,6 +91,7 @@ export function Tune({ id }: { id: string }) {
       <Field label={U.about}>{({ id: f }) => <TextInput id={f} maxLength={120} value={about} onChange={(e) => setAbout(e.target.value)} onBlur={saveAbout} />}</Field>
       {hero.canRetype && <section><Head level={3} title={U.type} hint={U.typeHint} /><Chips label={U.type} value={hero.type} onPick={(type) => { if (!job) void patch({ type }); }} options={HERO_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} /></section>}
       <Restage hero={hero} />
+      <Repick hero={hero} />
       <section><Head level={3} title={U.sources} /><div className="pr-box">
         {hero.sources.map((s) => <SourceRow key={s.id} hero={hero} source={s} busy={job !== undefined || look !== null} />)}
         {link === null ? <div className="pr-box-row"><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined || look !== null} onClick={() => void addFolder()}>{U.addFolder}</Button><Button variant="ghost" size="sm" icon="plus" disabled={job !== undefined || look !== null} onClick={() => setLink('')}>{U.addRepo}</Button></div>

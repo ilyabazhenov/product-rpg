@@ -77,6 +77,10 @@ await shot('12a-language');
 for (const [i, n] of [[0, 'runners'], [1, 'spend'], [2, 'data'], [3, 'agents'], [5, 'about']] as const) { await page.locator('.pr-set-nav button').nth(i).click(); await shot(`13-settings-${n}`); if (n === 'agents') { await page.getByRole('switch').first().click(); await page.waitForTimeout(600); await shot('13-settings-agents-on'); } }
 await open('Tickets'); await shot('14-tickets', true);
 await open('Planner'); await shot('15-old-hero', true); await gear('Security'); await shot('16-old-answers', true); await page.locator('.pr-back').click(); await gear('Value'); await shot('17-value', true);
+await open('Voice Notes'); await page.getByRole('button', { name: 'Hero settings' }).click();
+const picks = page.getByRole('group', { name: 'What we level up' });
+for (const n of ['Speed', 'AI']) await picks.getByRole('button', { name: n, exact: true }).click();
+await picks.scrollIntoViewIfNeeded(); await shot('19-picks'); await page.getByRole('button', { name: 'Change', exact: true }).click(); await page.waitForTimeout(400); await tab('Stats'); await shot('19a-picks-hero');
 await page.keyboard.press('Meta+n'); await page.waitForTimeout(800); await shot('18-add');
 await r.close();
 const first = world(`shots-lang-first-${scheme}-${width}`); plan(first, {}); seed(first, [], { welcomed: false });

@@ -6,6 +6,7 @@ import { about, duration, jobOf, plural, small } from '../format.ts';
 import { Button } from '../kit/Button.tsx';
 import { Field, TextInput } from '../kit/Field.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { kitFor } from '../../core/checks.ts';
 import { mayRead } from '../../core/consent.ts';
 import { inWork } from '../../core/quest.ts';
 import { Check, Consent, Head, JobNote, Proof, useNow } from '../parts/common.tsx';
@@ -123,6 +124,7 @@ function Bet({ hero, note }: { hero: HeroView; note: string | null }) {
   return (
     <>
       {note && <div className="pr-notice" role="status"><Icon name="info" /><p>{note}</p></div>}
+      {kitFor(hero).of('tst').length === 0 && <div className="pr-notice"><Icon name="info" /><p>{T.picks.trial}</p></div>}
       <div><h2 className="pr-title">{R.betTitle}</h2><p className="pr-muted">{R.betText}{last && !last.refused && scoreOf(last).of > 0 && ` ${R.lastTime(small(R.result(scoreOf(last).blocked, scoreOf(last).of)))}`}</p></div>
       <div className="pr-bets" role="group" aria-label={R.bet}>{Array.from({ length: FIGHT + 1 }, (_, n) => <button key={n} type="button" aria-pressed={bet === n} onClick={() => setBet(n)}>{n}</button>)}</div>
       <Field label={R.command} hint={guess === null ? undefined : guess.command === null && !hero.testCommand ? guess.why ?? R.commandNone : R.commandHint}>{({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} className="is-mono" value={command} maxLength={500} onChange={(e) => { setCommand(e.target.value); setRun(false); }} />}</Field>

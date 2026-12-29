@@ -24,7 +24,7 @@ afterEach(async () => { dropUsers(); await closeAll(); });
 const answer = (id: string): Answer => ({ id, verdict: 'no', why: `Нет ${id}`, evidence: [], judge: { by: 'model', runner: 'claude', model: 'opus', effort: 'high' }, at: AT, checkVersion: KIT.get(id)!.version });
 const task = (id: string, d: string, more: Partial<Quest> = {}): Quest => ({ id: `q-${id}`, plan: { key: id, checks: [id], title: `Задание ${id}`, why: '', wound: false, gains: [] }, text: 'Текст', state: 'sent', openedAt: AT, begunAt: AT, base: { [d]: { head: g(d, 'rev-parse', 'HEAD').trim(), print: '' } }, ...more });
 const hero = (id: string, path: string, more: Partial<Hero> = {}): Partial<Hero> => ({
-  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', stage: 'all', beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'],
+  version: 1, id: `hero-${id}`, name: id, about: '', type: 'app', stage: 'all', off: [], beast: 'owl', hue: 'blue', sources: [{ id: `src-${id}`, kind: 'folder', path, remote: null }], createdAt: AT, assessedAt: AT, readers: ['claude'],
   answers: Object.fromEntries(IDS.map((x) => [x, answer(x)])), runs: [{ id: 'r', reason: 'assess', at: AT, ms: 1, by: BY, stats: ['ui'], input: 0, output: 0, usd: null }], ...more,
 });
 interface World { e: Awaited<ReturnType<typeof engine>>; f: Fake; d: string; dir: string; go(): void; asked: { ids: string[]; text: string; dir: string; facts: string[] }[]; view(): Promise<HeroView>; task(id: string): Promise<TaskView>; snaps(): string[]; run(ids: readonly string[], more?: { by?: typeof BY; agreed?: boolean; place?: string }): Promise<void>; file(): Hero }

@@ -119,7 +119,12 @@ export function chosen(list: readonly Candidate[], numbers: readonly number[], a
 }
 
 /** Что исправить первым, что критично сверх того и что можно сделать попутно. null — исправлять нечего и выбора не было. */
-export function focusOf(kit: Kit, h: FocusFrom, attack: boolean): FocusView | null {
+export function focusOf(kit: Kit, from: FocusFrom, attack: boolean): FocusView | null {
+  // Всё отобранное выключили или оно от другой ступени: показываем отбор по правилам, а не «срочного нет».
+  const open = from.focus?.picks.filter((p) => !isGone(from.answers, p)) ?? [];
+  const away = open.length > 0 && !open.some((p) => checksOf(p).some((id) => kit.get(id)));
+  const { focus: _, ...bare } = from;
+  const h: FocusFrom = away ? bare : from;
   const raw = candidates(kit, h, attack);
   const held = heldBack(kit, h);
   const own = (c: Candidate, p: Pick): boolean => c.plan.checks.some((id) => checksOf(p).includes(id)) && (!p.flaw || !c.flaw || c.flaw === seek(h.answers[p.check]!, p.flaw));
@@ -141,6 +146,8 @@ export function focusOf(kit: Kit, h: FocusFrom, attack: boolean): FocusView | nu
       picked.push(...mine);
     }
   }
+  // Исправленное критичное из выключенного в набор уже не входит, но сделано оно по отбору.
+  if (h.focus && all === 0 && open.length === 0) all = h.focus.picks.length;
   // Места отбора первыми: повтор уступает им, а не они ему.
   const list = once([...picked, ...raw.filter((c) => !picked.includes(c))]);
   picked = picked.filter((c) => list.includes(c));
