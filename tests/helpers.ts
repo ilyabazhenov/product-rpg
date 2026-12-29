@@ -24,8 +24,10 @@ export const g = (dir: string, ...args: string[]): string =>
 export const commit = (dir: string, files: Record<string, string | Buffer>, msg = 'c', date?: string): string => {
   put(dir, files);
   g(dir, 'add', '-A');
+  // Дату мог закрепить сам тест: возвращаем прежнюю, иначе следующий коммит получит нынешнюю.
+  const was = { GIT_COMMITTER_DATE: process.env.GIT_COMMITTER_DATE, GIT_AUTHOR_DATE: process.env.GIT_AUTHOR_DATE };
   if (date) process.env.GIT_COMMITTER_DATE = process.env.GIT_AUTHOR_DATE = date;
-  try { g(dir, 'commit', '-q', '--allow-empty', '-m', msg); } finally { delete process.env.GIT_COMMITTER_DATE; delete process.env.GIT_AUTHOR_DATE; }
+  try { g(dir, 'commit', '-q', '--allow-empty', '-m', msg); } finally { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   return g(dir, 'rev-parse', 'HEAD');
 };
 export const repo = (files: Record<string, string | Buffer> = { 'a.ts': 'const a = 1;\n' }): string => {

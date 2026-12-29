@@ -1,5 +1,5 @@
 /** Когда сверяли таблицу с сайтами сервисов. Перед выпуском сверьте снова: platform.claude.com, developers.openai.com, api-docs.deepseek.com. */
-export const PRICES_AT = '2026-12-28';
+export const PRICES_AT = '2026-12-29';
 
 /** Долларов за миллион токенов. `cached` нет — вход из кэша стоит как обычный. */
 export interface Price { input: number; cached?: number; output: number }

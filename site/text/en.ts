@@ -77,7 +77,7 @@ export const en: Copy = {
       { q: 'What do I need to run it?', a: 'A Mac with Apple silicon and macOS 13 or later, and a checker of your choice. It can be Claude Code or Codex, installed and signed in with your account: an assessment uses its limits. Or it can be a model over an API with your own key: DeepSeek, OpenRouter, OpenAI and other services compatible with the OpenAI API. You pay the service for its answers. The model has to support tool calls, and the app checks that when you connect it. The app runs your own Claude Code or Codex and never sees the login itself. The providers’ terms don’t address this exact case, and for automated work they recommend an API key. The interface is in English and Russian.' },
       { q: 'Which products can it check?', a: 'Apps, websites, extensions, bots and libraries. Each kind has its own set, so nobody asks a bot about text contrast or a library about installing on a clean Mac.' },
       { q: 'Do I need to understand code?', a: 'No. Every answer is in plain words, and the task is ready to send to Claude Code. You decide what to fix.' },
-      { q: 'What does it cost?', a: 'Version 0.2.0 is free to download. Later versions have no price yet, so you won’t find one here either. You pay the model’s provider for its work, through your subscription or your key.' },
+      { q: 'What does it cost?', a: 'Version 0.3.0 is free to download. Later versions have no price yet, so you won’t find one here either. You pay the model’s provider for its work, through your subscription or your key.' },
     ],
   },
   end: { title: 'Levels are proven, not given.', rights: 'ProductRPG', proofAlt: 'Proof, a badger with a lens', updated: 'Updated', mail: 'Write to us', report: 'Report a problem' },
