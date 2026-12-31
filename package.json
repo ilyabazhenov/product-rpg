@@ -50,10 +50,6 @@
       {
         "from": "dist/licenses.txt",
         "to": "Resources/LICENSES.libraries.txt"
-      },
-      {
-        "from": "build/Assets.car",
-        "to": "Resources/Assets.car"
       }
     ],
     "directories": {
@@ -79,9 +75,6 @@
         }
       ],
       "icon": "build/icon.icns",
-      "extendInfo": {
-        "CFBundleIconName": "Icon"
-      },
       "category": "public.app-category.developer-tools",
       "identity": "-",
       "hardenedRuntime": false,

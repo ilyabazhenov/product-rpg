@@ -18,8 +18,8 @@ export function face(mood: 'checking' | 'proven' | 'wound' | 'unknown', alt = ''
   return svg.replace(/\b(C[BF]\d+)\b/g, `$1x${n}`).replace(/<svg[^>]*>/, `<svg class="face" viewBox="30 30 196 196" ${alt ? `role="img" aria-label="${esc(alt)}"` : 'aria-hidden="true"'}>`);
 }
 
-/** Пруф с иконки приложения без плитки: рядом с именем он всегда на том же золотом фоне, и плитка на нём не видна. */
-const MARK = /<rect[^>]*\/>(.*)<\/svg>/s.exec(readFileSync('docs/brand/logos/icon.svg', 'utf8'))![1]!;
+/** Пруф для золотого фона, без плитки: рядом с именем он всегда на том же золотом фоне, и плитка на нём не видна. */
+const MARK = /<rect[^>]*\/>(.*)<\/svg>/s.exec(readFileSync('docs/brand/logos/proof-gold.svg', 'utf8'))![1]!;
 export const mark = (attrs: string): string => `<svg ${attrs} viewBox="26 27 204 204" aria-hidden="true">${MARK}</svg>`;
 const word = 'Product<b>RPG</b>';
 

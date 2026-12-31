@@ -1,7 +1,6 @@
 /**
- * Все иконки из двух рисунков в docs/brand/logos: icon.svg и icon-small.svg для 16–24 пикселей.
- * Нужны Xcode 26, Google Chrome и ImageMagick: npx vite-node scripts/icon.ts
- * Сборке приложения Xcode не нужен: она берёт готовые файлы из build.
+ * Все иконки из двух рисунков в docs/brand/logos: icon.svg с полями и тенью, как просит macOS, и icon-small.svg для мелких размеров.
+ * Нужны Google Chrome и ImageMagick: npx vite-node scripts/icon.ts
  */
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,69 +9,49 @@ import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const LOGOS = 'docs/brand/logos';
-const GOLD = '#f0ab3c';
-/** Поля вокруг плитки, доля стороны: 100 из 1024, как просит macOS. В самом мелком размере поле меньше: там дорог каждый пиксель. */
-const FIELD = 100 / 1024;
-const SMALL_FIELD = 1 / 16;
 
-const drawing = (name: string): string => readFileSync(`${LOGOS}/${name}.svg`, 'utf8');
-const big = drawing('icon');
-const small = drawing('icon-small');
-
-/**
- * Слои для macOS 26: плитку, блеск, тени и тёмный вид система рисует сама. Лупа отдельно от морды, поэтому выпуклая.
- * Имя Icon стоит и в package.json, в CFBundleIconName. Системы старше берут icon.icns.
- */
-function layered(dir: string): void {
-  const loupe = /<g id="loupe">.*?<\/g>/s.exec(big)![0];
-  const [open] = /^<svg[^>]*>/.exec(big)!;
-  const [place] = /<g transform=[^>]*>/.exec(big)!;
-  mkdirSync(join(dir, 'Assets'), { recursive: true });
-  writeFileSync(join(dir, 'Assets/loupe.svg'), `${open}${place}${loupe}</g></svg>`);
-  writeFileSync(join(dir, 'Assets/head.svg'), big.replace(/<rect[^>]*>/, '').replace(loupe, ''));
-  const group = (name: string): object => ({ layers: [{ name, 'image-name': `${name}.svg`, glass: true }], shadow: { kind: 'neutral', opacity: 0.5 }, translucency: { enabled: false, value: 0.5 }, specular: true });
-  const [red, green, blue] = [1, 3, 5].map((i) => (parseInt(GOLD.slice(i, i + 2), 16) / 255).toFixed(5));
-  writeFileSync(join(dir, 'icon.json'), JSON.stringify({ fill: { 'automatic-gradient': `srgb:${red},${green},${blue},1.00000` }, groups: ['loupe', 'head'].map(group), 'supported-platforms': { squares: ['macOS'] } }));
+/** Замена, которая не проходит молча: поменяли рисунок — скрипт скажет, а не соберёт иконку с полями или без углов. */
+function swap(svg: string, from: string | RegExp, to: string): string {
+  const next = svg.replace(from, to);
+  if (next === svg) throw new Error(`В icon.svg не нашлось: ${String(from)}`);
+  return next;
 }
+const big = readFileSync(`${LOGOS}/icon.svg`, 'utf8');
+const small = readFileSync(`${LOGOS}/icon-small.svg`, 'utf8');
+/** Плитка без полей: в окне рядом с именем поля сделали бы её мельче. Тень вместе с полями срезало бы по краю, поэтому она без тени. */
+const tight = swap(swap(big, 'viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"'), ' filter="url(#plateShadow)"', '');
+/** Для телефона плитка квадратная и без обводки: углы он скругляет сам, и линия осталась бы только на прямых сторонах. */
+const square = swap(swap(tight, /(<path id="plate" d=")[^"]+/, '$1M100 100H924V924H100Z'), /<use href="#plate" fill="none"[^>]*>/, '');
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const temp = mkdtempSync(join(tmpdir(), 'productrpg-icon-'));
 try {
   const page = await browser.newPage();
-  const shot = async (path: string, svg: string, side: number, field = 0, background = 'transparent'): Promise<void> => {
-    /** Целые пиксели: иначе край плитки мутный. */
-    const edge = Math.round(side * field);
-    const tile = side - 2 * edge;
+  const shot = async (path: string, svg: string, side: number): Promise<void> => {
     await page.setViewportSize({ width: side, height: side });
-    await page.setContent(`<style>body{margin:0;background:${background}}svg{position:absolute;left:${edge}px;top:${edge}px;width:${tile}px;height:${tile}px}</style>${svg}`);
+    await page.setContent(`<style>body{margin:0}svg{display:block;width:${side}px;height:${side}px}</style>${svg}`);
     await page.screenshot({ path, omitBackground: true });
   };
 
+  /** Мельче 64 пикселей не кладём: macOS 26 не узнаёт в такой плитке свою форму и сажает иконку в серую рамку. Без них она уменьшает большой рисунок сама. */
   const set = join(temp, 'icon.iconset');
   mkdirSync(set);
-  for (const size of [16, 32, 128, 256, 512]) {
-    for (const scale of [1, 2]) {
-      const name = `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`;
-      await shot(join(set, name), size === 16 ? small : big, size * scale, size === 16 ? SMALL_FIELD : FIELD);
-    }
+  for (const [size, scale] of [[32, 2], [128, 1], [128, 2], [256, 1], [256, 2], [512, 1], [512, 2]] as const) {
+    await shot(join(set, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`), big, size * scale);
   }
   execFileSync('iconutil', ['-c', 'icns', set, '-o', join(temp, 'icon.icns')]);
 
-  layered(join(temp, 'Icon.icon'));
-  const catalog = join(temp, 'catalog');
-  mkdirSync(catalog);
-  execFileSync('xcrun', ['actool', join(temp, 'Icon.icon'), '--compile', catalog, '--app-icon', 'Icon', '--output-partial-info-plist', join(temp, 'icon.plist'), '--platform', 'macosx', '--target-device', 'mac', '--minimum-deployment-target', '13.0', '--errors', '--warnings', '--output-format', 'human-readable-text'], { stdio: 'inherit' });
-
-  await shot(join(temp, 'icon-1024.png'), big, 1024, FIELD);
-  await shot(join(temp, 'touch.png'), big, 180, 0, GOLD);
+  await shot(join(temp, 'icon-1024.png'), big, 1024);
+  await shot(join(temp, 'touch.png'), square, 180);
   for (const side of [16, 32]) await shot(join(temp, `tab-${side}.png`), small, side);
   execFileSync('magick', [join(temp, 'tab-32.png'), join(temp, 'tab-16.png'), join(temp, 'favicon.ico')]);
+  writeFileSync(join(temp, 'window.svg'), tight);
 
   /** Копируем, только когда готово всё: сбой не оставит половину набора. */
   for (const [from, to] of [
-    ['catalog/Assets.car', 'build/Assets.car'],
     ['icon.icns', 'build/icon.icns'],
     ['icon-1024.png', `${LOGOS}/icon-1024.png`],
+    ['window.svg', 'src/ui/brand/icon.svg'],
     ['touch.png', 'site/assets/touch.png'],
     ['favicon.ico', 'site/assets/favicon.ico'],
   ] as const) copyFileSync(join(temp, from), to);
